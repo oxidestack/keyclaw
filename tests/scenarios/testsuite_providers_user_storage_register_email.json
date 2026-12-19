@@ -1,5 +1,5 @@
 {
-  "note": "UserStorageTest.testRegisterWithRequiredEmail: the registration form of a realm with verifyEmail and three user storage providers answers the verify-email page and sends the mail (no login step). (gen_update.py).",
+  "note": "UserStorageTest.testRegisterWithRequiredEmail: the registration form of a realm with verifyEmail and three user storage providers answers the verify-email page and sends the mail (no login step).",
   "files": {
     "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
       "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
@@ -26,7 +26,8 @@
     "^EHLO (?<masked>.+)$",
     "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
     "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
-    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)"
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "action-token\\?key=(?P<masked>[A-Za-z0-9_.-]+)"
   ],
   "options": {
     "args": [
@@ -143,7 +144,26 @@
       "compare_body": true
     },
     {
-      "mail": 1
+      "mail": 1,
+      "capture": {
+        "link": "http://[^/\\s]+(/realms/test/login-actions/action-token\\?key=[A-Za-z0-9_.-]+(?:&[A-Za-z0-9_=%.-]+)*)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{link}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sess_r}}; KC_AUTH_SESSION_HASH={{hash_r}}"
+      },
+      "note": "the verification link",
+      "compare_body": true,
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/test/[^ ]+)$"
+        }
+      }
     },
     {
       "port": "http",

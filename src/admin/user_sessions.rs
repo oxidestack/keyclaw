@@ -433,9 +433,10 @@ pub(super) async fn logout(
         key: vec![("id", json!(user.id))],
         set: vec![("not_before", json!(now))],
     }];
-    // `UserStorageManager.setNotBeforeForUser` of a federated `ldap` user without import:
-    // `JpaUserFederatedStorageProvider.setNotBeforeForUser`, the `fedNotBefore` attribute and the index row.
-    if crate::ldap::in_memory(target, user) {
+    // `UserStorageManager.setNotBeforeForUser` of a user a storage provider keeps (`f:` id, an `ldap` user without
+    // import, a property or map user): `JpaUserFederatedStorageProvider.setNotBeforeForUser`, the `fedNotBefore`
+    // attribute and the index row.
+    if user.id.starts_with("f:") {
         writes = match crate::ldap::not_before_writes(&target.id, &user.id, now).await {
             Ok(w) => w,
             Err(e) => return server_error(&e),

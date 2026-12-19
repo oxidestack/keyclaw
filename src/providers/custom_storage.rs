@@ -883,6 +883,11 @@ pub async fn federated_user(c: &StorageComponent, username: &str) -> Result<User
                 user.attributes.push((ENABLED.to_owned(), value));
             }
             CREATED_TIMESTAMP => user.created_timestamp = value.parse().ok(),
+            // `getNotBeforeOfUser`; the attribute is listed as well.
+            "fedNotBefore" => {
+                user.not_before = value.parse().unwrap_or(0);
+                user.attributes.push(("fedNotBefore".to_owned(), value));
+            }
             name => user.attributes.push((name.to_owned(), value)),
         }
     }
