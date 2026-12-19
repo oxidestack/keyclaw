@@ -8,7 +8,7 @@
 //! same endpoint with the `REGISTER` action: registration allowed (or an organization invitation `token`), the same
 //! checks and authentication session, then the registration flow's form ([`super::registration`]).
 
-mod request_jwe;
+pub(super) mod request_jwe;
 pub(super) mod response_jwe;
 
 use super::auth_session::{self, AuthSession, RootSession};

@@ -1073,7 +1073,7 @@ fn federated_identity(
         )));
     };
     let id_token = validate_token(realm, idp, text(&token_response, "id_token").as_deref())?;
-    let mut identity = extract_identity(idp, &token_response, &access_token, &id_token)?;
+    let mut identity = extract_identity(realm, idp, &token_response, &access_token, &id_token)?;
     if Some(identity.id.as_str()) != id_token.get("sub").and_then(Value::as_str) {
         return Err(exception(
             "Mismatch between the subject in the id_token and the subject from the user_info endpoint",
@@ -1280,8 +1280,64 @@ fn java_string(v: &Value) -> String {
     }
 }
 
-/// `OIDCIdentityProvider.validateToken(encodedToken, false)`: `parseTokenInput` (a JWS whose signature verifies when
-/// `validateSignature` is on), then active, audience, `azp` and issuer.
+/// `OIDCIdentityProvider.parseTokenInput`: a JWE is decrypted with the realm's `ENC` key (the header's `kid`, else the
+/// active key of the header's `alg`), and its content is a JWS whose signature verifies when `validateSignature` is
+/// on, or, for the user info (`should_be_signed` false), the plain content. Returns the claims' bytes.
+fn parse_token_input(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    encoded: &str,
+    should_be_signed: bool,
+) -> Result<Vec<u8>, Failure> {
+    use super::authorize::request_jwe::{self, Decrypted};
+    let verified = |jws: Jws| -> Result<Vec<u8>, Failure> {
+        if config_true(idp, "validateSignature")
+            && !crate::outgoing::blocking(|| {
+                super::federated::verify_signature(&realm.id, idp, &jws)
+            })
+        {
+            return Err(exception("token signature validation failed"));
+        }
+        Ok(jws.content)
+    };
+    if encoded.split('.').count() != 5 {
+        let jws = Jws::parse(encoded).map_err(|e| exception(format!("Invalid token: {e}")))?;
+        return verified(jws);
+    }
+    // `JOSEParser.parse`: the header of a JWE is JSON.
+    let header: Value = encoded
+        .split('.')
+        .next()
+        .and_then(|h| crate::oidc::client_jws::java_b64url_decode(h).ok())
+        .and_then(|h| serde_json::from_slice(&h).ok())
+        .ok_or_else(|| exception("Invalid token type"))?;
+    let alg = header.get("alg").and_then(Value::as_str).unwrap_or("null");
+    let kid = header.get("kid").and_then(Value::as_str);
+    let has_key = realm.keys.iter().any(|k| {
+        k.key_use == "ENC"
+            && kid.is_none_or(|kid| k.kid == kid)
+            && (kid.is_some() || k.public_key_der().is_some())
+    });
+    if !has_key {
+        return Err(exception(format!(
+            "Private key not found in the realm to decrypt token algorithm {alg}"
+        )));
+    }
+    let content = match request_jwe::decrypt(realm, encoded, &header) {
+        Ok(Decrypted::Content(c)) => c,
+        _ => return Err(exception("Invalid token")),
+    };
+    let text = String::from_utf8_lossy(&content).into_owned();
+    match Jws::parse(&text) {
+        Ok(jws) => verified(jws),
+        Err(_) if should_be_signed => Err(exception("Token is not a signed JWS")),
+        // The token is only encrypted (user info).
+        Err(_) => Ok(content),
+    }
+}
+
+/// `OIDCIdentityProvider.validateToken(encodedToken, false)`: `parseTokenInput` (a JWE is decrypted, a JWS whose
+/// signature verifies when `validateSignature` is on), then active, audience, `azp` and issuer.
 fn validate_token(
     realm: &Realm,
     idp: &IdentityProvider,
@@ -1290,19 +1346,8 @@ fn validate_token(
     let Some(encoded) = encoded else {
         return Err(exception("No token from server."));
     };
-    if encoded.split('.').count() == 5 {
-        return Err(Failure::Exception(
-            "encrypted ID tokens (JWE) are not supported".into(),
-        ));
-    }
-    let jws = Jws::parse(encoded).map_err(|e| exception(format!("Invalid token: {e}")))?;
-    if config_true(idp, "validateSignature")
-        && !crate::outgoing::blocking(|| super::federated::verify_signature(&realm.id, idp, &jws))
-    {
-        return Err(exception("token signature validation failed"));
-    }
-    let token: Value =
-        serde_json::from_slice(&jws.content).map_err(|_| exception("Invalid token"))?;
+    let content = parse_token_input(realm, idp, encoded, true)?;
+    let token: Value = serde_json::from_slice(&content).map_err(|_| exception("Invalid token"))?;
     let now = crate::clock::current_time();
     let skew = idp.allowed_clock_skew();
     let exp = token.get("exp").and_then(Value::as_i64).unwrap_or(0);
@@ -1339,6 +1384,7 @@ fn validate_token(
 /// `OIDCIdentityProvider.extractIdentity`: the ID token's claims, replaced by the user info endpoint's when it is
 /// configured and not disabled.
 fn extract_identity(
+    realm: &Realm,
     idp: &IdentityProvider,
     token_response: &Value,
     access_token: &str,
@@ -1384,8 +1430,8 @@ fn extract_identity(
             serde_json::from_slice(&answer.body).map_err(|e| Failure::Exception(e.to_string()))?
         } else if media == "application/jwt" {
             let text = String::from_utf8_lossy(&answer.body).into_owned();
-            let jws = Jws::parse(&text).map_err(|e| exception(format!("Invalid token: {e}")))?;
-            serde_json::from_slice(&jws.content).map_err(|e| Failure::Exception(e.to_string()))?
+            let content = parse_token_input(realm, idp, &text, false)?;
+            serde_json::from_slice(&content).map_err(|e| Failure::Exception(e.to_string()))?
         } else {
             return Err(Failure::Exception(format!(
                 "java.lang.RuntimeException: Unsupported content-type [{content_type}] in response from [{url}]."
