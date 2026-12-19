@@ -172,6 +172,45 @@ jobs:
           persist-credentials: false
       - run: sh tools/ci/lint-actions.sh
 
+  fmt:
+    # `cargo fmt --check` over the keyclaw package. The crates under crates/ are other repositories, formatted there, so
+    # the check is `-p keyclaw`; they are checked out only because cargo refuses to load the workspace without them.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 -- crates
+      - run: cargo fmt -p keyclaw --check
+
+  clippy:
+    # `cargo clippy` on every target of the keyclaw package with warnings denied; the lint set is the `[lints]` tables of
+    # Cargo.toml (its debt allowed by name). `--no-deps` leaves the submodule members under crates/, other repositories
+    # with their own findings, unlinted.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: clippy-registry-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: cargo clippy --locked --all-targets -p keyclaw --no-deps -- -D warnings
+
   # The tests: `test` is every target but the two scenario replays and the service suites, `test-oracle-build` and
   # `test-oracle` the oracle scenarios, `test-process` the process scenarios. The recorded goldens are replayed; the oracle
   # image is not reachable from a job, and none of these jobs has Docker (KEYCLOAK_RS_NO_DOCKER skips the scenarios that
