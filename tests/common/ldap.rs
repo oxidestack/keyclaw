@@ -62,8 +62,19 @@ impl Drop for Directory {
     }
 }
 
-/// Builds [`IMAGE`] from `tests/fixtures/ldap/` unless it exists.
+/// How long the sidecar image's `docker build` may run. It takes under a minute on a healthy runner (the Maven
+/// download is the part that varies); the CI `test-process-docker` job once spent 23 min in it, twice over, and met its
+/// whole-run bound. `ci/scenario-docker.sh` builds the image before the tests start, with its own retries.
+const BUILD_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Builds [`IMAGE`] from `tests/fixtures/ldap/` unless it exists. The outcome is kept for the rest of the process:
+/// a build that failed fails every later scenario at once, instead of each scenario trying the whole build again.
 async fn ensure_image() -> Result<(), String> {
+    static BUILT: tokio::sync::OnceCell<Result<(), String>> = tokio::sync::OnceCell::const_new();
+    BUILT.get_or_init(build_image).await.clone()
+}
+
+async fn build_image() -> Result<(), String> {
     let present = tokio::process::Command::new("docker")
         .args(["image", "inspect", IMAGE])
         .output()
@@ -76,8 +87,11 @@ async fn ensure_image() -> Result<(), String> {
     let build = tokio::process::Command::new("docker")
         .args(["build", "--progress=plain", "-t", IMAGE])
         .arg(&context)
-        .output()
+        .kill_on_drop(true)
+        .output();
+    let build = tokio::time::timeout(BUILD_TIMEOUT, build)
         .await
+        .map_err(|_| format!("docker build {IMAGE}: did not finish within {BUILD_TIMEOUT:?}"))?
         .map_err(|e| format!("docker build {IMAGE}: {e}"))?;
     if !build.status.success() {
         // The failing step's own output (Maven's reason) is the end of the plain progress log, not the build's summary.
