@@ -693,7 +693,7 @@ impl Session<'_> {
         crate::logging::sql_statement(|| sql.clone());
         let params = [Param::Text(rowid.to_owned())];
         let cursor = with_params(&params, |p| self.conn.query(&sql, p)).map_err(sql_error)?;
-        for row in cursor {
+        if let Some(row) = cursor.into_iter().next() {
             let row = row.map_err(sql_error)?;
             return Ok(if column.kind == Kind::Clob {
                 row.get::<Option<String>>(0)
