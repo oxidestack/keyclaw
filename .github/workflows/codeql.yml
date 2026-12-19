@@ -1,0 +1,50 @@
+# CodeQL, GitHub's code scanning: the Rust of the server, the Java of the test harnesses and fixtures (src/**/golden,
+# tests/fixtures, upstream-tests, consumer-tests), the Python of tools/, ci/ and bin/, and these workflows, each
+# analysed from source (`build-mode: none`, so nothing is compiled), its alerts on the repository's Security tab. The
+# submodules (upstream/keycloak, crates/*) are left out by the checkout, which fetches none.
+#
+# JavaScript is not scanned: the repository's only JavaScript is a k6 script (bench/flows.js) and the minified
+# Swagger UI bundles (src/management/openapi/ui), vendored verbatim.
+#
+# On a push to `main`, on every pull request, weekly (a new query finds what an old commit already had) and on a
+# manual run. A branch's own push is checked by its pull request: alerts are tracked against `main`.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, java-kotlin, python, actions]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read  # actions/checkout reads the repository
+      security-events: write  # analyze uploads the SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
+        with:
+          category: /language:${{ matrix.language }}
