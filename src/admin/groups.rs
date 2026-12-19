@@ -2034,6 +2034,32 @@ async fn members(
         Ok(more) => users.extend(more),
         Err(e) => return server_error(&e),
     }
+    // Then the federated storage's (`JpaUserFederatedStorageProvider.getMembershipStream`): users of a storage
+    // provider joined through `fed_user_group_membership`, each loaded by its `f:` id (a provider that no longer
+    // answers drops the member, as `importValidation` does).
+    let fed = match store::backend()
+        .select(
+            "fed_user_group_membership",
+            &[("group_id", json!(group.id))],
+        )
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return server_error(&e),
+    };
+    let mut fed_ids: Vec<&str> = fed.iter().map(|m| m.str("user_id")).collect();
+    // The membership query has no `ORDER BY`; the oracle's store answers in primary key (user id) order.
+    fed_ids.sort_unstable();
+    for id in fed_ids {
+        if !id.starts_with("f:") || users.iter().any(|u| u.id == id) {
+            continue;
+        }
+        match crate::users::by_id(id).await {
+            Ok(Some(u)) => users.push(u),
+            Ok(None) => {}
+            Err(e) => return server_error(&e),
+        }
+    }
     // `getGroupMembersStream`: the users query's partial evaluation predicates.
     if let Some(f) = p.users_filter() {
         users.retain(|u| {

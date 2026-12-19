@@ -1,0 +1,237 @@
+{
+  "note": "UserStorageTest.testQuery's getGroupMembers: three users of a property provider with federated storage join a group (fed_user_group_membership); the group's members are listed one per page.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    },
+    "conf/read-only-user-password.properties": "tbrady=goat\nrob=pw\njules=pw\ndanny=pw\nuppercase=uppercase\n",
+    "conf/user-password.properties": "thor=hammer\nzeus=pw\napollo=pw\nperseus=pw\n"
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"currentTime\":\"(?P<masked>[0-9]+)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"test\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageMem01\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}",
+      "note": "memory"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageRO01\", \"name\": \"read-only-user-props\", \"providerId\": \"user-password-props-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"1\"], \"propertyFile\": [\"${kc.home.dir}/conf/read-only-user-password.properties\"]}}",
+      "note": "read-only-user-props"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageRW01\", \"name\": \"user-props\", \"providerId\": \"user-password-props-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"2\"], \"propertyFile\": [\"${kc.home.dir}/conf/user-password.properties\"], \"federatedStorage\": [\"true\"]}}",
+      "note": "user-props"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service",
+      "note": "@Before"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"gods\"}",
+      "note": "group"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups?search=gods",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "gid",
+      "capture": {
+        "gid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=apollo&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "user apollo",
+      "capture": {
+        "apollo": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{apollo}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "apollo joins"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=zeus&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "user zeus",
+      "capture": {
+        "zeus": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{zeus}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "zeus joins"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=thor&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "user thor",
+      "capture": {
+        "thor": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{thor}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "thor joins"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=0&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "page 0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "page 1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=2&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "page 2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=3&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "page 3"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=0&max=10&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "all"
+    }
+  ]
+}

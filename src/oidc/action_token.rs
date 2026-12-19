@@ -740,13 +740,16 @@ async fn set_email_verified(user: &mut User) -> Result<(), String> {
         return Ok(());
     }
     user.email_verified = true;
-    store::backend()
-        .execute(&[Write::Update {
+    // A federated user's goes to its provider's attributes (`AbstractUserAdapterFederatedStorage`).
+    let writes = required_actions::through_storage(
+        user,
+        vec![Write::Update {
             table: "user_entity",
             key: vec![("id", json!(user.id))],
             set: vec![("email_verified", json!(true))],
-        }])
-        .await
+        }],
+    );
+    store::backend().execute(&writes).await
 }
 
 /// The redirect URI of the token, checked for the session's client: the session ends there after the actions

@@ -1203,13 +1203,17 @@ fn optional_config_json(config: &[(String, Vec<Option<String>>)]) -> String {
 /// `ModelToRepresentation.toRepresentation(session, component, false)`; `None` when keyclaw does not know the
 /// component's factory (Keycloak's `getComponentConfigProperties` would find it).
 fn representation(c: &Component) -> Option<String> {
-    let config = match config_properties(c.provider_type.as_deref()?, c.provider_id.as_deref()?) {
-        Some(properties) => strip(&some_values(&c.config), properties),
-        // `ModelToRepresentation` and `ComponentUtil` tolerate a missing factory while the system property
-        // `component.provider.exists.disabled` is set (`BrokenUserStorageTest`): the config as stored.
-        None if crate::users::component_provider_exists_disabled() => some_values(&c.config),
-        None => return None,
-    };
+    let properties = config_properties(c.provider_type.as_deref()?, c.provider_id.as_deref()?)?;
+    Some(represent(c, strip(&some_values(&c.config), properties)))
+}
+
+/// `ModelToRepresentation.toRepresentationWithoutConfig`, which `ComponentResource.getComponents` falls back on when
+/// `toRepresentation` throws (no factory behind the component, `BrokenUserStorageTest`): the config as stored.
+fn representation_as_stored(c: &Component) -> String {
+    represent(c, some_values(&c.config))
+}
+
+fn represent(c: &Component, config: Vec<(String, Vec<Option<String>>)>) -> String {
     let parts: Vec<String> = [
         Some(format!("\"id\":{}", json_string(&c.id))),
         optional("name", &c.name),
@@ -1222,7 +1226,7 @@ fn representation(c: &Component) -> Option<String> {
     .into_iter()
     .flatten()
     .collect();
-    Some(format!("{{{}}}", parts.join(",")))
+    format!("{{{}}}", parts.join(","))
 }
 
 /// `ModelToRepresentation.toRepresentation(session, component, true)`: a stored component with its whole configuration,
@@ -1390,10 +1394,7 @@ async fn list(request: &Request, target: &Realm) -> Response {
     };
     let mut items = Vec::new();
     for c in &all {
-        match representation(c) {
-            Some(r) => items.push(r),
-            None => return unknown_component(c),
-        }
+        items.push(representation(c).unwrap_or_else(|| representation_as_stored(c)));
     }
     entity(Some(target), format!("[{}]", items.join(",")))
 }
