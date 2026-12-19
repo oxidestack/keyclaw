@@ -282,6 +282,12 @@ async fn list(request: &Request, auth: &Auth<'_>) -> Result<Response, String> {
     let include = query(request, "user-credentials")
         .is_none_or(|v| v.is_empty() || v.eq_ignore_ascii_case("true"));
     let enabled = enabled_credential_types(auth).await?;
+    // `getCredentials()` ends with the user storage provider's own (`LDAPStorageProvider.getCredentials`).
+    let federated = if include {
+        crate::ldap::federated_credentials(auth.realm, &auth.user).await?
+    } else {
+        Vec::new()
+    };
     let mut items: Vec<(u8, &str, String)> = Vec::new();
     for provider in PROVIDERS {
         if kind.as_deref().is_some_and(|k| k != provider) || !enabled.contains(provider) {
@@ -298,12 +304,13 @@ async fn list(request: &Request, auth: &Auth<'_>) -> Result<Response, String> {
             auth.realm,
             &auth.user,
             provider,
-            !owned.is_empty(),
+            !owned.is_empty() || (provider == "password" && !federated.is_empty()),
         );
         let Some(m) = metadata(auth.realm, provider, configured) else {
             continue;
         };
-        if include && owned.is_empty() && m.create_action.is_none() && m.update_action.is_none() {
+        let held = !owned.is_empty() || (provider == "password" && !federated.is_empty());
+        if include && !held && m.create_action.is_none() && m.update_action.is_none() {
             continue;
         }
         let mut parts = vec![
@@ -322,10 +329,20 @@ async fn list(request: &Request, auth: &Auth<'_>) -> Result<Response, String> {
         parts.push(format!("\"removeable\":{}", m.removeable));
         if include {
             let mut list: Vec<String> = owned.iter().map(|c| credential_json(c)).collect();
+            if provider == "password" {
+                // `ModelToRepresentation.toRepresentation` of a model without id, label or data.
+                list.extend(federated.iter().map(|f| {
+                    format!(
+                        "{{\"credential\":{{\"type\":\"password\",\"createdDate\":{}}}}}",
+                        f.created_date
+                    )
+                }));
+            }
             if list.is_empty() && configured {
                 // `createUserStorageCredentialRepresentation`: a dummy credential for what the user storage holds.
                 list.push(format!(
-                    "{{\"credential\":{{\"type\":{},\"createdDate\":-1}}}}",
+                    "{{\"credential\":{{\"id\":{},\"type\":{},\"createdDate\":-1,\"priority\":0}}}}",
+                    json_string(&format!("{}-id", m.kind)),
                     json_string(m.kind)
                 ));
             }
