@@ -17,12 +17,12 @@
 use serde_json::{Value, json};
 
 use super::run_on_server::{Answer, Entry, Thrown, junit};
+use super::test_on_server::consent_model::{Lifecycle, Variant};
 use crate::authz::admin_permissions_v1::{self as v1, Object};
 use crate::realm::Realm;
 use crate::realm::import::{groups, roles, users};
 use crate::realm::rows::Staging;
 use crate::store::{self, Write};
-use super::test_on_server::consent_model::{Lifecycle, Variant};
 
 /// What a recognised setup does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

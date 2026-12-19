@@ -43,7 +43,9 @@ tokio::task_local! {
 
 /// Runs `f` with `proof` as the request's DPoP session attribute.
 pub async fn with_proof<F: std::future::Future>(proof: Option<Proof>, f: F) -> F::Output {
-    PROOF.scope(proof, ONLY_REFRESH.scope(std::cell::Cell::new(false), f)).await
+    PROOF
+        .scope(proof, ONLY_REFRESH.scope(std::cell::Cell::new(false), f))
+        .await
 }
 
 /// The `dpop-bind-enforcer` executor asks that the request's proof bind the refresh token only.

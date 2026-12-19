@@ -11,13 +11,15 @@ use serde_json::{Value, json};
 
 use super::auth::{AdminAuth, Permissions};
 use super::events::{AdminEventBuilder, Operation};
-use crate::json::{self, BindError, Class, Json, Shape};
 use super::realms::query_param;
 use super::users::{bool_param, int_param, jbool, jlong, jtext, server_error};
-use super::{FORBIDDEN, METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error, error_message_in};
+use super::{
+    FORBIDDEN, METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error, error_message_in,
+};
 use crate::http1::{Request, Response};
-use crate::main_plane::boxed;
 use crate::json::json_string;
+use crate::json::{self, BindError, Class, Json, Shape};
+use crate::main_plane::boxed;
 use crate::realm::client_policies as cp;
 use crate::realm::import::clients as model_clients;
 use crate::realm::import::{Failure, boolean, field, string_map, strings, text};
@@ -194,7 +196,11 @@ pub fn member<'a>(members: &'a [(String, Json)], name: &str) -> Option<&'a Json>
 /// `JsonSerialization.writeValueAsString` of a bound bean: properties in the class's order, nulls left out, values as
 /// the Java types hold them; primitive properties (`ProtocolMapperRepresentation.consentRequired`) and initialised
 /// ones (its `config`) are always written. `rewrite` may replace a property's written value (`None` drops it).
-pub fn serialize(v: &Json, shape: Shape, rewrite: &dyn Fn(&str, &str, String) -> Option<String>) -> Option<String> {
+pub fn serialize(
+    v: &Json,
+    shape: Shape,
+    rewrite: &dyn Fn(&str, &str, String) -> Option<String>,
+) -> Option<String> {
     match shape {
         Shape::Str => jtext(v).map(|s| json_string(&s)),
         Shape::Bool => jbool(v).map(|b| b.to_string()),
@@ -224,7 +230,12 @@ pub fn serialize(v: &Json, shape: Shape, rewrite: &dyn Fn(&str, &str, String) ->
                 let items: Vec<String> = keys
                     .iter()
                     .filter_map(|k| {
-                        let value = members.iter().rev().find(|(m, _)| m == k).map(|(_, v)| v).unwrap();
+                        let value = members
+                            .iter()
+                            .rev()
+                            .find(|(m, _)| m == k)
+                            .map(|(_, v)| v)
+                            .unwrap();
                         serialize(value, *inner, rewrite).map(|v| format!("{}:{v}", json_string(k)))
                     })
                     .collect();
@@ -242,11 +253,19 @@ pub fn serialize(v: &Json, shape: Shape, rewrite: &dyn Fn(&str, &str, String) ->
                         ("ProtocolMapperRepresentation", "consentRequired") => Some("false".into()),
                         ("ProtocolMapperRepresentation", "config") => Some("{}".into()),
                         // The authorization representations' initialised fields.
-                        ("ResourceServerRepresentation", "allowRemoteResourceManagement") => Some("true".into()),
-                        ("ResourceServerRepresentation", "policyEnforcementMode") => Some("\"ENFORCING\"".into()),
-                        ("ResourceServerRepresentation", "resources" | "policies" | "scopes") => Some("[]".into()),
+                        ("ResourceServerRepresentation", "allowRemoteResourceManagement") => {
+                            Some("true".into())
+                        }
+                        ("ResourceServerRepresentation", "policyEnforcementMode") => {
+                            Some("\"ENFORCING\"".into())
+                        }
+                        ("ResourceServerRepresentation", "resources" | "policies" | "scopes") => {
+                            Some("[]".into())
+                        }
                         ("PolicyRepresentation", "logic") => Some("\"POSITIVE\"".into()),
-                        ("PolicyRepresentation", "decisionStrategy") => Some("\"UNANIMOUS\"".into()),
+                        ("PolicyRepresentation", "decisionStrategy") => {
+                            Some("\"UNANIMOUS\"".into())
+                        }
                         ("PolicyRepresentation", "config") => Some("{}".into()),
                         _ => None,
                     },
@@ -271,7 +290,8 @@ fn client_event_json(v: &Json) -> String {
         match (class, name) {
             ("ClientRepresentation", "secret") => Some(json_string("**********")),
             // `@JsonInclude(NON_EMPTY)`.
-            ("ResourceRepresentation", "scopes") | ("PolicyRepresentation", "resourcesData" | "scopesData")
+            ("ResourceRepresentation", "scopes")
+            | ("PolicyRepresentation", "resourcesData" | "scopesData")
                 if text == "[]" =>
             {
                 None
@@ -285,8 +305,10 @@ fn client_event_json(v: &Json) -> String {
                 let Json::Object(members) = json::parse(&text)? else {
                     return Some(text);
                 };
-                let kept: Vec<(String, Json)> =
-                    members.into_iter().filter(|(k, _)| k != "client.secret.rotated").collect();
+                let kept: Vec<(String, Json)> = members
+                    .into_iter()
+                    .filter(|(k, _)| k != "client.secret.rotated")
+                    .collect();
                 Some(Json::Object(kept).to_text())
             }
             _ => Some(text),
@@ -298,7 +320,8 @@ fn client_event_json(v: &Json) -> String {
     {
         let mut members = members.clone();
         members.push(("authorizationServicesEnabled".into(), Json::Bool(true)));
-        return serialize(&Json::Object(members), Shape::Class(&CLIENT_REP), &rewrite).unwrap_or_default();
+        return serialize(&Json::Object(members), Shape::Class(&CLIENT_REP), &rewrite)
+            .unwrap_or_default();
     }
     serialize(v, Shape::Class(&CLIENT_REP), &rewrite).unwrap_or_default()
 }
@@ -321,14 +344,24 @@ pub fn mappers_event_json(v: &Json) -> String {
 /// The request path relative to the realm's admin root (`resourcePath(uriInfo)`).
 pub fn relative_path(request: &Request, target: &Realm) -> String {
     let path = request.path();
-    let prefix = format!("/admin/realms/{}/", crate::realm::http::path_segment(&target.name));
+    let prefix = format!(
+        "/admin/realms/{}/",
+        crate::realm::http::path_segment(&target.name)
+    );
     path.strip_prefix(&prefix)
         .unwrap_or(path)
         .trim_end_matches('/')
         .to_owned()
 }
 
-pub fn event(request: &Request, auth: &AdminAuth, target: &Realm, resource: &str, op: Operation, path: &str) -> AdminEventBuilder {
+pub fn event(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    resource: &str,
+    op: Operation,
+    path: &str,
+) -> AdminEventBuilder {
     AdminEventBuilder::new(target, auth, request)
         .resource(resource)
         .operation(op)
@@ -338,11 +371,17 @@ pub fn event(request: &Request, auth: &AdminAuth, target: &Realm, resource: &str
 /// Applies `writes` (plus the event row when the realm stores admin events), then reloads the read model. An event
 /// whose `resourcePath(session.getContext().getUri())` throws (the realm `frontendUrl` does not build) answers 500
 /// and writes nothing, as the oracle rolls back.
-pub async fn commit(target: &Realm, writes: Vec<Write>, event: Option<&AdminEventBuilder>) -> Result<(), Response> {
-    commit_raw(target, writes, event).await.map_err(|e| match e {
-        Ok(r) => r,
-        Err(m) => server_error(&m),
-    })
+pub async fn commit(
+    target: &Realm,
+    writes: Vec<Write>,
+    event: Option<&AdminEventBuilder>,
+) -> Result<(), Response> {
+    commit_raw(target, writes, event)
+        .await
+        .map_err(|e| match e {
+            Ok(r) => r,
+            Err(m) => server_error(&m),
+        })
 }
 
 /// [`commit`] that hands a storage failure back as its text (`Err(Err(text))`), for a caller that answers some of
@@ -363,7 +402,9 @@ pub async fn commit_raw(
         return Ok(());
     }
     // A role-only change patches the realm's model; other changes rebuild it.
-    crate::realm::apply_writes(&target.id, &writes).await.map_err(Err)
+    crate::realm::apply_writes(&target.id, &writes)
+        .await
+        .map_err(Err)
 }
 
 /// `adminEventsDetailsEnabled` as the realm has it now.
@@ -372,7 +413,9 @@ fn current_details(target: &Realm) -> bool {
 }
 
 /// The stored rows of `tables` (each filtered by its key) as one [`Tables`], for a [`Staging::stored`].
-pub async fn stored(specs: &[(&'static str, Vec<(&'static str, Value)>)]) -> Result<Tables, String> {
+pub async fn stored(
+    specs: &[(&'static str, Vec<(&'static str, Value)>)],
+) -> Result<Tables, String> {
     let mut out = Vec::new();
     for (table, key) in specs {
         let key: Vec<(&str, Value)> = key.iter().map(|(c, v)| (*c, v.clone())).collect();
@@ -415,7 +458,10 @@ async fn creation_rows_for(realm_id: &str, rep: &Value) -> Result<Tables, String
         keys.push(vec![("realm_id", json!(realm_id)), ("id", json!(id))]);
     }
     if let Some(client_id) = client_id {
-        keys.push(vec![("realm_id", json!(realm_id)), ("client_id", json!(client_id))]);
+        keys.push(vec![
+            ("realm_id", json!(realm_id)),
+            ("client_id", json!(client_id)),
+        ]);
     }
     let mut clients: Option<Table> = None;
     for key in keys {
@@ -435,7 +481,12 @@ async fn creation_rows_for(realm_id: &str, rep: &Value) -> Result<Tables, String
     let mut clients = match clients {
         Some(t) => t,
         // Neither an `id` nor a `clientId`: the generated id collides with no client; the table's columns only.
-        None => store::backend().select("client", &[("id", Value::Null)]).await?.0,
+        None => {
+            store::backend()
+                .select("client", &[("id", Value::Null)])
+                .await?
+                .0
+        }
     };
     clients.name = "client".to_owned();
     tables.0.insert(1, clients);
@@ -466,7 +517,13 @@ pub(super) async fn client_rows(realm_id: &str, client: &str) -> Result<Tables, 
         ("client_scope_client", by_client()),
         ("protocol_mapper", by_client()),
         ("client_auth_flow_bindings", by_client()),
-        ("user_entity", vec![("realm_id", json!(realm_id)), ("service_account_client_link", json!(client))]),
+        (
+            "user_entity",
+            vec![
+                ("realm_id", json!(realm_id)),
+                ("service_account_client_link", json!(client)),
+            ],
+        ),
     ])
     .await?;
     tables.0.extend(more.0);
@@ -478,7 +535,11 @@ fn not_allowed(target: &Realm) -> Response {
 }
 
 fn not_found(target: &Realm, message: &str) -> Response {
-    error(Some(target), 404, format!(r#"{{"error":{}}}"#, json_string(message)))
+    error(
+        Some(target),
+        404,
+        format!(r#"{{"error":{}}}"#, json_string(message)),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -490,7 +551,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     let segments: Vec<String> = if rest.is_empty() {
         Vec::new()
     } else {
-        rest.split('/').map(crate::realm::http::percent_decode).collect()
+        rest.split('/')
+            .map(crate::realm::http::percent_decode)
+            .collect()
     };
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let method = match request.method.as_str() {
@@ -513,16 +576,25 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                             if let Err(r) = p.require(view) {
                                 return r;
                             }
-                            return entity(Some(target), crate::providers::custom_storage::hardcoded_representation(target, &c, view));
+                            return entity(
+                                Some(target),
+                                crate::providers::custom_storage::hardcoded_representation(
+                                    target, &c, view,
+                                ),
+                            );
                         }
                         // `AbstractReadOnlyClientStorageAdapter`: every write throws `ReadOnlyException`, and the
                         // installation providers find no client authenticator (`getClientAuthenticatorType` is
                         // null: a `NullPointerException`); the reads serve the adapter.
                         Ok(Some(_)) if method != "GET" => {
-                            return super::uncaught("org.keycloak.storage.ReadOnlyException: client is read only for this update");
+                            return super::uncaught(
+                                "org.keycloak.storage.ReadOnlyException: client is read only for this update",
+                            );
                         }
                         Ok(Some(_)) if tail.first() == Some(&"installation") => {
-                            return super::uncaught("java.lang.NullPointerException: Cannot invoke \"org.keycloak.authentication.ClientAuthenticatorFactory.getAdapterConfiguration(org.keycloak.models.ClientModel)\" because \"authenticator\" is null");
+                            return super::uncaught(
+                                "java.lang.NullPointerException: Cannot invoke \"org.keycloak.authentication.ClientAuthenticatorFactory.getAdapterConfiguration(org.keycloak.models.ClientModel)\" because \"authenticator\" is null",
+                            );
                         }
                         Ok(Some(c)) => {
                             let model = c.model(target);
@@ -532,7 +604,8 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                                 crate::tracing_provider::attributes::CLIENT_ID,
                                 &model.client_id,
                             );
-                            return client_resource(request, auth, target, &model, tail, method).await;
+                            return client_resource(request, auth, target, &model, tail, method)
+                                .await;
                         }
                         Ok(None) => {}
                         Err(e) => return server_error(&e),
@@ -566,7 +639,9 @@ async fn client_resource(
     tail: &[&str],
     method: &str,
 ) -> Response {
-    if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::Client, tail) {
+    if let Some(r) =
+        super::consumes::refused(request, Some(target), super::consumes::Scope::Client, tail)
+    {
         return r;
     }
     // A path some `ClientResource` method serves with another method: 404 for the methods JAX-RS knows a resource
@@ -584,7 +659,9 @@ async fn client_resource(
         ([], "DELETE") => boxed(|| delete(request, auth, target, client)).await,
         ([], _) => mismatch(),
         (["client-secret"], "GET") => secret(auth, target, client),
-        (["client-secret"], "POST") => boxed(|| regenerate_secret(request, auth, target, client)).await,
+        (["client-secret"], "POST") => {
+            boxed(|| regenerate_secret(request, auth, target, client)).await
+        }
         (["client-secret"], _) => mismatch(),
         (["client-secret", "rotated"], "GET") => rotated_secret(auth, target, client),
         (["client-secret", "rotated"], "DELETE") => {
@@ -596,19 +673,43 @@ async fn client_resource(
         }
         (["registration-access-token"], _) => mismatch(),
         (["nodes"], "POST") => boxed(|| register_node(request, auth, target, client)).await,
-        (["nodes", node], "DELETE") => boxed(|| unregister_node(request, auth, target, client, node)).await,
+        (["nodes", node], "DELETE") => {
+            boxed(|| unregister_node(request, auth, target, client, node)).await
+        }
         (["nodes", ..], _) => mismatch(),
-        (["test-nodes-available"], "GET") => boxed(|| test_nodes_available(request, auth, target, client)).await,
+        (["test-nodes-available"], "GET") => {
+            boxed(|| test_nodes_available(request, auth, target, client)).await
+        }
         (["test-nodes-available"], _) => mismatch(),
-        (["push-revocation"], "POST") => boxed(|| push_revocation(request, auth, target, client)).await,
+        (["push-revocation"], "POST") => {
+            boxed(|| push_revocation(request, auth, target, client)).await
+        }
         (["push-revocation"], _) => mismatch(),
-        (["service-account-user"], "GET") => boxed(|| service_account_user(request, auth, target, client)).await,
+        (["service-account-user"], "GET") => {
+            boxed(|| service_account_user(request, auth, target, client)).await
+        }
         (["service-account-user"], _) => mismatch(),
         ([kind @ ("default-client-scopes" | "optional-client-scopes")], "GET") => {
             client_scopes(auth, target, client, *kind == "default-client-scopes")
         }
-        ([kind @ ("default-client-scopes" | "optional-client-scopes"), scope], "PUT" | "DELETE") => {
-            boxed(|| scope_assignment(request, auth, target, client, scope, *kind == "default-client-scopes")).await
+        (
+            [
+                kind @ ("default-client-scopes" | "optional-client-scopes"),
+                scope,
+            ],
+            "PUT" | "DELETE",
+        ) => {
+            boxed(|| {
+                scope_assignment(
+                    request,
+                    auth,
+                    target,
+                    client,
+                    scope,
+                    *kind == "default-client-scopes",
+                )
+            })
+            .await
         }
         (["default-client-scopes" | "optional-client-scopes", ..], _) => mismatch(),
         (["certificates", attr], "GET") => certificate(auth, target, client, attr),
@@ -619,24 +720,37 @@ async fn client_resource(
         }
         (["certificates", _, "generate"], _) => error(Some(target), 404, NOT_FOUND),
         (["certificates", attr, "download"], "POST") => {
-            boxed(|| super::client_certificates::download(request, auth, target, client, attr)).await
+            boxed(|| super::client_certificates::download(request, auth, target, client, attr))
+                .await
         }
         (["certificates", attr, "generate-and-download"], "POST") => {
-            boxed(|| super::client_certificates::generate_and_download(request, auth, target, client, attr)).await
+            boxed(|| {
+                super::client_certificates::generate_and_download(
+                    request, auth, target, client, attr,
+                )
+            })
+            .await
         }
         (["certificates", attr, "upload" | "upload-certificate"], "POST") => {
             boxed(|| super::client_certificates::upload(request, auth, target, client, attr)).await
         }
-        (["certificates", _, "download" | "generate-and-download" | "upload" | "upload-certificate"], _) => {
-            error(Some(target), 404, NOT_FOUND)
-        }
+        (
+            [
+                "certificates",
+                _,
+                "download" | "generate-and-download" | "upload" | "upload-certificate",
+            ],
+            _,
+        ) => error(Some(target), 404, NOT_FOUND),
         ([kind @ ("session-count" | "offline-session-count")], "GET") => {
             boxed(|| session_count(auth, target, client, *kind == "offline-session-count")).await
         }
         ([kind @ ("user-sessions" | "offline-sessions")], "GET") => {
             boxed(|| sessions(request, auth, target, client, *kind == "offline-sessions")).await
         }
-        (["session-count" | "offline-session-count" | "user-sessions" | "offline-sessions"], _) => mismatch(),
+        (["session-count" | "offline-session-count" | "user-sessions" | "offline-sessions"], _) => {
+            mismatch()
+        }
         // An empty `{providerId}` matches no `@Path` template.
         (["installation", "providers", provider], "GET") if !provider.is_empty() => {
             boxed(|| super::installation::handle(request, auth, target, client, provider)).await
@@ -644,25 +758,34 @@ async fn client_resource(
         (["installation", "providers", _], _) => mismatch(),
         // The locator (`ClientResource.clientScopeEvaluateResource`) hands `session.getContext().getUri()` on, so a
         // realm `frontendUrl` that does not build is a 500 for any method and sub-path (oracle).
-        (["evaluate-scopes", rest @ ..], m) => match super::location::require_context_uri(request, target) {
-            Err(r) => r,
-            Ok(()) if m == "GET" => boxed(|| evaluate(request, auth, target, client, rest)).await,
-            Ok(()) => mismatch(),
-        },
+        (["evaluate-scopes", rest @ ..], m) => {
+            match super::location::require_context_uri(request, target) {
+                Err(r) => r,
+                Ok(()) if m == "GET" => {
+                    boxed(|| evaluate(request, auth, target, client, rest)).await
+                }
+                Ok(()) => mismatch(),
+            }
+        }
         (["roles", rest @ ..], _) => {
             let container = super::roles::Container::Client(client);
             boxed(|| super::roles::container(request, auth, target, container, rest, method)).await
         }
         (["scope-mappings", rest @ ..], _) => {
             let owner = super::scope_mappings::Owner::Client(client);
-            boxed(|| super::scope_mappings::handle(request, auth, target, owner, rest, method)).await
+            boxed(|| super::scope_mappings::handle(request, auth, target, owner, rest, method))
+                .await
         }
-        (["authz", rest @ ..], _) => boxed(|| super::authz::handle(request, auth, target, client, rest, method)).await,
+        (["authz", rest @ ..], _) => {
+            boxed(|| super::authz::handle(request, auth, target, client, rest, method)).await
+        }
         // `getManagementPermissions` (`auth.roles().requireView(client)`, i.e. the client's view check) and
         // `setManagementPermissionsEnabled` (`auth.clients().requireManage(client)`), after the body is bound and the
         // feature is required.
         (["management", "permissions"], "GET" | "PUT") => {
-            use super::roles::{ManagementRequest, bind_management, management_answer, require_management_feature};
+            use super::roles::{
+                ManagementRequest, bind_management, management_answer, require_management_feature,
+            };
             let req = match bind_management(request, method) {
                 Ok(r) => r,
                 Err(r) => return r,
@@ -710,7 +833,8 @@ async fn client_resource(
 /// `ClientPermissions.getAccess`: `view`, `configure`, `manage` (a `HashMap`; this is the order the oracle wrote);
 /// the realm's fine-grained admin permissions client is neither manageable nor configurable.
 fn access(target: &Realm, p: &Permissions, c: &Client) -> String {
-    let admin_permissions_client = target.attribute(crate::authz::admin_permissions::CLIENT_ATTRIBUTE) == Some(c.id.as_str());
+    let admin_permissions_client =
+        target.attribute(crate::authz::admin_permissions::CLIENT_ATTRIBUTE) == Some(c.id.as_str());
     let manage = !admin_permissions_client && p.can_manage_client(&c.id);
     let configure = !admin_permissions_client && p.can_configure_client(&c.id);
     format!(
@@ -737,7 +861,11 @@ pub fn mapper_rep(m: &ProtocolMapper, config: &[(String, String)]) -> String {
 
 /// A mapper's stored configuration as (name, value) pairs.
 pub fn stored_config(m: &ProtocolMapper) -> Vec<(String, String)> {
-    let mut config: Vec<(String, String)> = m.config.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut config: Vec<(String, String)> = m
+        .config
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     config.sort();
     config
 }
@@ -751,7 +879,11 @@ pub fn accepted_protocols(client: &Client) -> Vec<&str> {
 }
 
 /// `ClientModel.getClientScopes(default)`: (id, name) of the attached scopes whose protocol the client accepts.
-pub fn attached_scopes<'a>(target: &'a Realm, client: &Client, default: bool) -> Vec<(&'a str, &'a str)> {
+pub fn attached_scopes<'a>(
+    target: &'a Realm,
+    client: &Client,
+    default: bool,
+) -> Vec<(&'a str, &'a str)> {
     let accepted = accepted_protocols(client);
     client
         .scopes
@@ -779,23 +911,44 @@ fn is_realm_client(target: &Realm, client_id: &str) -> bool {
 
 /// `ModelToRepresentation.toRepresentation(ClientModel)` with `access`.
 pub fn representation(target: &Realm, p: &Permissions, c: &Client) -> String {
-    representation_with(target, c, None, None, Some(access(target, p, c)), false, None)
+    representation_with(
+        target,
+        c,
+        None,
+        None,
+        Some(access(target, p, c)),
+        false,
+        None,
+    )
 }
 
 /// `ClientModel.getRegisteredNodes`: (node, registration time) of `client_node_registrations`, every client's when
 /// `client` is `None`, in stored order (a `HashMap` in Keycloak; its order is not contract).
 async fn registered_nodes(client: Option<&str>) -> Result<Vec<(String, String, i64)>, String> {
-    let key: Vec<(&str, Value)> = client.map(|c| vec![("client_id", json!(c))]).unwrap_or_default();
-    let rows = store::backend().select("client_node_registrations", &key).await?;
+    let key: Vec<(&str, Value)> = client
+        .map(|c| vec![("client_id", json!(c))])
+        .unwrap_or_default();
+    let rows = store::backend()
+        .select("client_node_registrations", &key)
+        .await?;
     Ok(rows
         .iter()
-        .map(|r| (r.str("client_id").to_owned(), r.str("name").to_owned(), r.value("value").as_i64().unwrap_or(0)))
+        .map(|r| {
+            (
+                r.str("client_id").to_owned(),
+                r.str("name").to_owned(),
+                r.value("value").as_i64().unwrap_or(0),
+            )
+        })
         .collect())
 }
 
 /// The nodes of `client` among [`registered_nodes`].
 fn nodes_of(all: &[(String, String, i64)], client: &str) -> Vec<(String, i64)> {
-    all.iter().filter(|(c, _, _)| c == client).map(|(_, n, t)| (n.clone(), *t)).collect()
+    all.iter()
+        .filter(|(c, _, _)| c == client)
+        .map(|(_, n, t)| (n.clone(), *t))
+        .collect()
 }
 
 /// `ModelToRepresentation.toRepresentation(ClientModel)`, with the `registrationAccessToken` a client registration
@@ -811,8 +964,19 @@ pub(crate) fn representation_with(
     authorization: bool,
     authorization_settings: Option<&str>,
 ) -> String {
-    let authorization = Authorization { enabled: authorization, settings: authorization_settings };
-    representation_nodes(target, c, registration_access_token, default_roles, access, &[], authorization)
+    let authorization = Authorization {
+        enabled: authorization,
+        settings: authorization_settings,
+    };
+    representation_nodes(
+        target,
+        c,
+        registration_access_token,
+        default_roles,
+        access,
+        &[],
+        authorization,
+    )
 }
 
 /// A client representation's authorization members: `authorizationServicesEnabled` (written when the client has a
@@ -825,7 +989,10 @@ struct Authorization<'a> {
 
 impl From<bool> for Authorization<'_> {
     fn from(enabled: bool) -> Self {
-        Authorization { enabled, settings: None }
+        Authorization {
+            enabled,
+            settings: None,
+        }
     }
 }
 
@@ -842,7 +1009,8 @@ fn representation_nodes<'a>(
     let authorization = authorization.into();
     let col = |name: &str| c.columns.get(name).cloned().unwrap_or(Value::Null);
     let mut parts: Vec<String> = Vec::new();
-    let mut put = |name: &str, value: String| parts.push(format!("{}:{}", json_string(name), value));
+    let mut put =
+        |name: &str, value: String| parts.push(format!("{}:{}", json_string(name), value));
     let s = |v: Value| v.as_str().map(json_string);
     let b = |v: Value| v.as_bool().unwrap_or(false).to_string();
     let n = |v: Value| v.as_i64().unwrap_or(0).to_string();
@@ -861,7 +1029,10 @@ fn representation_nodes<'a>(
     }
     put("surrogateAuthRequired", b(col("surrogate_auth_required")));
     put("enabled", b(col("enabled")));
-    put("alwaysDisplayInConsole", b(col("always_display_in_console")));
+    put(
+        "alwaysDisplayInConsole",
+        b(col("always_display_in_console")),
+    );
     if let Some(v) = s(col("client_authenticator_type")) {
         put("clientAuthenticatorType", v);
     }
@@ -873,11 +1044,29 @@ fn representation_nodes<'a>(
     if let Some(token) = registration_access_token {
         put("registrationAccessToken", json_string(token));
     }
-    let list = |items: &[String]| format!("[{}]", items.iter().map(|i| json_string(i)).collect::<Vec<_>>().join(","));
+    let list = |items: &[String]| {
+        format!(
+            "[{}]",
+            items
+                .iter()
+                .map(|i| json_string(i))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
     if let Some(roles) = default_roles {
         put("defaultRoles", list(roles));
     }
-    let list = |items: &[String]| format!("[{}]", items.iter().map(|i| json_string(i)).collect::<Vec<_>>().join(","));
+    let list = |items: &[String]| {
+        format!(
+            "[{}]",
+            items
+                .iter()
+                .map(|i| json_string(i))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
     put("redirectUris", list(&c.redirect_uris));
     put("webOrigins", list(&c.web_origins));
     put("notBefore", n(col("not_before")));
@@ -885,7 +1074,10 @@ fn representation_nodes<'a>(
     put("consentRequired", b(col("consent_required")));
     put("standardFlowEnabled", b(col("standard_flow_enabled")));
     put("implicitFlowEnabled", b(col("implicit_flow_enabled")));
-    put("directAccessGrantsEnabled", b(col("direct_access_grants_enabled")));
+    put(
+        "directAccessGrantsEnabled",
+        b(col("direct_access_grants_enabled")),
+    );
     put("serviceAccountsEnabled", b(col("service_accounts_enabled")));
     if authorization.enabled && crate::authz::enabled() {
         put("authorizationServicesEnabled", "true".into());
@@ -899,7 +1091,8 @@ fn representation_nodes<'a>(
         "realm_client".into(),
         is_realm_client(target, &c.client_id).to_string(),
     )];
-    let mut stored: Vec<(&String, &String)> = c.attributes.iter().filter(|(k, _)| *k != "type").collect();
+    let mut stored: Vec<(&String, &String)> =
+        c.attributes.iter().filter(|(k, _)| *k != "type").collect();
     stored.sort();
     for (k, v) in stored {
         if k != "realm_client" {
@@ -921,11 +1114,18 @@ fn representation_nodes<'a>(
     put("fullScopeAllowed", b(col("full_scope_allowed")));
     put("nodeReRegistrationTimeout", n(col("node_rereg_timeout")));
     if !nodes.is_empty() {
-        let items: Vec<String> = nodes.iter().map(|(name, time)| format!("{}:{time}", json_string(name))).collect();
+        let items: Vec<String> = nodes
+            .iter()
+            .map(|(name, time)| format!("{}:{time}", json_string(name)))
+            .collect();
         put("registeredNodes", format!("{{{}}}", items.join(",")));
     }
     if !c.mappers.is_empty() {
-        let mappers: Vec<String> = c.mappers.iter().map(|m| mapper_rep(m, &stored_config(m))).collect();
+        let mappers: Vec<String> = c
+            .mappers
+            .iter()
+            .map(|m| mapper_rep(m, &stored_config(m)))
+            .collect();
         put("protocolMappers", format!("[{}]", mappers.join(",")));
     }
     let names = |default: bool| -> Vec<String> {
@@ -966,18 +1166,29 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         (Some(q), _) => {
             let wanted = search_query(q);
             // `JpaRealmProvider.searchClientsByAttributes`: a `ModelException`, answered 400 by `getClientModels`.
-            let refused: Vec<&str> = wanted.iter().map(|(k, _)| k.as_str()).filter(|k| !searchable(k)).collect();
+            let refused: Vec<&str> = wanted
+                .iter()
+                .map(|(k, _)| k.as_str())
+                .filter(|k| !searchable(k))
+                .collect();
             if !refused.is_empty() {
                 let body = format!(
                     r#"{{"error":"invalid_request","error_description":{}}}"#,
-                    json_string(&format!("Attributes [{}] not allowed for search", refused.join(", ")))
+                    json_string(&format!(
+                        "Attributes [{}] not allowed for search",
+                        refused.join(", ")
+                    ))
                 );
                 return error(Some(target), 400, body);
             }
             target
                 .clients
                 .iter()
-                .filter(|c| wanted.iter().all(|(k, v)| c.attribute(k) == Some(v.as_str())))
+                .filter(|c| {
+                    wanted
+                        .iter()
+                        .all(|(k, v)| c.attribute(k) == Some(v.as_str()))
+                })
                 .collect()
         }
         (None, None | Some("")) => target.clients.iter().collect(),
@@ -992,12 +1203,19 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         (None, Some(_)) => target
             .client_by_client_id(client_id.as_deref().unwrap_or_default())
             .into_iter()
-            .filter(|c| !super::users::admin_permissions_enabled(target) || p.can_view_client(&c.id))
+            .filter(|c| {
+                !super::users::admin_permissions_enabled(target) || p.can_view_client(&c.id)
+            })
             .collect(),
     };
     // The clients queries' partial evaluation predicates (`applyAuthorizationFilters(CLIENTS)`); the lookup by
     // `clientId` is not a query.
-    if (q.is_some() || client_id.as_deref().map(str::trim).is_none_or(str::is_empty) || search)
+    if (q.is_some()
+        || client_id
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        || search)
         && let Some(f) = p.id_filter(crate::authz::evaluation::CLIENTS)
     {
         clients.retain(|c| f.allows(&c.id));
@@ -1008,7 +1226,9 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         clients.retain(|c| p.can_view_client(&c.id));
     }
     // `ORDER BY clientId` in the database collation (`JpaRealmProvider.java:936`, `:998`, `:1104`).
-    if let Err(e) = crate::storage::collation::sort_by_key(&mut clients, |c| c.client_id.as_str()).await {
+    if let Err(e) =
+        crate::storage::collation::sort_by_key(&mut clients, |c| c.client_id.as_str()).await
+    {
         return server_error(&e);
     }
     // `ClientStorageManager`: the storage providers' clients after the local ones, for a `clientId`
@@ -1022,15 +1242,27 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
             };
             // `this.clientId.toLowerCase()` throws while Jackson writes the stream: an unparsable body.
             if all.iter().any(|c| c.client_id.is_none()) {
-                return error(Some(target), 400, r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#);
+                return error(
+                    Some(target),
+                    400,
+                    r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#,
+                );
             }
             match cs::hardcoded_search(&target.id, client_id.as_deref().unwrap_or_default()).await {
                 Ok(found) => found,
                 Err(e) => return server_error(&e),
             }
         }
-        (None, Some(id)) if !id.is_empty() && clients.is_empty() && target.client_by_client_id(client_id.as_deref().unwrap_or_default()).is_none() => {
-            match cs::hardcoded_by_client_id(&target.id, client_id.as_deref().unwrap_or_default()).await {
+        (None, Some(id))
+            if !id.is_empty()
+                && clients.is_empty()
+                && target
+                    .client_by_client_id(client_id.as_deref().unwrap_or_default())
+                    .is_none() =>
+        {
+            match cs::hardcoded_by_client_id(&target.id, client_id.as_deref().unwrap_or_default())
+                .await
+            {
                 Ok(Ok(found)) => found.into_iter().collect(),
                 Ok(Err(thrown)) => return server_error(thrown),
                 Err(e) => return server_error(&e),
@@ -1038,8 +1270,16 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         }
         _ => Vec::new(),
     };
-    let storage_view: Vec<bool> = storage.iter().map(|c| p.can_view_clients() || p.can_view_client(&c.id())).collect();
-    let storage: Vec<cs::HardcodedClient> = storage.into_iter().zip(storage_view).filter(|(_, v)| *v).map(|(c, _)| c).collect();
+    let storage_view: Vec<bool> = storage
+        .iter()
+        .map(|c| p.can_view_clients() || p.can_view_client(&c.id()))
+        .collect();
+    let storage: Vec<cs::HardcodedClient> = storage
+        .into_iter()
+        .zip(storage_view)
+        .filter(|(_, v)| *v)
+        .map(|(c, _)| c)
+        .collect();
     let first = first.filter(|f| *f >= 0).unwrap_or(0) as usize;
     let local_count = clients.len();
     let take = max.filter(|m| *m >= 0).map_or(usize::MAX, |m| m as usize);
@@ -1069,9 +1309,21 @@ async fn list(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
         .iter()
         .map(|c| {
             let authorization = servers.contains(&c.id);
-            representation_nodes(target, c, None, None, Some(access(target, &p, c)), &nodes_of(&nodes, &c.id), authorization)
+            representation_nodes(
+                target,
+                c,
+                None,
+                None,
+                Some(access(target, &p, c)),
+                &nodes_of(&nodes, &c.id),
+                authorization,
+            )
         })
-        .chain(storage_page.iter().map(|c| cs::hardcoded_representation(target, c, true)))
+        .chain(
+            storage_page
+                .iter()
+                .map(|c| cs::hardcoded_representation(target, c, true)),
+        )
         .collect();
     entity(Some(target), format!("[{}]", items.join(",")))
 }
@@ -1140,7 +1392,12 @@ fn search_query(q: &str) -> Vec<(String, String)> {
 /// system property).
 static SEARCHABLE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
-const REQUIRED_SEARCHABLE: [&str; 4] = ["saml_idp_initiated_sso_url_name", "saml.artifact.binding.identifier", "jwt.credential.issuer", "jwt.credential.sub"];
+const REQUIRED_SEARCHABLE: [&str; 4] = [
+    "saml_idp_initiated_sso_url_name",
+    "saml.artifact.binding.identifier",
+    "jwt.credential.issuer",
+    "jwt.credential.sub",
+];
 
 /// Reads the client provider's searchable attributes; to be called when the realms are bootstrapped, beside
 /// `groups::init`.
@@ -1148,7 +1405,10 @@ pub fn init(config: &crate::config::Config) {
     let option = config
         .value("spi-client--jpa--searchable-attributes")
         .or_else(|| config.value("spi-client-jpa-searchable-attributes"));
-    let mut items: Vec<String> = REQUIRED_SEARCHABLE.iter().map(|s| (*s).to_owned()).collect();
+    let mut items: Vec<String> = REQUIRED_SEARCHABLE
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     match option {
         // `Config.Scope.getArray`: unescaped commas split, `\\,` is a literal comma, empty items dropped.
         Some(value) => {
@@ -1164,7 +1424,10 @@ pub fn init(config: &crate::config::Config) {
             items.push(item);
         }
         None => {
-            if let Some(p) = config.system_properties.get("keycloak.client.searchableAttributes") {
+            if let Some(p) = config
+                .system_properties
+                .get("keycloak.client.searchableAttributes")
+            {
                 items.extend(p.split(',').map(|s| s.trim().to_owned()));
             }
         }
@@ -1232,7 +1495,11 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
                 return r;
             }
         }
-        return super::uncaught_null(None, "org.keycloak.representations.idm.ClientRepresentation.getClientId()", "resourceRep");
+        return super::uncaught_null(
+            None,
+            "org.keycloak.representations.idm.ClientRepresentation.getClientId()",
+            "resourceRep",
+        );
     };
     let mut rep = body.value();
     if let Some(p) = &policies {
@@ -1255,23 +1522,35 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         );
     }
     // `getAuthorizationServicesEnabled()`: `authorizationSettings` alone counts.
-    let authorization =
-        crate::authz::enabled() && crate::authz::resource_server::authorization_services_enabled(&rep);
+    let authorization = crate::authz::enabled()
+        && crate::authz::resource_server::authorization_services_enabled(&rep);
     let (mut st, created) = match stage_create_with(target, &rep, authorization).await {
         Ok(c) => c,
         Err(Failure::Conflict(_)) => {
             if let Some(client_id) = text(field(&rep, "clientId")) {
                 crate::storage::h2::flush_violation(
                     crate::storage::h2::statements::CLIENT_INSERT,
-                    vec![("realm_id", json!(target.id)), ("client_id", json!(client_id))],
+                    vec![
+                        ("realm_id", json!(target.id)),
+                        ("client_id", json!(client_id)),
+                    ],
                     Vec::new(),
                 )
                 .await;
             }
             let client_id = text(field(&rep, "clientId")).unwrap_or_else(|| "null".into());
-            return error_message_in(Some(target), 409, &format!("Client {client_id} already exists"));
+            return error_message_in(
+                Some(target),
+                409,
+                &format!("Client {client_id} already exists"),
+            );
         }
-        Err(Failure::Server(m) | Failure::BadRequest(m) | Failure::Validation(m) | Failure::PasswordPolicy { user: m, .. }) => return server_error(&m),
+        Err(
+            Failure::Server(m)
+            | Failure::BadRequest(m)
+            | Failure::Validation(m)
+            | Failure::PasswordPolicy { user: m, .. },
+        ) => return server_error(&m),
     };
     if let Some(r) = validate_client(target, &st, &created.id, &rep, None).await {
         return r;
@@ -1284,15 +1563,28 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             Err(r) => return r,
         }
         if let Some(settings) = field(&rep, "authorizationSettings") {
-            if let Err(e) = crate::authz::resource_server::to_model(&mut st, &target.id, &created.id, settings) {
+            if let Err(e) =
+                crate::authz::resource_server::to_model(&mut st, &target.id, &created.id, settings)
+            {
                 return server_error(e.message());
             }
-            authz_events.push(resource_server_event(request, auth, target, &st, &created.id, Operation::Update, &relative_path(request, target)));
+            authz_events.push(resource_server_event(
+                request,
+                auth,
+                target,
+                &st,
+                &created.id,
+                Operation::Update,
+                &relative_path(request, target),
+            ));
         }
     }
     // `session.getContext().setClient(clientModel)`: the new client (`ClientsResource.java:240`).
     crate::logging::mdc_request_put("clientId", Some(&created.client_id));
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &created.client_id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::CLIENT_ID,
+        &created.client_id,
+    );
     // `AdminClientRegisteredContext(clientModel)`: a refusal rolls the creation back.
     if let Some(p) = &policies {
         let staged = staged_target(target, &st, &created.id, true);
@@ -1319,14 +1611,22 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     if let Some(r) = ev.uri_failure() {
         return r;
     }
-    writes.extend(std::iter::once(&ev).chain(&authz_events).filter_map(|e| e.success(details)));
+    writes.extend(
+        std::iter::once(&ev)
+            .chain(&authz_events)
+            .filter_map(|e| e.success(details)),
+    );
     match commit_raw(target, writes, None).await {
         Ok(()) => {}
         Err(Ok(r)) => return r,
         // The id is the primary key of every realm's clients: a unique violation the clientId check could not
         // see (another realm's client has the id) reaches `ClientResource`'s duplicate handler.
         Err(Err(m)) if super::unique_violation(&m) => {
-            return error_message_in(Some(target), 409, &format!("Client {} already exists", created.client_id));
+            return error_message_in(
+                Some(target),
+                409,
+                &format!("Client {} already exists", created.client_id),
+            );
         }
         Err(Err(m)) => return server_error(&m),
     }
@@ -1336,7 +1636,10 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
 
 /// `ClientManager.createClient` (`RepresentationToModel.createClient`, then the protocol's `setupClientDefaults`) and,
 /// for a client with service accounts, `ClientManager.enableServiceAccount`, staged over the realm's rows.
-pub(crate) async fn stage_create(target: &Realm, rep: &Value) -> Result<(Staging, model_clients::Created), Failure> {
+pub(crate) async fn stage_create(
+    target: &Realm,
+    rep: &Value,
+) -> Result<(Staging, model_clients::Created), Failure> {
     stage_create_with(target, rep, false).await
 }
 
@@ -1355,7 +1658,9 @@ async fn stage_create_with(
     }
     .map_err(Failure::Server)?;
     if authorization {
-        let extra = crate::authz::stored::lookup_rows(&target.id).await.map_err(Failure::Server)?;
+        let extra = crate::authz::stored::lookup_rows(&target.id)
+            .await
+            .map_err(Failure::Server)?;
         crate::authz::stored::merge(&mut tables, extra);
     }
     let mut st = Staging::stored(tables);
@@ -1386,7 +1691,15 @@ fn resource_server_event(
 ) -> AdminEventBuilder {
     let mut rep = String::new();
     crate::authz::resource_server::server_rep(st, client, None).write(&mut rep);
-    event(request, auth, target, "AUTHORIZATION_RESOURCE_SERVER", op, path).representation(rep)
+    event(
+        request,
+        auth,
+        target,
+        "AUTHORIZATION_RESOURCE_SERVER",
+        op,
+        path,
+    )
+    .representation(rep)
 }
 
 /// `AdminPermissionsSchema.throwExceptionIfAdminPermissionClient`: a `ModelValidationException` (400).
@@ -1417,7 +1730,9 @@ fn enable_authorization(
     if crate::authz::resource_server::service_account(st, client).is_none() {
         return Err(server_error("Client does not have a service account."));
     }
-    if let Err(e) = crate::authz::resource_server::create_resource_server(st, &target.id, client, true) {
+    if let Err(e) =
+        crate::authz::resource_server::create_resource_server(st, &target.id, client, true)
+    {
         return Err(server_error(e.message()));
     }
     let path = if new_client {
@@ -1425,7 +1740,15 @@ fn enable_authorization(
     } else {
         relative_path(request, target)
     };
-    Ok(Some(resource_server_event(request, auth, target, st, client, Operation::Create, &path)))
+    Ok(Some(resource_server_event(
+        request,
+        auth,
+        target,
+        st,
+        client,
+        Operation::Create,
+        &path,
+    )))
 }
 
 /// `AuthorizationService.disable()`: when the client has a resource server, `ResourceServerService.delete` (every
@@ -1443,7 +1766,15 @@ fn disable_authorization(
     refuse_admin_permissions_client(target, client)?;
     let p = auth.on(target);
     p.require(p.can_manage_authorization())?;
-    let ev = resource_server_event(request, auth, target, st, client, Operation::Delete, &relative_path(request, target));
+    let ev = resource_server_event(
+        request,
+        auth,
+        target,
+        st,
+        client,
+        Operation::Delete,
+        &relative_path(request, target),
+    );
     crate::authz::resource_server::delete(st, client);
     Ok(Some(ev))
 }
@@ -1463,8 +1794,14 @@ fn client_column(st: &Staging, client: &str, column: &str) -> Value {
 
 /// `ClientModel.addRedirectUri`.
 fn add_redirect_uri(st: &mut Staging, client: &str, uri: &str) {
-    if st.find("redirect_uris", &[("client_id", client), ("value", uri)]).is_none() {
-        st.insert("redirect_uris", vec![("client_id", json!(client)), ("value", json!(uri))]);
+    if st
+        .find("redirect_uris", &[("client_id", client), ("value", uri)])
+        .is_none()
+    {
+        st.insert(
+            "redirect_uris",
+            vec![("client_id", json!(client)), ("value", json!(uri))],
+        );
     }
 }
 
@@ -1476,8 +1813,14 @@ fn set_web_origins(st: &mut Staging, client: &str, origins: &[String]) {
         st.remove("web_origins", i);
     }
     for o in origins {
-        if st.find("web_origins", &[("client_id", client), ("value", o)]).is_none() {
-            st.insert("web_origins", vec![("client_id", json!(client)), ("value", json!(o))]);
+        if st
+            .find("web_origins", &[("client_id", client), ("value", o)])
+            .is_none()
+        {
+            st.insert(
+                "web_origins",
+                vec![("client_id", json!(client)), ("value", json!(o))],
+            );
         }
     }
 }
@@ -1513,7 +1856,13 @@ fn generate_secret(st: &mut Staging, client: &str) -> String {
 /// `RepresentationToModel.createClient` / `updateClient`: each `authenticationFlowBindingOverrides` entry binds its
 /// flow (`CLIENT_AUTH_FLOW_BINDINGS`); a null or blank value (Java `trim`) is skipped on create and removes the
 /// binding on update. A flow id the realm does not have is a `RuntimeException` (500, nothing written).
-fn flow_binding_overrides(st: &mut Staging, target: &Realm, client: &str, rep: &Value, is_new: bool) -> Result<(), String> {
+fn flow_binding_overrides(
+    st: &mut Staging,
+    target: &Realm,
+    client: &str,
+    rep: &Value,
+    is_new: bool,
+) -> Result<(), String> {
     for (binding, flow) in string_map(field(rep, "authenticationFlowBindingOverrides")) {
         let existing = st.position("client_auth_flow_bindings", |r| {
             r.str("client_id") == client && r.str("binding_name") == binding
@@ -1527,14 +1876,20 @@ fn flow_binding_overrides(st: &mut Staging, target: &Realm, client: &str, rep: &
             }
             Some(flow) => {
                 if !target.rows.flow_aliases.contains_key(&flow) {
-                    return Err(format!("Unable to resolve auth flow binding override for: {binding}"));
+                    return Err(format!(
+                        "Unable to resolve auth flow binding override for: {binding}"
+                    ));
                 }
                 match existing {
                     Some(i) => st.set("client_auth_flow_bindings", i, "flow_id", json!(flow)),
                     None => {
                         st.insert(
                             "client_auth_flow_bindings",
-                            vec![("client_id", json!(client)), ("flow_id", json!(flow)), ("binding_name", json!(binding))],
+                            vec![
+                                ("client_id", json!(client)),
+                                ("flow_id", json!(flow)),
+                                ("binding_name", json!(binding)),
+                            ],
                         );
                     }
                 }
@@ -1564,7 +1919,9 @@ fn oidc_client_defaults(st: &mut Staging, created: &model_clients::Created, rep:
     if bearer.is_none() && public.is_none() {
         set_client(st, id, "public_client", json!(true));
         set_client(st, id, "secret", Value::Null);
-    } else if !(bearer == Some(true) || public == Some(true)) && client_column(st, id, "secret").is_null() {
+    } else if !(bearer == Some(true) || public == Some(true))
+        && client_column(st, id, "secret").is_null()
+    {
         generate_secret(st, id);
     }
     if bearer.is_none() {
@@ -1604,7 +1961,12 @@ fn oidc_client_defaults(st: &mut Staging, created: &model_clients::Created, rep:
         .and_then(|(_, v)| v);
     if backchannel_url.is_none() {
         model_clients::set_attribute(st, id, "backchannel.logout.session.required", Some("true"));
-        model_clients::set_attribute(st, id, "backchannel.logout.revoke.offline.tokens", Some("false"));
+        model_clients::set_attribute(
+            st,
+            id,
+            "backchannel.logout.revoke.offline.tokens",
+            Some("false"),
+        );
     }
 }
 
@@ -1626,7 +1988,10 @@ fn saml_client_defaults(st: &mut Staging, created: &model_clients::Created, rep:
         set_client(st, id, "standard_flow_enabled", json!(true));
     }
     for (name, value) in [
-        ("saml_signature_canonicalization_method", "http://www.w3.org/2001/10/xml-exc-c14n#"),
+        (
+            "saml_signature_canonicalization_method",
+            "http://www.w3.org/2001/10/xml-exc-c14n#",
+        ),
         ("saml.signature.algorithm", "RSA_SHA256"),
         ("saml_name_id_format", "username"),
         ("saml.authnstatement", "true"),
@@ -1641,7 +2006,8 @@ fn saml_client_defaults(st: &mut Staging, created: &model_clients::Created, rep:
         }
     }
     let requires_signature = attribute(st, "saml.client.signature").as_deref() == Some("true");
-    let use_descriptor = attribute(st, "saml.useMetadataDescriptorUrl").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let use_descriptor = attribute(st, "saml.useMetadataDescriptorUrl")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let descriptor = attribute(st, "saml.metadataDescriptorUrl");
     if requires_signature
         && attribute(st, "saml.signing.certificate").is_none()
@@ -1666,7 +2032,11 @@ fn saml_client_defaults(st: &mut Staging, created: &model_clients::Created, rep:
 /// `KeycloakModelUtils.generateKeyPairCertificate(subject, keysize, endDate)`: an RSA key of `bits` and a self-signed
 /// v1 certificate valid for `years` (from now, the calendar's year added), both base64 without armour; the key as
 /// BouncyCastle's `PemUtils.encodeKey` writes it, a PKCS #1 `RSAPrivateKey` (oracle, 2026-10-04).
-pub(super) fn key_pair_certificate(subject: &str, bits: usize, years: i64) -> Option<(String, String)> {
+pub(super) fn key_pair_certificate(
+    subject: &str,
+    bits: usize,
+    years: i64,
+) -> Option<(String, String)> {
     use crate::crypto::der::*;
     let key = crate::crypto::RsaKey::generate(bits).ok()?;
     let now = std::time::SystemTime::now()
@@ -1674,14 +2044,20 @@ pub(super) fn key_pair_certificate(subject: &str, bits: usize, years: i64) -> Op
         .unwrap_or_default()
         .as_millis() as i64;
     let time = |t: &crate::crypto::Civil| {
-        let rest = format!("{:02}{:02}{:02}{:02}{:02}Z", t.month, t.day, t.hour, t.minute, t.second);
+        let rest = format!(
+            "{:02}{:02}{:02}{:02}{:02}Z",
+            t.month, t.day, t.hour, t.minute, t.second
+        );
         if (1950..2050).contains(&t.year) {
             tlv(0x17, format!("{:02}{rest}", t.year % 100).as_bytes())
         } else {
             tlv(0x18, format!("{:04}{rest}", t.year).as_bytes())
         }
     };
-    let name = sequence(&[set(&[sequence(&[oid(OID_COMMON_NAME), utf8_string(subject)])])]);
+    let name = sequence(&[set(&[sequence(&[
+        oid(OID_COMMON_NAME),
+        utf8_string(subject),
+    ])])]);
     let algorithm = sequence(&[oid(OID_SHA256_WITH_RSA), null()]);
     let not_before = time(&crate::crypto::civil((now - 100_000).div_euclid(1000)));
     let mut end = crate::crypto::civil(now.div_euclid(1000));
@@ -1723,8 +2099,15 @@ async fn validate_client(
     if errors.is_empty() {
         return None;
     }
-    let description = errors.iter().map(validation::Error::admin_localized).collect::<Vec<_>>().join("; ");
-    let body = format!(r#"{{"error":"invalid_input","error_description":{}}}"#, json_string(&description));
+    let description = errors
+        .iter()
+        .map(validation::Error::admin_localized)
+        .collect::<Vec<_>>()
+        .join("; ");
+    let body = format!(
+        r#"{{"error":"invalid_input","error_description":{}}}"#,
+        json_string(&description)
+    );
     Some(error(Some(target), 400, body))
 }
 
@@ -1761,7 +2144,15 @@ async fn get(request: &Request, auth: &AdminAuth, target: &Realm, client: &Clien
     };
     entity(
         Some(target),
-        representation_nodes(target, client, None, None, Some(access(target, &p, client)), &nodes, authorization),
+        representation_nodes(
+            target,
+            client,
+            None,
+            None,
+            Some(access(target, &p, client)),
+            &nodes,
+            authorization,
+        ),
     )
 }
 
@@ -1849,10 +2240,15 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     // false by now; anything but true removes the resource server.
     let mut authz_event = None;
     if authorization {
-        let forced_off = [boolean(field(&rep, "bearerOnly")), boolean(field(&rep, "publicClient"))].contains(&Some(true));
+        let forced_off = [
+            boolean(field(&rep, "bearerOnly")),
+            boolean(field(&rep, "publicClient")),
+        ]
+        .contains(&Some(true));
         // The getter still answers true when the representation has `authorizationSettings`.
         let settings = field(&rep, "authorizationSettings").is_some_and(|s| !s.is_null());
-        let wanted = settings || (!forced_off && boolean(field(&rep, "authorizationServicesEnabled")) == Some(true));
+        let wanted = settings
+            || (!forced_off && boolean(field(&rep, "authorizationServicesEnabled")) == Some(true));
         let changed = if wanted {
             enable_authorization(request, auth, target, &mut st, &client.id, false)
         } else {
@@ -1885,7 +2281,8 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     }
     let (_, staged) = st.finish();
     writes.extend(staged);
-    if field(&rep, "registeredNodes").is_some_and(|n| n.as_object().is_some_and(|m| !m.is_empty())) {
+    if field(&rep, "registeredNodes").is_some_and(|n| n.as_object().is_some_and(|m| !m.is_empty()))
+    {
         let existing = match registered_nodes(Some(&client.id)).await {
             Ok(n) => n,
             Err(e) => return server_error(&e),
@@ -1899,18 +2296,39 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     // `updateClientFromRep`: a bearer-only or public client's representation gets `authorizationServicesEnabled`
     // false before the event records it.
     let mut members = event_members(&body, &rep);
-    if [boolean(field(&rep, "bearerOnly")), boolean(field(&rep, "publicClient"))].contains(&Some(true)) {
+    if [
+        boolean(field(&rep, "bearerOnly")),
+        boolean(field(&rep, "publicClient")),
+    ]
+    .contains(&Some(true))
+    {
         members.push(("authorizationServicesEnabled".into(), Json::Bool(false)));
     }
     // The event builder is shared: after a resource server event the client's event keeps that resource type.
-    let resource_type = if authz_event.is_some() { "AUTHORIZATION_RESOURCE_SERVER" } else { "CLIENT" };
-    let ev = event(request, auth, target, resource_type, Operation::Update, &path)
-        .representation(client_event_json(&Json::Object(members)));
+    let resource_type = if authz_event.is_some() {
+        "AUTHORIZATION_RESOURCE_SERVER"
+    } else {
+        "CLIENT"
+    };
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource_type,
+        Operation::Update,
+        &path,
+    )
+    .representation(client_event_json(&Json::Object(members)));
     let details = current_details(target);
     if let Some(r) = ev.uri_failure() {
         return r;
     }
-    writes.extend(authz_event.iter().chain(std::iter::once(&ev)).filter_map(|e| e.success(details)));
+    writes.extend(
+        authz_event
+            .iter()
+            .chain(std::iter::once(&ev))
+            .filter_map(|e| e.success(details)),
+    );
     let removed_users = super::attack_detection::removed_users(&writes);
     if let Err(r) = commit(target, writes, None).await {
         return r;
@@ -1923,7 +2341,11 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
 
 /// `ClientResource.updateClientServiceAccount` and `RepresentationToModel.updateClient` (with
 /// `updateClientProtocolMappers`), staged over the client's rows; the writes the staging does not carry come beside it.
-pub(crate) async fn stage_update(target: &Realm, client: &Client, rep: &Value) -> Result<(Staging, Vec<Write>), Response> {
+pub(crate) async fn stage_update(
+    target: &Realm,
+    client: &Client,
+    rep: &Value,
+) -> Result<(Staging, Vec<Write>), Response> {
     stage_update_with(target, client, rep, false).await
 }
 
@@ -1943,7 +2365,11 @@ async fn stage_update_with(
     if authorization {
         let extra = async {
             let mut extra = crate::authz::stored::lookup_rows(&target.id).await?;
-            extra.0.extend(crate::authz::stored::resource_server_rows(&client.id).await?.0);
+            extra.0.extend(
+                crate::authz::stored::resource_server_rows(&client.id)
+                    .await?
+                    .0,
+            );
             Ok::<Tables, String>(extra)
         };
         match extra.await {
@@ -1954,7 +2380,10 @@ async fn stage_update_with(
         // a resource server before may already hold (`UserAdapter.grantRole` skips a mapping it has).
         let account = tables.table("user_entity").and_then(|t| {
             let (link, id) = (t.column("service_account_client_link"), t.column("id"));
-            let row = t.rows.iter().find(|r| r[link].as_str() == Some(client.id.as_str()))?;
+            let row = t
+                .rows
+                .iter()
+                .find(|r| r[link].as_str() == Some(client.id.as_str()))?;
             row[id].as_str().map(str::to_owned)
         });
         if let Some(account) = account
@@ -1973,12 +2402,17 @@ async fn stage_update_with(
     let sa_user = st
         .find("user_entity", &[("service_account_client_link", id)])
         .map(|r| r.str("id").to_owned());
-    let scope_assigned = attached_scopes(target, client, true).iter().any(|(_, n)| *n == "service_account");
+    let scope_assigned = attached_scopes(target, client, true)
+        .iter()
+        .any(|(_, n)| *n == "service_account");
     let sa = boolean(field(&rep, "serviceAccountsEnabled"));
     let created = model_clients::Created {
         id: client.id.clone(),
         client_id: client.client_id.clone(),
-        protocol: client.protocol.clone().unwrap_or_else(|| "openid-connect".into()),
+        protocol: client
+            .protocol
+            .clone()
+            .unwrap_or_else(|| "openid-connect".into()),
         service_accounts_enabled: client.service_accounts_enabled,
     };
     if sa == Some(true) {
@@ -1987,28 +2421,40 @@ async fn stage_update_with(
             model_clients::enable_service_account(&mut st, &target.id, &created);
             // `addServiceAccountProtocolMappersViaScope` runs whether or not the user existed: an optional
             // `service_account` scope becomes a default one (the shared helper stops at an existing user).
-            if let Some(scope) = model_clients::client_scope_by_name(&st, &target.id, "service_account") {
+            if let Some(scope) =
+                model_clients::client_scope_by_name(&st, &target.id, "service_account")
+            {
                 if let Some(i) = st.position("client_scope_client", |r| {
-                    r.str("client_id") == id && r.str("scope_id") == scope.0 && r.value("default_scope").as_bool() == Some(false)
+                    r.str("client_id") == id
+                        && r.str("scope_id") == scope.0
+                        && r.value("default_scope").as_bool() == Some(false)
                 }) {
                     st.remove("client_scope_client", i);
                 }
                 model_clients::add_client_scopes(&mut st, id, &created.protocol, &[scope], true);
             }
         }
-    } else if (sa == Some(false) || !client.service_accounts_enabled) && (sa_user.is_some() || scope_assigned) {
+    } else if (sa == Some(false) || !client.service_accounts_enabled)
+        && (sa_user.is_some() || scope_assigned)
+    {
         set_client(&mut st, id, "service_accounts_enabled", json!(false));
         if let Some(user) = &sa_user {
             match super::users::removal_writes(user).await {
                 Ok(w) => writes.extend(w),
                 Err(e) => return Err(server_error(&e)),
             }
-            match crate::authz::stored::object_removal_writes(target, &[crate::authz::stored::Removed::User(user)]).await {
+            match crate::authz::stored::object_removal_writes(
+                target,
+                &[crate::authz::stored::Removed::User(user)],
+            )
+            .await
+            {
                 Ok(w) => writes.extend(w),
                 Err(e) => return Err(server_error(&e)),
             }
         }
-        if let Some((scope, _)) = model_clients::client_scope_by_name(&st, &target.id, "service_account")
+        if let Some((scope, _)) =
+            model_clients::client_scope_by_name(&st, &target.id, "service_account")
             && let Some(i) = st.position("client_scope_client", |r| {
                 r.str("client_id") == id && r.str("scope_id") == scope
             })
@@ -2039,7 +2485,12 @@ async fn stage_update_with(
         if let Some(user) = &sa_user
             && let Some(i) = st.position("user_entity", |r| r.str("id") == user)
         {
-            st.set("user_entity", i, "username", json!(format!("service-account-{new}").to_lowercase()));
+            st.set(
+                "user_entity",
+                i,
+                "username",
+                json!(format!("service-account-{new}").to_lowercase()),
+            );
         }
         set_client(&mut st, id, "client_id", json!(new));
         // `ClientIdChangeEvent` -> `RoleConfigPropertyByClientIdSynchronizer`.
@@ -2062,7 +2513,13 @@ async fn stage_update_with(
     // `RepresentationToModel.updateClient` publishes `ClientIdChangeEvent` on `!Objects.equals(rep.getClientId(),
     // previous)`, so a representation without `clientId` (absent or null) fires it with a null new client id.
     if new_client_id.is_none() {
-        writes.extend(crate::mappersync::client_id_changed(crate::mappersync::Vendor::current(), &target.name, &target.idp_mappers, &client.client_id, None));
+        writes.extend(crate::mappersync::client_id_changed(
+            crate::mappersync::Vendor::current(),
+            &target.name,
+            &target.idp_mappers,
+            &client.client_id,
+            None,
+        ));
     }
     // `RepresentationToModel.updateClient` -> `updateClientProperties(isNew = false)`.
     for (property, column) in TEXT_COLUMNS {
@@ -2079,9 +2536,17 @@ async fn stage_update_with(
     // so a representation without `frontchannelLogout` stores the (new) `publicClient` (oracle).
     if boolean(field(&rep, "frontchannelLogout")).is_none() {
         let public = client_column(&st, id, "public_client");
-        set_client(&mut st, id, "frontchannel_logout", json!(public.as_bool() == Some(true)));
+        set_client(
+            &mut st,
+            id,
+            "frontchannel_logout",
+            json!(public.as_bool() == Some(true)),
+        );
     }
-    for (property, column) in [("notBefore", "not_before"), ("nodeReRegistrationTimeout", "node_rereg_timeout")] {
+    for (property, column) in [
+        ("notBefore", "not_before"),
+        ("nodeReRegistrationTimeout", "node_rereg_timeout"),
+    ] {
         if let Some(v) = crate::realm::import::int(field(&rep, property)) {
             set_client(&mut st, id, column, json!(v));
         }
@@ -2135,9 +2600,9 @@ async fn stage_update_with(
         let mut existing: Vec<&ProtocolMapper> = client.mappers.iter().collect();
         for m in mappers {
             let (protocol, name) = (text(field(m, "protocol")), text(field(m, "name")));
-            let found = existing
-                .iter()
-                .position(|e| Some(&e.protocol) == protocol.as_ref() && Some(&e.name) == name.as_ref());
+            let found = existing.iter().position(|e| {
+                Some(&e.protocol) == protocol.as_ref() && Some(&e.name) == name.as_ref()
+            });
             match found {
                 Some(i) => {
                     let e = existing.remove(i);
@@ -2219,8 +2684,15 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
         json_string(&client.id),
         json_string(&client.client_id)
     );
-    let ev = event(request, auth, target, "CLIENT", Operation::Delete, &relative_path(request, target))
-        .representation(representation);
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT",
+        Operation::Delete,
+        &relative_path(request, target),
+    )
+    .representation(representation);
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2243,7 +2715,11 @@ struct AdminPolicies {
 
 impl AdminPolicies {
     /// `None` when the realm has no enabled client policy (nothing a trigger could do).
-    async fn of(request: &Request, auth: &AdminAuth, target: &Realm) -> Result<Option<AdminPolicies>, Response> {
+    async fn of(
+        request: &Request,
+        auth: &AdminAuth,
+        target: &Realm,
+    ) -> Result<Option<AdminPolicies>, Response> {
         if !cp::has_enabled_policies(target) {
             return Ok(None);
         }
@@ -2269,14 +2745,22 @@ impl AdminPolicies {
         };
         let mut source_hosts = Vec::new();
         for hosts in cp::source_host_lists(target) {
-            let matched = crate::oidc::client_registration::policies::source_host_matched(request.peer, &hosts).await;
+            let matched = crate::oidc::client_registration::policies::source_host_matched(
+                request.peer,
+                &hosts,
+            )
+            .await;
             source_hosts.push((hosts, matched));
         }
         Ok(Some(AdminPolicies {
             user,
             base: cp::BaseUrls {
                 frontend: crate::hostname::frontend(request, Some(target)),
-                admin: crate::hostname::base_url(request, Some(target), crate::hostname::UrlType::Admin),
+                admin: crate::hostname::base_url(
+                    request,
+                    Some(target),
+                    crate::hostname::UrlType::Admin,
+                ),
             },
             source_hosts,
         }))
@@ -2284,7 +2768,11 @@ impl AdminPolicies {
 
     /// `session.clientPolicy().triggerOnEvent(context)`: a `ClientPolicyException` is
     /// `ErrorResponseException(error, detail, BAD_REQUEST)`, anything else a server error.
-    fn run<'a>(&'a self, target: &'a Realm, mut t: cp::Trigger<'a>) -> Result<cp::Outcome, Response> {
+    fn run<'a>(
+        &'a self,
+        target: &'a Realm,
+        mut t: cp::Trigger<'a>,
+    ) -> Result<cp::Outcome, Response> {
         t.admin = true;
         t.updater = Some(cp::Updater::AuthenticatedUser);
         t.updater_user = self.user.as_ref();
@@ -2296,7 +2784,11 @@ impl AdminPolicies {
             Err(cp::Refusal::Policy { error: e, detail }) => Err(error(
                 Some(target),
                 400,
-                format!(r#"{{"error":{},"error_description":{}}}"#, json_string(&e), json_string(&detail)),
+                format!(
+                    r#"{{"error":{},"error_description":{}}}"#,
+                    json_string(&e),
+                    json_string(&detail)
+                ),
             )),
             Err(cp::Refusal::Runtime(m)) => Err(server_error(&m)),
         }
@@ -2314,7 +2806,12 @@ fn staged_target(realm: &Realm, st: &Staging, id: &str, new: bool) -> cp::Target
         .rows("client_attributes")
         .iter()
         .filter(|r| r.str("client_id") == id)
-        .filter_map(|r| Some((r.value("name").as_str()?.to_owned(), r.value("value").as_str()?.to_owned())))
+        .filter_map(|r| {
+            Some((
+                r.value("name").as_str()?.to_owned(),
+                r.value("value").as_str()?.to_owned(),
+            ))
+        })
         .collect();
     attributes.sort();
     let mut roles: Vec<String> = if new {
@@ -2324,7 +2821,12 @@ fn staged_target(realm: &Realm, st: &Staging, id: &str, new: bool) -> cp::Target
             .map(|r| r.str("name").to_owned())
             .collect()
     } else {
-        realm.roles.values().filter(|r| r.client.as_deref() == Some(id)).map(|r| r.name.clone()).collect()
+        realm
+            .roles
+            .values()
+            .filter(|r| r.client.as_deref() == Some(id))
+            .map(|r| r.name.clone())
+            .collect()
     };
     roles.sort();
     let redirect_uris = st
@@ -2362,11 +2864,22 @@ fn apply_secret_rotation(st: &mut Staging, id: &str, rotation: Option<cp::Secret
     if rotation.regenerate
         && let Some(i) = st.position("client", |r| r.str("id") == id)
     {
-        let authenticator = st.rows("client")[i].str("client_authenticator_type").to_owned();
-        let authenticator = if authenticator.is_empty() { "client-secret".to_owned() } else { authenticator };
+        let authenticator = st.rows("client")[i]
+            .str("client_authenticator_type")
+            .to_owned();
+        let authenticator = if authenticator.is_empty() {
+            "client-secret".to_owned()
+        } else {
+            authenticator
+        };
         let secret = model_clients::random_string(model_clients::secret_length(&authenticator));
         st.set("client", i, "secret", json!(secret));
-        model_clients::set_attribute(st, id, "client.secret.creation.time", Some(&model_clients::now_secs().to_string()));
+        model_clients::set_attribute(
+            st,
+            id,
+            "client.secret.creation.time",
+            Some(&model_clients::now_secs().to_string()),
+        );
     }
     for (name, value) in &rotation.attributes {
         model_clients::set_attribute(st, id, name, value.as_deref());
@@ -2402,7 +2915,13 @@ fn event_members(body: &Json, rep: &Value) -> Vec<(String, Json)> {
 /// `ClientManager.isInternalClient`: `Constants.defaultClients`, and in master a `<realm>-realm` client whose realm
 /// exists.
 fn is_internal_client(target: &Realm, client: &Client) -> bool {
-    const DEFAULT_CLIENTS: [&str; 5] = ["account", "admin-cli", "broker", "realm-management", "security-admin-console"];
+    const DEFAULT_CLIENTS: [&str; 5] = [
+        "account",
+        "admin-cli",
+        "broker",
+        "realm-management",
+        "security-admin-console",
+    ];
     DEFAULT_CLIENTS.contains(&client.client_id.as_str())
         || (target.name == crate::realm::seed::ADMIN_REALM
             && client
@@ -2426,7 +2945,10 @@ pub(crate) async fn removal_writes(
     let mut writes = Vec::new();
     let backend = store::backend();
     // `UserProvider.preRemove(realm, client)`: consents to the client.
-    let consents: Vec<String> = match backend.select("user_consent", &[("client_id", json!(client.id))]).await {
+    let consents: Vec<String> = match backend
+        .select("user_consent", &[("client_id", json!(client.id))])
+        .await
+    {
         Ok(rows) => rows.iter().map(|r| r.str("id").to_owned()).collect(),
         Err(e) => return Err(server_error(&e)),
     };
@@ -2440,7 +2962,10 @@ pub(crate) async fn removal_writes(
         key: vec![("client_id", json!(client.id))],
     });
     // `JpaUserFederatedStorageProvider.preRemove(realm, client)`: federated users' consents to the client.
-    let fed_consents: Vec<String> = match backend.select("fed_user_consent", &[("client_id", json!(client.id))]).await {
+    let fed_consents: Vec<String> = match backend
+        .select("fed_user_consent", &[("client_id", json!(client.id))])
+        .await
+    {
         Ok(rows) => rows.iter().map(|r| r.str("id").to_owned()).collect(),
         Err(e) => return Err(server_error(&e)),
     };
@@ -2454,7 +2979,11 @@ pub(crate) async fn removal_writes(
         key: vec![("client_id", json!(client.id))],
     });
     // `RoleProvider.removeRoles(client)`.
-    for role in target.roles.values().filter(|r| r.client.as_deref() == Some(client.id.as_str())) {
+    for role in target
+        .roles
+        .values()
+        .filter(|r| r.client.as_deref() == Some(client.id.as_str()))
+    {
         writes.extend(role_removal_writes(&role.id).await);
     }
     // Sessions of the client (`onClientRemoved`).
@@ -2531,7 +3060,12 @@ fn secret(auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
 }
 
 /// `POST clients/{id}/client-secret`.
-async fn regenerate_secret(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn regenerate_secret(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
@@ -2548,8 +3082,15 @@ async fn regenerate_secret(request: &Request, auth: &AdminAuth, target: &Realm, 
     }
     let (_, writes) = st.finish();
     let rep = credential_rep(Some(&secret));
-    let ev = event(request, auth, target, "CLIENT", Operation::Action, &relative_path(request, target))
-        .representation(credential_rep(Some("**********")));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT",
+        Operation::Action,
+        &relative_path(request, target),
+    )
+    .representation(credential_rep(Some("**********")));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2566,7 +3107,11 @@ const ROTATED_SECRET_ATTRIBUTES: [&str; 3] = [
 /// `OIDCClientSecretConfigWrapper.hasRotatedSecret`: the rotated secret and its creation time both non-blank
 /// (`StringUtil.isNotBlank`: `String.trim` drops every char up to U+0020).
 fn has_rotated_secret(client: &Client) -> bool {
-    let set = |name: &str| client.attribute(name).is_some_and(|v| !v.trim_matches(|c| c <= ' ').is_empty());
+    let set = |name: &str| {
+        client
+            .attribute(name)
+            .is_some_and(|v| !v.trim_matches(|c| c <= ' ').is_empty())
+    };
     set("client.secret.rotated") && set("client.secret.rotated.creation.time")
 }
 
@@ -2579,14 +3124,22 @@ fn rotated_secret(auth: &AdminAuth, target: &Realm, client: &Client) -> Response
     if !has_rotated_secret(client) {
         return not_found(target, "Client does not have a rotated secret");
     }
-    entity(Some(target), credential_rep(client.attribute("client.secret.rotated")))
+    entity(
+        Some(target),
+        credential_rep(client.attribute("client.secret.rotated")),
+    )
 }
 
 /// `DELETE clients/{id}/client-secret/rotated`: `ClientResource.invalidateRotatedSecret`. The method catches every
 /// `RuntimeException` and rethrows it as `rte.getCause().getMessage()`, so the `ForbiddenException` of a caller
 /// that may not configure the client (no cause) ends in a `NullPointerException`: a 500. The DELETE admin event
 /// records the masked secret whether or not one was rotated, and the attributes go only when `hasRotatedSecret`.
-async fn invalidate_rotated_secret(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn invalidate_rotated_secret(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if !p.can_configure_client(&client.id) {
         return super::uncaught(
@@ -2605,8 +3158,15 @@ async fn invalidate_rotated_secret(request: &Request, auth: &AdminAuth, target: 
         }
         writes = st.finish().1;
     }
-    let ev = event(request, auth, target, "CLIENT", Operation::Delete, &relative_path(request, target))
-        .representation(credential_rep(Some("**********")));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT",
+        Operation::Delete,
+        &relative_path(request, target),
+    )
+    .representation(credential_rep(Some("**********")));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2616,7 +3176,12 @@ async fn invalidate_rotated_secret(request: &Request, auth: &AdminAuth, target: 
 /// `POST clients/{id}/registration-access-token`: `ClientRegistrationTokenUtils.updateRegistrationAccessToken(session,
 /// realm, client, AUTHENTICATED, null)` (a new `registrationToken` id on the client, the token without
 /// `allowed-origins`), answered with the client's representation carrying the token, which the ACTION event records.
-async fn regenerate_registration_access_token(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn regenerate_registration_access_token(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_manage_client(&client.id)) {
         return r;
@@ -2640,7 +3205,9 @@ async fn regenerate_registration_access_token(request: &Request, auth: &AdminAut
     }
     // The client was just updated through the Infinispan `ClientAdapter`, whose `isFrontchannelLogout` then answers
     // `isPublicClient`; the stored flag stays.
-    masked.columns.insert("frontchannel_logout".into(), json!(client.public_client));
+    masked
+        .columns
+        .insert("frontchannel_logout".into(), json!(client.public_client));
     let nodes = match registered_nodes(Some(&client.id)).await {
         Ok(n) => nodes_of(&n, &client.id),
         Err(e) => return server_error(&e),
@@ -2649,8 +3216,24 @@ async fn regenerate_registration_access_token(request: &Request, auth: &AdminAut
         Ok(a) => a,
         Err(e) => return server_error(&e),
     };
-    let rep = representation_nodes(target, &masked, Some(&token), None, None, &nodes, authorization);
-    let ev = event(request, auth, target, "CLIENT", Operation::Action, &relative_path(request, target)).representation(rep.clone());
+    let rep = representation_nodes(
+        target,
+        &masked,
+        Some(&token),
+        None,
+        None,
+        &nodes,
+        authorization,
+    );
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT",
+        Operation::Action,
+        &relative_path(request, target),
+    )
+    .representation(rep.clone());
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2660,7 +3243,11 @@ async fn regenerate_registration_access_token(request: &Request, auth: &AdminAut
 
 /// `ClientRegistrationTokenUtils.setupToken` for a `RegistrationAccessToken` (`exp` 0, `registration_auth`
 /// `authenticated`, no `allowed-origins`), encoded as the `INTERNAL` category: HS512 with the realm's active HMAC key.
-fn registration_access_token(request: &Request, target: &Realm, id: &str) -> Result<String, String> {
+fn registration_access_token(
+    request: &Request,
+    target: &Realm,
+    id: &str,
+) -> Result<String, String> {
     let issuer = crate::oidc::verify::realm_url(request, target);
     let payload = format!(
         r#"{{"exp":0,"iat":{},"jti":{},"iss":{},"aud":{},"typ":"RegistrationAccessToken","registration_auth":"authenticated"}}"#,
@@ -2669,12 +3256,20 @@ fn registration_access_token(request: &Request, target: &Realm, id: &str) -> Res
         json_string(&issuer),
         json_string(&issuer)
     );
-    let key = target.active_key("SIG", "HS512").ok_or("no active HS512 key")?;
-    crate::oidc::jose::sign(key, "HS512", "JWT", &payload).ok_or_else(|| "cannot sign HS512".to_owned())
+    let key = target
+        .active_key("SIG", "HS512")
+        .ok_or("no active HS512 key")?;
+    crate::oidc::jose::sign(key, "HS512", "JWT", &payload)
+        .ok_or_else(|| "cannot sign HS512".to_owned())
 }
 
 /// `POST clients/{id}/nodes`: `ClientResource.registerNode` (`client.registerNode(node, Time.currentTime())`).
-async fn register_node(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn register_node(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
@@ -2683,7 +3278,9 @@ async fn register_node(request: &Request, auth: &AdminAuth, target: &Realm, clie
         Ok(Json::Object(m)) => m,
         Ok(_) => Vec::new(),
         // A null map: `formParams.get` throws.
-        Err((BindError::Null, _)) => return super::uncaught_null(None, "java.util.Map.get(Object)", "formParams"),
+        Err((BindError::Null, _)) => {
+            return super::uncaught_null(None, "java.util.Map.get(Object)", "formParams");
+        }
         Err((e, class)) => return e.response(class),
     };
     let Some(node) = member(&params, "node").and_then(|v| match v {
@@ -2695,15 +3292,31 @@ async fn register_node(request: &Request, auth: &AdminAuth, target: &Realm, clie
     };
     if let Some(m) = super::realm_input::reserved_char(&node) {
         super::warn(&m);
-        return error(Some(target), 400, format!(r#"{{"error":{}}}"#, json_string(&m)));
+        return error(
+            Some(target),
+            400,
+            format!(r#"{{"error":{}}}"#, json_string(&m)),
+        );
     }
     let existing = match registered_nodes(Some(&client.id)).await {
         Ok(n) => n,
         Err(e) => return server_error(&e),
     };
-    let writes = vec![register_node_write(&client.id, &node, crate::clock::current_time(), &existing)];
+    let writes = vec![register_node_write(
+        &client.id,
+        &node,
+        crate::clock::current_time(),
+        &existing,
+    )];
     let path = format!("{}/{node}", relative_path(request, target));
-    let ev = event(request, auth, target, "CLUSTER_NODE", Operation::Create, &path);
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLUSTER_NODE",
+        Operation::Create,
+        &path,
+    );
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2712,7 +3325,12 @@ async fn register_node(request: &Request, auth: &AdminAuth, target: &Realm, clie
 }
 
 /// `ClientEntity.getRegisteredNodes().put(node, time)`: the row's value replaced, or a new row.
-fn register_node_write(client: &str, node: &str, time: i64, existing: &[(String, String, i64)]) -> Write {
+fn register_node_write(
+    client: &str,
+    node: &str,
+    time: i64,
+    existing: &[(String, String, i64)],
+) -> Write {
     if existing.iter().any(|(c, n, _)| c == client && n == node) {
         Write::Update {
             table: "client_node_registrations",
@@ -2722,22 +3340,35 @@ fn register_node_write(client: &str, node: &str, time: i64, existing: &[(String,
     } else {
         Write::Insert {
             table: "client_node_registrations",
-            values: vec![("client_id", json!(client)), ("value", json!(time)), ("name", json!(node))],
+            values: vec![
+                ("client_id", json!(client)),
+                ("value", json!(time)),
+                ("name", json!(node)),
+            ],
         }
     }
 }
 
 /// `RepresentationToModel.createClient` / `updateClient`: `registerNode(name, time)` for each of the
 /// representation's `registeredNodes` (a null time fails unboxing).
-fn node_writes(rep: &Value, client: &str, existing: &[(String, String, i64)]) -> Result<Vec<Write>, Response> {
+fn node_writes(
+    rep: &Value,
+    client: &str,
+    existing: &[(String, String, i64)],
+) -> Result<Vec<Write>, Response> {
     let Some(Value::Object(nodes)) = field(rep, "registeredNodes") else {
         return Ok(Vec::new());
     };
     let mut known: Vec<(String, String, i64)> = existing.to_vec();
     let mut writes = Vec::new();
     for (name, time) in nodes {
-        let Some(time) = time.as_i64().or_else(|| time.as_str().and_then(|t| t.trim().parse().ok())) else {
-            return Err(server_error(&format!("registeredNodes: no time for node {name}")));
+        let Some(time) = time
+            .as_i64()
+            .or_else(|| time.as_str().and_then(|t| t.trim().parse().ok()))
+        else {
+            return Err(server_error(&format!(
+                "registeredNodes: no time for node {name}"
+            )));
         };
         writes.push(register_node_write(client, name, time, &known));
         known.push((client.to_owned(), name.clone(), time));
@@ -2746,7 +3377,13 @@ fn node_writes(rep: &Value, client: &str, existing: &[(String, String, i64)]) ->
 }
 
 /// `DELETE clients/{id}/nodes/{node}`: `ClientResource.unregisterNode`.
-async fn unregister_node(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client, node: &str) -> Response {
+async fn unregister_node(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+    node: &str,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
@@ -2760,7 +3397,14 @@ async fn unregister_node(request: &Request, auth: &AdminAuth, target: &Realm, cl
         table: "client_node_registrations",
         key: vec![("client_id", json!(client.id)), ("name", json!(node))],
     }];
-    let ev = event(request, auth, target, "CLUSTER_NODE", Operation::Delete, &relative_path(request, target));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLUSTER_NODE",
+        Operation::Delete,
+        &relative_path(request, target),
+    );
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2769,18 +3413,35 @@ async fn unregister_node(request: &Request, auth: &AdminAuth, target: &Realm, cl
 
 /// The client's registered nodes, for [`super::management::send`].
 async fn client_nodes(client: &Client) -> Result<Vec<(String, i64)>, String> {
-    Ok(nodes_of(&registered_nodes(Some(&client.id)).await?, &client.id))
+    Ok(nodes_of(
+        &registered_nodes(Some(&client.id)).await?,
+        &client.id,
+    ))
 }
 
 /// `GET clients/{id}/test-nodes-available`: `ResourceAdminManager.testNodesAvailability` (a `k_test_available` POST to
 /// each management URL; none without one: the empty `GlobalRequestResult`).
-async fn test_nodes_available(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn test_nodes_available(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
     }
     let sent = match client_nodes(client).await {
-        Ok(nodes) => super::management::send(request, target, client, &nodes, &super::management::Action::TestAvailability).await,
+        Ok(nodes) => {
+            super::management::send(
+                request,
+                target,
+                client,
+                &nodes,
+                &super::management::Action::TestAvailability,
+            )
+            .await
+        }
         Err(e) => Err(e),
     };
     let (result, writes) = match sent {
@@ -2788,8 +3449,15 @@ async fn test_nodes_available(request: &Request, auth: &AdminAuth, target: &Real
         Err(e) => return server_error(&e),
     };
     let result = result.to_json();
-    let ev = event(request, auth, target, "CLUSTER_NODE", Operation::Action, &relative_path(request, target))
-        .representation(result.clone());
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLUSTER_NODE",
+        Operation::Action,
+        &relative_path(request, target),
+    )
+    .representation(result.clone());
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2798,7 +3466,12 @@ async fn test_nodes_available(request: &Request, auth: &AdminAuth, target: &Real
 
 /// `POST clients/{id}/push-revocation`: `ResourceAdminManager.pushClientRevocationPolicy` (the client's not-before
 /// time to each management URL). The admin event carries no representation.
-async fn push_revocation(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn push_revocation(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
@@ -2812,7 +3485,14 @@ async fn push_revocation(request: &Request, auth: &AdminAuth, target: &Realm, cl
         Ok(s) => s,
         Err(e) => return server_error(&e),
     };
-    let ev = event(request, auth, target, "CLIENT", Operation::Action, &relative_path(request, target));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT",
+        Operation::Action,
+        &relative_path(request, target),
+    );
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2822,7 +3502,11 @@ async fn push_revocation(request: &Request, auth: &AdminAuth, target: &Realm, cl
 /// `POST /admin/realms/{realm}/push-revocation`: `RealmAdminResource.pushRevocation`
 /// (`ResourceAdminManager.pushRealmRevocationPolicy`: the realm's not-before time to every client's management URLs,
 /// clients in `clientId` order as the JPA query returns them).
-pub async fn push_realm_revocation(request: &Request, auth: &AdminAuth, target: &Realm) -> Response {
+pub async fn push_realm_revocation(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+) -> Response {
     // `RealmAdminResource.pushRevocation` has no `@Consumes`: the form limits come first.
     if let Some(refused) = crate::oidc::form_refused(request, target) {
         return refused;
@@ -2851,8 +3535,15 @@ pub async fn push_realm_revocation(request: &Request, auth: &AdminAuth, target: 
         }
     }
     let result = result.to_json();
-    let ev = event(request, auth, target, "REALM", Operation::Action, &relative_path(request, target))
-        .representation(result.clone());
+    let ev = event(
+        request,
+        auth,
+        target,
+        "REALM",
+        Operation::Action,
+        &relative_path(request, target),
+    )
+    .representation(result.clone());
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2860,11 +3551,21 @@ pub async fn push_realm_revocation(request: &Request, auth: &AdminAuth, target: 
 }
 
 /// `CertificateRepresentation` in Jackson's write order, null members left out.
-pub(super) fn certificate_rep(private_key: Option<&str>, public_key: Option<&str>, certificate: Option<&str>, kid: Option<&str>) -> String {
-    let parts: Vec<String> = [("privateKey", private_key), ("publicKey", public_key), ("certificate", certificate), ("kid", kid)]
-        .into_iter()
-        .filter_map(|(k, v)| v.map(|v| format!("{}:{}", json_string(k), json_string(v))))
-        .collect();
+pub(super) fn certificate_rep(
+    private_key: Option<&str>,
+    public_key: Option<&str>,
+    certificate: Option<&str>,
+    kid: Option<&str>,
+) -> String {
+    let parts: Vec<String> = [
+        ("privateKey", private_key),
+        ("publicKey", public_key),
+        ("certificate", certificate),
+        ("kid", kid),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| v.map(|v| format!("{}:{}", json_string(k), json_string(v))))
+    .collect();
     format!("{{{}}}", parts.join(","))
 }
 
@@ -2875,17 +3576,36 @@ fn certificate(auth: &AdminAuth, target: &Realm, client: &Client, attr: &str) ->
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
     }
-    if client.protocol.as_deref() == Some("openid-connect") && client.attribute("use.jwks.string").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+    if client.protocol.as_deref() == Some("openid-connect")
+        && client
+            .attribute("use.jwks.string")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    {
         return super::client_certificates::jwks_key_info(target, client);
     }
-    let get = |suffix: &str| client.attribute(&format!("{attr}.{suffix}")).map(str::to_owned);
-    let rep = certificate_rep(get("private.key").as_deref(), get("public.key").as_deref(), get("certificate").as_deref(), get("kid").as_deref());
+    let get = |suffix: &str| {
+        client
+            .attribute(&format!("{attr}.{suffix}"))
+            .map(str::to_owned)
+    };
+    let rep = certificate_rep(
+        get("private.key").as_deref(),
+        get("public.key").as_deref(),
+        get("certificate").as_deref(),
+        get("kid").as_deref(),
+    );
     entity(Some(target), rep)
 }
 
 /// `POST clients/{id}/certificates/{attr}/generate`: `KeycloakModelUtils.generateKeyPairCertificate(clientId)` stored by
 /// `CertificateInfoHelper.updateClientModelCertificateInfo`.
-async fn generate_certificate(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client, attr: &str) -> Response {
+async fn generate_certificate(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+    attr: &str,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_configure_client(&client.id)) {
         return r;
@@ -2899,7 +3619,12 @@ async fn generate_certificate(request: &Request, auth: &AdminAuth, target: &Real
     };
     let mut st = Staging::stored(tables);
     // `setOrRemoveAttr` for each of the four, then the jwks attributes of an OIDC client.
-    for (suffix, value) in [("private.key", Some(private_key.as_str())), ("public.key", None), ("certificate", Some(certificate.as_str())), ("kid", None)] {
+    for (suffix, value) in [
+        ("private.key", Some(private_key.as_str())),
+        ("public.key", None),
+        ("certificate", Some(certificate.as_str())),
+        ("kid", None),
+    ] {
         model_clients::set_attribute(&mut st, &client.id, &format!("{attr}.{suffix}"), value);
     }
     if client.protocol.as_deref() == Some("openid-connect") {
@@ -2909,7 +3634,15 @@ async fn generate_certificate(request: &Request, auth: &AdminAuth, target: &Real
     }
     let (_, writes) = st.finish();
     let rep = certificate_rep(Some(&private_key), None, Some(&certificate), None);
-    let ev = event(request, auth, target, "CLIENT", Operation::Action, &relative_path(request, target)).representation(rep.clone());
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT",
+        Operation::Action,
+        &relative_path(request, target),
+    )
+    .representation(rep.clone());
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2917,7 +3650,12 @@ async fn generate_certificate(request: &Request, auth: &AdminAuth, target: &Real
 }
 
 /// `GET clients/{id}/service-account-user`.
-async fn service_account_user(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client) -> Response {
+async fn service_account_user(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
@@ -2948,7 +3686,10 @@ async fn service_account_user(request: &Request, auth: &AdminAuth, target: &Real
         let created = model_clients::Created {
             id: client.id.clone(),
             client_id: client.client_id.clone(),
-            protocol: client.protocol.clone().unwrap_or_else(|| "openid-connect".into()),
+            protocol: client
+                .protocol
+                .clone()
+                .unwrap_or_else(|| "openid-connect".into()),
             service_accounts_enabled: true,
         };
         model_clients::enable_service_account(&mut st, &target.id, &created);
@@ -2965,7 +3706,10 @@ async fn service_account_user(request: &Request, auth: &AdminAuth, target: &Real
         return error(None, 500, SERVER_ERROR);
     };
     let _ = request;
-    entity(Some(target), super::users::basic_representation(target, &user))
+    entity(
+        Some(target),
+        super::users::basic_representation(target, &user),
+    )
 }
 
 /// `GET clients/{id}/default-client-scopes` / `optional-client-scopes`: `{"id","name"}` each.
@@ -2976,7 +3720,13 @@ fn client_scopes(auth: &AdminAuth, target: &Realm, client: &Client, default: boo
     }
     let items: Vec<String> = attached_scopes(target, client, default)
         .into_iter()
-        .map(|(id, name)| format!(r#"{{"id":{},"name":{}}}"#, json_string(id), json_string(name)))
+        .map(|(id, name)| {
+            format!(
+                r#"{{"id":{},"name":{}}}"#,
+                json_string(id),
+                json_string(name)
+            )
+        })
         .collect();
     entity(Some(target), format!("[{}]", items.join(",")))
 }
@@ -2999,7 +3749,12 @@ async fn scope_assignment(
     };
     let mut writes = Vec::new();
     let op = if request.method == "PUT" {
-        if default && scope.attributes.get("is.dynamic.scope").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+        if default
+            && scope
+                .attributes
+                .get("is.dynamic.scope")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        {
             return error(
                 Some(target),
                 400,
@@ -3009,7 +3764,12 @@ async fn scope_assignment(
         // `JpaRealmProvider.addClientScopes`: only a scope the client does not hold yet and whose protocol it accepts.
         let held = client.scopes.iter().any(|(id, _)| *id == scope.id);
         let accepted = accepted_protocols(client);
-        if !held && scope.protocol.as_deref().is_some_and(|p| accepted.contains(&p)) {
+        if !held
+            && scope
+                .protocol
+                .as_deref()
+                .is_some_and(|p| accepted.contains(&p))
+        {
             writes.push(Write::Insert {
                 table: "client_scope_client",
                 values: vec![
@@ -3023,11 +3783,21 @@ async fn scope_assignment(
     } else {
         writes.push(Write::Delete {
             table: "client_scope_client",
-            key: vec![("client_id", json!(client.id)), ("scope_id", json!(scope.id))],
+            key: vec![
+                ("client_id", json!(client.id)),
+                ("scope_id", json!(scope.id)),
+            ],
         });
         Operation::Delete
     };
-    let ev = event(request, auth, target, "CLIENT_SCOPE_CLIENT_MAPPING", op, &relative_path(request, target));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT_SCOPE_CLIENT_MAPPING",
+        op,
+        &relative_path(request, target),
+    );
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -3053,7 +3823,13 @@ fn example_parser(auth: &AdminAuth) -> Option<(&Realm, &Client)> {
 }
 
 /// `ClientScopeEvaluateResource`: the mappers a scope parameter brings, and the example tokens.
-async fn evaluate(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client, rest: &[&str]) -> Response {
+async fn evaluate(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+    rest: &[&str],
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
@@ -3063,13 +3839,21 @@ async fn evaluate(request: &Request, auth: &AdminAuth, target: &Realm, client: &
         ["protocol-mappers"] => {
             let protocol = client.protocol.as_deref();
             let mut items = Vec::new();
-            for container in crate::oidc::tokens::requested_client_scopes(target, client, scope.as_deref()) {
+            for container in
+                crate::oidc::tokens::requested_client_scopes(target, client, scope.as_deref())
+            {
                 let (mappers, id, name, kind) = match container {
-                    crate::oidc::tokens::Scope::Client(c) => (&c.mappers, c.id.as_str(), "", "client"),
-                    crate::oidc::tokens::Scope::Scope(s) => (&s.mappers, s.id.as_str(), s.name.as_str(), "client-scope"),
+                    crate::oidc::tokens::Scope::Client(c) => {
+                        (&c.mappers, c.id.as_str(), "", "client")
+                    }
+                    crate::oidc::tokens::Scope::Scope(s) => {
+                        (&s.mappers, s.id.as_str(), s.name.as_str(), "client-scope")
+                    }
                 };
                 for m in mappers.iter() {
-                    if super::protocol_mappers::effective_rep(m).is_none() || Some(m.protocol.as_str()) != protocol {
+                    if super::protocol_mappers::effective_rep(m).is_none()
+                        || Some(m.protocol.as_str()) != protocol
+                    {
                         continue;
                     }
                     items.push(format!(
@@ -3085,8 +3869,20 @@ async fn evaluate(request: &Request, auth: &AdminAuth, target: &Realm, client: &
             }
             return entity(Some(target), format!("[{}]", items.join(",")));
         }
-        ["scope-mappings", container, kind @ ("granted" | "not-granted")] => {
-            return super::scope_mappings::evaluate(target, auth, client, scope.as_deref(), container, *kind == "granted").await;
+        [
+            "scope-mappings",
+            container,
+            kind @ ("granted" | "not-granted"),
+        ] => {
+            return super::scope_mappings::evaluate(
+                target,
+                auth,
+                client,
+                scope.as_deref(),
+                container,
+                *kind == "granted",
+            )
+            .await;
         }
         ["generate-example-access-token"] => crate::oidc::evaluate::Example::AccessToken,
         ["generate-example-id-token"] => crate::oidc::evaluate::Example::IdToken,
@@ -3107,7 +3903,8 @@ async fn evaluate(request: &Request, auth: &AdminAuth, target: &Realm, client: &
     let parser = example_parser(auth);
     let (parser_realm, parser_client) = parser.unwrap_or((target, client));
     let parsed = scope.as_deref().filter(|s| !s.is_empty());
-    if let Some(m) = crate::oidc::tokens::scope_regexp_failure(parser_realm, parser_client, parsed) {
+    if let Some(m) = crate::oidc::tokens::scope_regexp_failure(parser_realm, parser_client, parsed)
+    {
         return server_error(&format!("java.util.regex.PatternSyntaxException: {m}"));
     }
     let audience = if example == crate::oidc::evaluate::Example::UserInfo {
@@ -3122,12 +3919,28 @@ async fn evaluate(request: &Request, auth: &AdminAuth, target: &Realm, client: &
         .filter(|a| target.client_by_client_id(a).is_some())
         .map(str::to_owned)
         .collect();
-    match crate::oidc::evaluate::example(request, target, client, &user, scope.as_deref(), example, parser).await {
+    match crate::oidc::evaluate::example(
+        request,
+        target,
+        client,
+        &user,
+        scope.as_deref(),
+        example,
+        parser,
+    )
+    .await
+    {
         Ok((body, audiences)) => {
-            let missing: Vec<&String> = requested.iter().filter(|a| !audiences.contains(a)).collect();
+            let missing: Vec<&String> = requested
+                .iter()
+                .filter(|a| !audiences.contains(a))
+                .collect();
             if !missing.is_empty() {
                 let joined: Vec<&str> = missing.iter().map(|s| s.as_str()).collect();
-                return not_found(target, &format!("Requested audience not available: {}", joined.join(", ")));
+                return not_found(
+                    target,
+                    &format!("Requested audience not available: {}", joined.join(", ")),
+                );
             }
             entity(Some(target), body)
         }
@@ -3137,7 +3950,12 @@ async fn evaluate(request: &Request, auth: &AdminAuth, target: &Realm, client: &
 
 /// `GET clients/{id}/session-count` / `offline-session-count`: `getActiveUserSessions` / `getOfflineSessionsCount`,
 /// the client's client sessions of that flag (`findClientSessionsCountByClient`, expired ones included).
-async fn session_count(auth: &AdminAuth, target: &Realm, client: &Client, offline: bool) -> Response {
+async fn session_count(
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+    offline: bool,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
@@ -3152,7 +3970,13 @@ async fn session_count(auth: &AdminAuth, target: &Realm, client: &Client, offlin
 /// session of the client, ordered by id, then paged (`first` skips when positive, `max` limits when not negative,
 /// 100 by default). `ModelToRepresentation.toRepresentation(UserSessionModel)`; an offline session's `lastAccess` is
 /// the client session's timestamp (`ClientResource.toUserSessionRepresentation`).
-async fn sessions(request: &Request, auth: &AdminAuth, target: &Realm, client: &Client, offline: bool) -> Response {
+async fn sessions(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    client: &Client,
+    offline: bool,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_view_client(&client.id)) {
         return r;
@@ -3160,10 +3984,11 @@ async fn sessions(request: &Request, auth: &AdminAuth, target: &Realm, client: &
     let (Ok(first), Ok(max)) = (int_param(request, "first"), int_param(request, "max")) else {
         return error(Some(target), 404, NOT_FOUND);
     };
-    let listed = match crate::oidc::session::client_user_sessions(&target.id, &client.id, offline).await {
-        Ok(l) => l,
-        Err(e) => return server_error(&e),
-    };
+    let listed =
+        match crate::oidc::session::client_user_sessions(&target.id, &client.id, offline).await {
+            Ok(l) => l,
+            Err(e) => return server_error(&e),
+        };
     let now_ms = crate::clock::current_time_millis();
     let first = usize::try_from(first.unwrap_or(-1).max(0)).unwrap_or(0);
     let max = max.unwrap_or(100);
@@ -3192,9 +4017,13 @@ async fn sessions(request: &Request, auth: &AdminAuth, target: &Realm, client: &
             .clients
             .iter()
             .filter_map(|c| {
-                target
-                    .any_client_by_id(&c.client_id)
-                    .map(|known| format!("{}:{}", json_string(&c.client_id), json_string(&known.client_id)))
+                target.any_client_by_id(&c.client_id).map(|known| {
+                    format!(
+                        "{}:{}",
+                        json_string(&c.client_id),
+                        json_string(&known.client_id)
+                    )
+                })
             })
             .collect();
         items.push(format!(
@@ -3242,7 +4071,10 @@ mod tests {
         );
         assert_eq!(
             search_query(r#"org:Test_"organisation" url:https://foo.bar/clflds"#),
-            vec![("org".into(), r#"Test_"organisation""#.into()), ("url".into(), "https://foo.bar/clflds".into())]
+            vec![
+                ("org".into(), r#"Test_"organisation""#.into()),
+                ("url".into(), "https://foo.bar/clflds".into())
+            ]
         );
         assert_eq!(artifact_binding_identifier("samlMapperClient").len(), 28);
     }

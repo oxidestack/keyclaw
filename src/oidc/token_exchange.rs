@@ -14,12 +14,12 @@
 use serde_json::{Value, json};
 
 use super::event::{EventBuilder, details};
-use crate::json::{JValue, ObjectWriter};
 use super::tokens::{self, Claims, Context};
 use super::{Answer, CorsMode, Params, password, session, verify};
 use crate::authz::evaluation::{Evaluator, Snapshot, Subject};
 use crate::authz::evaluation_v1::V1;
 use crate::http1::Request;
+use crate::json::{JValue, ObjectWriter};
 use crate::realm::Realm;
 use crate::realm::model::Client;
 use crate::store::{self, Write};
@@ -145,7 +145,9 @@ fn standard_supports(enabled: Option<&str>, params: &Params) -> Result<(), &'sta
     }
     match params.first("subject_token_type") {
         None => Err("Parameter 'subject_token_type' required for standard token exchange"),
-        Some(t) if t != ACCESS_TOKEN_TYPE => Err("Parameter 'subject_token' supports access tokens only"),
+        Some(t) if t != ACCESS_TOKEN_TYPE => {
+            Err("Parameter 'subject_token' supports access tokens only")
+        }
         Some(_) => Ok(()),
     }
 }
@@ -189,21 +191,23 @@ async fn exchange<'a>(
         // `isExternalInternalTokenExchangeRequest` / `getSubjectIssuer`.
         let subject_issuer = match params.first("subject_issuer") {
             Some(i) => Some(i.to_owned()),
-            None if subject_token_type == Some(JWT_TOKEN_TYPE) => match unverified_issuer(subject_token) {
-                Ok(iss) => iss,
-                Err(()) => {
-                    return Err(refuse(
-                        event,
-                        Some("unable to parse jwt subject_token"),
-                        "invalid_token",
-                        400,
-                        "invalid_request",
-                        "Invalid token type, must be access token",
-                        client,
-                    )
-                    .into());
+            None if subject_token_type == Some(JWT_TOKEN_TYPE) => {
+                match unverified_issuer(subject_token) {
+                    Ok(iss) => iss,
+                    Err(()) => {
+                        return Err(refuse(
+                            event,
+                            Some("unable to parse jwt subject_token"),
+                            "invalid_token",
+                            400,
+                            "invalid_request",
+                            "Invalid token type, must be access token",
+                            client,
+                        )
+                        .into());
+                    }
                 }
-            },
+            }
             None => None,
         };
         if subject_issuer.is_some_and(|i| i != verify::realm_url(request, realm)) {
@@ -272,17 +276,30 @@ async fn verify_identity_token(
         return Ok(None);
     };
     if token.text("iss") != Some(verify::realm_url(request, realm).as_str())
-        || !token.typ().is_some_and(|t| t.eq_ignore_ascii_case("Bearer"))
+        || !token
+            .typ()
+            .is_some_and(|t| t.eq_ignore_ascii_case("Bearer"))
         || !token.is_active(now)
         || token.iat() < realm.not_before
         || verify::is_revoked(token.jti(), now)
     {
         return Ok(None);
     }
-    let Some(holder) = token.text("azp").and_then(|azp| realm.any_client_by_client_id(azp)) else {
+    let Some(holder) = token
+        .text("azp")
+        .and_then(|azp| realm.any_client_by_client_id(azp))
+    else {
         return Ok(None);
     };
-    let stored = match verify::find_valid_session(realm, &token, holder, verify::access_lookup(&token), now_ms).await? {
+    let stored = match verify::find_valid_session(
+        realm,
+        &token,
+        holder,
+        verify::access_lookup(&token),
+        now_ms,
+    )
+    .await?
+    {
         Ok(s) => s,
         Err(_) => return Ok(None),
     };
@@ -342,9 +359,13 @@ async fn exchange_client_to_client<'a>(
                     .detail(details::REASON, Some("audience not found"))
                     .detail("audience", Some(audience));
                 event.error("client_not_found");
-                return Err(
-                    Answer::error(400, "invalid_client", "Audience not found", CorsMode::Client(client)).into(),
-                );
+                return Err(Answer::error(
+                    400,
+                    "invalid_client",
+                    "Audience not found",
+                    CorsMode::Client(client),
+                )
+                .into());
             }
         }
     }
@@ -360,11 +381,22 @@ async fn exchange_client_to_client<'a>(
     }
     // `exchangeClientToOIDCClient`: `attachAuthenticationSession(targetUserSession, ...)` on a null session.
     let Some(subject) = subject else {
-        return Err(server_error("java.lang.NullPointerException: no user session to exchange"));
+        return Err(server_error(
+            "java.lang.NullPointerException: no user session to exchange",
+        ));
     };
-    issue(request, realm, client, target, event, subject, requested_token_type, &scope)
-        .await
-        .map_err(|e| server_error(&e))
+    issue(
+        request,
+        realm,
+        client,
+        target,
+        event,
+        subject,
+        requested_token_type,
+        &scope,
+    )
+    .await
+    .map_err(|e| server_error(&e))
 }
 
 /// `V1TokenExchangeProvider.validateAudience`.
@@ -375,7 +407,9 @@ async fn validate_audience<'a>(
     token: Option<&Value>,
     targets: &[&Client],
 ) -> Result<(), Stop<'a>> {
-    let holder = token.and_then(|t| t["azp"].as_str()).and_then(|azp| realm.any_client_by_client_id(azp));
+    let holder = token
+        .and_then(|t| t["azp"].as_str())
+        .and_then(|azp| realm.any_client_by_client_id(azp));
     let is_holder = holder.is_some_and(|h| h.id == client.id);
     let not_holder = |event: &mut EventBuilder| {
         Stop::Answer(refuse(
@@ -394,16 +428,26 @@ async fn validate_audience<'a>(
                 .detail(details::REASON, Some("audience requires consent"))
                 .detail("audience", Some(&target.client_id));
             event.error("consent_denied");
-            return Err(
-                Answer::error(400, "invalid_client", "Client requires user consent", CorsMode::Client(client)).into(),
-            );
+            return Err(Answer::error(
+                400,
+                "invalid_client",
+                "Client requires user consent",
+                CorsMode::Client(client),
+            )
+            .into());
         }
         if !target.enabled {
             event
                 .detail(details::REASON, Some("audience client disabled"))
                 .detail("audience", Some(&target.client_id));
             event.error("client_disabled");
-            return Err(Answer::error(400, "invalid_client", "Client disabled", CorsMode::Client(client)).into());
+            return Err(Answer::error(
+                400,
+                "invalid_client",
+                "Client disabled",
+                CorsMode::Client(client),
+            )
+            .into());
         }
         if target.id == client.id {
             if client.public_client {
@@ -430,15 +474,24 @@ async fn validate_audience<'a>(
             if client.public_client && !is_holder {
                 return Err(not_holder(event));
             }
-            if !can_exchange_to(realm, client, target).await.map_err(|e| server_error(&e))? {
+            if !can_exchange_to(realm, client, target)
+                .await
+                .map_err(|e| server_error(&e))?
+            {
                 event
-                    .detail(details::REASON, Some("client not allowed to exchange to audience"))
+                    .detail(
+                        details::REASON,
+                        Some("client not allowed to exchange to audience"),
+                    )
                     .detail("audience", Some(&target.client_id));
                 event.error("not_allowed");
-                return Err(
-                    Answer::error(403, "access_denied", "Client not allowed to exchange", CorsMode::Client(client))
-                        .into(),
-                );
+                return Err(Answer::error(
+                    403,
+                    "access_denied",
+                    "Client not allowed to exchange",
+                    CorsMode::Client(client),
+                )
+                .into());
             }
         }
     }
@@ -505,12 +558,21 @@ async fn can_exchange_to(realm: &Realm, client: &Client, target: &Client) -> Res
         },
         model: true,
     };
-    Ok(v1.client_permission(&target.id, "token-exchange.permission.client.", "token-exchange"))
+    Ok(v1.client_permission(
+        &target.id,
+        "token-exchange.permission.client.",
+        "token-exchange",
+    ))
 }
 
 /// `V1TokenExchangeProvider.getRequestedScope`: the `scope` parameter (else the subject token's scope) kept to the
 /// subject token's scopes and the target's default and optional client scopes (`openid` always kept).
-fn requested_scope(realm: &Realm, params: &Params, token: Option<&Value>, target: &Client) -> String {
+fn requested_scope(
+    realm: &Realm,
+    params: &Params,
+    token: Option<&Value>,
+    target: &Client,
+) -> String {
     let param = params.first("scope");
     let token_scope = token.and_then(|t| t["scope"].as_str());
     let dynamic = crate::realm::features::enabled("dynamic-scopes");
@@ -522,7 +584,9 @@ fn requested_scope(realm: &Realm, params: &Params, token: Option<&Value>, target
         }
     };
     let mut target_scopes: std::collections::HashSet<String> =
-        tokens::client_scopes(realm, target, true).into_keys().collect();
+        tokens::client_scopes(realm, target, true)
+            .into_keys()
+            .collect();
     target_scopes.extend(tokens::client_scopes(realm, target, false).into_keys());
     let keep_target = |scope: &str| -> String {
         tokens::java_split_space(scope)
@@ -560,7 +624,11 @@ async fn issue<'a>(
     requested_token_type: &str,
     scope: &str,
 ) -> Result<Answer<'a>, String> {
-    let Exchanged { user, session: stored, claims } = subject;
+    let Exchanged {
+        user,
+        session: stored,
+        claims,
+    } = subject;
     // A subject token without `sid` (a client-credentials token) runs in a transient session: nothing of it is
     // persisted, and the token answers without a session id or refresh token (`V1TokenExchangeProvider`).
     let transient = claims.get("sid").is_none();
@@ -579,7 +647,9 @@ async fn issue<'a>(
         attached.push(client);
     }
     for (i, c) in attached.into_iter().enumerate() {
-        let existing = session::load(&stored.id, offline, &c.id).await?.and_then(|s| s.client);
+        let existing = session::load(&stored.id, offline, &c.id)
+            .await?
+            .and_then(|s| s.client);
         if i > 0 && existing.is_some() {
             continue;
         }
@@ -594,7 +664,10 @@ async fn issue<'a>(
             }
         }
         notes.extend(session::client_notes(&c.id, &issuer, Some(scope), now));
-        notes.insert("userSessionStartedAt".to_owned(), JValue::str(stored.started.to_string()));
+        notes.insert(
+            "userSessionStartedAt".to_owned(),
+            JValue::str(stored.started.to_string()),
+        );
         // A valid client session is not restarted: it keeps its `startedAt`, so tokens issued in it stay valid.
         if let Some(started) = existing.as_ref().and_then(|e| e.note("startedAt")) {
             notes.insert("startedAt".to_owned(), JValue::str(started));
@@ -662,8 +735,14 @@ async fn issue<'a>(
         offline || offline_requested,
         stored.remember_me,
     );
-    let (mut access, _, token_type) =
-        password::access_token(&ctx, &issuer, &stored.id, now, exp, offline || offline_requested)?;
+    let (mut access, _, token_type) = password::access_token(
+        &ctx,
+        &issuer,
+        &stored.id,
+        now,
+        exp,
+        offline || offline_requested,
+    )?;
     // `issuedFor(client)` and `addAudience(target)`.
     access.azp = Some(client.client_id.clone());
     if transient {
@@ -737,7 +816,12 @@ async fn issue<'a>(
     store::backend().execute(&writes).await?;
 
     event.session(Some(&stored.id));
-    password::token_details(event, &access, refresh_jti.as_deref(), refresh_typ.as_deref());
+    password::token_details(
+        event,
+        &access,
+        refresh_jti.as_deref(),
+        refresh_typ.as_deref(),
+    );
     event
         .detail("audience", Some(&target.client_id))
         .user(Some(&user.id));
@@ -778,7 +862,12 @@ mod tests {
     use super::*;
 
     fn params(pairs: &[(&str, &str)]) -> Params {
-        Params(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
+        Params(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        )
     }
 
     #[test]
@@ -804,14 +893,20 @@ mod tests {
         assert_eq!(
             standard_supports(
                 on,
-                &params(&[("subject_token", "t"), ("subject_token_type", REFRESH_TOKEN_TYPE)])
+                &params(&[
+                    ("subject_token", "t"),
+                    ("subject_token_type", REFRESH_TOKEN_TYPE)
+                ])
             ),
             Err("Parameter 'subject_token' supports access tokens only")
         );
         assert_eq!(
             standard_supports(
                 on,
-                &params(&[("subject_token", "t"), ("subject_token_type", ACCESS_TOKEN_TYPE)])
+                &params(&[
+                    ("subject_token", "t"),
+                    ("subject_token_type", ACCESS_TOKEN_TYPE)
+                ])
             ),
             Ok(())
         );

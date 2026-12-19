@@ -12,10 +12,10 @@
 
 #[path = "common/canonical.rs"]
 mod canonical;
-#[path = "mssql/admin_harness.rs"]
-mod harness;
 #[path = "mssql/create_sessions.rs"]
 mod create_sessions;
+#[path = "mssql/admin_harness.rs"]
+mod harness;
 #[path = "mssql/lifecycles.rs"]
 mod lifecycles;
 mod postgres_support;

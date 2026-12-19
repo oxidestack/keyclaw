@@ -7,11 +7,11 @@ use serde_json::{Value, json};
 use super::auth::AdminAuth;
 use super::clients::{self, commit, event, relative_path};
 use super::events::Operation;
-use crate::json::{Class, Json, Shape};
 use super::users::server_error;
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error, error_message_in};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{Class, Json, Shape};
 use crate::realm::import::clients as model_clients;
 use crate::realm::import::{field, string_map, text};
 use crate::realm::rows::Staging;
@@ -59,7 +59,10 @@ fn not_allowed(target: &Realm) -> Response {
 
 /// `ModelToRepresentation.toRepresentation(ClientScopeModel)`.
 fn representation(scope: &ClientScope) -> String {
-    let mut parts = vec![format!("\"id\":{}", json_string(&scope.id)), format!("\"name\":{}", json_string(&scope.name))];
+    let mut parts = vec![
+        format!("\"id\":{}", json_string(&scope.id)),
+        format!("\"name\":{}", json_string(&scope.name)),
+    ];
     if let Some(d) = &scope.description {
         parts.push(format!("\"description\":{}", json_string(d)));
     }
@@ -92,7 +95,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     let segments: Vec<String> = if rest.is_empty() {
         Vec::new()
     } else {
-        rest.split('/').map(crate::realm::http::percent_decode).collect()
+        rest.split('/')
+            .map(crate::realm::http::percent_decode)
+            .collect()
     };
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let method = match request.method.as_str() {
@@ -122,9 +127,18 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                 return thrown(r);
             }
             let Some(scope) = target.client_scope(id) else {
-                return thrown(error(Some(target), 404, r#"{"error":"Could not find client scope"}"#));
+                return thrown(error(
+                    Some(target),
+                    404,
+                    r#"{"error":"Could not find client scope"}"#,
+                ));
             };
-            if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::ClientScope, tail) {
+            if let Some(r) = super::consumes::refused(
+                request,
+                Some(target),
+                super::consumes::Scope::ClientScope,
+                tail,
+            ) {
                 return r;
             }
             let mismatch = || {
@@ -168,7 +182,10 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
 
 /// `ClientScopeResource.validateClientScopeName`.
 fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|b| b == 0x21 || (0x23..=0x5B).contains(&b) || (0x5D..=0x7E).contains(&b))
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b == 0x21 || (0x23..=0x5B).contains(&b) || (0x5D..=0x7E).contains(&b))
 }
 
 fn message(target: &Realm, status: u16, text: &str) -> Response {
@@ -178,7 +195,12 @@ fn message(target: &Realm, status: u16, text: &str) -> Response {
 /// `ClientScopeResource.validateDynamicClientScope`.
 fn dynamic_scope_error(rep: &Value) -> Option<String> {
     let attributes = string_map(field(rep, "attributes"));
-    let get = |k: &str| attributes.iter().find(|(n, _)| n == k).and_then(|(_, v)| v.clone());
+    let get = |k: &str| {
+        attributes
+            .iter()
+            .find(|(n, _)| n == k)
+            .and_then(|(_, v)| v.clone())
+    };
     // `Boolean.parseBoolean`.
     let is_dynamic = get("is.dynamic.scope").is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let regexp = get("dynamic.scope.regexp");
@@ -188,7 +210,9 @@ fn dynamic_scope_error(rep: &Value) -> Option<String> {
         }
         // `dynamicScreenPattern`, `[^\s\*]*\*{1}[^\s\*]*`: exactly one `*` and no Java whitespace.
         if let Some(r) = regexp.as_deref().filter(|r| !r.is_empty())
-            && (r.matches('*').count() != 1 || r.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')))
+            && (r.matches('*').count() != 1
+                || r.chars()
+                    .any(|c| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')))
         {
             return Some(format!("Invalid format for the Dynamic Scope regexp {r}"));
         }
@@ -202,15 +226,24 @@ fn dynamic_scope_error(rep: &Value) -> Option<String> {
         ));
     }
     if is_dynamic {
-        return Some("Unexpected value \"true\" for attribute is.dynamic.scope in ClientScope".into());
+        return Some(
+            "Unexpected value \"true\" for attribute is.dynamic.scope in ClientScope".into(),
+        );
     }
     None
 }
 
 /// `ClientScopeAdapter.setAttribute`: replaces an existing value, otherwise adds the attribute.
 fn set_scope_attribute(st: &mut Staging, scope: &str, name: &str, value: Option<&str>) {
-    match st.position("client_scope_attributes", |r| r.str("scope_id") == scope && r.str("name") == name) {
-        Some(i) => st.set("client_scope_attributes", i, "value", value.map_or(Value::Null, |v| json!(v))),
+    match st.position("client_scope_attributes", |r| {
+        r.str("scope_id") == scope && r.str("name") == name
+    }) {
+        Some(i) => st.set(
+            "client_scope_attributes",
+            i,
+            "value",
+            value.map_or(Value::Null, |v| json!(v)),
+        ),
         None => {
             st.insert(
                 "client_scope_attributes",
@@ -226,7 +259,11 @@ fn set_scope_attribute(st: &mut Staging, scope: &str, name: &str, value: Option<
 
 /// `rep.getName()` of a JSON `null` client scope (`createClientScope`, `updateClientScope`).
 fn null_scope() -> Response {
-    super::uncaught_null(None, "org.keycloak.representations.idm.ClientScopeRepresentation.getName()", "rep")
+    super::uncaught_null(
+        None,
+        "org.keycloak.representations.idm.ClientScopeRepresentation.getName()",
+        "rep",
+    )
 }
 
 /// `POST client-scopes`.
@@ -246,10 +283,17 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         return super::uncaught_null(None, "java.lang.CharSequence.length()", "this.text");
     };
     if !valid_name(&name) {
-        return message(target, 400, &format!("Unexpected name \"{name}\" for ClientScope"));
+        return message(
+            target,
+            400,
+            &format!("Unexpected name \"{name}\" for ClientScope"),
+        );
     }
     let protocol = text(field(&rep, "protocol"));
-    if !matches!(protocol.as_deref(), Some("openid-connect" | "saml" | "docker-v2" | "oid4vc")) {
+    if !matches!(
+        protocol.as_deref(),
+        Some("openid-connect" | "saml" | "docker-v2" | "oid4vc")
+    ) {
         return message(target, 400, "Unexpected protocol");
     }
     if let Some(m) = dynamic_scope_error(&rep) {
@@ -258,7 +302,9 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     // `OID4VCLoginProtocolFactory.addClientScopeDefaults` runs only when the `oid4vc-vci` feature registers the
     // factory; without it an oid4vc scope is created as given (oracle-checked).
     let defaulted;
-    let (body, rep) = if protocol.as_deref() == Some("oid4vc") && crate::realm::features::enabled("oid4vc-vci") {
+    let (body, rep) = if protocol.as_deref() == Some("oid4vc")
+        && crate::realm::features::enabled("oid4vc-vci")
+    {
         match oid4vc_defaults(&body, &name) {
             Some(b) => {
                 defaulted = b;
@@ -296,8 +342,14 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             ("id", json!(id)),
             ("name", json!(converted)),
             ("realm_id", json!(target.id)),
-            ("description", text(field(&rep, "description")).map_or(Value::Null, Value::String)),
-            ("protocol", protocol.clone().map_or(Value::Null, Value::String)),
+            (
+                "description",
+                text(field(&rep, "description")).map_or(Value::Null, Value::String),
+            ),
+            (
+                "protocol",
+                protocol.clone().map_or(Value::Null, Value::String),
+            ),
         ],
     );
     if let Some(Value::Array(mappers)) = field(&rep, "protocolMappers") {
@@ -310,13 +362,23 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     }
     let (_, writes) = st.finish();
     let path = format!("{}/{}", relative_path(request, target), id);
-    let ev = event(request, auth, target, "CLIENT_SCOPE", Operation::Create, &path).representation(scope_event_json(&body));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT_SCOPE",
+        Operation::Create,
+        &path,
+    )
+    .representation(scope_event_json(&body));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
     let location = super::location::below(request, &id);
     super::security_headers_only(
-        Response::new(201).header("Cache-Control", "no-cache").header("Location", location),
+        Response::new(201)
+            .header("Cache-Control", "no-cache")
+            .header("Location", location),
         request,
     )
 }
@@ -326,10 +388,14 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
 fn oid4vc_defaults(body: &Json, name: &str) -> Option<Json> {
     const DECOYS: &str = "10";
     const EXPIRY: &str = "31536000";
-    let Json::Object(members) = body else { return None };
+    let Json::Object(members) = body else {
+        return None;
+    };
     let mut members = members.clone();
     let slot = members.iter_mut().find(|(k, _)| k == "attributes")?;
-    let Json::Object(attrs) = &mut slot.1 else { return None };
+    let Json::Object(attrs) = &mut slot.1 else {
+        return None;
+    };
     let defaults: [(&str, &str); 14] = [
         ("include.in.token.scope", "true"),
         ("vc.include_in_metadata", "true"),
@@ -341,7 +407,10 @@ fn oid4vc_defaults(body: &Json, name: &str) -> Option<Json> {
         ("vc.format", "dc+sd-jwt"),
         ("vc.cryptographic_binding_methods_supported", "jwk"),
         ("vc.sd_jwt.number_of_decoys", DECOYS),
-        ("vc.credential_build_config.sd_jwt.visible_claims", "id,iat,nbf,exp,jti"),
+        (
+            "vc.credential_build_config.sd_jwt.visible_claims",
+            "id,iat,nbf,exp,jti",
+        ),
         ("vc.credential_build_config.hash_algorithm", "SHA-256"),
         ("vc.credential_build_config.token_jws_type", "JWS"),
         ("vc.expiry_in_seconds", EXPIRY),
@@ -361,7 +430,12 @@ fn scope_event_json(body: &Json) -> String {
 }
 
 /// `PUT client-scopes/{id}`.
-async fn update(request: &Request, auth: &AdminAuth, target: &Realm, scope: &ClientScope) -> Response {
+async fn update(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    scope: &ClientScope,
+) -> Response {
     let body = match bind_scope(request) {
         Ok(Some(b)) => b,
         Ok(None) => return null_scope(),
@@ -377,16 +451,19 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
         return super::uncaught_null(None, "java.lang.CharSequence.length()", "this.text");
     };
     if !valid_name(&name) {
-        return message(target, 400, &format!("Unexpected name \"{name}\" for ClientScope"));
+        return message(
+            target,
+            400,
+            &format!("Unexpected name \"{name}\" for ClientScope"),
+        );
     }
-    if string_map(field(&rep, "attributes"))
-        .iter()
-        .any(|(k, v)| k == "is.dynamic.scope" && v.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("true")))
-        && target
-            .clients
+    if string_map(field(&rep, "attributes")).iter().any(|(k, v)| {
+        k == "is.dynamic.scope" && v.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    }) && target.clients.iter().any(|c| {
+        c.scopes
             .iter()
-            .any(|c| c.scopes.iter().any(|(id, d)| *d && id.eq_ignore_ascii_case(&scope.id)))
-    {
+            .any(|(id, d)| *d && id.eq_ignore_ascii_case(&scope.id))
+    }) {
         return message(
             target,
             400,
@@ -408,7 +485,10 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
     }
     let tables = match clients::stored(&[
         ("client_scope", vec![("id", json!(scope.id))]),
-        ("client_scope_attributes", vec![("scope_id", json!(scope.id))]),
+        (
+            "client_scope_attributes",
+            vec![("scope_id", json!(scope.id))],
+        ),
     ])
     .await
     {
@@ -432,8 +512,15 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
         set_scope_attribute(&mut st, &scope.id, &k, v.as_deref());
     }
     let (_, writes) = st.finish();
-    let ev = event(request, auth, target, "CLIENT_SCOPE", Operation::Update, &relative_path(request, target))
-        .representation(scope_event_json(&body));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT_SCOPE",
+        Operation::Update,
+        &relative_path(request, target),
+    )
+    .representation(scope_event_json(&body));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -441,13 +528,22 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
 }
 
 /// `DELETE client-scopes/{id}`: `JpaRealmProvider.removeClientScope`.
-async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, scope: &ClientScope) -> Response {
+async fn delete(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    scope: &ClientScope,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_manage_clients()) {
         return r;
     }
     if target.client_scopes.len() <= 1 {
-        return message(target, 403, "You are not allowed to delete all the client scopes.");
+        return message(
+            target,
+            403,
+            "You are not allowed to delete all the client scopes.",
+        );
     }
     let by_scope = |table: &'static str| Write::Delete {
         table,
@@ -459,7 +555,10 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
         by_scope("fed_user_consent_cl_scope"),
         Write::Delete {
             table: "default_client_scope",
-            key: vec![("realm_id", json!(target.id)), ("scope_id", json!(scope.id))],
+            key: vec![
+                ("realm_id", json!(target.id)),
+                ("scope_id", json!(scope.id)),
+            ],
         },
         by_scope("client_scope_client"),
         by_scope("client_scope_role_mapping"),
@@ -473,11 +572,23 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
         key: vec![("id", json!(scope.id))],
     });
     // `ClientScopePolicyProviderFactory`'s removal listener.
-    match crate::authz::stored::object_removal_writes(target, &[crate::authz::stored::Removed::ClientScope(&scope.id)]).await {
+    match crate::authz::stored::object_removal_writes(
+        target,
+        &[crate::authz::stored::Removed::ClientScope(&scope.id)],
+    )
+    .await
+    {
         Ok(w) => writes.extend(w),
         Err(e) => return server_error(&e),
     }
-    let ev = event(request, auth, target, "CLIENT_SCOPE", Operation::Delete, &relative_path(request, target));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT_SCOPE",
+        Operation::Delete,
+        &relative_path(request, target),
+    );
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -485,7 +596,13 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, scope: &Cli
 }
 
 /// `RealmAdminResource` `default-default-client-scopes` / `default-optional-client-scopes` (and `/{id}`).
-pub async fn realm_defaults(request: &Request, auth: &AdminAuth, target: &Realm, default: bool, rest: &str) -> Response {
+pub async fn realm_defaults(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    default: bool,
+    rest: &str,
+) -> Response {
     let p = auth.on(target);
     let method = match request.method.as_str() {
         "HEAD" => "GET",
@@ -500,7 +617,10 @@ pub async fn realm_defaults(request: &Request, auth: &AdminAuth, target: &Realm,
             let rows = match crate::store::backend()
                 .select(
                     "default_client_scope",
-                    &[("realm_id", json!(target.id)), ("default_scope", json!(default))],
+                    &[
+                        ("realm_id", json!(target.id)),
+                        ("default_scope", json!(default)),
+                    ],
                 )
                 .await
             {
@@ -511,7 +631,10 @@ pub async fn realm_defaults(request: &Request, auth: &AdminAuth, target: &Realm,
                 .iter()
                 .filter_map(|r| target.client_scope(r.str("scope_id")))
                 .map(|s| {
-                    let protocol = s.protocol.as_deref().map(|p| format!(",\"protocol\":{}", json_string(p)));
+                    let protocol = s
+                        .protocol
+                        .as_deref()
+                        .map(|p| format!(",\"protocol\":{}", json_string(p)));
                     format!(
                         "{{\"id\":{},\"name\":{}{}}}",
                         json_string(&s.id),
@@ -546,12 +669,22 @@ pub async fn realm_defaults(request: &Request, auth: &AdminAuth, target: &Realm,
                 (
                     vec![Write::Delete {
                         table: "default_client_scope",
-                        key: vec![("realm_id", json!(target.id)), ("scope_id", json!(scope.id))],
+                        key: vec![
+                            ("realm_id", json!(target.id)),
+                            ("scope_id", json!(scope.id)),
+                        ],
                     }],
                     Operation::Delete,
                 )
             };
-            let ev = event(request, auth, target, "CLIENT_SCOPE", op, &relative_path(request, target));
+            let ev = event(
+                request,
+                auth,
+                target,
+                "CLIENT_SCOPE",
+                op,
+                &relative_path(request, target),
+            );
             if let Err(r) = commit(target, writes, Some(&ev)).await {
                 return r;
             }

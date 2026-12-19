@@ -25,7 +25,10 @@ pub struct RequestObjectFacts<'a> {
 
 impl RequestObjectFacts<'_> {
     fn first(&self, name: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -33,7 +36,10 @@ impl RequestObjectFacts<'_> {
 /// anything else.
 fn as_long(v: &Value) -> i64 {
     match v {
-        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),
+        Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_f64().map(|f| f as i64))
+            .unwrap_or(0),
         Value::String(s) => s.trim().parse::<i64>().unwrap_or(0),
         Value::Bool(b) => i64::from(*b),
         _ => 0,
@@ -78,7 +84,9 @@ const KNOWN_REQ_PARAMS: [&str; 24] = [
 ];
 
 fn integer(e: &Model, name: &str, default: i64) -> i64 {
-    e.string(name).and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(default)
+    e.string(name)
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .unwrap_or(default)
 }
 
 /// `SecureRequestObjectExecutor.executeOnAuthorizationRequest`.
@@ -95,10 +103,16 @@ pub(super) fn secure_request_object(e: &Model, t: &Trigger) -> Result<(), Refusa
         }
     };
     if facts.first("request").is_none() && facts.first("request_uri").is_none() {
-        return Err(thrown("invalid_request", "Missing parameter: 'request' or 'request_uri'"));
+        return Err(thrown(
+            "invalid_request",
+            "Missing parameter: 'request' or 'request_uri'",
+        ));
     }
     let Some(object) = facts.object.filter(|o| !o.is_empty()) else {
-        return Err(thrown("invalid_request", "Invalid parameter: : 'request' or 'request_uri'"));
+        return Err(thrown(
+            "invalid_request",
+            "Invalid parameter: : 'request' or 'request_uri'",
+        ));
     };
     if facts.first("scope").is_none() && !object.contains_key("scope") {
         return Err(thrown(
@@ -108,7 +122,10 @@ pub(super) fn secure_request_object(e: &Model, t: &Trigger) -> Result<(), Refusa
     }
     let now = crate::clock::current_time();
     let Some(exp) = object.get("exp").map(as_long) else {
-        return Err(thrown("invalid_request_object", "Missing parameter in the 'request' object: exp"));
+        return Err(thrown(
+            "invalid_request_object",
+            "Missing parameter in the 'request' object: exp",
+        ));
     };
     if now > exp {
         return Err(refuse("invalid_request_object", "Request Expired"));
@@ -116,42 +133,66 @@ pub(super) fn secure_request_object(e: &Model, t: &Trigger) -> Result<(), Refusa
     let skew = integer(e, "allowed-clock-skew", 15);
     if e.boolean("verify-nbf").unwrap_or(true) {
         let Some(nbf) = object.get("nbf").map(as_long) else {
-            return Err(thrown("invalid_request_object", "Missing parameter in the 'request' object: nbf"));
+            return Err(thrown(
+                "invalid_request_object",
+                "Missing parameter in the 'request' object: nbf",
+            ));
         };
         if now < nbf - skew {
-            return Err(thrown("invalid_request_object", "Request not yet being processed"));
+            return Err(thrown(
+                "invalid_request_object",
+                "Request not yet being processed",
+            ));
         }
         if exp - nbf > integer(e, "available-period", 3600) {
-            return Err(thrown("invalid_request_object", "Request's available period is long"));
+            return Err(thrown(
+                "invalid_request_object",
+                "Request's available period is long",
+            ));
         }
     }
     if let Some(iat) = object.get("iat").map(as_long)
         && now < iat - skew
     {
-        return Err(thrown("invalid_request_object", "Request issued in the future"));
+        return Err(thrown(
+            "invalid_request_object",
+            "Request issued in the future",
+        ));
     }
     let Some(audience) = object.get("aud") else {
-        return Err(thrown("invalid_request_object", "Missing parameter in the 'request' object: aud"));
+        return Err(thrown(
+            "invalid_request_object",
+            "Missing parameter in the 'request' object: aud",
+        ));
     };
     let aud: Vec<String> = match audience {
         Value::Array(items) => items.iter().map(as_text).collect(),
         other => vec![as_text(other)],
     };
     if aud.is_empty() {
-        return Err(thrown("invalid_request_object", "Missing parameter value in the 'request' object: aud"));
+        return Err(thrown(
+            "invalid_request_object",
+            "Missing parameter value in the 'request' object: aud",
+        ));
     }
     if !aud.iter().any(|a| a == facts.issuer) {
-        return Err(thrown("invalid_request_object", "Invalid parameter in the 'request' object: aud"));
+        return Err(thrown(
+            "invalid_request_object",
+            "Invalid parameter in the 'request' object: aud",
+        ));
     }
     // Every known parameter of the query string must be in the request object with the same value.
-    let mismatch = KNOWN_REQ_PARAMS.iter().filter(|p| !p.is_empty()).any(|param| {
-        facts.params.iter().any(|(k, _)| k == param)
-            && !(matches!(*param, "request" | "request_uri")
-                || object
-                    .get(*param)
-                    .filter(|v| !v.is_null())
-                    .is_some_and(|v| Some(as_text(v).as_str()) == facts.first(param)))
-    });
+    let mismatch = KNOWN_REQ_PARAMS
+        .iter()
+        .filter(|p| !p.is_empty())
+        .any(|param| {
+            facts.params.iter().any(|(k, _)| k == param)
+                && !(matches!(*param, "request" | "request_uri")
+                    || object
+                        .get(*param)
+                        .filter(|v| !v.is_null())
+                        .is_some_and(|v| Some(as_text(v).as_str()) == facts.first(param)))
+        });
     if mismatch {
         return Err(thrown(
             "invalid_request",
@@ -159,7 +200,10 @@ pub(super) fn secure_request_object(e: &Model, t: &Trigger) -> Result<(), Refusa
         ));
     }
     if e.boolean("encryption-required").unwrap_or(false) && !facts.encrypted {
-        return Err(refuse("invalid_request_object", "Request object not encrypted"));
+        return Err(refuse(
+            "invalid_request_object",
+            "Request object not encrypted",
+        ));
     }
     Ok(())
 }
@@ -227,17 +271,28 @@ pub(super) fn secure_ciba_signed(e: &Model, t: &Trigger) -> Result<(), Refusal> 
 /// `IntentClientBindCheckExecutor.checkIntentClientBind`.
 pub(super) fn intent_client_bind(e: &Model, t: &Trigger) -> Result<(), Refusal> {
     let endpoint = e.string("intent-client-bind-check-endpoint");
-    let valid = endpoint.as_deref().is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
+    let valid = endpoint
+        .as_deref()
+        .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
     let Some(endpoint) = endpoint.filter(|_| valid) else {
-        return Err(refuse("server_error", "invalid Intent Client Bind Check Endpoint setting"));
+        return Err(refuse(
+            "server_error",
+            "invalid Intent Client Bind Check Endpoint setting",
+        ));
     };
     let client = t
         .client
         .ok_or_else(|| npe("Cannot invoke \"org.keycloak.models.ClientModel.getClientId()\" because \"client\" is null"))?;
     let intent = retrieve_intent_id(e, t.auth.and_then(|a| a.claims))?;
-    let body = serde_json::json!({ "intent_id": intent, "client_id": client.client_id }).to_string();
+    let body =
+        serde_json::json!({ "intent_id": intent, "client_id": client.client_id }).to_string();
     let answer = crate::outgoing::blocking(|| crate::outgoing::post_json(&endpoint, &body));
-    let bad = || refuse("invalid_request", "checking intent bound with client failed");
+    let bad = || {
+        refuse(
+            "invalid_request",
+            "checking intent bound with client failed",
+        )
+    };
     let answer = answer.map_err(|_| bad())?;
     // `asJson(IntentBindCheckResponse.class)`: a body that is not a JSON object, or has a member other than `is_bound`
     // (`FAIL_ON_UNKNOWN_PROPERTIES`), is an `IOException`.
@@ -250,8 +305,13 @@ pub(super) fn intent_client_bind(e: &Model, t: &Trigger) -> Result<(), Refusal> 
     }
     match members.get("is_bound") {
         Some(Value::Bool(true)) => Ok(()),
-        Some(Value::Bool(false)) => Err(refuse("invalid_request", "The intent is not bound with the client")),
-        None | Some(Value::Null) => Err(npe("Cannot invoke \"java.lang.Boolean.booleanValue()\" because \"response.isBound\" is null")),
+        Some(Value::Bool(false)) => Err(refuse(
+            "invalid_request",
+            "The intent is not bound with the client",
+        )),
+        None | Some(Value::Null) => Err(npe(
+            "Cannot invoke \"java.lang.Boolean.booleanValue()\" because \"response.isBound\" is null",
+        )),
         Some(_) => Err(bad()),
     }
 }
@@ -259,9 +319,15 @@ pub(super) fn intent_client_bind(e: &Model, t: &Trigger) -> Result<(), Refusal> 
 /// `retrieveIntentId`: the essential `ID_TOKEN` claim named by `intent-name`, read from the request's `claims`.
 fn retrieve_intent_id(e: &Model, claims: Option<&str>) -> Result<String, Refusal> {
     let invalid = |m: &str| refuse("invalid_request", m);
-    let claims = claims.filter(|c| !c.is_empty()).ok_or_else(|| invalid("no claim for an intent value in an authorization request"))?;
-    let name = e.string("intent-name").filter(|n| !n.is_empty()).ok_or_else(|| invalid("invalid intent name setting"))?;
-    let parsed: Value = serde_json::from_str(claims).map_err(|_| invalid("invalid claim for an intent value"))?;
+    let claims = claims
+        .filter(|c| !c.is_empty())
+        .ok_or_else(|| invalid("no claim for an intent value in an authorization request"))?;
+    let name = e
+        .string("intent-name")
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| invalid("invalid intent name setting"))?;
+    let parsed: Value =
+        serde_json::from_str(claims).map_err(|_| invalid("invalid claim for an intent value"))?;
     let Value::Object(root) = parsed else {
         return Err(invalid("invalid claim for an intent value"));
     };
@@ -269,9 +335,14 @@ fn retrieve_intent_id(e: &Model, claims: Option<&str>) -> Result<String, Refusal
     let Some(claim) = id_token.and_then(|m| m.get(&name)).filter(|v| !v.is_null()) else {
         return Err(invalid("no claim for an intent value for ID token"));
     };
-    let essential = claim.get("essential").and_then(Value::as_bool).unwrap_or(false);
+    let essential = claim
+        .get("essential")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if !essential {
-        return Err(invalid("not specifying a claim for an intent as essential claim"));
+        return Err(invalid(
+            "not specifying a claim for an intent as essential claim",
+        ));
     }
     match claim.get("value") {
         Some(Value::String(s)) => Ok(s.clone()),
@@ -304,8 +375,10 @@ pub(super) fn client_assertion(t: &Trigger) -> Result<(), Refusal> {
     if parts.len() < 2 || parts.len() > 3 {
         return Err(refuse("invalid_request", "invalid client assertion format"));
     }
-    let content = crate::oidc::client_jws::java_b64url_decode(parts[1]).map_err(Refusal::Runtime)?;
-    let token: Value = serde_json::from_slice(&content).map_err(|_| refuse("invalid_request", "invalid client assertion"))?;
+    let content =
+        crate::oidc::client_jws::java_b64url_decode(parts[1]).map_err(Refusal::Runtime)?;
+    let token: Value = serde_json::from_slice(&content)
+        .map_err(|_| refuse("invalid_request", "invalid client assertion"))?;
     let audience = match token.get("aud") {
         Some(Value::String(s)) => vec![s.as_str()],
         Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
@@ -313,7 +386,10 @@ pub(super) fn client_assertion(t: &Trigger) -> Result<(), Refusal> {
     };
     let issuer = t.issuer.unwrap_or_default();
     if audience.len() != 1 || audience[0] != issuer {
-        return Err(refuse("invalid_request", "invalid audience in client assertion"));
+        return Err(refuse(
+            "invalid_request",
+            "invalid audience in client assertion",
+        ));
     }
     Ok(())
 }
@@ -331,14 +407,19 @@ pub struct PreAuthFacts<'a> {
 
 impl PreAuthFacts<'_> {
     fn first(&self, name: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
 /// `SecureRedirectUrisEnforcerExecutor.executeOnEvent` for `PRE_AUTHORIZATION_REQUEST`: the `redirect_uri` parameter
 /// of a client with a redirect-based flow is validated as a parameter (`verifyRedirectUri(param, true)`).
 pub(super) fn pre_auth_redirect(e: &Model, t: &Trigger) -> Result<(), Refusal> {
-    let pre = t.pre_auth.ok_or_else(|| npe("Cannot invoke a method of \"PreAuthorizationRequestContext\""))?;
+    let pre = t
+        .pre_auth
+        .ok_or_else(|| npe("Cannot invoke a method of \"PreAuthorizationRequestContext\""))?;
     let Some(redirect_flow) = pre.redirect_flow else {
         return Err(refuse("invalid_request", "Invalid parameter: clientId"));
     };
@@ -358,7 +439,9 @@ pub(super) fn pre_auth_redirect(e: &Model, t: &Trigger) -> Result<(), Refusal> {
 /// but `request_uri` must be one of the pushed names (`PAR request did not include necessary parameters`, which also
 /// removes the pushed request). A pushed request object (`request`) counts by its claim names (`authorize::par_object_names`).
 pub(super) fn par_contents(t: &Trigger) -> Result<(), Refusal> {
-    let pre = t.pre_auth.ok_or_else(|| npe("Cannot invoke a method of \"PreAuthorizationRequestContext\""))?;
+    let pre = t
+        .pre_auth
+        .ok_or_else(|| npe("Cannot invoke a method of \"PreAuthorizationRequestContext\""))?;
     let Some(request_uri) = pre.first("request_uri") else {
         return Err(refuse("invalid_request", "request_uri not included."));
     };
@@ -366,7 +449,10 @@ pub(super) fn par_contents(t: &Trigger) -> Result<(), Refusal> {
         return Err(refuse("invalid_request", "PAR request_uri not included."));
     }
     let Some(pushed) = crate::oidc::par::peek_names(request_uri) else {
-        return Err(refuse("invalid_request", "PAR not found. not issued or used multiple times."));
+        return Err(refuse(
+            "invalid_request",
+            "PAR not found. not issued or used multiple times.",
+        ));
     };
     let mut pushed = pushed;
     if let Some(object) = crate::oidc::par::peek_param(request_uri, "request") {
@@ -376,7 +462,9 @@ pub(super) fn par_contents(t: &Trigger) -> Result<(), Refusal> {
             return Ok(());
         };
         let Some(client) = realm.any_client_by_client_id(client_id) else {
-            return Err(npe("Cannot invoke \"org.keycloak.models.ClientModel\" method on a null client"));
+            return Err(npe(
+                "Cannot invoke \"org.keycloak.models.ClientModel\" method on a null client",
+            ));
         };
         pushed.retain(|n| n != "request");
         match crate::oidc::authorize::par_object_names(realm, client, &object) {
@@ -385,9 +473,16 @@ pub(super) fn par_contents(t: &Trigger) -> Result<(), Refusal> {
             Err(e) => return Err(Refusal::Runtime(e)),
         }
     }
-    if pre.params.iter().any(|(k, _)| k != "request_uri" && !pushed.contains(k)) {
+    if pre
+        .params
+        .iter()
+        .any(|(k, _)| k != "request_uri" && !pushed.contains(k))
+    {
         crate::oidc::par::remove(request_uri);
-        return Err(refuse("invalid_request", "PAR request did not include necessary parameters"));
+        return Err(refuse(
+            "invalid_request",
+            "PAR request did not include necessary parameters",
+        ));
     }
     Ok(())
 }

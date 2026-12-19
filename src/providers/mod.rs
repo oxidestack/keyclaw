@@ -28,13 +28,13 @@
 //! factories (`META-INF/services/org.keycloak.*`) or script providers (`META-INF/keycloak-scripts.json`) stops the start (the provider-JAR rule
 //! step 3): [`install`] names it and what it declares. JARs declaring neither (libraries, themes) are not refused.
 
+mod app_callbacks;
+mod app_oidc;
+mod app_page;
 pub mod click_through;
 pub mod custom_storage;
 mod dummy_federation;
 pub mod example_entity;
-mod app_callbacks;
-mod app_oidc;
-mod app_page;
 mod example_realm;
 mod java_setup;
 mod lambdas;
@@ -80,7 +80,11 @@ pub struct Entry {
 const REMOTE_PROVIDERS: &[(&str, u64, u32)] = &[
     // org.keycloak.testframework.remote.providers.timeoffset.TimeOffSetRealmResourceProviderFactory
     // org.keycloak.testframework.remote.providers.runonserver.RunOnServerRealmResourceProviderFactory
-    ("META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory", 190, 0xd27f_7074),
+    (
+        "META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory",
+        190,
+        0xd27f_7074,
+    ),
     (
         "META-INF/maven/org.keycloak.testframework/keycloak-test-framework-remote-providers/pom.properties",
         102,
@@ -92,15 +96,29 @@ const REMOTE_PROVIDERS: &[(&str, u64, u32)] = &[
 // natively so far (its other services files declare required actions, an authenticator, an identity provider, user and
 // client storage providers).
 const CUSTOM_PROVIDERS: &[(&str, u64, u32)] = &[
-    ("META-INF/services/org.keycloak.testsuite.components.TestComponentProviderFactory", 726, 0xc6dc_4a0c),
-    ("META-INF/services/org.keycloak.provider.Spi", 710, 0xd13d_8afd),
-    ("META-INF/maven/org.keycloak.tests/keycloak-tests-custom-providers/pom.properties", 85, 0x8241_610a),
+    (
+        "META-INF/services/org.keycloak.testsuite.components.TestComponentProviderFactory",
+        726,
+        0xc6dc_4a0c,
+    ),
+    (
+        "META-INF/services/org.keycloak.provider.Spi",
+        710,
+        0xd13d_8afd,
+    ),
+    (
+        "META-INF/maven/org.keycloak.tests/keycloak-tests-custom-providers/pom.properties",
+        85,
+        0x8241_610a,
+    ),
 ];
 
 /// Identifies a JAR from its central directory.
 pub fn identify(entries: &[Entry]) -> Option<Known> {
     let has = |(name, size, crc): &(&str, u64, u32)| {
-        entries.iter().any(|e| e.name == *name && e.size == *size && e.crc32 == *crc)
+        entries
+            .iter()
+            .any(|e| e.name == *name && e.size == *size && e.crc32 == *crc)
     };
     [
         (REMOTE_PROVIDERS, Known::RemoteProviders),
@@ -109,7 +127,10 @@ pub fn identify(entries: &[Entry]) -> Option<Known> {
         (scripts::EVIDENCE, Known::CustomScripts),
         (scripts::TESTSUITE_EVIDENCE, Known::TestsuiteScripts),
         (scripts::SYNTAX_ERRORS_EVIDENCE, Known::TestsuiteScripts),
-        (testsuite::KEYCLOAK_CLIENT_EVIDENCE, Known::KeycloakClientProviders),
+        (
+            testsuite::KEYCLOAK_CLIENT_EVIDENCE,
+            Known::KeycloakClientProviders,
+        ),
     ]
     .into_iter()
     .find(|(evidence, _)| evidence.iter().all(has))
@@ -129,7 +150,9 @@ pub fn central_directory(zip: &[u8]) -> Option<Vec<Entry>> {
     // End of central directory record: signature, then the directory's entry count, size and offset; it is followed
     // by a comment of at most 65535 bytes.
     let lowest = zip.len().saturating_sub(22 + 65_535);
-    let eocd = (lowest..=zip.len().checked_sub(22)?).rev().find(|&i| u32_at(zip, i) == Some(0x0605_4b50))?;
+    let eocd = (lowest..=zip.len().checked_sub(22)?)
+        .rev()
+        .find(|&i| u32_at(zip, i) == Some(0x0605_4b50))?;
     let count = usize::from(u16_at(zip, eocd + 10)?);
     let mut at = usize::try_from(u32_at(zip, eocd + 16)?).ok()?;
     let mut entries = Vec::with_capacity(count);
@@ -143,7 +166,11 @@ pub fn central_directory(zip: &[u8]) -> Option<Vec<Entry>> {
         let extra_len = usize::from(u16_at(zip, at + 30)?);
         let comment_len = usize::from(u16_at(zip, at + 32)?);
         let name = zip.get(at + 46..at + 46 + name_len)?;
-        entries.push(Entry { name: String::from_utf8_lossy(name).into_owned(), crc32, size });
+        entries.push(Entry {
+            name: String::from_utf8_lossy(name).into_owned(),
+            crc32,
+            size,
+        });
         at += 46 + name_len + extra_len + comment_len;
     }
     Some(entries)
@@ -183,7 +210,11 @@ pub fn declarations(zip: &[u8], entries: &[Entry]) -> Vec<String> {
     }
     if entries.iter().any(|e| e.name == scripts::DESCRIPTOR) {
         match scripts::load(zip) {
-            Ok(found) => declared.extend(found.into_iter().map(|s| format!("{} ({})", s.id, scripts::DESCRIPTOR))),
+            Ok(found) => declared.extend(
+                found
+                    .into_iter()
+                    .map(|s| format!("{} ({})", s.id, scripts::DESCRIPTOR)),
+            ),
             Err(_) => declared.push(scripts::DESCRIPTOR.to_owned()),
         }
     }
@@ -220,17 +251,25 @@ pub fn scan(dir: &Path) -> Scan {
         .collect();
     jars.sort();
     for jar in jars {
-        let file = jar.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let file = jar
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let bytes = std::fs::read(&jar).unwrap_or_default();
         let Some(entries) = central_directory(&bytes) else {
-            found.unknown.push(Unknown { file, declares: vec!["(not a readable JAR)".into()] });
+            found.unknown.push(Unknown {
+                file,
+                declares: vec!["(not a readable JAR)".into()],
+            });
             continue;
         };
         match identify(&entries) {
             Some(k) => {
                 if !found.known.contains(&k) {
                     found.known.push(k);
-                    found.scripts.extend(scripts::load(&bytes).unwrap_or_default());
+                    found
+                        .scripts
+                        .extend(scripts::load(&bytes).unwrap_or_default());
                     if k == Known::TestsuiteProviders {
                         found.well_known_override = member(&bytes, well_known::OVERRIDE_FILE);
                     }
@@ -272,10 +311,26 @@ pub fn refusal(unknown: &[Unknown]) -> Option<String> {
 /// (`org.keycloak.examples.providersoverride`; `CustomValidatePassword1`/`3`, `CustomValidateOTP` and
 /// `CustomDefaultEmailSenderProviderFactory1` lose their ids). In the oracle's order.
 const TESTSUITE_SPI_MAY_CHANGE: &[(&str, &str, &str)] = &[
-    ("freemarker", "org.keycloak.examples.providersoverride.CustomLoginFormsProviderFactory", "login"),
-    ("direct-grant-validate-password", "org.keycloak.examples.providersoverride.CustomValidatePassword2", "authenticator"),
-    ("direct-grant-validate-username", "org.keycloak.examples.providersoverride.CustomValidateUsername", "authenticator"),
-    ("default", "org.keycloak.examples.providersoverride.CustomDefaultEmailSenderProviderFactory2", "emailSender"),
+    (
+        "freemarker",
+        "org.keycloak.examples.providersoverride.CustomLoginFormsProviderFactory",
+        "login",
+    ),
+    (
+        "direct-grant-validate-password",
+        "org.keycloak.examples.providersoverride.CustomValidatePassword2",
+        "authenticator",
+    ),
+    (
+        "direct-grant-validate-username",
+        "org.keycloak.examples.providersoverride.CustomValidateUsername",
+        "authenticator",
+    ),
+    (
+        "default",
+        "org.keycloak.examples.providersoverride.CustomDefaultEmailSenderProviderFactory2",
+        "emailSender",
+    ),
 ];
 
 /// The `KC-SERVICES0047` messages the augmentation (`build`, or the build step of `start`/`start-dev`) logs at WARN
@@ -316,7 +371,9 @@ pub fn install(home: &str) -> Result<(), String> {
     let installed = INSTALLED.get_or_init(|| found.known);
     // SQL Server's schema step runs the example changelog of this JAR; it is told here (a registration from above, not
     // a dependency of storage on providers).
-    crate::storage::mssql::init::register_example_jar(installed.contains(&Known::TestsuiteProviders));
+    crate::storage::mssql::init::register_example_jar(
+        installed.contains(&Known::TestsuiteProviders),
+    );
     Ok(())
 }
 
@@ -347,16 +404,28 @@ pub async fn handle(request: &Request) -> Option<Response> {
     let (realm, tail) = rest.split_once('/')?;
     let (id, sub) = tail.split_once('/').unwrap_or((tail, ""));
     let mut response = match id {
-        timeoffset::ID if enabled(Known::RemoteProviders) => timeoffset::handle(request, realm, sub),
-        run_on_server::ID if enabled(Known::RemoteProviders) => run_on_server::handle(request, realm, sub).await,
-        testsuite::ID if enabled(Known::TestsuiteProviders) => testsuite::handle(request, realm, sub).await,
-        example_realm::ID if enabled(Known::TestsuiteProviders) => example_realm::handle(request, realm, sub).await,
-        app_page::ID if enabled(Known::TestsuiteProviders) => app_page::handle(request, realm, sub).await?,
+        timeoffset::ID if enabled(Known::RemoteProviders) => {
+            timeoffset::handle(request, realm, sub)
+        }
+        run_on_server::ID if enabled(Known::RemoteProviders) => {
+            run_on_server::handle(request, realm, sub).await
+        }
+        testsuite::ID if enabled(Known::TestsuiteProviders) => {
+            testsuite::handle(request, realm, sub).await
+        }
+        example_realm::ID if enabled(Known::TestsuiteProviders) => {
+            example_realm::handle(request, realm, sub).await
+        }
+        app_page::ID if enabled(Known::TestsuiteProviders) => {
+            app_page::handle(request, realm, sub).await?
+        }
         _ => return None,
     };
     if request.method == "HEAD" {
         // An answer to HEAD carries no length.
-        response.headers.retain(|(name, _)| *name != "content-length");
+        response
+            .headers
+            .retain(|(name, _)| *name != "content-length");
     }
     Some(response)
 }
@@ -409,13 +478,17 @@ mod tests {
         z
     }
 
-    const SERVICES: &str = "META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory";
-    const POM: &str =
-        "META-INF/maven/org.keycloak.testframework/keycloak-test-framework-remote-providers/pom.properties";
+    const SERVICES: &str =
+        "META-INF/services/org.keycloak.services.resource.RealmResourceProviderFactory";
+    const POM: &str = "META-INF/maven/org.keycloak.testframework/keycloak-test-framework-remote-providers/pom.properties";
 
     #[test]
     fn recognises_the_remote_providers_jar_by_services_and_version() {
-        let jar = zip(&[("META-INF/", 0, 0), (SERVICES, 190, 0xd27f_7074), (POM, 102, 0xb352_802d)]);
+        let jar = zip(&[
+            ("META-INF/", 0, 0),
+            (SERVICES, 190, 0xd27f_7074),
+            (POM, 102, 0xb352_802d),
+        ]);
         let entries = central_directory(&jar).expect("central directory");
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[1].name, SERVICES);
@@ -427,18 +500,34 @@ mod tests {
         let other_version = zip(&[(SERVICES, 190, 0xd27f_7074), (POM, 102, 0x1234_5678)]);
         assert_eq!(identify(&central_directory(&other_version).unwrap()), None);
         let other_factories = zip(&[(SERVICES, 191, 0xd27f_7074), (POM, 102, 0xb352_802d)]);
-        assert_eq!(identify(&central_directory(&other_factories).unwrap()), None);
+        assert_eq!(
+            identify(&central_directory(&other_factories).unwrap()),
+            None
+        );
         assert_eq!(central_directory(b"not a zip"), None);
     }
 
     #[test]
     fn recognises_the_custom_providers_jar() {
-        const COMPONENTS: &str = "META-INF/services/org.keycloak.testsuite.components.TestComponentProviderFactory";
+        const COMPONENTS: &str =
+            "META-INF/services/org.keycloak.testsuite.components.TestComponentProviderFactory";
         const SPI: &str = "META-INF/services/org.keycloak.provider.Spi";
-        const CUSTOM_POM: &str = "META-INF/maven/org.keycloak.tests/keycloak-tests-custom-providers/pom.properties";
-        let jar = zip(&[(COMPONENTS, 726, 0xc6dc_4a0c), (SPI, 710, 0xd13d_8afd), (CUSTOM_POM, 85, 0x8241_610a)]);
-        assert_eq!(identify(&central_directory(&jar).unwrap()), Some(Known::CustomProviders));
-        let other_version = zip(&[(COMPONENTS, 726, 0xc6dc_4a0c), (SPI, 710, 0xd13d_8afd), (CUSTOM_POM, 85, 1)]);
+        const CUSTOM_POM: &str =
+            "META-INF/maven/org.keycloak.tests/keycloak-tests-custom-providers/pom.properties";
+        let jar = zip(&[
+            (COMPONENTS, 726, 0xc6dc_4a0c),
+            (SPI, 710, 0xd13d_8afd),
+            (CUSTOM_POM, 85, 0x8241_610a),
+        ]);
+        assert_eq!(
+            identify(&central_directory(&jar).unwrap()),
+            Some(Known::CustomProviders)
+        );
+        let other_version = zip(&[
+            (COMPONENTS, 726, 0xc6dc_4a0c),
+            (SPI, 710, 0xd13d_8afd),
+            (CUSTOM_POM, 85, 1),
+        ]);
         assert_eq!(identify(&central_directory(&other_version).unwrap()), None);
     }
 
@@ -450,25 +539,45 @@ mod tests {
             "/tests/fixtures/providers/keycloak-tests-custom-providers-26.5.3.jar"
         ))
         .unwrap();
-        assert_eq!(identify(&central_directory(&jar).unwrap()), Some(Known::CustomProviders));
+        assert_eq!(
+            identify(&central_directory(&jar).unwrap()),
+            Some(Known::CustomProviders)
+        );
     }
 
     #[test]
     fn recognises_the_old_suite_testsuite_providers_jar() {
-        let entries: Vec<(&str, u32, u32)> = testsuite::EVIDENCE.iter().map(|(n, s, c)| (*n, *s as u32, *c)).collect();
-        assert_eq!(identify(&central_directory(&zip(&entries)).unwrap()), Some(Known::TestsuiteProviders));
+        let entries: Vec<(&str, u32, u32)> = testsuite::EVIDENCE
+            .iter()
+            .map(|(n, s, c)| (*n, *s as u32, *c))
+            .collect();
+        assert_eq!(
+            identify(&central_directory(&zip(&entries)).unwrap()),
+            Some(Known::TestsuiteProviders)
+        );
         let mut other_version = entries.clone();
         other_version[2].2 ^= 1;
-        assert_eq!(identify(&central_directory(&zip(&other_version)).unwrap()), None);
+        assert_eq!(
+            identify(&central_directory(&zip(&other_version)).unwrap()),
+            None
+        );
     }
 
     #[test]
     fn recognises_the_keycloak_client_testsuite_providers_jar() {
-        let entries: Vec<(&str, u32, u32)> =
-            testsuite::KEYCLOAK_CLIENT_EVIDENCE.iter().map(|(n, s, c)| (*n, *s as u32, *c)).collect();
-        assert_eq!(identify(&central_directory(&zip(&entries)).unwrap()), Some(Known::KeycloakClientProviders));
+        let entries: Vec<(&str, u32, u32)> = testsuite::KEYCLOAK_CLIENT_EVIDENCE
+            .iter()
+            .map(|(n, s, c)| (*n, *s as u32, *c))
+            .collect();
+        assert_eq!(
+            identify(&central_directory(&zip(&entries)).unwrap()),
+            Some(Known::KeycloakClientProviders)
+        );
         // Its listener factories are the old suite JAR's, byte for byte; the coordinates tell the two apart.
-        assert_eq!(testsuite::KEYCLOAK_CLIENT_EVIDENCE[0], testsuite::EVIDENCE[1]);
+        assert_eq!(
+            testsuite::KEYCLOAK_CLIENT_EVIDENCE[0],
+            testsuite::EVIDENCE[1]
+        );
         for at in 0..entries.len() {
             let mut other = entries.clone();
             other[at].2 ^= 1;
@@ -477,7 +586,11 @@ mod tests {
     }
 
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(format!("{}/tests/fixtures/providers/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+        std::fs::read(format!(
+            "{}/tests/fixtures/providers/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
     }
 
     #[test]
@@ -505,10 +618,13 @@ mod tests {
         use std::io::Write;
         let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        jar.start_file("META-INF/services/java.sql.Driver", options).unwrap();
+        jar.start_file("META-INF/services/java.sql.Driver", options)
+            .unwrap();
         jar.write_all(b"oracle.jdbc.OracleDriver\n").unwrap();
-        jar.start_file("META-INF/services/org.keycloak.provider.Spi", options).unwrap();
-        jar.write_all(b"# a custom SPI\n\ncom.acme.FooSpi # trailing comment\n").unwrap();
+        jar.start_file("META-INF/services/org.keycloak.provider.Spi", options)
+            .unwrap();
+        jar.write_all(b"# a custom SPI\n\ncom.acme.FooSpi # trailing comment\n")
+            .unwrap();
         let jar = jar.finish().unwrap().into_inner();
         assert_eq!(
             declarations(&jar, &central_directory(&jar).unwrap()),
@@ -519,24 +635,43 @@ mod tests {
     #[test]
     fn the_custom_scripts_jar_is_recognised() {
         let jar = fixture("keycloak-tests-custom-scripts-26.5.3.jar");
-        assert_eq!(identify(&central_directory(&jar).unwrap()), Some(Known::CustomScripts));
+        assert_eq!(
+            identify(&central_directory(&jar).unwrap()),
+            Some(Known::CustomScripts)
+        );
     }
 
     #[test]
     fn the_old_suite_deployment_jar_is_recognised_and_its_scripts_registered() {
         let jar = scripts::tests::testsuite_deployment_jar();
-        assert_eq!(identify(&central_directory(&jar).unwrap()), Some(Known::TestsuiteScripts));
+        assert_eq!(
+            identify(&central_directory(&jar).unwrap()),
+            Some(Known::TestsuiteScripts)
+        );
         // The builds' entries (`bin/build-testsuite-providers`, the old suite's): same descriptor, same coordinates.
-        let entries: Vec<(&str, u32, u32)> =
-            scripts::TESTSUITE_EVIDENCE.iter().map(|(n, s, c)| (*n, *s as u32, *c)).collect();
-        assert_eq!(identify(&central_directory(&zip(&entries)).unwrap()), Some(Known::TestsuiteScripts));
+        let entries: Vec<(&str, u32, u32)> = scripts::TESTSUITE_EVIDENCE
+            .iter()
+            .map(|(n, s, c)| (*n, *s as u32, *c))
+            .collect();
+        assert_eq!(
+            identify(&central_directory(&zip(&entries)).unwrap()),
+            Some(Known::TestsuiteScripts)
+        );
         let mut other_version = entries.clone();
         other_version[1].2 ^= 1;
-        assert_eq!(identify(&central_directory(&zip(&other_version)).unwrap()), None);
+        assert_eq!(
+            identify(&central_directory(&zip(&other_version)).unwrap()),
+            None
+        );
 
-        let dir = std::env::temp_dir().join(format!("kc-rs-providers-deployment-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("kc-rs-providers-deployment-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("integration-arquillian-testsuite-providers-deployment-26.5.3.jar"), &jar).unwrap();
+        std::fs::write(
+            dir.join("integration-arquillian-testsuite-providers-deployment-26.5.3.jar"),
+            &jar,
+        )
+        .unwrap();
         std::fs::write(
             dir.join("keycloak-tests-custom-scripts-26.5.3.jar"),
             fixture("keycloak-tests-custom-scripts-26.5.3.jar"),
@@ -544,7 +679,10 @@ mod tests {
         .unwrap();
         let found = scan(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(found.known, vec![Known::TestsuiteScripts, Known::CustomScripts]);
+        assert_eq!(
+            found.known,
+            vec![Known::TestsuiteScripts, Known::CustomScripts]
+        );
         assert!(found.unknown.is_empty());
         assert_eq!(found.scripts.len(), 42);
     }
@@ -560,12 +698,25 @@ mod tests {
         assert!(!entries.is_empty());
         let pom = b"pom.properties";
         let at = renamed.windows(pom.len()).rposition(|w| w == pom).unwrap();
-        let name_start =
-            at + pom.len() - entries.iter().find(|e| e.name.ends_with("pom.properties")).unwrap().name.len();
+        let name_start = at + pom.len()
+            - entries
+                .iter()
+                .find(|e| e.name.ends_with("pom.properties"))
+                .unwrap()
+                .name
+                .len();
         renamed[name_start - 46 + 16] ^= 1;
         std::fs::write(dir.join("a-extension.jar"), &renamed).unwrap();
-        std::fs::write(dir.join("b-scripts.jar"), fixture("keycloak-tests-custom-scripts-26.5.3.jar")).unwrap();
-        std::fs::write(dir.join("c-library.jar"), zip(&[("META-INF/MANIFEST.MF", 10, 1)])).unwrap();
+        std::fs::write(
+            dir.join("b-scripts.jar"),
+            fixture("keycloak-tests-custom-scripts-26.5.3.jar"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("c-library.jar"),
+            zip(&[("META-INF/MANIFEST.MF", 10, 1)]),
+        )
+        .unwrap();
         std::fs::write(dir.join("README.md"), "not a jar").unwrap();
         let found = scan(&dir);
         std::fs::remove_dir_all(&dir).unwrap();

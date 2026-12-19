@@ -23,12 +23,12 @@ use serde_json::{Value, json};
 use super::auth::AdminAuth;
 use super::clients::{commit, event, relative_path};
 use super::events::Operation;
-use crate::json::{Class, Json, Shape};
 use super::roles::{java_cmp, like, paginate};
 use super::users::{int_param, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, entity, error, error_message_in};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{Class, Json, Shape};
 use crate::realm::Realm;
 use crate::store::{self, Write};
 use crate::users::User;
@@ -139,7 +139,12 @@ async fn load(target: &Realm, id: &str) -> Result<Option<Org>, String> {
 async fn domains_of_orgs(orgs: &[Org]) -> Result<Vec<(String, String, bool)>, String> {
     let mut out = Vec::new();
     for o in orgs {
-        out.extend(domains_of(&o.id).await?.into_iter().map(|(n, v)| (o.id.clone(), n, v)));
+        out.extend(
+            domains_of(&o.id)
+                .await?
+                .into_iter()
+                .map(|(n, v)| (o.id.clone(), n, v)),
+        );
     }
     Ok(out)
 }
@@ -682,7 +687,12 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
             // `session.getContext().setOrganization(organizationModel)`: the MDC's `org` is the alias
             // (`OrganizationsResource.java:186`).
             crate::logging::mdc_request_put("org", Some(&org.alias));
-            if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::Organization, tail) {
+            if let Some(r) = super::consumes::refused(
+                request,
+                Some(target),
+                super::consumes::Scope::Organization,
+                tail,
+            ) {
                 return r;
             }
             match (tail, method) {
@@ -1299,7 +1309,9 @@ async fn member_search(request: &Request, target: &Realm, org: &Org) -> Response
         users.retain(|(_, kind)| kind == k);
     }
     // `ORDER BY username`, in the store's collation.
-    if let Err(e) = crate::storage::collation::sort_by_key(&mut users, |u| u.0.username.as_str()).await {
+    if let Err(e) =
+        crate::storage::collation::sort_by_key(&mut users, |u| u.0.username.as_str()).await
+    {
         return server_error(&e);
     }
     let users = paginate(users, Some(first.unwrap_or(0)), Some(max.unwrap_or(10)));

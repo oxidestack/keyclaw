@@ -12,11 +12,11 @@ use std::collections::HashSet;
 use super::auth::{AdminAuth, Permissions};
 use super::clients::{commit, event, relative_path};
 use super::events::Operation;
-use crate::json::{Class, Json, Shape};
 use super::users::{bool_param, int_param, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error, error_message_in};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{Class, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::model::Client;
 use crate::store::{self, Write};
@@ -91,7 +91,11 @@ fn role_data(target: &Realm, r: crate::realm::Row<'_>) -> RoleData {
         None
     };
     RoleData {
-        composites: target.roles.get(&id).map(|m| m.composites.clone()).unwrap_or_default(),
+        composites: target
+            .roles
+            .get(&id)
+            .map(|m| m.composites.clone())
+            .unwrap_or_default(),
         id,
         name: r.str("name").to_owned(),
         description: r.opt("description").map(str::to_owned),
@@ -115,20 +119,38 @@ pub async fn load(target: &Realm) -> Result<Vec<RoleData>, String> {
 /// `CLIENT_REALM_CONSTRAINT`), an index lookup on PostgreSQL and on the dev stores (`NAME`). A client role
 /// also names its `CLIENT`. `REALM_ID` is checked on the row found rather than keyed: as a key the dev stores would
 /// read (and, in debug builds, cross-check) the realm's every role.
-pub async fn named(target: &Realm, client: Option<&str>, name: &str) -> Result<Option<RoleData>, String> {
-    let mut key = vec![("name", json!(name)), ("client_realm_constraint", json!(client.unwrap_or(&target.id)))];
+pub async fn named(
+    target: &Realm,
+    client: Option<&str>,
+    name: &str,
+) -> Result<Option<RoleData>, String> {
+    let mut key = vec![
+        ("name", json!(name)),
+        (
+            "client_realm_constraint",
+            json!(client.unwrap_or(&target.id)),
+        ),
+    ];
     if let Some(c) = client {
         key.push(("client", json!(c)));
     }
     let rows = store::backend().select("keycloak_role", &key).await?;
-    Ok(rows.iter().find(|r| r.opt("realm_id") == Some(target.id.as_str())).map(|r| role_data(target, r)))
+    Ok(rows
+        .iter()
+        .find(|r| r.opt("realm_id") == Some(target.id.as_str()))
+        .map(|r| role_data(target, r)))
 }
 
 /// `RealmModel.getRoleById`: the role with that id when it belongs to `target`. Keyed by the primary key alone and the
 /// realm checked on the row, like [`named`].
 pub async fn with_id(target: &Realm, id: &str) -> Result<Option<RoleData>, String> {
-    let rows = store::backend().select("keycloak_role", &[("id", json!(id))]).await?;
-    Ok(rows.iter().find(|r| r.opt("realm_id") == Some(target.id.as_str())).map(|r| role_data(target, r)))
+    let rows = store::backend()
+        .select("keycloak_role", &[("id", json!(id))])
+        .await?;
+    Ok(rows
+        .iter()
+        .find(|r| r.opt("realm_id") == Some(target.id.as_str()))
+        .map(|r| role_data(target, r)))
 }
 
 /// The roles of `target` with the given ids, in that order, skipping unknown ones.
@@ -146,7 +168,11 @@ pub async fn with_ids(target: &Realm, ids: &[String]) -> Result<Vec<RoleData>, S
 /// shows of its stored role ids. Read by primary key, never the realm's every role.
 pub async fn resolved(target: &Realm, ids: &[String]) -> Result<Vec<RoleData>, String> {
     let mut seen = HashSet::new();
-    let ids: Vec<String> = ids.iter().filter(|id| seen.insert(id.as_str())).cloned().collect();
+    let ids: Vec<String> = ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect();
     let mut out = with_ids(target, &ids).await?;
     out.sort_by(|a, b| java_cmp(&a.name, &b.name));
     Ok(out)
@@ -154,10 +180,19 @@ pub async fn resolved(target: &Realm, ids: &[String]) -> Result<Vec<RoleData>, S
 
 /// The ids among `ids` whose role in the realm model is of the level `client` (a client's internal id, or `None` for
 /// the realm level), each once, in the order first listed: narrows what [`resolved`] reads by id.
-pub fn of_level(target: &Realm, ids: impl IntoIterator<Item = String>, client: Option<&str>) -> Vec<String> {
+pub fn of_level(
+    target: &Realm,
+    ids: impl IntoIterator<Item = String>,
+    client: Option<&str>,
+) -> Vec<String> {
     let mut seen = HashSet::new();
     ids.into_iter()
-        .filter(|id| target.roles.get(id).is_some_and(|r| r.client.as_deref() == client))
+        .filter(|id| {
+            target
+                .roles
+                .get(id)
+                .is_some_and(|r| r.client.as_deref() == client)
+        })
         .filter(|id| seen.insert(id.clone()))
         .collect()
 }
@@ -193,10 +228,15 @@ pub fn modeled(r: &crate::realm::model::Role) -> RoleData {
 /// A client's roles (`ClientModel.getRolesStream`, `getClientRoles`), through `CLIENT` (`IDX_KEYCLOAK_ROLE_CLIENT`
 /// in Keycloak's schema, indexed on the dev stores), ordered by name.
 pub async fn of_client(target: &Realm, client: &str) -> Result<Vec<RoleData>, String> {
-    let rows = store::backend().select("keycloak_role", &[("client", json!(client))]).await?;
+    let rows = store::backend()
+        .select("keycloak_role", &[("client", json!(client))])
+        .await?;
     let mut out: Vec<RoleData> = rows
         .iter()
-        .filter(|r| r.opt("realm_id") == Some(target.id.as_str()) && r.value("client_role").as_bool() == Some(true))
+        .filter(|r| {
+            r.opt("realm_id") == Some(target.id.as_str())
+                && r.value("client_role").as_bool() == Some(true)
+        })
         .map(|r| role_data(target, r))
         .collect();
     out.sort_by(|a, b| java_cmp(&a.name, &b.name));
@@ -214,7 +254,9 @@ pub fn realm_role<'a>(roles: &'a [RoleData], name: &str) -> Option<&'a RoleData>
 
 /// `ClientModel.getRole(name)`.
 pub fn client_role<'a>(roles: &'a [RoleData], client: &str, name: &str) -> Option<&'a RoleData> {
-    roles.iter().find(|r| r.client.as_deref() == Some(client) && r.name == name)
+    roles
+        .iter()
+        .find(|r| r.client.as_deref() == Some(client) && r.name == name)
 }
 
 /// The members of `container` (realm roles, or one client's roles), ordered by name.
@@ -224,22 +266,33 @@ fn of_container<'a>(roles: &'a [RoleData], container: &Container) -> Vec<&'a Rol
 
 /// `ModelToRepresentation.toBriefRepresentation(RoleModel)`.
 pub fn brief(target: &Realm, r: &RoleData) -> String {
-    let mut parts = vec![format!("\"id\":{}", json_string(&r.id)), format!("\"name\":{}", json_string(&r.name))];
+    let mut parts = vec![
+        format!("\"id\":{}", json_string(&r.id)),
+        format!("\"name\":{}", json_string(&r.name)),
+    ];
     if let Some(d) = &r.description {
         parts.push(format!("\"description\":{}", json_string(d)));
     }
     parts.push(format!("\"composite\":{}", !r.composites.is_empty()));
     parts.push(format!("\"clientRole\":{}", r.client.is_some()));
-    parts.push(format!("\"containerId\":{}", json_string(r.container_id(target))));
+    parts.push(format!(
+        "\"containerId\":{}",
+        json_string(r.container_id(target))
+    ));
     format!("{{{}}}", parts.join(","))
 }
 
 /// `RoleAdapter.getAttributes`: name to values, in stored order.
 pub async fn attributes(role: &str) -> Result<Vec<(String, Vec<String>)>, String> {
-    let rows = store::backend().select("role_attribute", &[("role_id", json!(role))]).await?;
+    let rows = store::backend()
+        .select("role_attribute", &[("role_id", json!(role))])
+        .await?;
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     for a in rows.iter() {
-        let (n, v) = (a.str("name").to_owned(), a.opt("value").unwrap_or_default().to_owned());
+        let (n, v) = (
+            a.str("name").to_owned(),
+            a.opt("value").unwrap_or_default().to_owned(),
+        );
         match out.iter_mut().find(|(k, _)| *k == n) {
             Some((_, vs)) => vs.push(v),
             None => out.push((n, vec![v])),
@@ -259,7 +312,11 @@ pub async fn full(target: &Realm, r: &RoleData) -> Result<String, String> {
         })
         .collect();
     let b = brief(target, r);
-    Ok(format!("{},\"attributes\":{{{}}}}}", &b[..b.len() - 1], items.join(",")))
+    Ok(format!(
+        "{},\"attributes\":{{{}}}}}",
+        &b[..b.len() - 1],
+        items.join(",")
+    ))
 }
 
 /// `KeycloakModelUtils.searchFor` / `RoleModel.hasRole`: `role` is `of` or reachable through its composites.
@@ -398,7 +455,11 @@ pub fn roles_event_json(items: &[Json]) -> String {
 
 /// `ResourceType` of a role's events.
 fn resource_type(r: &RoleData) -> &'static str {
-    if r.client.is_some() { "CLIENT_ROLE" } else { "REALM_ROLE" }
+    if r.client.is_some() {
+        "CLIENT_ROLE"
+    } else {
+        "REALM_ROLE"
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -525,8 +586,12 @@ fn check_admin_roles(auth: &AdminAuth, p: &Permissions, target: &Realm, r: &Role
     }
     match r.client.as_deref() {
         None => target.name != crate::realm::seed::ADMIN_REALM,
-        Some(c) => !(target.name == crate::realm::seed::ADMIN_REALM
-            && target.client_by_id(c).is_some_and(|c| c.client_id.ends_with("-realm"))),
+        Some(c) => {
+            !(target.name == crate::realm::seed::ADMIN_REALM
+                && target
+                    .client_by_id(c)
+                    .is_some_and(|c| c.client_id.ends_with("-realm")))
+        }
     }
 }
 
@@ -537,9 +602,10 @@ fn admin_holds(auth: &AdminAuth, target: &Realm, r: &RoleData) -> bool {
     }
     match &r.client {
         None => auth.identity.has_realm_role(&r.name),
-        Some(c) => target
-            .client_by_id(c)
-            .is_some_and(|c| auth.identity.has_one_client_role(&c.client_id, &[r.name.as_str()])),
+        Some(c) => target.client_by_id(c).is_some_and(|c| {
+            auth.identity
+                .has_one_client_role(&c.client_id, &[r.name.as_str()])
+        }),
     }
 }
 
@@ -547,7 +613,11 @@ fn admin_holds(auth: &AdminAuth, target: &Realm, r: &RoleData) -> bool {
 /// client, or of a master realm `*-realm` client.
 fn is_realm_admin_role(target: &Realm, r: &RoleData) -> bool {
     let master = target.name == crate::realm::seed::ADMIN_REALM;
-    let management = if master { "master-realm" } else { "realm-management" };
+    let management = if master {
+        "master-realm"
+    } else {
+        "realm-management"
+    };
     let admin_container = match r.client.as_deref() {
         None => master,
         Some(c) => target.client_by_id(c).is_some_and(|c| {
@@ -567,10 +637,17 @@ fn is_realm_admin(auth: &AdminAuth, target: &Realm) -> bool {
     }
     let realm_admin = target
         .client_by_client_id("realm-management")
-        .and_then(|c| target.roles.values().find(|r| r.client.as_deref() == Some(c.id.as_str()) && r.name == "realm-admin"));
+        .and_then(|c| {
+            target
+                .roles
+                .values()
+                .find(|r| r.client.as_deref() == Some(c.id.as_str()) && r.name == "realm-admin")
+        });
     match (realm_admin, auth.fgap.as_ref()) {
         (Some(role), Some(f)) => f.subject.effective_roles.contains(&role.id),
-        (Some(_), None) => auth.identity.has_one_client_role("realm-management", &["realm-admin"]),
+        (Some(_), None) => auth
+            .identity
+            .has_one_client_role("realm-management", &["realm-admin"]),
         (None, _) => false,
     }
 }
@@ -591,7 +668,8 @@ pub fn can_map_role(auth: &AdminAuth, target: &Realm, r: &RoleData) -> bool {
         {
             return true;
         }
-        return p.v1_role(&r.id, "map-role.permission.", "map-role") && check_admin_roles(auth, &p, target, r);
+        return p.v1_role(&r.id, "map-role.permission.", "map-role")
+            && check_admin_roles(auth, &p, target, r);
     }
     if is_realm_admin_role(target, r) {
         if super::users::admin_permissions_enabled(target) {
@@ -613,7 +691,11 @@ pub fn can_map_role(auth: &AdminAuth, target: &Realm, r: &RoleData) -> bool {
 /// `RolePermissions.canManageDefault(role)`.
 fn can_manage_default(p: &Permissions, r: &RoleData) -> bool {
     p.roles();
-    if r.client.is_some() { p.has_admin_role(&["manage-clients"]) } else { p.has_admin_role(&["manage-realm"]) }
+    if r.client.is_some() {
+        p.has_admin_role(&["manage-clients"])
+    } else {
+        p.has_admin_role(&["manage-realm"])
+    }
 }
 
 /// `RolePermissions.canMapComposite`; with v2, `RolePermissionsV2.canMapComposite`.
@@ -633,8 +715,11 @@ fn can_map_composite(auth: &AdminAuth, target: &Realm, r: &RoleData) -> bool {
         {
             return true;
         }
-        return p.v1_role(&r.id, "map-role-composite.permission.", "map-role-composite")
-            && check_admin_roles(auth, &p, target, r);
+        return p.v1_role(
+            &r.id,
+            "map-role-composite.permission.",
+            "map-role-composite",
+        ) && check_admin_roles(auth, &p, target, r);
     }
     if is_realm_admin_role(target, r) {
         if super::users::admin_permissions_enabled(target) {
@@ -676,7 +761,11 @@ pub fn can_map_client_scope_v1(p: &Permissions, r: &RoleData) -> bool {
     {
         return true;
     }
-    p.v1_role(&r.id, "map-role-client-scope.permission.", "map-role-client-scope")
+    p.v1_role(
+        &r.id,
+        "map-role-client-scope.permission.",
+        "map-role-client-scope",
+    )
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -684,7 +773,11 @@ pub fn can_map_client_scope_v1(p: &Permissions, r: &RoleData) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn not_found(target: &Realm, message: &str) -> Response {
-    error(Some(target), 404, format!(r#"{{"error":{}}}"#, json_string(message)))
+    error(
+        Some(target),
+        404,
+        format!(r#"{{"error":{}}}"#, json_string(message)),
+    )
 }
 
 /// A path some method serves with another method: 404 for the methods JAX-RS knows a resource for, 405 otherwise.
@@ -723,7 +816,9 @@ pub fn bind_management(request: &Request, method: &str) -> Result<ManagementRequ
         return Ok(ManagementRequest::Get);
     }
     match super::clients::bind(request, &MANAGEMENT_PERMISSION_REFERENCE)? {
-        Some(Json::Object(members)) => Ok(ManagementRequest::Put(Some(bool_of(&members, "enabled")))),
+        Some(Json::Object(members)) => {
+            Ok(ManagementRequest::Put(Some(bool_of(&members, "enabled"))))
+        }
         _ => Ok(ManagementRequest::Put(None)),
     }
 }
@@ -739,7 +834,11 @@ pub fn require_management_feature(target: &Realm) -> Result<(), Response> {
 }
 
 /// `getManagementPermissions` / `setManagementPermissionsEnabled` once the feature and the access checks passed.
-pub async fn management_answer(target: &Realm, object: crate::authz::admin_permissions_v1::Object<'_>, req: ManagementRequest) -> Response {
+pub async fn management_answer(
+    target: &Realm,
+    object: crate::authz::admin_permissions_v1::Object<'_>,
+    req: ManagementRequest,
+) -> Response {
     use crate::authz::admin_permissions_v1 as v1;
     let result = match req {
         ManagementRequest::Get => v1::get(target, object).await,
@@ -764,8 +863,17 @@ pub async fn management_answer(target: &Realm, object: crate::authz::admin_permi
 /// `RealmAdminResource.getUserMgmtPermissions` / `setUsersManagementPermissionsEnabled` (`users-management-permissions`,
 /// `rest` the path below it): the body bound, the feature required, then `requireViewRealm` / `requireManageRealm`
 /// and the `UserPermissions` setup's reference.
-pub async fn users_management_permissions(request: &Request, auth: &AdminAuth, target: &Realm, rest: &str) -> Response {
-    let method = if request.method == "HEAD" { "GET" } else { request.method.as_str() };
+pub async fn users_management_permissions(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    rest: &str,
+) -> Response {
+    let method = if request.method == "HEAD" {
+        "GET"
+    } else {
+        request.method.as_str()
+    };
     if !rest.is_empty() || !matches!(method, "GET" | "PUT") {
         return mismatch(target, method);
     }
@@ -784,11 +892,23 @@ pub async fn users_management_permissions(request: &Request, auth: &AdminAuth, t
     if let Err(r) = p.require(allowed) {
         return r;
     }
-    management_answer(target, crate::authz::admin_permissions_v1::Object::Users, req).await
+    management_answer(
+        target,
+        crate::authz::admin_permissions_v1::Object::Users,
+        req,
+    )
+    .await
 }
 
 /// Everything under a role container (`roles`, `clients/{id}/roles`); `segs` are the decoded segments after it.
-pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: Container<'_>, segs: &[&str], method: &str) -> Response {
+pub async fn container(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    c: Container<'_>,
+    segs: &[&str],
+    method: &str,
+) -> Response {
     // The locators (`RealmAdminResource.getRoleContainerResource`, `ClientResource.getRoleContainerResource`) pass
     // `session.getContext().getUri()` on: a realm `frontendUrl` that does not build is a 500 for every method and
     // sub-path (oracle).
@@ -815,7 +935,9 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     match full(target, role).await {
                         Ok(j) => entity(Some(target), j),
                         Err(e) => server_error(&e),
@@ -829,7 +951,9 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(can_manage_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     let Some(body) = body else { return null_role() };
                     update(request, auth, target, role, &body).await
                 }
@@ -837,7 +961,9 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(can_manage_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     if target.column_str("default_role") == Some(role.id.as_str()) {
                         return error_message_in(
                             Some(target),
@@ -845,13 +971,29 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                             &format!("{name} is default role of the realm and cannot be removed."),
                         );
                     }
-                    let rep = format!("{{\"id\":{},\"name\":{},\"composite\":false}}", json_string(&role.id), json_string(&role.name));
-                    let ev = event(request, auth, target, resource_type(role), Operation::Delete, &relative_path(request, target))
-                        .representation(rep);
+                    let rep = format!(
+                        "{{\"id\":{},\"name\":{},\"composite\":false}}",
+                        json_string(&role.id),
+                        json_string(&role.name)
+                    );
+                    let ev = event(
+                        request,
+                        auth,
+                        target,
+                        resource_type(role),
+                        Operation::Delete,
+                        &relative_path(request, target),
+                    )
+                    .representation(rep);
                     // `UserStorageManager.preRemove(realm, role)`.
                     crate::users::pre_remove(&target.id, crate::users::Removal::Role);
                     let mut writes = removal_writes(role);
-                    match crate::authz::stored::object_removal_writes(target, &[crate::authz::stored::Removed::Role(&role.id)]).await {
+                    match crate::authz::stored::object_removal_writes(
+                        target,
+                        &[crate::authz::stored::Removed::Role(&role.id)],
+                    )
+                    .await
+                    {
                         Ok(w) => writes.extend(w),
                         Err(e) => return server_error(&e),
                     }
@@ -869,14 +1011,18 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(can_manage_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     add_composites(request, auth, target, role, body).await
                 }
                 (["composites"], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     composites_json(target, role, |_| true).await
                 }
                 (["composites"], "DELETE") => {
@@ -887,7 +1033,9 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(can_manage_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     delete_composites(request, auth, target, role, body).await
                 }
                 (["composites"], _) => mismatch(target, method),
@@ -895,20 +1043,26 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     composites_json(target, role, |r| r.client.is_none()).await
                 }
                 (["composites", "clients", client], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     if target.client_by_id(client).is_none() {
                         return not_found(target, "Could not find client");
                     }
                     composites_json(target, role, |r| r.client.as_deref() == Some(*client)).await
                 }
-                (["composites", "realm"] | ["composites", "clients", _], _) => mismatch(target, method),
+                (["composites", "realm"] | ["composites", "clients", _], _) => {
+                    mismatch(target, method)
+                }
                 (["users"], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
                         return r;
@@ -916,14 +1070,18 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(p.can_query_users()) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     users_in_role(request, auth, target, role).await
                 }
                 (["groups"], "GET") => {
                     if let Err(r) = p.require(can_view_container(&p, &c)) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
                     groups_in_role(request, target, role).await
                 }
                 (["users" | "groups"], _) => mismatch(target, method),
@@ -942,8 +1100,15 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
                     if let Err(r) = p.require(allowed) {
                         return r;
                     }
-                    let Some(role) = find() else { return not_found(target, "Could not find role") };
-                    management_answer(target, crate::authz::admin_permissions_v1::Object::Role(&role.id), req).await
+                    let Some(role) = find() else {
+                        return not_found(target, "Could not find role");
+                    };
+                    management_answer(
+                        target,
+                        crate::authz::admin_permissions_v1::Object::Role(&role.id),
+                        req,
+                    )
+                    .await
                 }
                 (["management", "permissions"], _) => mismatch(target, method),
                 _ => error(Some(target), 404, NOT_FOUND),
@@ -953,7 +1118,12 @@ pub async fn container(request: &Request, auth: &AdminAuth, target: &Realm, c: C
 }
 
 /// `GET roles`: everything, a name/description search, or a page.
-async fn list(request: &Request, p: &Permissions<'_>, target: &Realm, c: &Container<'_>) -> Response {
+async fn list(
+    request: &Request,
+    p: &Permissions<'_>,
+    target: &Realm,
+    c: &Container<'_>,
+) -> Response {
     let (Ok(first), Ok(max)) = (int_param(request, "first"), int_param(request, "max")) else {
         return error(Some(target), 404, NOT_FOUND);
     };
@@ -973,7 +1143,8 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm, c: &Contai
     // `getRealmRoles` / `getClientRoles` / `searchFor...Roles`: `order by role.name` in the database collation; the
     // unpaged list comes from the role cache's `HashSet`, so any order is the oracle's there.
     let mut members = of_container(&roles, c);
-    if let Err(e) = crate::storage::collation::sort_by_key(&mut members, |r| r.name.as_str()).await {
+    if let Err(e) = crate::storage::collation::sort_by_key(&mut members, |r| r.name.as_str()).await
+    {
         return server_error(&e);
     }
     let search = super::realms::query_param(request, "search").unwrap_or_default();
@@ -983,7 +1154,9 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm, c: &Contai
             .into_iter()
             .filter(|r| {
                 like(&r.name.to_lowercase(), &pattern)
-                    || r.description.as_ref().is_some_and(|d| like(&d.to_lowercase(), &pattern))
+                    || r.description
+                        .as_ref()
+                        .is_some_and(|d| like(&d.to_lowercase(), &pattern))
             })
             .collect();
         paginate(found, first, max)
@@ -1010,7 +1183,11 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm, c: &Contai
 }
 
 /// Brief representations of the composites of `role` that pass `keep`.
-async fn composites_json(target: &Realm, role: &RoleData, keep: impl Fn(&RoleData) -> bool) -> Response {
+async fn composites_json(
+    target: &Realm,
+    role: &RoleData,
+    keep: impl Fn(&RoleData) -> bool,
+) -> Response {
     let children = match with_ids(target, &role.composites).await {
         Ok(c) => c,
         Err(e) => return server_error(&e),
@@ -1022,12 +1199,21 @@ async fn composites_json(target: &Realm, role: &RoleData, keep: impl Fn(&RoleDat
 }
 
 /// The row of a new role (`JpaRealmProvider.addRealmRole` / `addClientRole`).
-fn role_insert(target: &Realm, id: &str, name: &str, description: Option<&str>, client: Option<&str>) -> Write {
+fn role_insert(
+    target: &Realm,
+    id: &str,
+    name: &str,
+    description: Option<&str>,
+    client: Option<&str>,
+) -> Write {
     Write::Insert {
         table: "keycloak_role",
         values: vec![
             ("id", json!(id)),
-            ("client_realm_constraint", json!(client.unwrap_or(&target.id))),
+            (
+                "client_realm_constraint",
+                json!(client.unwrap_or(&target.id)),
+            ),
             ("client_role", json!(client.is_some())),
             ("description", description.map_or(Value::Null, |d| json!(d))),
             ("name", json!(name)),
@@ -1058,16 +1244,29 @@ fn composite_insert(parent: &str, child: &str) -> Write {
 }
 
 fn conflict(target: &Realm, name: &str) -> Response {
-    error_message_in(Some(target), 409, &format!("Role with name {name} already exists"))
+    error_message_in(
+        Some(target),
+        409,
+        &format!("Role with name {name} already exists"),
+    )
 }
 
 /// `rep.getName()` of a JSON `null` role (`createRole`, `updateRole`).
 fn null_role() -> Response {
-    super::uncaught_null(None, "org.keycloak.representations.idm.RoleRepresentation.getName()", "rep")
+    super::uncaught_null(
+        None,
+        "org.keycloak.representations.idm.RoleRepresentation.getName()",
+        "rep",
+    )
 }
 
 /// `POST roles`: `RoleContainerResource.createRole`.
-async fn create(request: &Request, auth: &AdminAuth, target: &Realm, c: &Container<'_>) -> Response {
+async fn create(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    c: &Container<'_>,
+) -> Response {
     let body = match bind_role(request) {
         Ok(Some(b)) => b,
         Ok(None) => return null_role(),
@@ -1094,7 +1293,13 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, c: &Contain
     }
     let id = crate::crypto::uuid_v4();
     let description = text_of(members, "description");
-    let mut writes = vec![role_insert(target, &id, &name, description.as_deref(), client)];
+    let mut writes = vec![role_insert(
+        target,
+        &id,
+        &name,
+        description.as_deref(),
+        client,
+    )];
     if let Some(attrs) = string_lists(members, "attributes") {
         for (k, vs) in attrs {
             for v in vs {
@@ -1122,8 +1327,14 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, c: &Contain
                     Ok(r) => r,
                     Err(e) => return server_error(&e),
                 };
-                let Some(r) = stored.or_else(|| (n == name && client.is_none()).then(|| new_role.clone())) else {
-                    return error_message_in(Some(target), 404, &format!("Realm Role with name {n} does not exist"));
+                let Some(r) =
+                    stored.or_else(|| (n == name && client.is_none()).then(|| new_role.clone()))
+                else {
+                    return error_message_in(
+                        Some(target),
+                        404,
+                        &format!("Realm Role with name {n} does not exist"),
+                    );
                 };
                 if !found.iter().any(|f| f.id == r.id) {
                     found.push(r);
@@ -1140,7 +1351,9 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, c: &Contain
         }
         if let Some(Json::Object(by_client)) = super::clients::member(comp, "client") {
             for (client_id, names) in by_client {
-                let Some(cl) = target.client_by_client_id(client_id) else { continue };
+                let Some(cl) = target.client_by_client_id(client_id) else {
+                    continue;
+                };
                 let mut found: Vec<RoleData> = Vec::new();
                 if let Json::Array(names) = names {
                     for n in names {
@@ -1150,7 +1363,11 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, c: &Contain
                             Err(e) => return server_error(&e),
                         };
                         let Some(r) = stored else {
-                            return error_message_in(Some(target), 404, &format!("Client Role with name {n} does not exist"));
+                            return error_message_in(
+                                Some(target),
+                                404,
+                                &format!("Client Role with name {n} does not exist"),
+                            );
                         };
                         if !found.iter().any(|f| f.id == r.id) {
                             found.push(r);
@@ -1172,8 +1389,15 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, c: &Contain
         }
     }
     let path = format!("{}/{}", relative_path(request, target), name);
-    let ev = event(request, auth, target, resource_type(&new_role), Operation::Create, &path)
-        .representation(role_event_json(&body, Some(&id)));
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource_type(&new_role),
+        Operation::Create,
+        &path,
+    )
+    .representation(role_event_json(&body, Some(&id)));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1196,7 +1420,11 @@ pub fn encode_path_segment_as_is(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         let c = b[i];
-        if c == b'%' && i + 2 < b.len() && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() {
+        if c == b'%'
+            && i + 2 < b.len()
+            && b[i + 1].is_ascii_hexdigit()
+            && b[i + 2].is_ascii_hexdigit()
+        {
             out.push_str(&s[i..i + 3]);
             i += 3;
             continue;
@@ -1212,7 +1440,13 @@ pub fn encode_path_segment_as_is(s: &str) -> String {
 }
 
 /// `RoleResource.updateRole`: name (a duplicate is a conflict), description, and the attributes when given.
-async fn update(request: &Request, auth: &AdminAuth, target: &Realm, role: &RoleData, body: &Json) -> Response {
+async fn update(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    role: &RoleData,
+    body: &Json,
+) -> Response {
     let members = body.members().unwrap_or_default();
     let name = text_of(members, "name");
     let mut set: Vec<(&'static str, Value)> = Vec::new();
@@ -1231,12 +1465,19 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, role: &Role
                     vec![("name", serde_json::json!(n))],
                 )
                 .await;
-                return error(Some(target), 409, r#"{"error":"conflict","error_description":"Duplicate resource error"}"#);
+                return error(
+                    Some(target),
+                    409,
+                    r#"{"error":"conflict","error_description":"Duplicate resource error"}"#,
+                );
             }
         }
         set.push(("name", name.clone().map_or(Value::Null, Value::String)));
     }
-    set.push(("description", text_of(members, "description").map_or(Value::Null, Value::String)));
+    set.push((
+        "description",
+        text_of(members, "description").map_or(Value::Null, Value::String),
+    ));
     let mut writes = vec![Write::Update {
         table: "keycloak_role",
         key: vec![("id", json!(role.id))],
@@ -1257,11 +1498,21 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, role: &Role
             return error(Some(target), 500, SERVER_ERROR);
         };
         // `RoleNameChangeEvent` → `RoleConfigPropertyByRoleNameSynchronizer`.
-        let client_id = role
-            .client
-            .as_deref()
-            .map(|c| target.clients.iter().find(|x| x.id == c).map_or(c, |x| x.client_id.as_str()));
-        writes.extend(crate::mappersync::role_renamed(crate::mappersync::Vendor::current(), &target.name, &target.idp_mappers, client_id, &role.name, n));
+        let client_id = role.client.as_deref().map(|c| {
+            target
+                .clients
+                .iter()
+                .find(|x| x.id == c)
+                .map_or(c, |x| x.client_id.as_str())
+        });
+        writes.extend(crate::mappersync::role_renamed(
+            crate::mappersync::Vendor::current(),
+            &target.name,
+            &target.idp_mappers,
+            client_id,
+            &role.name,
+            n,
+        ));
     }
     if let Some(attrs) = string_lists(members, "attributes") {
         let current = match attributes(&role.id).await {
@@ -1277,15 +1528,25 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, role: &Role
                 writes.push(attribute_insert(&role.id, k, v));
             }
         }
-        for (k, _) in current.iter().filter(|(k, _)| !attrs.iter().any(|(a, _)| a == k)) {
+        for (k, _) in current
+            .iter()
+            .filter(|(k, _)| !attrs.iter().any(|(a, _)| a == k))
+        {
             writes.push(Write::Delete {
                 table: "role_attribute",
                 key: vec![("role_id", json!(role.id)), ("name", json!(k))],
             });
         }
     }
-    let ev = event(request, auth, target, resource_type(role), Operation::Update, &relative_path(request, target))
-        .representation(role_event_json(body, None));
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource_type(role),
+        Operation::Update,
+        &relative_path(request, target),
+    )
+    .representation(role_event_json(body, None));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1345,8 +1606,15 @@ async fn add_composites(
             writes.push(composite_insert(&role.id, &child.id));
         }
     }
-    let ev = event(request, auth, target, resource_type(role), Operation::Create, &relative_path(request, target))
-        .representation(roles_event_json(&items));
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource_type(role),
+        Operation::Create,
+        &relative_path(request, target),
+    )
+    .representation(roles_event_json(&items));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1379,11 +1647,21 @@ async fn delete_composites(
         };
         writes.push(Write::Delete {
             table: "composite_role",
-            key: vec![("composite", json!(role.id)), ("child_role", json!(child.id))],
+            key: vec![
+                ("composite", json!(role.id)),
+                ("child_role", json!(child.id)),
+            ],
         });
     }
-    let ev = event(request, auth, target, resource_type(role), Operation::Delete, &relative_path(request, target))
-        .representation(roles_event_json(&items));
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource_type(role),
+        Operation::Delete,
+        &relative_path(request, target),
+    )
+    .representation(roles_event_json(&items));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1391,14 +1669,22 @@ async fn delete_composites(
 }
 
 /// `GET roles/{name}/users`: the users mapped to the role directly, ordered by username.
-async fn users_in_role(request: &Request, auth: &AdminAuth, target: &Realm, role: &RoleData) -> Response {
+async fn users_in_role(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    role: &RoleData,
+) -> Response {
     let (Ok(first), Ok(max)) = (int_param(request, "first"), int_param(request, "max")) else {
         return error(Some(target), 404, NOT_FOUND);
     };
     let first = first.unwrap_or(0);
     let max = max.unwrap_or(DEFAULT_MAX_RESULTS);
     let brief_rep = bool_param(request, "briefRepresentation").unwrap_or(false);
-    let rows = match store::backend().select("user_role_mapping", &[("role_id", json!(role.id))]).await {
+    let rows = match store::backend()
+        .select("user_role_mapping", &[("role_id", json!(role.id))])
+        .await
+    {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1412,7 +1698,9 @@ async fn users_in_role(request: &Request, auth: &AdminAuth, target: &Realm, role
         }
     }
     // `ORDER BY username` (`JpaUserProvider.java:776`), in the store's collation.
-    if let Err(e) = crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str()).await {
+    if let Err(e) =
+        crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str()).await
+    {
         return server_error(&e);
     }
     // `UserStorageManager.getRoleMembersStream`: the local members, then each `ldap` component's mappers'.
@@ -1423,7 +1711,10 @@ async fn users_in_role(request: &Request, auth: &AdminAuth, target: &Realm, role
     // Then the federated storage's (`JpaUserFederatedStorageProvider.getRoleMembersStream`): users of a storage
     // provider mapped through `fed_user_role_mapping`, each loaded by its `f:` id (a provider that no longer
     // answers drops the member, as `importValidation` does).
-    let fed = match store::backend().select("fed_user_role_mapping", &[("role_id", json!(role.id))]).await {
+    let fed = match store::backend()
+        .select("fed_user_role_mapping", &[("role_id", json!(role.id))])
+        .await
+    {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1463,7 +1754,10 @@ async fn groups_in_role(request: &Request, target: &Realm, role: &RoleData) -> R
     let first = first.unwrap_or(0);
     let max = max.unwrap_or(DEFAULT_MAX_RESULTS);
     let brief_rep = bool_param(request, "briefRepresentation").unwrap_or(true);
-    let rows = match store::backend().select("group_role_mapping", &[("role_id", json!(role.id))]).await {
+    let rows = match store::backend()
+        .select("group_role_mapping", &[("role_id", json!(role.id))])
+        .await
+    {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1492,11 +1786,18 @@ async fn groups_in_role(request: &Request, target: &Realm, role: &RoleData) -> R
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Everything under `roles-by-id`.
-pub async fn by_id_resource(request: &Request, auth: &AdminAuth, target: &Realm, rest: &str) -> Response {
+pub async fn by_id_resource(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    rest: &str,
+) -> Response {
     let segments: Vec<String> = if rest.is_empty() {
         Vec::new()
     } else {
-        rest.split('/').map(crate::realm::http::percent_decode).collect()
+        rest.split('/')
+            .map(crate::realm::http::percent_decode)
+            .collect()
     };
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let method = match request.method.as_str() {
@@ -1531,18 +1832,33 @@ pub async fn by_id_resource(request: &Request, auth: &AdminAuth, target: &Realm,
                 return error_message_in(
                     Some(target),
                     400,
-                    &format!("{} is default role of the realm and cannot be removed.", d.name),
+                    &format!(
+                        "{} is default role of the realm and cannot be removed.",
+                        d.name
+                    ),
                 );
             }
             let Some(role) = role else { return missing() };
             if let Err(r) = p.require(can_manage(&p, role)) {
                 return r;
             }
-            let ev = event(request, auth, target, resource_type(role), Operation::Delete, &relative_path(request, target));
+            let ev = event(
+                request,
+                auth,
+                target,
+                resource_type(role),
+                Operation::Delete,
+                &relative_path(request, target),
+            );
             // `UserStorageManager.preRemove(realm, role)`.
             crate::users::pre_remove(&target.id, crate::users::Removal::Role);
             let mut writes = removal_writes(role);
-            match crate::authz::stored::object_removal_writes(target, &[crate::authz::stored::Removed::Role(&role.id)]).await {
+            match crate::authz::stored::object_removal_writes(
+                target,
+                &[crate::authz::stored::Removed::Role(&role.id)],
+            )
+            .await
+            {
                 Ok(w) => writes.extend(w),
                 Err(e) => return server_error(&e),
             }
@@ -1570,7 +1886,8 @@ pub async fn by_id_resource(request: &Request, auth: &AdminAuth, target: &Realm,
                 return r;
             }
             let search = super::realms::query_param(request, "search");
-            let (Ok(first), Ok(max)) = (int_param(request, "first"), int_param(request, "max")) else {
+            let (Ok(first), Ok(max)) = (int_param(request, "first"), int_param(request, "max"))
+            else {
                 return error(Some(target), 404, NOT_FOUND);
             };
             if search.is_none() && first.is_none() && max.is_none() {
@@ -1586,10 +1903,15 @@ pub async fn by_id_resource(request: &Request, auth: &AdminAuth, target: &Realm,
                 let pattern = format!("%{}%", s.to_lowercase());
                 children.retain(|r| like(&r.name.to_lowercase(), &pattern));
             }
-            if let Err(e) = crate::storage::collation::sort_by_key(&mut children, |r| r.name.as_str()).await {
+            if let Err(e) =
+                crate::storage::collation::sort_by_key(&mut children, |r| r.name.as_str()).await
+            {
                 return server_error(&e);
             }
-            let items: Vec<String> = paginate(children, first, max).iter().map(|r| brief(target, r)).collect();
+            let items: Vec<String> = paginate(children, first, max)
+                .iter()
+                .map(|r| brief(target, r))
+                .collect();
             entity(Some(target), format!("[{}]", items.join(",")))
         }
         (["composites"], "POST") => {
@@ -1649,7 +1971,12 @@ pub async fn by_id_resource(request: &Request, auth: &AdminAuth, target: &Realm,
             if let Err(r) = p.require(allowed) {
                 return r;
             }
-            management_answer(target, crate::authz::admin_permissions_v1::Object::Role(&role.id), req).await
+            management_answer(
+                target,
+                crate::authz::admin_permissions_v1::Object::Role(&role.id),
+                req,
+            )
+            .await
         }
         (["management", "permissions"], _) => mismatch(target, method),
         _ => error(Some(target), 404, NOT_FOUND),

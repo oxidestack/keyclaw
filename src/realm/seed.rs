@@ -39,7 +39,11 @@ impl BootstrapAdmin {
     /// KC-SERVICES0110 when set. Username first, then password, as the oracle reads and logs them.
     pub fn from_config(config: &Config) -> Option<BootstrapAdmin> {
         let username = legacy_fallback(config, "bootstrap-admin-username", "KEYCLOAK_ADMIN");
-        let password = legacy_fallback(config, "bootstrap-admin-password", "KEYCLOAK_ADMIN_PASSWORD");
+        let password = legacy_fallback(
+            config,
+            "bootstrap-admin-password",
+            "KEYCLOAK_ADMIN_PASSWORD",
+        );
         BootstrapAdmin::new(username, password)
     }
 
@@ -107,7 +111,10 @@ impl Bootstrap {
         if let Some(user) = &self.user {
             services(
                 Level::Info,
-                &format!("KC-SERVICES0077: Created temporary admin user with username {}", user.username),
+                &format!(
+                    "KC-SERVICES0077: Created temporary admin user with username {}",
+                    user.username
+                ),
             );
         }
         if let Some(client) = &self.client {
@@ -144,7 +151,8 @@ pub fn log_realm_defaults_created(tables: &Tables) {
 /// then has none) `Skip creating client scope 'acr' ...` (`:440`).
 pub fn log_default_client_scopes_created(tables: &Tables, realm: &str) {
     let category = "org.keycloak.protocol.oidc.OIDCLoginProtocolFactory";
-    let debug = |message: String| crate::logging::log_lazy(Level::Debug, category, "main", 1, || message);
+    let debug =
+        |message: String| crate::logging::log_lazy(Level::Debug, category, "main", 1, || message);
     let realm_id = tables
         .rows("realm")
         .iter()
@@ -160,14 +168,20 @@ pub fn log_default_client_scopes_created(tables: &Tables, realm: &str) {
     // `OID4VCLoginProtocolFactory.createDefaultClientScopes` runs first (OID4VCLoginProtocolFactory.java:122, :126).
     if super::features::enabled("oid4vc-vci") {
         let category = "org.keycloak.protocol.oid4vc.OID4VCLoginProtocolFactory";
-        crate::logging::log_lazy(Level::Debug, category, "main", 1, || format!("Create default scopes for realm {realm}"));
+        crate::logging::log_lazy(Level::Debug, category, "main", 1, || {
+            format!("Create default scopes for realm {realm}")
+        });
         if has(super::template::NATURAL_PERSON_SCOPE) {
-            crate::logging::log_lazy(Level::Debug, category, "main", 1, || "Add natural person scope".to_owned());
+            crate::logging::log_lazy(Level::Debug, category, "main", 1, || {
+                "Add natural person scope".to_owned()
+            });
         }
     }
     for scope in ["acr", "basic", "service_account"] {
         if has(scope) {
-            debug(format!("Client scope '{scope}' created in the realm '{realm}'."));
+            debug(format!(
+                "Client scope '{scope}' created in the realm '{realm}'."
+            ));
         } else if scope == "acr" {
             debug(format!(
                 "Skip creating client scope '{scope}' in the realm '{realm}' due the step-up authentication feature is disabled."
@@ -180,7 +194,12 @@ pub fn log_default_client_scopes_created(tables: &Tables, realm: &str) {
 /// the key material and logs it ([`crate::realm::keys::log_generated`]), in the order it adds them (RSA, RSA-OAEP, HMAC,
 /// AES); `providers` are the ones created.
 pub fn log_default_key_providers(realm: &str, providers: &[&str]) {
-    for provider in ["rsa-generated", "rsa-enc-generated", "hmac-generated", "aes-generated"] {
+    for provider in [
+        "rsa-generated",
+        "rsa-enc-generated",
+        "hmac-generated",
+        "aes-generated",
+    ] {
         if providers.contains(&provider) {
             crate::realm::keys::log_generated(provider, realm);
         }
@@ -338,12 +357,16 @@ pub fn master_realm_with(
     }
     match &bootstrap.client {
         Some(client) => set_service_account(&mut tables, &golden_ids, client),
-        None => unwanted.extend([golden_ids.client.clone(), golden_ids.service_account.clone()]),
+        None => unwanted.extend([
+            golden_ids.client.clone(),
+            golden_ids.service_account.clone(),
+        ]),
     }
     for table in &mut tables.0 {
-        table
-            .rows
-            .retain(|row| !row.iter().any(|v| v.as_str().is_some_and(|s| unwanted.iter().any(|u| u == s))));
+        table.rows.retain(|row| {
+            !row.iter()
+                .any(|v| v.as_str().is_some_and(|s| unwanted.iter().any(|u| u == s)))
+        });
     }
     super::template::feature_executions(&mut tables);
     generate_keys(&mut tables, rsa_sizes)?;
@@ -370,14 +393,19 @@ impl TemporaryAdmins {
             .expect("the golden's temporary admin service account");
         TemporaryAdmins {
             user: user.str("id").to_owned(),
-            client: service_account.str("service_account_client_link").to_owned(),
+            client: service_account
+                .str("service_account_client_link")
+                .to_owned(),
             service_account: service_account.str("id").to_owned(),
         }
     }
 }
 
 /// `DefaultKeyProviders`: what each generated provider stores where the golden has a placeholder.
-pub(crate) fn generate_keys(tables: &mut Tables, rsa_sizes: &HashMap<String, usize>) -> Result<(), String> {
+pub(crate) fn generate_keys(
+    tables: &mut Tables,
+    rsa_sizes: &HashMap<String, usize>,
+) -> Result<(), String> {
     let providers: HashMap<String, String> = tables
         .rows("component")
         .iter()
@@ -480,7 +508,11 @@ fn set_service_account(tables: &mut Tables, ids: &TemporaryAdmins, client: &Boot
             clients.column("client_id"),
             clients.column("secret"),
         );
-        for row in clients.rows.iter_mut().filter(|r| r[id] == ids.client.as_str()) {
+        for row in clients
+            .rows
+            .iter_mut()
+            .filter(|r| r[id] == ids.client.as_str())
+        {
             row[client_id] = Value::String(client.client_id.clone());
             row[secret] = Value::String(client.secret.clone());
         }
@@ -491,7 +523,11 @@ fn set_service_account(tables: &mut Tables, ids: &TemporaryAdmins, client: &Boot
             users.column("username"),
             users.column("created_timestamp"),
         );
-        for row in users.rows.iter_mut().filter(|r| r[uid] == ids.service_account.as_str()) {
+        for row in users
+            .rows
+            .iter_mut()
+            .filter(|r| r[uid] == ids.service_account.as_str())
+        {
             row[username] = Value::String(client.service_account_username());
             row[at] = Value::from(now_millis());
         }
@@ -561,15 +597,29 @@ mod tests {
         assert_eq!(users.len(), 1);
         assert_eq!(users[0].str("username"), "admin");
         assert_eq!(tables.rows("credential").len(), 1);
-        assert!(!tables.rows("client").iter().any(|c| c.str("client_id") == "temp-admin"));
+        assert!(
+            !tables
+                .rows("client")
+                .iter()
+                .any(|c| c.str("client_id") == "temp-admin")
+        );
         let without = master_realm(None, &HashMap::new()).unwrap();
-        for table in ["user_entity", "user_attribute", "credential", "user_role_mapping"] {
+        for table in [
+            "user_entity",
+            "user_attribute",
+            "credential",
+            "user_role_mapping",
+        ] {
             assert!(without.rows(table).is_empty(), "{table}");
         }
         assert_eq!(without.rows("client").len(), 6);
         let statements = inserts(&without, "");
         assert!(statements[0].starts_with("INSERT INTO realm (id, "));
-        assert!(!statements.iter().any(|s| s.starts_with("INSERT INTO user_entity ")));
+        assert!(
+            !statements
+                .iter()
+                .any(|s| s.starts_with("INSERT INTO user_entity "))
+        );
     }
 
     #[test]
@@ -583,7 +633,10 @@ mod tests {
         };
         let tables = master_realm_with(&bootstrap, &HashMap::new()).unwrap();
         let clients = tables.rows("client");
-        let robot = clients.iter().find(|c| c.str("client_id") == "Robot").unwrap();
+        let robot = clients
+            .iter()
+            .find(|c| c.str("client_id") == "Robot")
+            .unwrap();
         assert_eq!(robot.str("secret"), "s3cret");
         assert!(robot.get("service_accounts_enabled").as_bool().unwrap());
         let users = tables.rows("user_entity");
@@ -618,15 +671,27 @@ mod tests {
 
     fn config(cli: &[(&str, &str)], env: &[(&str, &str)]) -> Config {
         Config {
-            cli: cli.iter().map(|(k, v)| (format!("kc.{k}"), v.to_string())).collect(),
-            process_env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            cli: cli
+                .iter()
+                .map(|(k, v)| (format!("kc.{k}"), v.to_string()))
+                .collect(),
+            process_env: env
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             ..Config::default()
         }
     }
 
     #[test]
     fn the_deprecated_variables_fill_in_for_unset_options() {
-        let legacy = config(&[], &[("KEYCLOAK_ADMIN", "Boss"), ("KEYCLOAK_ADMIN_PASSWORD", "pw")]);
+        let legacy = config(
+            &[],
+            &[
+                ("KEYCLOAK_ADMIN", "Boss"),
+                ("KEYCLOAK_ADMIN_PASSWORD", "pw"),
+            ],
+        );
         assert_eq!(
             Bootstrap::from_config(&legacy).user,
             Some(BootstrapAdmin {
@@ -635,10 +700,19 @@ mod tests {
             })
         );
         let password_only = config(&[], &[("KEYCLOAK_ADMIN_PASSWORD", "pw")]);
-        assert_eq!(Bootstrap::from_config(&password_only).user.unwrap().username, "temp-admin");
+        assert_eq!(
+            Bootstrap::from_config(&password_only)
+                .user
+                .unwrap()
+                .username,
+            "temp-admin"
+        );
         let options_win = config(
             &[("bootstrap-admin-password", "opt")],
-            &[("KEYCLOAK_ADMIN", "boss"), ("KEYCLOAK_ADMIN_PASSWORD", "env")],
+            &[
+                ("KEYCLOAK_ADMIN", "boss"),
+                ("KEYCLOAK_ADMIN_PASSWORD", "env"),
+            ],
         );
         assert_eq!(
             Bootstrap::from_config(&options_win).user,

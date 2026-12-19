@@ -402,9 +402,7 @@ fn binary_value(value: &[u8]) -> Option<Vec<u8>> {
         .copied()
         .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
         .collect();
-    base64::engine::general_purpose::STANDARD
-        .decode(clean)
-        .ok()
+    base64::engine::general_purpose::STANDARD.decode(clean).ok()
 }
 
 impl Connection {
@@ -444,7 +442,10 @@ impl Connection {
             .await
             .and_then(|r| r.success())
             .map_err(classify)?;
-        Ok(entries.into_iter().map(|e| entry_of(e, &self.binary)).collect())
+        Ok(entries
+            .into_iter()
+            .map(|e| entry_of(e, &self.binary))
+            .collect())
     }
 
     /// One page of a paged search (`LDAPOperationManager.search` with `PagedResultsControl`, RFC 2696): up to `size`
@@ -483,7 +484,10 @@ impl Connection {
                     _ => None,
                 })
                 .unwrap_or_default();
-            Ok((entries.into_iter().map(|e| entry_of(e, &binary)).collect(), next))
+            Ok((
+                entries.into_iter().map(|e| entry_of(e, &binary)).collect(),
+                next,
+            ))
         })
         .await
     }
@@ -501,7 +505,9 @@ impl Connection {
             .into_iter()
             .map(|(n, v)| {
                 let values = if binary.contains(&n) {
-                    v.iter().filter_map(|v| binary_value(v.as_bytes())).collect()
+                    v.iter()
+                        .filter_map(|v| binary_value(v.as_bytes()))
+                        .collect()
                 } else {
                     v.into_iter().map(String::into_bytes).collect()
                 };

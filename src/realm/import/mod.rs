@@ -198,8 +198,12 @@ fn client_policies(st: &mut Staging, realm_id: &str, v: &Value) -> Result<(), Fa
             Ok(rep) => {
                 let json = {
                     let snapshot: &Staging = st;
-                    let has_client_scope = |s: &str| clients::client_scope_by_name(snapshot, realm_id, s).is_some();
-                    let ctx = cp::Context { feature: &feature, has_client_scope: &has_client_scope };
+                    let has_client_scope =
+                        |s: &str| clients::client_scope_by_name(snapshot, realm_id, s).is_some();
+                    let ctx = cp::Context {
+                        feature: &feature,
+                        has_client_scope: &has_client_scope,
+                    };
                     cp::validated_profiles(&rep, &ctx).map_err(fail)?
                 };
                 set_realm_attribute(st, realm_id, cp::PROFILES_ATTRIBUTE, &json);
@@ -215,11 +219,19 @@ fn client_policies(st: &mut Staging, realm_id: &str, v: &Value) -> Result<(), Fa
                 let json = {
                     let snapshot: &Staging = st;
                     let stored = snapshot
-                        .find("realm_attribute", &[("realm_id", realm_id), ("name", cp::PROFILES_ATTRIBUTE)])
+                        .find(
+                            "realm_attribute",
+                            &[("realm_id", realm_id), ("name", cp::PROFILES_ATTRIBUTE)],
+                        )
                         .map(|r| r.str("value").to_owned());
-                    let has_client_scope = |s: &str| clients::client_scope_by_name(snapshot, realm_id, s).is_some();
-                    let ctx = cp::Context { feature: &feature, has_client_scope: &has_client_scope };
-                    cp::validated_policies(&rep, &cp::stored_profiles(stored.as_deref()), &ctx).map_err(fail)?
+                    let has_client_scope =
+                        |s: &str| clients::client_scope_by_name(snapshot, realm_id, s).is_some();
+                    let ctx = cp::Context {
+                        feature: &feature,
+                        has_client_scope: &has_client_scope,
+                    };
+                    cp::validated_policies(&rep, &cp::stored_profiles(stored.as_deref()), &ctx)
+                        .map_err(fail)?
                 };
                 set_realm_attribute(st, realm_id, cp::POLICIES_ATTRIBUTE, &json);
             }
@@ -233,12 +245,18 @@ fn client_policies(st: &mut Staging, realm_id: &str, v: &Value) -> Result<(), Fa
 
 /// `RealmAdapter.setAttribute` on the staged rows.
 fn set_realm_attribute(st: &mut Staging, realm_id: &str, name: &str, value: &str) {
-    match st.position("realm_attribute", |r| r.str("realm_id") == realm_id && r.str("name") == name) {
+    match st.position("realm_attribute", |r| {
+        r.str("realm_id") == realm_id && r.str("name") == name
+    }) {
         Some(i) => st.set("realm_attribute", i, "value", json!(value)),
         None => {
             st.insert(
                 "realm_attribute",
-                vec![("name", json!(name)), ("realm_id", json!(realm_id)), ("value", json!(value))],
+                vec![
+                    ("name", json!(name)),
+                    ("realm_id", json!(realm_id)),
+                    ("value", json!(value)),
+                ],
             );
         }
     }
@@ -256,23 +274,42 @@ fn replace_values(st: &mut Staging, table: &'static str, realm_id: &str, values:
             continue;
         }
         seen.push(v);
-        st.insert(table, vec![("realm_id", json!(realm_id)), ("value", json!(v))]);
+        st.insert(
+            table,
+            vec![("realm_id", json!(realm_id)), ("value", json!(v))],
+        );
     }
 }
 
 /// The realm-level collections of `importRealm` that are settings rather than models: event listeners and types,
 /// required credentials, SMTP, browser security headers and supported locales.
-fn import_settings(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Result<(), Failure> {
+fn import_settings(
+    st: &mut Staging,
+    realm_id: &str,
+    rep: &Map<String, Value>,
+) -> Result<(), Failure> {
     let rep = Value::Object(rep.clone());
     if field(&rep, "enabledEventTypes").is_some() {
-        replace_values(st, "realm_enabled_event_types", realm_id, &strings(field(&rep, "enabledEventTypes")));
+        replace_values(
+            st,
+            "realm_enabled_event_types",
+            realm_id,
+            &strings(field(&rep, "enabledEventTypes")),
+        );
     }
     if field(&rep, "eventsListeners").is_some() {
-        replace_values(st, "realm_events_listeners", realm_id, &strings(field(&rep, "eventsListeners")));
+        replace_values(
+            st,
+            "realm_events_listeners",
+            realm_id,
+            &strings(field(&rep, "eventsListeners")),
+        );
     }
     if field(&rep, "requiredCredentials").is_some() {
         // `addRequiredCredential` for each given type instead of the default `password`.
-        while let Some(i) = st.position("realm_required_credential", |r| r.str("realm_id") == realm_id) {
+        while let Some(i) = st.position("realm_required_credential", |r| {
+            r.str("realm_id") == realm_id
+        }) {
             st.remove("realm_required_credential", i);
         }
         for t in strings(field(&rep, "requiredCredentials")) {
@@ -283,7 +320,13 @@ fn import_settings(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -
                 return Err(Failure::Server(format!("Unknown credential type {t}")));
             };
             // A repeated type is one row (`updateRequiredCredentials` takes a set): the oracle answers 201.
-            if st.find("realm_required_credential", &[("realm_id", realm_id), ("type", &t)]).is_some() {
+            if st
+                .find(
+                    "realm_required_credential",
+                    &[("realm_id", realm_id), ("type", &t)],
+                )
+                .is_some()
+            {
                 continue;
             }
             st.insert(
@@ -334,7 +377,8 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
         let client = clients::create_client_model(st, realm_id, rep)?;
         clients::create_client_extras(st, realm_id, &client, rep)?;
         crate::authz::admin_permissions::set_client(st, realm_id, &client.id);
-        crate::authz::resource_server::create_resource_server(st, realm_id, &client.id, false).map_err(authz)?;
+        crate::authz::resource_server::create_resource_server(st, realm_id, &client.id, false)
+            .map_err(authz)?;
         admin_client = Some(client);
     }
     if let Some(enabled) = boolean(field(&v, "adminPermissionsEnabled")) {
@@ -346,10 +390,18 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     realm_settings::flow_bindings(st, realm_id, &v)?;
     flows::import_required_actions(st, realm_id, &v)?;
     // Identity providers and their mappers.
-    for idp in field(&v, "identityProviders").and_then(Value::as_array).into_iter().flatten() {
+    for idp in field(&v, "identityProviders")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         idps::create(st, realm_id, idp)?;
     }
-    for m in field(&v, "identityProviderMappers").and_then(Value::as_array).into_iter().flatten() {
+    for m in field(&v, "identityProviderMappers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         idps::create_mapper(st, realm_id, m)?;
     }
     // Client scopes and the realm's default client scopes.
@@ -357,10 +409,16 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     // Clients (the built-in ones the representation gives were taken out of the template by `builtin::prepare`).
     let mut created: Vec<(clients::Created, Value)> = Vec::new();
     let mut validation_realm: Option<super::Realm> = None;
-    for c in field(&v, "clients").and_then(Value::as_array).into_iter().flatten() {
+    for c in field(&v, "clients")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         // `createClients`: the admin permissions client is already imported; the steps that walk the
         // representation's clients afterwards (authorization settings, service accounts) still see it.
-        let is_admin = |a: &&clients::Created| text(field(c, "clientId")).as_deref() == Some(a.client_id.as_str());
+        let is_admin = |a: &&clients::Created| {
+            text(field(c, "clientId")).as_deref() == Some(a.client_id.as_str())
+        };
         if let Some(admin) = admin_client.as_ref().filter(is_admin) {
             created.push((admin.clone(), c.clone()));
             continue;
@@ -399,7 +457,9 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     if let Some(Value::Object(m)) = field(&v, "clientScopeMappings") {
         for (client_id, mappings) in m {
             let client = roles::client_by_client_id(st, realm_id, client_id).ok_or_else(|| {
-                Failure::Server(format!("Unable to find client role mappings for client: {client_id}"))
+                Failure::Server(format!(
+                    "Unable to find client role mappings for client: {client_id}"
+                ))
             })?;
             for mapping in mappings.as_array().into_iter().flatten() {
                 let container = scope_container(st, realm_id, mapping)?;
@@ -410,7 +470,11 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
             }
         }
     }
-    for mapping in field(&v, "scopeMappings").and_then(Value::as_array).into_iter().flatten() {
+    for mapping in field(&v, "scopeMappings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let container = scope_container(st, realm_id, mapping)?;
         for name in strings(field(mapping, "roles")) {
             let trimmed = name.trim();
@@ -452,7 +516,12 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     }
     if let Some(headers) = field(&v, "browserSecurityHeaders") {
         for (k, value) in string_map(Some(headers)) {
-            set_realm_attribute(st, realm_id, &format!("_browser_header.{k}"), &value.unwrap_or_default());
+            set_realm_attribute(
+                st,
+                realm_id,
+                &format!("_browser_header.{k}"),
+                &value.unwrap_or_default(),
+            );
         }
     }
     // Groups (default groups only with groups).
@@ -465,9 +534,15 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     components::import(st, realm_id, &v)?;
     federation::import(st, realm_id, &v)?;
     // Users.
-    if let Some(us) = field(&v, "users").and_then(Value::as_array).filter(|u| !u.is_empty()) {
+    if let Some(us) = field(&v, "users")
+        .and_then(Value::as_array)
+        .filter(|u| !u.is_empty())
+    {
         // The realm as the users' password policy check reads it.
-        let name = st.find("realm", &[("id", realm_id)]).map(|r| r.str("name").to_owned()).unwrap_or_default();
+        let name = st
+            .find("realm", &[("id", realm_id)])
+            .map(|r| r.str("name").to_owned())
+            .unwrap_or_default();
         let realm = super::Realm::from_tables(&st.tables, &name)
             .ok_or_else(|| Failure::Server("the new realm's rows are incomplete".into()))?;
         for u in us {
@@ -480,13 +555,21 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     // `importRealmAuthorizationSettings` (the admin API's import always has a user import step).
     if crate::authz::enabled() {
         for (client, rep) in &created {
-            crate::authz::resource_server::import_authorization_settings(st, realm_id, &client.id, rep).map_err(authz)?;
+            crate::authz::resource_server::import_authorization_settings(
+                st, realm_id, &client.id, rep,
+            )
+            .map_err(authz)?;
         }
     }
     realm_settings::apply_late(st, realm_id, &v);
     // Supported locales.
     if field(&v, "supportedLocales").is_some() {
-        replace_values(st, "realm_supported_locales", realm_id, &strings(field(&v, "supportedLocales")));
+        replace_values(
+            st,
+            "realm_supported_locales",
+            realm_id,
+            &strings(field(&v, "supportedLocales")),
+        );
     }
     // `DefaultKeyProviders.createProviders` with the representation's `privateKey`.
     components::private_key_providers(st, realm_id, &v)?;
@@ -499,15 +582,27 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
             .is_some_and(|r| r.value("service_accounts_enabled").as_bool() == Some(true));
         let mut account_missing = true;
         if service_accounts {
-            account_missing = crate::authz::resource_server::service_account(st, &client.id).is_none();
+            account_missing =
+                crate::authz::resource_server::service_account(st, &client.id).is_none();
             if account_missing {
                 clients::enable_service_account(st, realm_id, client);
             }
         }
         // `getAuthorizationServicesEnabled()`: `authorizationSettings` alone counts.
-        if crate::authz::enabled() && crate::authz::resource_server::authorization_services_enabled(rep) {
-            crate::authz::resource_server::create_resource_server(st, realm_id, &client.id, account_missing).map_err(authz)?;
-            crate::authz::resource_server::import_authorization_settings(st, realm_id, &client.id, rep).map_err(authz)?;
+        if crate::authz::enabled()
+            && crate::authz::resource_server::authorization_services_enabled(rep)
+        {
+            crate::authz::resource_server::create_resource_server(
+                st,
+                realm_id,
+                &client.id,
+                account_missing,
+            )
+            .map_err(authz)?;
+            crate::authz::resource_server::import_authorization_settings(
+                st, realm_id, &client.id, rep,
+            )
+            .map_err(authz)?;
         }
     }
     // The setup steps `RealmManager.importRealm` runs after the import for the built-in clients.
@@ -531,7 +626,10 @@ fn validate_client(
 ) -> Result<(), Failure> {
     use crate::validation;
     if realm.is_none() {
-        let name = st.find("realm", &[("id", realm_id)]).map(|r| r.str("name").to_owned()).unwrap_or_default();
+        let name = st
+            .find("realm", &[("id", realm_id)])
+            .map(|r| r.str("name").to_owned())
+            .unwrap_or_default();
         *realm = Some(
             super::Realm::from_tables(&st.tables, &name)
                 .ok_or_else(|| Failure::Server("the new realm's rows are incomplete".into()))?,
@@ -542,7 +640,8 @@ fn validate_client(
     };
     let view = validation::ClientView::from_staging(st, id);
     let sectors = validation::pairwise_sectors(st, id, &Value::Null, None);
-    let errors = validation::validate_import(realm, &st.tables, &view, &sectors).map_err(Failure::Server)?;
+    let errors =
+        validation::validate_import(realm, &st.tables, &view, &sectors).map_err(Failure::Server)?;
     if errors.is_empty() {
         return Ok(());
     }
@@ -651,19 +750,31 @@ fn scope_container(st: &Staging, realm_id: &str, mapping: &Value) -> Result<Cont
     if let Some(c) = text(field(mapping, "client")) {
         return roles::client_by_client_id(st, realm_id, &c)
             .map(Container::Client)
-            .ok_or_else(|| Failure::Server(format!("Unknown client specification in scope mappings: {c}")));
+            .ok_or_else(|| {
+                Failure::Server(format!(
+                    "Unknown client specification in scope mappings: {c}"
+                ))
+            });
     }
     if let Some(s) = text(field(mapping, "clientScope")) {
         return clients::client_scope_by_name(st, realm_id, &s)
             .map(|(id, _)| Container::Scope(id))
-            .ok_or_else(|| Failure::Server(format!("Unknown clientScope specification in scope mappings: {s}")));
+            .ok_or_else(|| {
+                Failure::Server(format!(
+                    "Unknown clientScope specification in scope mappings: {s}"
+                ))
+            });
     }
     // Backwards compatibility: the deprecated `clientTemplate`, by its converted name (`convertClientScopeName`).
     if let Some(t) = text(field(mapping, "clientTemplate")) {
         let name = t.replace(' ', "_");
         return clients::client_scope_by_name(st, realm_id, &name)
             .map(|(id, _)| Container::Scope(id))
-            .ok_or_else(|| Failure::Server(format!("Unknown clientScope specification in scope mappings: {name}")));
+            .ok_or_else(|| {
+                Failure::Server(format!(
+                    "Unknown clientScope specification in scope mappings: {name}"
+                ))
+            });
     }
     Err(Failure::Server(
         "Either client or clientScope needs to be specified in scope mappings".into(),

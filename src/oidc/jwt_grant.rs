@@ -52,7 +52,12 @@ pub async fn grant<'a>(
         Err(Failure::Grant(message)) => {
             event.detail(details::REASON, message.as_deref());
             event.error("invalid_request");
-            Answer::error(400, "invalid_grant", message.as_deref().unwrap_or("null"), cors)
+            Answer::error(
+                400,
+                "invalid_grant",
+                message.as_deref().unwrap_or("null"),
+                cors,
+            )
         }
         Err(Failure::Answer(answer)) => answer,
     }
@@ -115,8 +120,15 @@ fn allowed_identity_providers(value: Option<&str>) -> Vec<String> {
 /// subclasses, and `JWTAuthorizationGrantIdentityProvider`.
 fn grant_provider(idp: &IdentityProvider) -> Option<Provider<'_>> {
     match idp.provider_id.as_str() {
-        "oidc" | "keycloak-oidc" | crate::realm::idps::TEST_KEYCLOAK_OIDC | "google" | "gitlab" | "linkedin-openid-connect" => Some(Provider::Oidc(idp)),
-        "jwt-authorization-grant" if crate::realm::idps::kind(&idp.provider_id) == Some(Kind::JwtGrant) => {
+        "oidc"
+        | "keycloak-oidc"
+        | crate::realm::idps::TEST_KEYCLOAK_OIDC
+        | "google"
+        | "gitlab"
+        | "linkedin-openid-connect" => Some(Provider::Oidc(idp)),
+        "jwt-authorization-grant"
+            if crate::realm::idps::kind(&idp.provider_id) == Some(Kind::JwtGrant) =>
+        {
             Some(Provider::JwtGrant(idp))
         }
         _ => None,
@@ -158,16 +170,25 @@ impl<'i> Provider<'i> {
 
     /// `getMaxAllowedExpiration`: `Integer.parseInt(getOrDefault(..., "300"))`.
     fn max_allowed_expiration(self) -> Result<i64, String> {
-        parse_int(self.idp().config("jwtAuthorizationGrantMaxAllowedAssertionExpiration").unwrap_or("300"))
+        parse_int(
+            self.idp()
+                .config("jwtAuthorizationGrantMaxAllowedAssertionExpiration")
+                .unwrap_or("300"),
+        )
     }
 
     fn assertion_reuse_allowed(self) -> bool {
-        parse_boolean(self.idp().config("jwtAuthorizationGrantAssertionReuseAllowed"))
+        parse_boolean(
+            self.idp()
+                .config("jwtAuthorizationGrantAssertionReuseAllowed"),
+        )
     }
 
     /// `getAssertionSignatureAlg`: the plain provider treats a blank value as none, OIDC providers do not.
     fn assertion_signature_alg(self) -> Option<&'i str> {
-        let alg = self.idp().config("jwtAuthorizationGrantAssertionSignatureAlg");
+        let alg = self
+            .idp()
+            .config("jwtAuthorizationGrantAssertionSignatureAlg");
         match self {
             Provider::Oidc(_) => alg,
             Provider::JwtGrant(_) => alg.filter(|a| !a.trim().is_empty()),
@@ -175,7 +196,10 @@ impl<'i> Provider<'i> {
     }
 
     fn limit_access_token_expiration(self) -> bool {
-        parse_boolean(self.idp().config("jwtAuthorizationGrantLimitAccessTokenExp"))
+        parse_boolean(
+            self.idp()
+                .config("jwtAuthorizationGrantLimitAccessTokenExp"),
+        )
     }
 
     /// `validateAuthorizationGrantAssertion`: the OIDC provider first requires `jwtAuthorizationGrantEnabled`; both
@@ -185,7 +209,9 @@ impl<'i> Provider<'i> {
         if let Provider::Oidc(_) = self
             && !parse_boolean(idp.config("jwtAuthorizationGrantEnabled"))
         {
-            return Err("JWT Authorization Granted is not enabled for the identity provider".into());
+            return Err(
+                "JWT Authorization Granted is not enabled for the identity provider".into(),
+            );
         }
         if !super::federated::verify_signature(&realm.id, idp, jws) {
             return Err("Invalid signature".into());
@@ -201,8 +227,7 @@ fn validate_audience(claims: &Claims, realm_base: &crate::hostname::Base) -> Res
     let audience = claims.aud.clone().unwrap_or_default();
     if !audience.iter().any(|a| {
         a.as_deref() == Some(issuer.as_str()) || a.as_deref() == Some(token_endpoint.as_str())
-    })
-    {
+    }) {
         return Err("Invalid token audience".into());
     }
     if audience.len() > 1 {
@@ -212,7 +237,11 @@ fn validate_audience(claims: &Claims, realm_base: &crate::hostname::Base) -> Res
 }
 
 /// `UserProvider.getUserByFederatedIdentity(realm, {alias, userId})`.
-async fn user_by_federated_identity(realm: &Realm, alias: &str, user_id: &str) -> Result<Option<users::User>, String> {
+async fn user_by_federated_identity(
+    realm: &Realm,
+    alias: &str,
+    user_id: &str,
+) -> Result<Option<users::User>, String> {
     let rows = store::backend()
         .select(
             "federated_identity",
@@ -233,8 +262,13 @@ async fn user_by_federated_identity(realm: &Realm, alias: &str, user_id: &str) -
             "More results found for identityProvider={alias}, userId={user_id}, results=[{}]",
             ids.iter()
                 .map(|id| {
-                    let hash = id.encode_utf16().fold(0i32, |h, u| h.wrapping_mul(31).wrapping_add(i32::from(u)));
-                    format!("org.keycloak.models.jpa.entities.UserEntity@{:x}", hash as u32)
+                    let hash = id
+                        .encode_utf16()
+                        .fold(0i32, |h, u| h.wrapping_mul(31).wrapping_add(i32::from(u)));
+                    format!(
+                        "org.keycloak.models.jpa.entities.UserEntity@{:x}",
+                        hash as u32
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -271,18 +305,22 @@ async fn process<'a>(
     };
 
     // `AlternativeLookupProvider.lookupIdentityProviderFromIssuer`.
-    let Some(idp) = realm.identity_providers.iter().find(|i| i.issuer() == Some(issuer)) else {
+    let Some(idp) = realm
+        .identity_providers
+        .iter()
+        .find(|i| i.issuer() == Some(issuer))
+    else {
         return fail("No Identity Provider for provided issuer");
     };
     event.detail(IDENTITY_PROVIDER, idp.alias.as_deref());
     if !idp.enabled {
         return fail("Identity Provider is not enabled");
     }
-    if !idp
-        .alias
-        .as_deref()
-        .is_some_and(|alias| allowed_identity_providers(client.attribute(CLIENT_ALLOWED_IDPS)).iter().any(|a| a == alias))
-    {
+    if !idp.alias.as_deref().is_some_and(|alias| {
+        allowed_identity_providers(client.attribute(CLIENT_ALLOWED_IDPS))
+            .iter()
+            .any(|a| a == alias)
+    }) {
         return fail("Identity Provider is not allowed for the client");
     }
     let Some(provider) = grant_provider(idp) else {
@@ -290,15 +328,24 @@ async fn process<'a>(
     };
 
     let skew = provider.allowed_clock_skew();
-    let max_exp = provider.max_allowed_expiration().map_err(|m| Failure::Grant(Some(m)))?;
+    let max_exp = provider
+        .max_allowed_expiration()
+        .map_err(|m| Failure::Grant(Some(m)))?;
     super::client_auth::token_active(&claims, skew, max_exp, provider.assertion_reuse_allowed())
         .map_err(|m| Failure::Grant(Some(m)))?;
     // validateSignatureAlgorithm
-    if jws.alg.is_none() || provider.assertion_signature_alg().is_some_and(|a| Some(a) != jws.alg.as_deref()) {
+    if jws.alg.is_none()
+        || provider
+            .assertion_signature_alg()
+            .is_some_and(|a| Some(a) != jws.alg.as_deref())
+    {
         return fail("Invalid signature algorithm");
     }
-    validate_audience(&claims, &super::verify::realm_base(request, realm)).map_err(|m| Failure::Grant(Some(m)))?;
-    provider.validate_assertion(realm, &jws).map_err(|m| Failure::Grant(Some(m)))?;
+    validate_audience(&claims, &super::verify::realm_base(request, realm))
+        .map_err(|m| Failure::Grant(Some(m)))?;
+    provider
+        .validate_assertion(realm, &jws)
+        .map_err(|m| Failure::Grant(Some(m)))?;
 
     let alias = idp.alias.as_deref().unwrap_or_default();
     let user = match user_by_federated_identity(realm, alias, subject).await {
@@ -327,7 +374,12 @@ async fn process<'a>(
         let description = format!("Invalid scopes: {}", scope.unwrap_or("null"));
         event.detail(details::REASON, Some(&description));
         event.error("invalid_request");
-        return Err(Failure::Answer(Answer::error(400, "invalid_scope", &description, cors)));
+        return Err(Failure::Answer(Answer::error(
+            400,
+            "invalid_scope",
+            &description,
+            cors,
+        )));
     }
 
     // `triggerOnEvent(new JWTAuthorizationGrantContext(...))`.
@@ -339,9 +391,23 @@ async fn process<'a>(
     // `iss`/`scope` notes here.
     let mut root = super::auth_session::create_root(realm);
     let tab = super::auth_session::create_tab(&mut root, &client.id, &client.client_id);
-    let access_exp_limit = if provider.limit_access_token_expiration() { claims.exp } else { None };
-    let answer =
-        issue(request, realm, client, event, &user, scope, restricted_scopes, access_exp_limit, &root.id).await;
+    let access_exp_limit = if provider.limit_access_token_expiration() {
+        claims.exp
+    } else {
+        None
+    };
+    let answer = issue(
+        request,
+        realm,
+        client,
+        event,
+        &user,
+        scope,
+        restricted_scopes,
+        access_exp_limit,
+        &root.id,
+    )
+    .await;
     super::auth_session::remove_tab(&root.id, &tab.tab_id);
     answer
 }
@@ -362,7 +428,11 @@ async fn issue<'a>(
 ) -> Result<Answer<'a>, Failure<'a>> {
     let mut role_ids = user.role_ids.clone();
     for g in &user.groups {
-        role_ids.extend(users::group_role_ids_with_parents(g).await.map_err(|m| Failure::Grant(Some(m)))?);
+        role_ids.extend(
+            users::group_role_ids_with_parents(g)
+                .await
+                .map_err(|m| Failure::Grant(Some(m)))?,
+        );
     }
     let grant = Grant {
         user,
@@ -416,9 +486,9 @@ fn run_client_policies<'a>(
     match cp::run(realm, &mut trigger).map(|o| o.restricted_scopes) {
         Ok(restricted) => Ok(restricted),
         Err(cp::Refusal::Runtime(message)) => fail(message),
-        Err(cp::Refusal::Policy { error, detail }) => Err(Failure::Answer(super::password::client_policy_error(
-            event, &error, &detail, cors,
-        ))),
+        Err(cp::Refusal::Policy { error, detail }) => Err(Failure::Answer(
+            super::password::client_policy_error(event, &error, &detail, cors),
+        )),
     }
 }
 
@@ -430,7 +500,10 @@ mod tests {
     fn allowed_identity_providers_split_as_the_delimiter_pattern_does() {
         assert!(allowed_identity_providers(None).is_empty());
         assert_eq!(allowed_identity_providers(Some("a")), ["a"]);
-        assert_eq!(allowed_identity_providers(Some("a ## b##c##")), ["a", "b", "c"]);
+        assert_eq!(
+            allowed_identity_providers(Some("a ## b##c##")),
+            ["a", "b", "c"]
+        );
         assert_eq!(allowed_identity_providers(Some("")), [""]);
         assert_eq!(allowed_identity_providers(Some(" a ")), [" a "]);
         assert_eq!(allowed_identity_providers(Some(" a ##b ")), [" a", "b "]);
@@ -453,13 +526,28 @@ mod tests {
         };
         let iss = base.prefix.as_str();
         assert!(validate_audience(&claims(&[iss]), &base).is_ok());
-        assert!(validate_audience(&claims(&["http://h/realms/r/protocol/openid-connect/token"]), &base).is_ok());
+        assert!(
+            validate_audience(
+                &claims(&["http://h/realms/r/protocol/openid-connect/token"]),
+                &base
+            )
+            .is_ok()
+        );
         assert_eq!(
-            validate_audience(&claims(&["http://h/realms/r/protocol/openid-connect/token/introspect"]), &base),
+            validate_audience(
+                &claims(&["http://h/realms/r/protocol/openid-connect/token/introspect"]),
+                &base
+            ),
             Err("Invalid token audience".into())
         );
-        assert_eq!(validate_audience(&Claims::default(), &base), Err("Invalid token audience".into()));
-        assert_eq!(validate_audience(&claims(&[iss, "x"]), &base), Err("Multiple audiences not allowed".into()));
+        assert_eq!(
+            validate_audience(&Claims::default(), &base),
+            Err("Invalid token audience".into())
+        );
+        assert_eq!(
+            validate_audience(&claims(&[iss, "x"]), &base),
+            Err("Multiple audiences not allowed".into())
+        );
     }
 
     #[test]

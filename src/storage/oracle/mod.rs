@@ -94,7 +94,11 @@ pub(crate) async fn bootstrap(config: &Config) -> Result<Option<store::Store>, F
     let _ = super::RESOURCES_VERSION.set(tag);
     let store = store::Store::open(&ds).await?;
     // the pool of the readiness probe and of the store's requests.
-    pool::install(&ds, &crate::storage::postgres::url::PoolSizes::from_config(config)).await;
+    pool::install(
+        &ds,
+        &crate::storage::postgres::url::PoolSizes::from_config(config),
+    )
+    .await;
     Ok(Some(store))
 }
 
@@ -178,16 +182,22 @@ mod unique_violation_tests {
         assert!(is_unique_violation(
             "ORA-00001: unique constraint (KC.UK_B71CJLBENV945RB6GCON438AT) violated on table KC.CLIENT columns (REALM_ID, CLIENT_ID)"
         ));
-        assert!(!is_unique_violation("ORA-00942: table or view does not exist"));
+        assert!(!is_unique_violation(
+            "ORA-00942: table or view does not exist"
+        ));
     }
 
     #[test]
     fn product_and_driver_are_the_recorded_ones() {
         let golden: serde_json::Value =
-            serde_json::from_str(include_str!("../../../tests/oracle/serverinfo.golden.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/oracle/serverinfo.golden.json"))
+                .unwrap();
         let info = &golden["providers"]["quarkus"]["operationalInfo"];
         let banner = "Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free\nVersion 23.26.4.0.0";
-        assert_eq!(super::database_product(banner), info["databaseProduct"].as_str().unwrap());
+        assert_eq!(
+            super::database_product(banner),
+            info["databaseProduct"].as_str().unwrap()
+        );
         assert_eq!(super::DRIVER, info["databaseDriver"].as_str().unwrap());
     }
 }

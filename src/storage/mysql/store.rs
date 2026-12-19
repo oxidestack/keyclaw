@@ -233,7 +233,8 @@ impl Store {
         if self.ds.vendor == "mariadb" {
             format!(
                 "java.sql.BatchUpdateException: (conn={}) Duplicate entry '{key}' for key '{index}'",
-                self.connection_id.load(std::sync::atomic::Ordering::Relaxed)
+                self.connection_id
+                    .load(std::sync::atomic::Ordering::Relaxed)
             )
         } else {
             format!(

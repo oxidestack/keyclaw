@@ -22,10 +22,7 @@ pub fn cors(mut r: Response, request: &Request, mode: CorsMode<'_>, exposed: &[&
     if allowed {
         r = r.header("Access-Control-Allow-Origin", origin);
         if !exposed.is_empty() {
-            r = r.header(
-                "Access-Control-Expose-Headers",
-                exposed.join(", "),
-            );
+            r = r.header("Access-Control-Expose-Headers", exposed.join(", "));
         }
         r = r.header("Access-Control-Allow-Credentials", "true");
     }
@@ -80,7 +77,16 @@ pub fn json(
     exposed: &[&str],
     extra: &[(&'static str, String)],
 ) -> Response {
-    entity(request, realm, status, body, "application/json", mode, exposed, extra)
+    entity(
+        request,
+        realm,
+        status,
+        body,
+        "application/json",
+        mode,
+        exposed,
+        extra,
+    )
 }
 
 /// [`json`] with another `Content-Type` (`application/jwt` for a signed or encrypted userinfo).
@@ -113,7 +119,14 @@ pub fn entity(
 
 /// An answer without an entity to a form request (`allowEmptyContentType`): CORS, the HTML security set, then
 /// `content-length: 0`.
-pub fn empty(request: &Request, realm: &Realm, status: u16, mode: CorsMode<'_>, exposed: &[&str], extra: &[(&'static str, String)]) -> Response {
+pub fn empty(
+    request: &Request,
+    realm: &Realm,
+    status: u16,
+    mode: CorsMode<'_>,
+    exposed: &[&str],
+    extra: &[(&'static str, String)],
+) -> Response {
     let r = cors(Response::new(status), request, mode, exposed);
     let mut headers: Vec<(&'static str, String)> = extra.to_vec();
     headers.extend(html_security_headers(Response::new(status), Some(realm)).headers);

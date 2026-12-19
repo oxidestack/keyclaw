@@ -40,7 +40,6 @@ fn create_sessions_flow(port: u16) {
     }
 }
 
-
 // ---- the session rows `UserSessionProviderTest.createSessions` writes ----
 
 /// `UserSessionProviderTest.before`'s lambda (`lambda$before$417d1c58$1`, keycloak-tests-base 26.5.3), as
@@ -314,4 +313,3 @@ fn create_sessions_offline_rows_equal_the_golden() {
         serde_json::to_string_pretty(&golden["rows"]).unwrap()
     );
 }
-

@@ -13,11 +13,11 @@ use std::collections::HashMap;
 
 use super::auth::AdminAuth;
 use super::events::{AdminEventBuilder, Operation};
-use crate::json::Json;
 use super::realm_input::{self, Typed};
 use super::{error_message_in, no_content, warn};
-use crate::http1::{Request, Response};
 use crate::authz::admin_permissions as fgap;
+use crate::http1::{Request, Response};
+use crate::json::Json;
 use crate::realm::{self, Realm, rep};
 use crate::store::{self, Write};
 
@@ -129,9 +129,11 @@ impl State {
     fn attribute_int(&self, name: &str, default: i64) -> Result<i64, Failure> {
         match self.attribute(name) {
             None | Some("") => Ok(default),
-            Some(v) => v
-                .parse()
-                .map_err(|_| Failure::Failed(format!("java.lang.NumberFormatException: For input string: \"{v}\""))),
+            Some(v) => v.parse().map_err(|_| {
+                Failure::Failed(format!(
+                    "java.lang.NumberFormatException: For input string: \"{v}\""
+                ))
+            }),
         }
     }
 
@@ -219,7 +221,9 @@ pub fn password_policy(policy: &str) -> Result<Option<String>, Failure> {
             if let Some(c) = config
                 && c.parse::<i32>().is_err()
             {
-                return Err(Failure::Failed(format!("java.lang.NumberFormatException: For input string: \"{c}\"")));
+                return Err(Failure::Failed(format!(
+                    "java.lang.NumberFormatException: For input string: \"{c}\""
+                )));
             }
         } else if key == "regexPattern" {
             match config.as_deref() {
@@ -242,16 +246,25 @@ pub fn password_policy(policy: &str) -> Result<Option<String>, Failure> {
                     return Err(Failure::Failed("java.lang.IllegalArgumentException: Password blacklist name must not be empty!".into()));
                 }
                 if name.contains('/') {
-                    return Err(Failure::Failed(format!("java.lang.IllegalArgumentException: {name} must not contain slashes!")));
+                    return Err(Failure::Failed(format!(
+                        "java.lang.IllegalArgumentException: {name} must not contain slashes!"
+                    )));
                 }
-                let exists = crate::realm::features::password_blacklists().is_some_and(|d| d.join(name).exists());
+                let exists = crate::realm::features::password_blacklists()
+                    .is_some_and(|d| d.join(name).exists());
                 if !exists {
-                    return Err(Failure::Failed(format!("java.lang.IllegalArgumentException: Password blacklist {name} not found!")));
+                    return Err(Failure::Failed(format!(
+                        "java.lang.IllegalArgumentException: Password blacklist {name} not found!"
+                    )));
                 }
                 // `resolvePasswordBlacklist` loads the list into its Bloom filter now.
                 let dir = crate::realm::features::password_blacklists().unwrap_or_default();
-                crate::credential::password_blacklist::resolve(&dir, name, crate::realm::features::password_blacklist_fpp())
-                    .map_err(|e| Failure::Failed(format!("java.lang.RuntimeException: {e}")))?;
+                crate::credential::password_blacklist::resolve(
+                    &dir,
+                    name,
+                    crate::realm::features::password_blacklist_fpp(),
+                )
+                .map_err(|e| Failure::Failed(format!("java.lang.RuntimeException: {e}")))?;
             }
         } else {
             return Err(Failure::BadRequest("Password policy not found".into()));
@@ -407,7 +420,8 @@ fn client_policies(rep: &Typed, target: &Realm, state: &mut State) -> Result<(),
     if let Some(node) = rep.get("clientProfiles") {
         match cp::parse_profiles(node) {
             Ok(profiles) => {
-                let json = cp::validated_profiles(&profiles, &ctx).map_err(|f| failed(f, "PROFILES"))?;
+                let json =
+                    cp::validated_profiles(&profiles, &ctx).map_err(|f| failed(f, "PROFILES"))?;
                 state.set_attribute(cp::PROFILES_ATTRIBUTE, Some(json));
             }
             Err(e) => warn(&format!(
@@ -420,8 +434,8 @@ fn client_policies(rep: &Typed, target: &Realm, state: &mut State) -> Result<(),
         match cp::parse_policies(node) {
             Ok(policies) => {
                 let stored = cp::stored_profiles(state.attribute(cp::PROFILES_ATTRIBUTE));
-                let json =
-                    cp::validated_policies(&policies, &stored, &ctx).map_err(|f| failed(f, "POLICIES"))?;
+                let json = cp::validated_policies(&policies, &stored, &ctx)
+                    .map_err(|f| failed(f, "POLICIES"))?;
                 state.set_attribute(cp::POLICIES_ATTRIBUTE, Some(json));
             }
             Err(e) => warn(&format!(
@@ -686,7 +700,9 @@ pub fn apply(rep: &Typed, target: &Realm, state: &mut State) -> Result<(), Failu
         state.required_credentials.retain(|t| types.contains(t));
         for t in distinct(&types) {
             if !REQUIRED_CREDENTIALS.iter().any(|(k, ..)| *k == t) {
-                return Err(Failure::Failed(format!("java.lang.RuntimeException: Unknown credential type {t}")));
+                return Err(Failure::Failed(format!(
+                    "java.lang.RuntimeException: Unknown credential type {t}"
+                )));
             }
             if !state.required_credentials.contains(&t) {
                 state.required_credentials.push(t);
@@ -772,10 +788,11 @@ pub fn apply(rep: &Typed, target: &Realm, state: &mut State) -> Result<(), Failu
     let int_attribute = |name: &str, default: i64| -> Result<i64, Failure> {
         match attribute(name) {
             None => Ok(default),
-            Some(v) => v
-                .parse::<i32>()
-                .map(i64::from)
-                .map_err(|_| Failure::Failed(format!("java.lang.NumberFormatException: For input string: \"{v}\""))),
+            Some(v) => v.parse::<i32>().map(i64::from).map_err(|_| {
+                Failure::Failed(format!(
+                    "java.lang.NumberFormatException: For input string: \"{v}\""
+                ))
+            }),
         }
     };
     let mode = attribute("cibaBackchannelTokenDeliveryMode")
@@ -1153,7 +1170,12 @@ async fn rename_writes(target: &Realm, new_name: &str) -> Result<Vec<Write>, Str
             )
             .await?;
         let before: Vec<String> = uris.iter().map(|r| r.str("value").to_owned()).collect();
-        let after = distinct(&before.iter().map(|u| u.replace(&from, &to)).collect::<Vec<_>>());
+        let after = distinct(
+            &before
+                .iter()
+                .map(|u| u.replace(&from, &to))
+                .collect::<Vec<_>>(),
+        );
         for u in before.iter().filter(|u| !after.contains(u)) {
             out.push(Write::Delete {
                 table: "redirect_uris",
@@ -1182,7 +1204,10 @@ fn failure(target: &Realm, f: Failure) -> Response {
         Failure::Conflict => error_message_in(Some(target), 409, "Realm with same name exists"),
         Failure::Failed(m) => {
             // `logger.error(e.getMessage(), e)`.
-            super::log_error_in(super::REALM_ADMIN_RESOURCE, &super::message_and_exception(&m));
+            super::log_error_in(
+                super::REALM_ADMIN_RESOURCE,
+                &super::message_and_exception(&m),
+            );
             error_message_in(Some(target), 500, "Failed to update realm")
         }
         Failure::Unsupported(property) => {
@@ -1205,7 +1230,11 @@ pub async fn update(request: &Request, auth: &AdminAuth, target: &Realm) -> Resp
             if let Err(r) = permissions.require(permissions.can_manage_realm()) {
                 return r;
             }
-            return super::uncaught_null(None, "org.keycloak.representations.idm.RealmRepresentation.getRealm()", "rep");
+            return super::uncaught_null(
+                None,
+                "org.keycloak.representations.idm.RealmRepresentation.getRealm()",
+                "rep",
+            );
         }
         Err(e) => return e.response("RealmRepresentation"),
     };
@@ -1246,10 +1275,18 @@ pub async fn prepare(
             .as_deref()
             .is_some_and(|n| n != realm::seed::ADMIN_REALM)
     {
-        return Err(error_message_in(Some(target), 400, "Can't rename master realm"));
+        return Err(error_message_in(
+            Some(target),
+            400,
+            "Can't rename master realm",
+        ));
     }
     if let Some(c) = new_name.as_deref().and_then(|n| reserved(n, "")) {
-        return Err(error_message_in(Some(target), 400, &format!("Character '{c}' not allowed.")));
+        return Err(error_message_in(
+            Some(target),
+            400,
+            &format!("Character '{c}' not allowed."),
+        ));
     }
     if let Some(locales) = rep.strings("supportedLocales") {
         for l in locales.into_iter().flatten() {
@@ -1286,7 +1323,8 @@ pub async fn prepare(
     }
     let generate = rep.text("publicKey").as_deref() == Some("GENERATE");
     if !generate
-        && let (Some(private_key), Some(public_key)) = (rep.text("privateKey"), rep.text("publicKey"))
+        && let (Some(private_key), Some(public_key)) =
+            (rep.text("privateKey"), rep.text("publicKey"))
         && let Err(m) = verify_key_pair(&private_key, &public_key)
     {
         return Err(error_message_in(Some(target), 400, m));
@@ -1295,7 +1333,11 @@ pub async fn prepare(
         && let Some(cert) = rep.text("certificate")
         && crate::crypto::Certificate::from_stored(&cert).is_none()
     {
-        return Err(error_message_in(Some(target), 400, "Failed to decode certificate"));
+        return Err(error_message_in(
+            Some(target),
+            400,
+            "Failed to decode certificate",
+        ));
     }
     if let (Some(login), Some(user_action)) = (
         rep.int("accessCodeLifespanLogin"),
@@ -1452,8 +1494,11 @@ fn pem_to_der(pem: &str) -> Option<Vec<u8>> {
         // `-----BEGIN (.*)-----` and `-----END (.*)----` (`.` stops at line ends).
         let body = line.trim_end_matches(['\r', '\n']);
         let armour = |prefix: &str, suffix: &str| {
-            body.find(prefix)
-                .and_then(|i| body[i + prefix.len()..].rfind(suffix).map(|j| (i, i + prefix.len() + j + suffix.len())))
+            body.find(prefix).and_then(|i| {
+                body[i + prefix.len()..]
+                    .rfind(suffix)
+                    .map(|j| (i, i + prefix.len() + j + suffix.len()))
+            })
         };
         match armour("-----BEGIN ", "-----").or_else(|| armour("-----END ", "----")) {
             Some((from, to)) => {
@@ -1532,7 +1577,9 @@ fn private_rsa_public(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
     let algorithm = info.get(1)?.sequence()?;
     if algorithm.first()?.oid()? == OID_RSA_PSS {
         let octets = info.get(2).and_then(|n| n.octets())?;
-        return rsa::RsaPrivateKey::from_pkcs1_der(&octets).ok().map(|k| Some(k.to_public_key()));
+        return rsa::RsaPrivateKey::from_pkcs1_der(&octets)
+            .ok()
+            .map(|k| Some(k.to_public_key()));
     }
     crate::crypto::ec::EcKey::from_pkcs8(der).map(|_| None)
 }
@@ -1550,7 +1597,9 @@ fn decode_public_key(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
     }
     let info = crate::crypto::keystore::ber::parse(der)?.sequence()?;
     let oid = info.first()?.sequence()?.first()?.oid()?;
-    let bits = info.get(1).filter(|n| n.tag == 0x03 && n.body.first() == Some(&0))?;
+    let bits = info
+        .get(1)
+        .filter(|n| n.tag == 0x03 && n.body.first() == Some(&0))?;
     let key = &bits.body[1..];
     match oid {
         OID_RSA_PSS => rsa::RsaPublicKey::from_pkcs1_der(key).ok().map(Some),
@@ -1570,7 +1619,8 @@ fn decode_public_key(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
 }
 
 /// The elements of a Java `Set<String>` in the given order, each once (a set's order is not contract).
-static EVENTS_CONFIG_STRINGS: crate::json::Shape = crate::json::Shape::List(&crate::json::Shape::Str);
+static EVENTS_CONFIG_STRINGS: crate::json::Shape =
+    crate::json::Shape::List(&crate::json::Shape::Str);
 
 /// `RealmEventsConfigRepresentation` as Jackson binds it (`eventsEnabled` is a primitive `boolean`).
 static EVENTS_CONFIG: crate::json::Class = crate::json::Class {
@@ -1627,7 +1677,9 @@ pub async fn events_config(request: &Request, auth: &AdminAuth, target: &Realm) 
             _ => None,
         }
     };
-    let events_enabled = get("eventsEnabled").and_then(realm_input::json_bool).unwrap_or(false);
+    let events_enabled = get("eventsEnabled")
+        .and_then(realm_input::json_bool)
+        .unwrap_or(false);
     let expiration = get("eventsExpiration").and_then(realm_input::json_int);
     let listeners = strings("eventsListeners");
     let types = strings("enabledEventTypes");
@@ -1665,7 +1717,10 @@ pub async fn events_config(request: &Request, auth: &AdminAuth, target: &Realm) 
     let list = |items: &Vec<Option<String>>| -> String {
         let quoted: Vec<String> = items
             .iter()
-            .map(|i| i.as_deref().map_or("null".to_owned(), crate::json::json_string))
+            .map(|i| {
+                i.as_deref()
+                    .map_or("null".to_owned(), crate::json::json_string)
+            })
             .collect();
         format!("[{}]", quoted.join(","))
     };
@@ -1745,7 +1800,10 @@ mod tests {
         assert_eq!(find_group_by_path(&groups, "/a").as_deref(), Some("a"));
         assert_eq!(find_group_by_path(&groups, "a/b/").as_deref(), Some("ab"));
         assert_eq!(find_group_by_path(&groups, "/x/y/z").as_deref(), Some("z"));
-        assert_eq!(find_group_by_path(&groups, "/x/y").as_deref(), Some("slash"));
+        assert_eq!(
+            find_group_by_path(&groups, "/x/y").as_deref(),
+            Some("slash")
+        );
         assert_eq!(find_group_by_path(&groups, "/o"), None);
         assert_eq!(find_group_by_path(&groups, "/b"), None);
         assert_eq!(find_group_by_path(&groups, ""), None);
@@ -1754,7 +1812,10 @@ mod tests {
 
     #[test]
     fn pem_bodies_decode_as_the_mime_decoder_reads_them() {
-        assert_eq!(pem_to_der("-----BEGIN X-----\nAAEC\r\n-----END X-----\n").unwrap(), [0, 1, 2]);
+        assert_eq!(
+            pem_to_der("-----BEGIN X-----\nAAEC\r\n-----END X-----\n").unwrap(),
+            [0, 1, 2]
+        );
         assert_eq!(pem_to_der(" AA!E\u{e9}C ").unwrap(), [0, 1, 2]);
         assert_eq!(pem_to_der("AAE=").unwrap(), [0, 1]);
         assert_eq!(pem_to_der("AA==").unwrap(), [0]);
@@ -1775,9 +1836,18 @@ mod tests {
             crate::crypto::b64(k.public().to_public_key_der().unwrap().as_bytes())
         };
         assert_eq!(verify_key_pair(&private, &public(&k1)), Ok(()));
-        assert_eq!(verify_key_pair(&private, &public(&k2)), Err("Keys don't match"));
-        assert_eq!(verify_key_pair("garbage", &public(&k1)), Err("Failed to decode private key"));
-        assert_eq!(verify_key_pair(&private, ""), Err("Failed to decode public key"));
+        assert_eq!(
+            verify_key_pair(&private, &public(&k2)),
+            Err("Keys don't match")
+        );
+        assert_eq!(
+            verify_key_pair("garbage", &public(&k1)),
+            Err("Failed to decode private key")
+        );
+        assert_eq!(
+            verify_key_pair(&private, ""),
+            Err("Failed to decode public key")
+        );
     }
 
     /// `KeyPairVerifierTest` (`core/src/test/java/org/keycloak/KeyPairVerifierTest.java:70-155`): the 1024-bit pair
@@ -1789,7 +1859,10 @@ mod tests {
         const PUBLIC_1024: &str = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCrVrCuTtArbgaZzL1hvh0xtL5mc7o0NqPVnYXkLvgcwiC3BjLGw1tGEGoJaXDuSaRllobm53JBhjx33UNv+5z/UMG4kytBWxheNVKnL6GgqlNabMaFfPLPCF8kAgKnsi79NMo+n6KnSY8YeUmec/p2vjO2NjsSAVcWEQMVhJ31LwIDAQAB";
         const PUBLIC_2048: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4V3MpOnuKsdBbR1UzNjK9o5meEMQ4s5Vpykhv1DpqTilKOiEH7VQ/XtjNxw0yjnFBilCnpK6yN9mDEHbBEzaRjtdrgVhkIejiaXFBP5MBhUQ5l9u8E3IZC3E8pwDjVF0Z9u0R4lGeUg2k6O+NKumqIvxoLCTuG0zf53bctGsRd57LuFipgCkNyxvscOhulsbEMYrLwlb5bMGgx9v+RCnwvunNEb7RK+5pzP+iH1MRejRsX+U7h9zHRn2gQhIl7SzG9GXebuPWr4KKwfMHWy0PEuQrsfWRXm9/dTEavbfNkv5E53zWXjWyf93ezkVhBX0YoXmf6UO7PAlvsrjno3TuwIDAQAB";
         assert_eq!(verify_key_pair(PRIVATE_1024, PUBLIC_1024), Ok(()));
-        assert_eq!(verify_key_pair(PRIVATE_1024, PUBLIC_2048), Err("Keys don't match"));
+        assert_eq!(
+            verify_key_pair(PRIVATE_1024, PUBLIC_2048),
+            Err("Keys don't match")
+        );
         // Ed25519, Ed448, X25519, X448, DSA and EC public keys.
         for key in [
             "MCowBQYDK2VwAyEANf5GkqbkTm8Z0tX88jLAbFE4NQiVqdnTTMW5zYxIUxo=",
@@ -1799,12 +1872,28 @@ mod tests {
             "MIIBvjCCATMGByqGSM44BAEwggEmAoGBAOQ1TaQ4Sp/poEh8bkDkxpjiYPIKOD+O1TO7ObnFBs5M46m3J6lWO7ig94Unvt66Y3RfKPaIGPZgfzE5uOW+XAv+lmaWnNeFhldZmej736VihuevsMdvyHev9WSSd8w29gy4jDNtJuxSW0oVHSaD2v96D1IFHolNLSlPGv4xe8PpAh0Amfyt0e0EWuRZipoH6Gxkd6Y7NlXdRHcbgtZCkwKBgCWohRiSV+jyU44eumEY4S5E8VRO9+nqucvEM6ogGMz8YxZIlSXSlcKDo/cEQVIU0VefQr+vDxpEi2z0WZoJ8IwdiVUfltVxajT9pLQT3W2NYxshsusRTiY6Z/B6GsZfnurqt7xH2x0VUqx9Xt2Rg0gEClVBF7VBZCNepfCogEF/A4GEAAKBgAJINOQ3EMg3OYUkElejQa7D1QZWEzWBUtbpkSw/h4cA6MiThQVl5hvAnvoys6x3FvwpxBQXgTHQLvl8Octy4f7mCuiDsBKPQYtD8IIPDwzcU8s8KELNb3NSx4KZMVT1VklhrjNm0zW4wzQuXCzMY2W9pHfUTZPBbnDhbRE9qnyA",
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEShXtyXxJnVgEOjK2kFc5BFMXBEoxM0FYh8L8TAvsGUueY2NR8H+Vk9FWV/cOSLo5iPMILukJEyvKLvY7hvfhMQ==",
         ] {
-            assert_eq!(verify_key_pair(PRIVATE_1024, key), Err("Keys don't match"), "{key}");
+            assert_eq!(
+                verify_key_pair(PRIVATE_1024, key),
+                Err("Keys don't match"),
+                "{key}"
+            );
         }
         // An Ed25519 key one byte short: not decoded.
-        assert_eq!(verify_key_pair(PRIVATE_1024, "MCkwBQYDK2VwAyAANf5GkqbkTm8Z0tX88jLAbFE4NQiVqdnTTMW5zYxIUw=="), Err("Failed to decode public key"));
+        assert_eq!(
+            verify_key_pair(
+                PRIVATE_1024,
+                "MCkwBQYDK2VwAyAANf5GkqbkTm8Z0tX88jLAbFE4NQiVqdnTTMW5zYxIUw=="
+            ),
+            Err("Failed to decode public key")
+        );
         // An Ed25519 private key is taken by neither the RSA nor the EC factory.
-        assert_eq!(verify_key_pair("MC4CAQAwBQYDK2VwBCIEILRMCeQs7SUW0VzEcaymtsZEFh9YKO7JRSj1ERY3AjT+", PUBLIC_1024), Err("Failed to decode private key"));
+        assert_eq!(
+            verify_key_pair(
+                "MC4CAQAwBQYDK2VwBCIEILRMCeQs7SUW0VzEcaymtsZEFh9YKO7JRSj1ERY3AjT+",
+                PUBLIC_1024
+            ),
+            Err("Failed to decode private key")
+        );
     }
 
     fn master() -> Realm {

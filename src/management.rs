@@ -438,7 +438,9 @@ pub mod database {
         if let Some(up) = crate::storage::oracle::pool::healthy().await {
             return up;
         }
-        let Some(crate::store::Postgres { client, .. }) = crate::store::installed().and_then(|b| b.postgres()) else {
+        let Some(crate::store::Postgres { client, .. }) =
+            crate::store::installed().and_then(|b| b.postgres())
+        else {
             return true;
         };
         if client.in_use() {

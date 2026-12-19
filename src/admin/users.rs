@@ -10,13 +10,11 @@ use std::collections::{HashMap, HashSet};
 
 use super::auth::{AdminAuth, Permissions};
 use super::events::{AdminEventBuilder, Operation};
-use crate::json::{self, BindError, Class, Json, Shape};
 use super::realms::query_param;
-use super::{
-    FORBIDDEN, METHOD_NOT_ALLOWED, NOT_FOUND, entity, error, error_message_in,
-};
+use super::{FORBIDDEN, METHOD_NOT_ALLOWED, NOT_FOUND, entity, error, error_message_in};
 use crate::credential::PasswordPolicy;
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Class, Json, Shape};
 use crate::providers::custom_storage;
 use crate::realm::Realm;
 use crate::realm::http::percent_decode;
@@ -337,7 +335,9 @@ async fn user_resource(
                 Ok(false) => {}
                 Err(e) => return server_error(&e),
             }
-            if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::User, tail) {
+            if let Some(r) =
+                super::consumes::refused(request, Some(target), super::consumes::Scope::User, tail)
+            {
                 return r;
             }
             // A path `UserResource` serves with another method: 404 for the methods some resource declares, 405
@@ -352,66 +352,111 @@ async fn user_resource(
             // Awaited through `boxed`, as in `admin::sub_resource`: inline arms made this poll frame 166 KB.
             match (tail, method) {
                 ([], "GET") => crate::main_plane::boxed(|| get(request, auth, target, &user)).await,
-                ([], "PUT") => crate::main_plane::boxed(|| update(request, auth, target, &user)).await,
-                ([], "DELETE") => crate::main_plane::boxed(|| delete(request, auth, target, &user)).await,
+                ([], "PUT") => {
+                    crate::main_plane::boxed(|| update(request, auth, target, &user)).await
+                }
+                ([], "DELETE") => {
+                    crate::main_plane::boxed(|| delete(request, auth, target, &user)).await
+                }
                 ([], "POST") => error(Some(target), 404, NOT_FOUND),
                 ([], _) => not_allowed(),
-                (["reset-password"], "PUT") => crate::main_plane::boxed(|| reset_password(request, auth, target, &user)).await,
+                (["reset-password"], "PUT") => {
+                    crate::main_plane::boxed(|| reset_password(request, auth, target, &user)).await
+                }
                 (["reset-password"], _) => mismatch(),
                 (["execute-actions-email"], "PUT") => {
-                    crate::main_plane::boxed(|| action_emails::execute_actions_email(request, auth, target, &user)).await
+                    crate::main_plane::boxed(|| {
+                        action_emails::execute_actions_email(request, auth, target, &user)
+                    })
+                    .await
                 }
                 (["execute-actions-email"], _) => mismatch(),
                 (["reset-password-email"], "PUT") => {
-                    crate::main_plane::boxed(|| action_emails::reset_password_email(request, auth, target, &user)).await
+                    crate::main_plane::boxed(|| {
+                        action_emails::reset_password_email(request, auth, target, &user)
+                    })
+                    .await
                 }
                 (["reset-password-email"], _) => mismatch(),
                 (["send-verify-email"], "PUT") => {
-                    crate::main_plane::boxed(|| action_emails::send_verify_email(request, auth, target, &user)).await
+                    crate::main_plane::boxed(|| {
+                        action_emails::send_verify_email(request, auth, target, &user)
+                    })
+                    .await
                 }
                 (["send-verify-email"], _) => mismatch(),
                 (["credentials"], "GET") => Box::pin(credentials(auth, target, &user)).await,
                 (["credentials"], _) => mismatch(),
                 (["credentials", cid], "DELETE") => {
-                    crate::main_plane::boxed(|| remove_credential(request, auth, target, &user, cid)).await
+                    crate::main_plane::boxed(|| {
+                        remove_credential(request, auth, target, &user, cid)
+                    })
+                    .await
                 }
                 (["credentials", _], _) => mismatch(),
                 (["credentials", cid, "userLabel"], "PUT") => {
-                    crate::main_plane::boxed(|| credential_label(request, auth, target, &user, cid)).await
+                    crate::main_plane::boxed(|| credential_label(request, auth, target, &user, cid))
+                        .await
                 }
                 (["credentials", _, "userLabel"], _) => mismatch(),
                 (["credentials", cid, "moveToFirst"], "POST") => {
-                    crate::main_plane::boxed(|| move_credential(request, auth, target, &user, cid, None)).await
+                    crate::main_plane::boxed(|| {
+                        move_credential(request, auth, target, &user, cid, None)
+                    })
+                    .await
                 }
                 (["credentials", _, "moveToFirst"], _) => mismatch(),
                 (["credentials", cid, "moveAfter", after], "POST") => {
-                    crate::main_plane::boxed(|| move_credential(request, auth, target, &user, cid, Some(after))).await
+                    crate::main_plane::boxed(|| {
+                        move_credential(request, auth, target, &user, cid, Some(after))
+                    })
+                    .await
                 }
                 (["credentials", _, "moveAfter", _], _) => mismatch(),
-                (["groups"], "GET") => crate::main_plane::boxed(|| groups(request, auth, target, &user)).await,
+                (["groups"], "GET") => {
+                    crate::main_plane::boxed(|| groups(request, auth, target, &user)).await
+                }
                 (["groups"], _) => mismatch(),
-                (["groups", "count"], "GET") => crate::main_plane::boxed(|| groups_count(request, auth, target, &user)).await,
+                (["groups", "count"], "GET") => {
+                    crate::main_plane::boxed(|| groups_count(request, auth, target, &user)).await
+                }
                 (["groups", gid], "PUT" | "DELETE") => {
                     crate::main_plane::boxed(|| membership(request, auth, target, &user, gid)).await
                 }
                 (["groups", _], _) => mismatch(),
                 (["impersonation"], "POST") => {
-                    crate::main_plane::boxed(|| user_sessions::impersonate(request, auth, target, &user)).await
+                    crate::main_plane::boxed(|| {
+                        user_sessions::impersonate(request, auth, target, &user)
+                    })
+                    .await
                 }
                 (["impersonation"], _) => mismatch(),
-                (["sessions"], "GET") => crate::main_plane::boxed(|| user_sessions::sessions(auth, target, &user)).await,
+                (["sessions"], "GET") => {
+                    crate::main_plane::boxed(|| user_sessions::sessions(auth, target, &user)).await
+                }
                 (["sessions"], _) => mismatch(),
                 (["offline-sessions", client], "GET") => {
-                    crate::main_plane::boxed(|| user_sessions::offline_sessions(auth, target, &user, client)).await
+                    crate::main_plane::boxed(|| {
+                        user_sessions::offline_sessions(auth, target, &user, client)
+                    })
+                    .await
                 }
                 (["offline-sessions", _], _) => mismatch(),
-                (["consents"], "GET") => crate::main_plane::boxed(|| user_sessions::consents(auth, target, &user)).await,
+                (["consents"], "GET") => {
+                    crate::main_plane::boxed(|| user_sessions::consents(auth, target, &user)).await
+                }
                 (["consents"], _) => mismatch(),
                 (["consents", client], "DELETE") => {
-                    crate::main_plane::boxed(|| user_sessions::revoke_consent(request, auth, target, &user, client)).await
+                    crate::main_plane::boxed(|| {
+                        user_sessions::revoke_consent(request, auth, target, &user, client)
+                    })
+                    .await
                 }
                 (["consents", _], _) => mismatch(),
-                (["logout"], "POST") => crate::main_plane::boxed(|| user_sessions::logout(request, auth, target, &user)).await,
+                (["logout"], "POST") => {
+                    crate::main_plane::boxed(|| user_sessions::logout(request, auth, target, &user))
+                        .await
+                }
                 (["logout"], _) => mismatch(),
                 (["disable-credential-types"], "PUT") => {
                     user_sessions::disable_credential_types(request, auth, target, &user)
@@ -426,19 +471,29 @@ async fn user_resource(
                 }
                 (["unmanagedAttributes"], _) => mismatch(),
                 (["federated-identity"], "GET") => {
-                    crate::main_plane::boxed(|| federated_identities::get(auth, target, &user)).await
+                    crate::main_plane::boxed(|| federated_identities::get(auth, target, &user))
+                        .await
                 }
                 (["federated-identity"], _) => mismatch(),
                 (["federated-identity", alias], "POST") => {
-                    crate::main_plane::boxed(|| federated_identities::add(request, auth, target, &user, alias)).await
+                    crate::main_plane::boxed(|| {
+                        federated_identities::add(request, auth, target, &user, alias)
+                    })
+                    .await
                 }
                 (["federated-identity", alias], "DELETE") => {
-                    crate::main_plane::boxed(|| federated_identities::remove(request, auth, target, &user, alias)).await
+                    crate::main_plane::boxed(|| {
+                        federated_identities::remove(request, auth, target, &user, alias)
+                    })
+                    .await
                 }
                 (["federated-identity", _], _) => mismatch(),
                 (["role-mappings", rest @ ..], _) => {
                     let owner = super::role_mappings::Owner::User(Box::new(user));
-                    crate::main_plane::boxed(|| super::role_mappings::handle(request, auth, target, owner, rest, method)).await
+                    crate::main_plane::boxed(|| {
+                        super::role_mappings::handle(request, auth, target, owner, rest, method)
+                    })
+                    .await
                 }
                 _ => error(Some(target), 404, NOT_FOUND),
             }
@@ -549,7 +604,10 @@ fn own_attributes(user: &User) -> Vec<(String, Vec<Option<String>>)> {
 /// once per request.
 fn storage_of<'a>(providers: &'a [(String, String)], user: &User) -> Option<&'a str> {
     let link = user.federation_link.as_deref()?;
-    providers.iter().find(|(id, _)| id == link).map(|(_, f)| f.as_str())
+    providers
+        .iter()
+        .find(|(id, _)| id == link)
+        .map(|(_, f)| f.as_str())
 }
 
 /// `setSingleAttribute(LDAP_ENTRY_DN, dn)` on the stored user.
@@ -572,7 +630,9 @@ pub(crate) fn entry_dn_writes(user_id: &str, dn: &str) -> [Write; 2] {
 /// organization (`isReadOnlyOrganizationMember`).
 pub(crate) async fn read_only(target: &Realm, user: &User) -> Result<bool, String> {
     // Boxed: the login paths call this deep inside their async chains (debug-build stack).
-    if crate::main_plane::boxed(|| crate::oidc::organization::read_only_member(target, user)).await? {
+    if crate::main_plane::boxed(|| crate::oidc::organization::read_only_member(target, user))
+        .await?
+    {
         return Ok(true);
     }
     let Some(link) = user.federation_link.as_deref() else {
@@ -731,9 +791,10 @@ fn representation_with(
     }
     match kind {
         Kind::Single => put("access", access(p, user)),
-        Kind::Listed | Kind::Brief => {
-            put("access", format!("{{\"manage\":{}}}", p.can_manage_user(user)))
-        }
+        Kind::Listed | Kind::Brief => put(
+            "access",
+            format!("{{\"manage\":{}}}", p.can_manage_user(user)),
+        ),
     }
     format!("{{{}}}", parts.join(","))
 }
@@ -880,7 +941,9 @@ pub(crate) async fn members_json(
         let Some(mut u) = users::validate_user(u.clone()).await? else {
             continue;
         };
-        if u.federation_link.as_ref().is_some_and(|l| disabled.contains(l))
+        if u.federation_link
+            .as_ref()
+            .is_some_and(|l| disabled.contains(l))
             || crate::oidc::organization::read_only_member(target, &u).await?
         {
             u.enabled = false;
@@ -914,7 +977,9 @@ pub(crate) fn admin_permissions_enabled(target: &Realm) -> bool {
 
 /// The direct group memberships of `target`'s users, by user id, read group by group rather than as the whole table
 /// ; the groups of a user are in no particular order.
-pub(crate) async fn memberships(target: &Realm) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+pub(crate) async fn memberships(
+    target: &Realm,
+) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
     let groups = store::backend()
         .select("keycloak_group", &[("realm_id", json!(target.id))])
         .await?;
@@ -926,7 +991,9 @@ pub(crate) async fn memberships(target: &Realm) -> Result<std::collections::Hash
             .await?
             .iter()
         {
-            out.entry(r.str("user_id").to_owned()).or_default().push(group.to_owned());
+            out.entry(r.str("user_id").to_owned())
+                .or_default()
+                .push(group.to_owned());
         }
     }
     Ok(out)
@@ -934,7 +1001,10 @@ pub(crate) async fn memberships(target: &Realm) -> Result<std::collections::Hash
 
 /// v1 `JpaUserPartialEvaluationProvider.getFilters` with `UserModel.GROUPS` set: the users who are direct members of
 /// one of `groups` (whose `group.resource.<id>` exists: the ids come from those resources).
-async fn v1_group_members(users: Vec<Candidate>, groups: &HashSet<String>) -> Result<Vec<Candidate>, String> {
+async fn v1_group_members(
+    users: Vec<Candidate>,
+    groups: &HashSet<String>,
+) -> Result<Vec<Candidate>, String> {
     let mut members: HashSet<String> = HashSet::new();
     for g in groups {
         for r in store::backend()
@@ -945,11 +1015,17 @@ async fn v1_group_members(users: Vec<Candidate>, groups: &HashSet<String>) -> Re
             members.insert(r.str("user_id").to_owned());
         }
     }
-    Ok(users.into_iter().filter(|u| members.contains(&u.id)).collect())
+    Ok(users
+        .into_iter()
+        .filter(|u| members.contains(&u.id))
+        .collect())
 }
 
 /// The users query's partial evaluation predicates (`applyAuthorizationFilters(USERS)`), applied ahead of paging.
-pub(crate) async fn partially_evaluated(p: &Permissions<'_>, users: Vec<Candidate>) -> Result<Vec<Candidate>, String> {
+pub(crate) async fn partially_evaluated(
+    p: &Permissions<'_>,
+    users: Vec<Candidate>,
+) -> Result<Vec<Candidate>, String> {
     let Some(filter) = p.users_filter() else {
         return Ok(users);
     };
@@ -1090,7 +1166,10 @@ pub(crate) fn query_fields(query: &str) -> Vec<(String, String)> {
 }
 
 /// The JPA predicates of `searchForUserStream` / `getUsersCount` over the realm's users.
-pub(crate) async fn search(target: &Realm, params: &[(String, String)]) -> Result<Vec<Candidate>, String> {
+pub(crate) async fn search(
+    target: &Realm,
+    params: &[(String, String)],
+) -> Result<Vec<Candidate>, String> {
     // `UserModel.EXACT` / `INCLUDE_SERVICE_ACCOUNT` are map keys in Keycloak, so a `q` term can carry them too;
     // the last one wins as in the `HashMap`.
     let params: Vec<(String, String)> = params
@@ -1287,12 +1366,26 @@ async fn search_with_storage(
     for (priority, listed) in blocks {
         if !ldap_done && ldap_priority.is_some_and(|l| l < priority) {
             ldap_done = true;
-            ldap_listed(target, params, users.len() + storage_users.len(), needed, &mut storage_users).await?;
+            ldap_listed(
+                target,
+                params,
+                users.len() + storage_users.len(),
+                needed,
+                &mut storage_users,
+            )
+            .await?;
         }
         storage_users.extend(listed);
     }
     if !ldap_done {
-        ldap_listed(target, params, users.len() + storage_users.len(), needed, &mut storage_users).await?;
+        ldap_listed(
+            target,
+            params,
+            users.len() + storage_users.len(),
+            needed,
+            &mut storage_users,
+        )
+        .await?;
     }
     for u in storage_users {
         users.push(Candidate {
@@ -1606,7 +1699,8 @@ async fn get(request: &Request, auth: &AdminAuth, target: &Realm, user: &User) -
     } else {
         match federated_identities::listed(target, &user.id).await {
             Ok(links) => {
-                let items: Vec<String> = links.iter().map(federated_identities::Link::json).collect();
+                let items: Vec<String> =
+                    links.iter().map(federated_identities::Link::json).collect();
                 Some(format!("[{}]", items.join(",")))
             }
             Err(e) => return server_error(&e),
@@ -1634,7 +1728,11 @@ fn validation_response(target: &Realm, errors: &[ValidationError]) -> Response {
     for (message, status, text) in [
         ("missingUsernameMessage", 400, "User name is missing"),
         ("emailExistsMessage", 409, "User exists with same email"),
-        ("usernameExistsMessage", 409, "User exists with same username"),
+        (
+            "usernameExistsMessage",
+            409,
+            "User exists with same username",
+        ),
     ] {
         if errors.iter().any(|e| e.message == message) {
             return error_message_in(Some(target), status, text);
@@ -2139,14 +2237,20 @@ pub(crate) fn password_policy_error(
             && let Ok(compiled) = java_compat::regex::Pattern::get(pattern, 0)
             && compiled.matches(password).is_ok_and(|m| m.is_none())
         {
-            return Some(("invalidPasswordRegexPatternMessage".to_owned(), vec![pattern.to_owned()]));
+            return Some((
+                "invalidPasswordRegexPatternMessage".to_owned(),
+                vec![pattern.to_owned()],
+            ));
         }
         // `BlacklistPasswordPolicyProvider`: the named list, a Bloom filter hit on the lower-cased password.
         if name == "passwordBlacklist"
             && let Some(list) = value.as_deref().map(str::trim).filter(|n| !n.is_empty())
             && let Some(dir) = crate::realm::features::password_blacklists()
-            && let Ok(list) =
-                crate::credential::password_blacklist::resolve(&dir, list, crate::realm::features::password_blacklist_fpp())
+            && let Ok(list) = crate::credential::password_blacklist::resolve(
+                &dir,
+                list,
+                crate::realm::features::password_blacklist_fpp(),
+            )
             && list.contains(password)
         {
             return Some(("invalidPasswordBlacklistedMessage".to_owned(), Vec::new()));
@@ -2184,7 +2288,7 @@ pub(crate) fn password_policy_error(
                                 .into_iter()
                                 .take((limit - 1) as usize)
                                 .any(|c| matches_stored(password, c)))))
-                    .then(|| ("invalidPasswordHistoryMessage", Some(limit)))
+                .then(|| ("invalidPasswordHistoryMessage", Some(limit)))
             }
             // `AgePasswordPolicyProvider`: the current password, then history rows created within `passwordAge`
             // days.
@@ -2199,7 +2303,7 @@ pub(crate) fn password_policy_error(
                                 .filter(|c| c.kind == PASSWORD_HISTORY)
                                 .filter(|c| c.created_date.is_some_and(|d| d > cutoff))
                                 .any(|c| matches_stored(password, c)))))
-                    .then(|| ("invalidPasswordGenericMessage", Some(days)))
+                .then(|| ("invalidPasswordGenericMessage", Some(days)))
             }
             _ => None,
         };
@@ -2234,7 +2338,10 @@ fn reuses_current(stored: &[users::Credential], password: &str) -> bool {
 /// The `password-history` rows in priority order, stably sorted by `CredentialModel.comparingByStartDateDesc` (a
 /// missing date sorts as `Long.MIN_VALUE`).
 fn history_by_date_desc(stored: &[users::Credential]) -> Vec<&users::Credential> {
-    let mut rows: Vec<&users::Credential> = stored.iter().filter(|c| c.kind == PASSWORD_HISTORY).collect();
+    let mut rows: Vec<&users::Credential> = stored
+        .iter()
+        .filter(|c| c.kind == PASSWORD_HISTORY)
+        .collect();
     rows.sort_by_key(|c| std::cmp::Reverse(c.created_date.unwrap_or(i64::MIN)));
     rows
 }
@@ -2243,7 +2350,9 @@ fn history_by_date_desc(stored: &[users::Credential]) -> Vec<&users::Credential>
 fn admin_message(key: &str, params: &[String]) -> String {
     let template = match key {
         "invalidPasswordMinLengthMessage" => "Invalid password: minimum length {0}.",
-        "invalidPasswordRegexPatternMessage" => "Invalid password: fails to match regex pattern(s).",
+        "invalidPasswordRegexPatternMessage" => {
+            "Invalid password: fails to match regex pattern(s)."
+        }
         "invalidPasswordBlacklistedMessage" => "Invalid password: password is blacklisted.",
         "invalidPasswordMaxLengthMessage" => "Invalid password: maximum length {0}.",
         "invalidPasswordMinLowerCaseCharsMessage" => {
@@ -2377,11 +2486,11 @@ pub(crate) fn password_history_writes(
     existing: &mut Vec<users::Credential>,
 ) -> Vec<Write> {
     let term = |name: &str, default: i64| {
-        policy
-            .terms
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.as_deref().and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(default))
+        policy.terms.iter().find(|(n, _)| n == name).map(|(_, v)| {
+            v.as_deref()
+                .and_then(|v| v.trim().parse::<i64>().ok())
+                .unwrap_or(default)
+        })
     };
     let expired_passwords = term("passwordHistory", 3).unwrap_or(-1);
     let age_days = term("passwordAge", 30).unwrap_or(-1).max(0);
@@ -2393,7 +2502,9 @@ pub(crate) fn password_history_writes(
             .iter()
             .map(|c| c.priority)
             .max()
-            .map_or(CREDENTIAL_PRIORITY_DIFFERENCE, |p| p + CREDENTIAL_PRIORITY_DIFFERENCE);
+            .map_or(CREDENTIAL_PRIORITY_DIFFERENCE, |p| {
+                p + CREDENTIAL_PRIORITY_DIFFERENCE
+            });
         let row = users::Credential {
             id: crate::crypto::uuid_v4(),
             kind: PASSWORD_HISTORY.to_owned(),
@@ -2408,7 +2519,10 @@ pub(crate) fn password_history_writes(
                 ("id", json!(row.id)),
                 ("type", json!(PASSWORD_HISTORY)),
                 ("user_id", json!(user_id)),
-                ("created_date", row.created_date.map_or(Value::Null, Value::from)),
+                (
+                    "created_date",
+                    row.created_date.map_or(Value::Null, Value::from),
+                ),
                 ("user_label", Value::Null),
                 ("secret_data", json!(row.secret_data)),
                 ("credential_data", json!(row.credential_data)),
@@ -2434,7 +2548,10 @@ pub(crate) fn password_history_writes(
         };
         let current = existing.remove(at).priority;
         for c in existing.iter_mut().filter(|c| c.priority > current) {
-            writes.push(credential_priority(c, c.priority - CREDENTIAL_PRIORITY_DIFFERENCE));
+            writes.push(credential_priority(
+                c,
+                c.priority - CREDENTIAL_PRIORITY_DIFFERENCE,
+            ));
             c.priority -= CREDENTIAL_PRIORITY_DIFFERENCE;
             c.version += 1;
         }
@@ -2480,10 +2597,18 @@ async fn ldap_register(
         return Ok(());
     };
     let (uuid, dn) = p.register(&ldap_view(state)).await?;
-    state.attributes.retain(|(n, _)| !crate::ldap::is_binary_model_attribute(target, link, n));
-    state.attributes.retain(|(n, _)| n != crate::ldap::LDAP_ID && n != crate::ldap::LDAP_ENTRY_DN);
-    state.attributes.push((crate::ldap::LDAP_ID.to_owned(), uuid));
-    state.attributes.push((crate::ldap::LDAP_ENTRY_DN.to_owned(), dn));
+    state
+        .attributes
+        .retain(|(n, _)| !crate::ldap::is_binary_model_attribute(target, link, n));
+    state
+        .attributes
+        .retain(|(n, _)| n != crate::ldap::LDAP_ID && n != crate::ldap::LDAP_ENTRY_DN);
+    state
+        .attributes
+        .push((crate::ldap::LDAP_ID.to_owned(), uuid));
+    state
+        .attributes
+        .push((crate::ldap::LDAP_ENTRY_DN.to_owned(), dn));
     Ok(())
 }
 
@@ -2506,7 +2631,9 @@ async fn ldap_proxy_defaults(target: &Realm, id: &str, state: &State) -> Result<
 }
 
 /// The realm's default groups (`realm.getDefaultGroupsStream()`), for [`crate::ldap::join_default_groups`].
-pub(crate) async fn default_groups(target: &Realm) -> Result<Vec<super::groups::GroupData>, String> {
+pub(crate) async fn default_groups(
+    target: &Realm,
+) -> Result<Vec<super::groups::GroupData>, String> {
     let rows = store::backend()
         .select("realm_default_groups", &[("realm_id", json!(target.id))])
         .await?;
@@ -2539,7 +2666,9 @@ fn ldap_register_failed(target: &Realm, e: crate::ldap::WriteError) -> Response 
     } else {
         format!("{}: {}", e.message, e.cause)
     };
-    super::warn(&format!("Could not create user: org.keycloak.models.ModelException: {e}"));
+    super::warn(&format!(
+        "Could not create user: org.keycloak.models.ModelException: {e}"
+    ));
     error_message_in(Some(target), 400, "Could not create user")
 }
 
@@ -2571,7 +2700,12 @@ pub(crate) fn credential_configured(
 /// `crate::ldap::update_profile` for an update from `before` to `after`; `Err` is the `ModelException` text. A
 /// renamed entry's DN becomes the user's `LDAP_ENTRY_DN` (`LDAPStorageProvider.checkDNChanged`, which upstream runs
 /// when the user is next loaded).
-async fn ldap_profile(target: &Realm, user: &User, before: &State, after: &State) -> Result<(), String> {
+async fn ldap_profile(
+    target: &Realm,
+    user: &User,
+    before: &State,
+    after: &State,
+) -> Result<(), String> {
     let renamed = crate::ldap::update_profile(target, user, &ldap_view(before), &ldap_view(after))
         .await
         .map_err(|e| {
@@ -2606,8 +2740,13 @@ async fn ldap_password(
         return Ok(());
     };
     if validate_policy
-        && let Some((key, _)) =
-            password_policy_error(target, &user.username, user.email.as_deref(), &user.credentials, &password)
+        && let Some((key, _)) = password_policy_error(
+            target,
+            &user.username,
+            user.email.as_deref(),
+            &user.credentials,
+            &password,
+        )
     {
         return Err(key);
     }
@@ -2623,7 +2762,9 @@ async fn credential_updates(target: &Realm, link: Option<&str>) -> Result<ValueU
     };
     // An enabled `ldap` component answers first (`LDAPStorageProvider.updateCredential`).
     match crate::ldap::password_update(target, Some(link)) {
-        crate::ldap::PasswordUpdate::ReadOnly => return Ok(ValueUpdate::ReadOnly(crate::ldap::READ_ONLY_MESSAGE)),
+        crate::ldap::PasswordUpdate::ReadOnly => {
+            return Ok(ValueUpdate::ReadOnly(crate::ldap::READ_ONLY_MESSAGE));
+        }
         crate::ldap::PasswordUpdate::Directory { validate_policy } => {
             return Ok(ValueUpdate::Ldap { validate_policy });
         }
@@ -2656,7 +2797,8 @@ async fn credential_updates(target: &Realm, link: Option<&str>) -> Result<ValueU
 /// The credential types whose `CredentialProvider.createCredential` stamps a missing `createdDate` with the current
 /// time (`PasswordCredentialProvider`, `OTPCredentialProvider`, `WebAuthnCredentialProvider` and its passwordless
 /// subclass).
-pub(crate) const CREATED_DATE_STAMPED: [&str; 4] = ["password", "otp", "webauthn", "webauthn-passwordless"];
+pub(crate) const CREATED_DATE_STAMPED: [&str; 4] =
+    ["password", "otp", "webauthn", "webauthn-passwordless"];
 
 /// `RepresentationToModel.createCredentials`: passwords through the policy, other credentials stored as given. A
 /// `value` goes through `updateCredential` ([`credential_updates`]), which stores nothing when refused and throws for
@@ -2722,12 +2864,16 @@ fn credential_writes(
         if let Some(value) = value {
             match values {
                 ValueUpdate::Refused | ValueUpdate::Map => continue,
-                ValueUpdate::ReadOnly(message) => return Err(error_message_in(Some(target), 400, message)),
+                ValueUpdate::ReadOnly(message) => {
+                    return Err(error_message_in(Some(target), 400, message));
+                }
                 // The directory takes it ([`ldap_password`]).
                 ValueUpdate::Ldap { .. } => continue,
                 ValueUpdate::Stored => {}
             }
-            if let Some((key, params)) = password_policy_error(target, username, email, &existing, &value) {
+            if let Some((key, params)) =
+                password_policy_error(target, username, email, &existing, &value)
+            {
                 super::warn(&super::with_exception(
                     &format!("Password policy not met for user {username}"),
                     &policy_not_met_exception(&key),
@@ -2766,7 +2912,12 @@ fn credential_writes(
             mirror_credential_write(&mut existing, &w);
             writes.push(w);
             let policy = PasswordPolicy::parse(target.column_str("password_policy"));
-            writes.extend(password_history_writes(&policy, user_id, &old, &mut existing));
+            writes.extend(password_history_writes(
+                &policy,
+                user_id,
+                &old,
+                &mut existing,
+            ));
         } else {
             let priority = existing
                 .iter()
@@ -2830,7 +2981,9 @@ fn mirror_credential_write(existing: &mut Vec<users::Credential>, w: &Write) {
             kind: text(col(values, "type")).unwrap_or_default(),
             secret_data: text(col(values, "secret_data")).unwrap_or_default(),
             credential_data: text(col(values, "credential_data")).unwrap_or_default(),
-            priority: col(values, "priority").and_then(|v| v.as_i64()).unwrap_or(0),
+            priority: col(values, "priority")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0),
             created_date: col(values, "created_date").and_then(|v| v.as_i64()),
             version: col(values, "version").and_then(|v| v.as_i64()).unwrap_or(0),
             user_label: text(col(values, "user_label")),
@@ -2955,7 +3108,11 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     let rep = match bind_user(request) {
         Ok(Some(r)) => r,
         Ok(None) => {
-            return super::uncaught_null(None, "org.keycloak.representations.idm.UserRepresentation.getUsername()", "rep");
+            return super::uncaught_null(
+                None,
+                "org.keycloak.representations.idm.UserRepresentation.getUsername()",
+                "rep",
+            );
         }
         Err(r) => return r,
     };
@@ -2972,7 +3129,9 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             }
         }
         let allowed = !groups.is_empty()
-            && groups.iter().all(|g| p.can_manage_members(g) && p.can_manage_membership(g));
+            && groups
+                .iter()
+                .all(|g| p.can_manage_members(g) && p.can_manage_membership(g));
         if let Err(r) = p.require(allowed) {
             return r;
         }
@@ -3000,11 +3159,17 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     {
         match Box::pin(crate::ldap::lookup_username(&target.id, &name)).await {
             Ok(Some(f)) => {
-                lookup.by_username.insert(name.to_lowercase(), f.id().to_owned());
+                lookup
+                    .by_username
+                    .insert(name.to_lowercase(), f.id().to_owned());
             }
             Ok(None) => {}
             Err(crate::users::UserError::Duplicate(_)) => {
-                return error_message_in(Some(target), 409, "User exists with same username or email");
+                return error_message_in(
+                    Some(target),
+                    409,
+                    "User exists with same username or email",
+                );
             }
             Err(crate::users::UserError::Failed(e)) => return server_error(&e),
         }
@@ -3014,11 +3179,19 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     {
         match Box::pin(crate::ldap::lookup_email(&target.id, &email)).await {
             Ok(Some(f)) => {
-                lookup.by_email.entry(email.to_lowercase()).or_default().push(f.id().to_owned());
+                lookup
+                    .by_email
+                    .entry(email.to_lowercase())
+                    .or_default()
+                    .push(f.id().to_owned());
             }
             Ok(None) => {}
             Err(crate::users::UserError::Duplicate(_)) => {
-                return error_message_in(Some(target), 409, "User exists with same username or email");
+                return error_message_in(
+                    Some(target),
+                    409,
+                    "User exists with same username or email",
+                );
             }
             Err(crate::users::UserError::Failed(e)) => return server_error(&e),
         }
@@ -3026,7 +3199,9 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     let errors = profile.validate(&lookup);
     if let Some(e) = lookup.thrown() {
         // `catch (ModelException me)`.
-        super::warn(&format!("Could not create user: org.keycloak.models.ModelException: {e}"));
+        super::warn(&format!(
+            "Could not create user: org.keycloak.models.ModelException: {e}"
+        ));
         return error_message_in(Some(target), 400, "Could not create user");
     }
     if !errors.is_empty() {
@@ -3076,7 +3251,10 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         created_timestamp: Some(now),
         // `UserMapStorage.createUser` with import, `DummyUserFederationProvider.addUser`:
         // `setFederationLink(model.getId())`.
-        federation_link: registering.as_ref().map(|c| c.id.clone()).or(ldap_link.clone()),
+        federation_link: registering
+            .as_ref()
+            .map(|c| c.id.clone())
+            .or(ldap_link.clone()),
         attributes: Vec::new(),
         rewritten: Vec::new(),
         required_actions: Vec::new(),
@@ -3194,11 +3372,13 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         writes.push(w);
     }
     // Workflows: the role and group events of `addUser`, then the admin event's `USER_CREATED`.
-    let created = crate::workflows::ResourceEvent::new(crate::workflows::Operation::UserCreated, &id, None);
-    let workflow_events = match crate::workflows::engine::prepare(target, &writes, vec![created]).await {
-        Ok(e) => e,
-        Err(r) => return r,
-    };
+    let created =
+        crate::workflows::ResourceEvent::new(crate::workflows::Operation::UserCreated, &id, None);
+    let workflow_events =
+        match crate::workflows::engine::prepare(target, &writes, vec![created]).await {
+            Ok(e) => e,
+            Err(r) => return r,
+        };
     let registered = User {
         id: id.clone(),
         realm_id: target.id.clone(),
@@ -3209,7 +3389,9 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         ..User::default()
     };
     if let Err(e) = ldap_password(target, values, &rep, &registered).await {
-        super::warn(&format!("Could not create user: org.keycloak.models.ModelException: {e}"));
+        super::warn(&format!(
+            "Could not create user: org.keycloak.models.ModelException: {e}"
+        ));
         return error_message_in(Some(target), 400, "Could not create user");
     }
     if let Err(r) = commit(&writes).await {
@@ -3236,7 +3418,12 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
 /// time, the default role, default groups and default required actions), then `setEnabled(true)` and
 /// `setFederationLink`. A duplicate username fails the commit (the store's unique violation:
 /// `ModelDuplicateException`).
-pub(crate) async fn import_writes(target: &Realm, id: &str, username: &str, link: &str) -> Result<Vec<Write>, String> {
+pub(crate) async fn import_writes(
+    target: &Realm,
+    id: &str,
+    username: &str,
+    link: &str,
+) -> Result<Vec<Write>, String> {
     let mut state = State {
         username: up::java_lower(username),
         email: None,
@@ -3612,7 +3799,10 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     let Some(rep) = rep else {
         super::warn(&super::with_exception(
             "Could not update user!",
-            &super::null_pointer("org.keycloak.representations.idm.UserRepresentation.isEnabled()", "rep"),
+            &super::null_pointer(
+                "org.keycloak.representations.idm.UserRepresentation.isEnabled()",
+                "rep",
+            ),
         ));
         return error_message_in(Some(target), 400, "Could not update user!");
     };
@@ -3703,11 +3893,17 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     {
         match Box::pin(crate::ldap::lookup_username(&target.id, &name)).await {
             Ok(Some(f)) => {
-                lookup.by_username.insert(name.to_lowercase(), f.id().to_owned());
+                lookup
+                    .by_username
+                    .insert(name.to_lowercase(), f.id().to_owned());
             }
             Ok(None) => {}
             Err(crate::users::UserError::Duplicate(_)) => {
-                return error_message_in(Some(target), 409, "User exists with same username or email");
+                return error_message_in(
+                    Some(target),
+                    409,
+                    "User exists with same username or email",
+                );
             }
             Err(crate::users::UserError::Failed(e)) => return server_error(&e),
         }
@@ -3717,11 +3913,19 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     {
         match Box::pin(crate::ldap::lookup_email(&target.id, &email)).await {
             Ok(Some(f)) => {
-                lookup.by_email.entry(email.to_lowercase()).or_default().push(f.id().to_owned());
+                lookup
+                    .by_email
+                    .entry(email.to_lowercase())
+                    .or_default()
+                    .push(f.id().to_owned());
             }
             Ok(None) => {}
             Err(crate::users::UserError::Duplicate(_)) => {
-                return error_message_in(Some(target), 409, "User exists with same username or email");
+                return error_message_in(
+                    Some(target),
+                    409,
+                    "User exists with same username or email",
+                );
             }
             Err(crate::users::UserError::Failed(e)) => return server_error(&e),
         }
@@ -3733,7 +3937,9 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     let errors = profile.validate(&lookup);
     if let Some(e) = lookup.thrown() {
         // `catch (ModelException me)`.
-        super::warn(&format!("Could not update user!:org.keycloak.models.ModelException: {e}"));
+        super::warn(&format!(
+            "Could not update user!:org.keycloak.models.ModelException: {e}"
+        ));
         return error_message_in(Some(target), 400, "Could not update user!");
     }
     if !errors.is_empty() {
@@ -3775,8 +3981,14 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     if in_memory && let Some(detail) = unmapped_write(target, user, &before, &state) {
         return error_message_in(Some(target), 400, &read_only_message(&detail, user));
     }
-    let added = state.required_actions.iter().find(|a| !before.required_actions.contains(a));
-    let removed = before.required_actions.iter().find(|a| !state.required_actions.contains(a));
+    let added = state
+        .required_actions
+        .iter()
+        .find(|a| !before.required_actions.contains(a));
+    let removed = before
+        .required_actions
+        .iter()
+        .find(|a| !state.required_actions.contains(a));
     if in_memory && let Some(action) = added.or(removed) {
         let detail = format!("required action {action}");
         return error_message_in(Some(target), 400, &read_only_message(&detail, user));
@@ -3834,7 +4046,9 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         writes.push(w);
     }
     if let Err(e) = ldap_password(target, values, &rep, user).await {
-        super::warn(&format!("Could not update user!: org.keycloak.models.ModelException: {e}"));
+        super::warn(&format!(
+            "Could not update user!: org.keycloak.models.ModelException: {e}"
+        ));
         return could_not_update(target);
     }
     if let Err(r) = commit(&writes).await {
@@ -3934,7 +4148,10 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
             Ok(true) => {}
             Ok(false) => return error_message_in(Some(target), 400, "User couldn't be deleted"),
             Err(e) => {
-                return server_error(&format!("org.keycloak.models.ModelException: {}: {}", e.message, e.cause));
+                return server_error(&format!(
+                    "org.keycloak.models.ModelException: {}: {}",
+                    e.message, e.cause
+                ));
             }
         }
     }
@@ -3948,7 +4165,12 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         Err(e) => return server_error(&e),
     };
     // `UserRemovedEvent` -> `UserSynchronizer`.
-    match crate::authz::stored::object_removal_writes(target, &[crate::authz::stored::Removed::User(&user.id)]).await {
+    match crate::authz::stored::object_removal_writes(
+        target,
+        &[crate::authz::stored::Removed::User(&user.id)],
+    )
+    .await
+    {
         Ok(w) => writes.extend(w),
         Err(e) => return server_error(&e),
     }
@@ -4031,7 +4253,9 @@ async fn reset_password(
     }
     // `updateCredential` asks a read-only Kerberos provider before the password policy runs.
     let values = match credential_updates(target, user.federation_link.as_deref()).await {
-        Ok(ValueUpdate::ReadOnly(_)) => return bad_request(target, "Can't reset password as account is read only"),
+        Ok(ValueUpdate::ReadOnly(_)) => {
+            return bad_request(target, "Can't reset password as account is read only");
+        }
         Ok(v) => v,
         Err(e) => return server_error(&e),
     };
@@ -4040,10 +4264,18 @@ async fn reset_password(
     let mut to_directory = false;
     if let ValueUpdate::Ldap { validate_policy } = values {
         if validate_policy
-            && let Some((key, params)) =
-                password_policy_error(target, &user.username, user.email.as_deref(), &user.credentials, &value)
+            && let Some((key, params)) = password_policy_error(
+                target,
+                &user.username,
+                user.email.as_deref(),
+                &user.credentials,
+                &value,
+            )
         {
-            super::warn(&super::with_exception("Could not update user password.", &model_exception(&key)));
+            super::warn(&super::with_exception(
+                "Could not update user password.",
+                &model_exception(&key),
+            ));
             return policy_response(target, &key, &params);
         }
         match Box::pin(crate::ldap::update_password(target, user, &value)).await {
@@ -4067,11 +4299,19 @@ async fn reset_password(
         }
     }
     if !to_directory
-        && let Some((key, params)) =
-            password_policy_error(target, &user.username, user.email.as_deref(), &user.credentials, &value)
+        && let Some((key, params)) = password_policy_error(
+            target,
+            &user.username,
+            user.email.as_deref(),
+            &user.credentials,
+            &value,
+        )
     {
         // `updateCredential` throws the policy's `ModelException`, caught as `ModelException` here (oracle).
-        super::warn(&super::with_exception("Could not update user password.", &model_exception(&key)));
+        super::warn(&super::with_exception(
+            "Could not update user password.",
+            &model_exception(&key),
+        ));
         return policy_response(target, &key, &params);
     }
     // `UserMapStorage.updateCredential`: a map user's password goes to the map; nothing is stored.
@@ -4642,7 +4882,10 @@ async fn membership(
                     return error(
                         Some(target),
                         400,
-                        format!(r#"{{"error":{0},"error_description":{0}}}"#, json_string(&m)),
+                        format!(
+                            r#"{{"error":{0},"error_description":{0}}}"#,
+                            json_string(&m)
+                        ),
                     );
                 }
                 Err(e) => return server_error(&e),
@@ -4652,9 +4895,13 @@ async fn membership(
     // `joinGroup` / `leaveGroup` on a read-only user (a federated user of an `ldap` component without import among
     // them): an uncaught `ReadOnlyException`.
     // A write the mappers' proxy did not take (`mapper_done`) reaches the read-only delegate below them.
-    let refused = read_only(target, user).await.map(|r| r || crate::ldap::in_memory(target, user));
+    let refused = read_only(target, user)
+        .await
+        .map(|r| r || crate::ldap::in_memory(target, user));
     match refused.map(|r| r && !mapper_done) {
-        Ok(true) => return read_only_uncaught(&format!("group mapping for group {}", group.name), user),
+        Ok(true) => {
+            return read_only_uncaught(&format!("group mapping for group {}", group.name), user);
+        }
         Ok(false) => {}
         Err(e) => return server_error(&e),
     }
@@ -4746,7 +4993,8 @@ async fn membership(
     {
         writes.push(w);
     }
-    let workflow_events = match crate::workflows::engine::prepare(target, &writes, Vec::new()).await {
+    let workflow_events = match crate::workflows::engine::prepare(target, &writes, Vec::new()).await
+    {
         Ok(e) => e,
         Err(r) => return r,
     };
@@ -4808,8 +5056,16 @@ fn plain_json(target: &Realm, body: String) -> Response {
     } else {
         Response::new(200).header("content-length", body.len().to_string())
     };
-    let r = crate::realm::http::security_headers(r.header("Content-Type", "application/json"), Some(target), true);
-    if chunked { r.body(super::chunk(&body)) } else { r.body(body) }
+    let r = crate::realm::http::security_headers(
+        r.header("Content-Type", "application/json"),
+        Some(target),
+        true,
+    );
+    if chunked {
+        r.body(super::chunk(&body))
+    } else {
+        r.body(body)
+    }
 }
 
 /// `PUT users/profile` (`UserProfileResource.update`).

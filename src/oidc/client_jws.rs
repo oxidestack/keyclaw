@@ -15,14 +15,14 @@ use crate::realm::model::Client;
 
 /// `org.keycloak.jose.jws.Algorithm`, in declaration order.
 const ALGORITHMS: &[&str] = &[
-    "none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384",
-    "ES512", "EdDSA", "Ed25519", "Ed448",
+    "none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512",
+    "ES256", "ES384", "ES512", "EdDSA", "Ed25519", "Ed448",
 ];
 
 /// The enum's constants as Jackson lists them in its error message (a `HashMap` key order, fixed for the class).
 const JACKSON_ENUM_LIST: &[&str] = &[
-    "ES384", "HS384", "ES256", "HS256", "HS512", "PS384", "RS384", "PS256", "RS256", "EdDSA", "RS512", "none", "Ed448",
-    "Ed25519", "ES512", "PS512",
+    "ES384", "HS384", "ES256", "HS256", "HS512", "PS384", "RS384", "PS256", "RS256", "EdDSA",
+    "RS512", "none", "Ed448", "Ed25519", "ES512", "PS512",
 ];
 
 /// The classes `JWSInput` and `JsonSerialization.readValue` bind assertions and key sets into, for the one Jackson
@@ -43,7 +43,13 @@ mod models {
         fq: JWK,
         mode: Mode::Ignore,
         from_string: false,
-        props: &[("kty", STRING), ("kid", STRING), ("use", STRING), ("alg", STRING), ("x5c", "java.lang.String[]")],
+        props: &[
+            ("kty", STRING),
+            ("kid", STRING),
+            ("use", STRING),
+            ("alg", STRING),
+            ("x5c", "java.lang.String[]"),
+        ],
     };
 
     pub static JWS_HEADER: Model = Model {
@@ -143,7 +149,12 @@ pub fn java_b64url_decode(s: &str) -> Result<Vec<u8>, String> {
             "java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0".into(),
         );
     }
-    let s = s.split('=').next().unwrap_or("").replace('+', "-").replace('/', "_");
+    let s = s
+        .split('=')
+        .next()
+        .unwrap_or("")
+        .replace('+', "-")
+        .replace('/', "_");
     // The decoder works on the ISO-8859-1 bytes of the string (unmappable characters become `?`).
     let bytes: Vec<u32> = s
         .chars()
@@ -169,8 +180,14 @@ pub fn java_b64url_decode(s: &str) -> Result<Vec<u8>, String> {
             _ => {
                 // A Java `byte`, printed by `Integer.toString(b, 16)`: negative above 0x7f.
                 let b = i32::from(c as u8 as i8);
-                let text = if b < 0 { format!("-{:x}", -b) } else { format!("{b:x}") };
-                return Err(format!("java.lang.IllegalArgumentException: Illegal base64 character {text}"));
+                let text = if b < 0 {
+                    format!("-{:x}", -b)
+                } else {
+                    format!("{b:x}")
+                };
+                return Err(format!(
+                    "java.lang.IllegalArgumentException: Illegal base64 character {text}"
+                ));
             }
         };
         bits |= v << shift;
@@ -186,7 +203,8 @@ pub fn java_b64url_decode(s: &str) -> Result<Vec<u8>, String> {
         0 => out.extend_from_slice(&[(bits >> 16) as u8, (bits >> 8) as u8]),
         12 => {
             return Err(
-                "java.lang.IllegalArgumentException: Last unit does not have enough valid bits".into(),
+                "java.lang.IllegalArgumentException: Last unit does not have enough valid bits"
+                    .into(),
             );
         }
         _ => {}
@@ -219,7 +237,10 @@ fn read_json(bytes: &[u8], model: &'static crate::json::jackson::Model) -> Resul
 }
 
 /// [`read_json`] for a body that is already text (a JWKS URL's answer).
-fn read_json_text(text: &str, model: &'static crate::json::jackson::Model) -> Result<Value, String> {
+fn read_json_text(
+    text: &str,
+    model: &'static crate::json::jackson::Model,
+) -> Result<Value, String> {
     if let Some(found) = crate::json::jackson::exception_of_text(text, model) {
         return Err(found);
     }
@@ -234,12 +255,17 @@ fn first_value(bytes: &[u8]) -> Result<Value, String> {
         Some(text) => text.into(),
         None => String::from_utf8_lossy(bytes),
     };
-    match serde_json::Deserializer::from_str(&text).into_iter::<Value>().next() {
+    match serde_json::Deserializer::from_str(&text)
+        .into_iter::<Value>()
+        .next()
+    {
         Some(Ok(value)) => Ok(value),
         Some(Err(e)) if e.to_string().starts_with("recursion limit") => {
             Ok(crate::json::jackson::shallow(&text).unwrap_or(Value::Null))
         }
-        Some(Err(e)) => Err(format!("com.fasterxml.jackson.core.JsonParseException: {e}")),
+        Some(Err(e)) => Err(format!(
+            "com.fasterxml.jackson.core.JsonParseException: {e}"
+        )),
         None => Err("com.fasterxml.jackson.core.JsonParseException: no value".into()),
     }
 }
@@ -264,7 +290,10 @@ impl Jws {
             None | Some(Value::Null) => None,
             Some(Value::String(a)) => Some(a.clone()),
             // An enum read from its ordinal.
-            Some(Value::Number(n)) => n.as_u64().and_then(|k| ALGORITHMS.get(k as usize)).map(|a| (*a).to_owned()),
+            Some(Value::Number(n)) => n
+                .as_u64()
+                .and_then(|k| ALGORITHMS.get(k as usize))
+                .map(|a| (*a).to_owned()),
             Some(_) => None,
         };
         let kid = match header.get("kid") {
@@ -347,9 +376,16 @@ pub struct PublicKey {
 #[derive(Debug, Clone)]
 pub enum Material {
     Rsa(RsaPublicKey),
-    Ec { curve: &'static str, x: BigUint, y: BigUint },
+    Ec {
+        curve: &'static str,
+        x: BigUint,
+        y: BigUint,
+    },
     /// An OKP key: the curve (`Ed25519` or `Ed448`) and the encoded public point (32 or 57 bytes).
-    Okp { curve: &'static str, x: Vec<u8> },
+    Okp {
+        curve: &'static str,
+        x: Vec<u8>,
+    },
 }
 
 impl PublicKey {
@@ -408,7 +444,10 @@ pub fn client_public_key(
 /// without `use` taken as signature keys), of its `jwks.string`, or its `jwt.credential.*` certificate or public key.
 /// `Err` is the `toString()` of the exception `loadKeys` throws.
 pub fn client_keys(client: &Client) -> Result<Vec<PublicKey>, String> {
-    if client.attribute("use.jwks.url").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+    if client
+        .attribute("use.jwks.url")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    {
         // `ResolveRelative.resolveRelativeUri` then `HttpClientProvider.getString`: a missing URL fails in
         // `URI` parsing (recorded from the oracle). Relative URLs are not resolved (docs/divergences.md).
         let Some(url) = client.attribute("jwks.url") else {
@@ -417,8 +456,13 @@ pub fn client_keys(client: &Client) -> Result<Vec<PublicKey>, String> {
             );
         };
         // `ee.getMessage()` is the cause's `toString()`, without its own causes.
-        let body = crate::outgoing::get_string(url)
-            .map_err(|trace| trace.split("\nCaused by: ").next().unwrap_or_default().to_owned())?;
+        let body = crate::outgoing::get_string(url).map_err(|trace| {
+            trace
+                .split("\nCaused by: ")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })?;
         let jwks = read_key_set(&body)?;
         if jwks.get("keys").is_none_or(Value::is_null) {
             // The `for` over `keySet.getKeys()` in `JWKSUtils.getKeyWrappersForUse` (recorded from the oracle).
@@ -426,7 +470,11 @@ pub fn client_keys(client: &Client) -> Result<Vec<PublicKey>, String> {
                 "java.lang.NullPointerException: Cannot read the array length because \"<local4>\" is null".into(),
             );
         }
-        if jwks.get("keys").and_then(Value::as_array).is_some_and(|keys| keys.iter().any(Value::is_null)) {
+        if jwks
+            .get("keys")
+            .and_then(Value::as_array)
+            .is_some_and(|keys| keys.iter().any(Value::is_null))
+        {
             return Err(
                 "java.lang.NullPointerException: Cannot invoke \"org.keycloak.jose.jwk.JWK.getPublicKeyUse()\" because \"jwk\" is null"
                     .into(),
@@ -434,7 +482,10 @@ pub fn client_keys(client: &Client) -> Result<Vec<PublicKey>, String> {
         }
         return Ok(super::key_storage::jwks_keys(&jwks, "sig", true));
     }
-    if client.attribute("use.jwks.string").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+    if client
+        .attribute("use.jwks.string")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    {
         let Some(jwks) = client
             .attribute("jwks.string")
             .and_then(|s| serde_json::from_str::<Value>(s).ok())
@@ -448,10 +499,12 @@ pub fn client_keys(client: &Client) -> Result<Vec<PublicKey>, String> {
     let public_key = client.attribute("jwt.credential.public.key");
     let kid = client.attribute("jwt.credential.kid").map(str::to_owned);
     let (der, default_client_certificate) = match (certificate, public_key) {
-        (Some(c), None) => match crypto::b64_decode(&strip_pem(c)).and_then(|d| certificate_spki(&d)) {
-            Some(spki) => (spki, true),
-            None => return Ok(Vec::new()),
-        },
+        (Some(c), None) => {
+            match crypto::b64_decode(&strip_pem(c)).and_then(|d| certificate_spki(&d)) {
+                Some(spki) => (spki, true),
+                None => return Ok(Vec::new()),
+            }
+        }
         (None, Some(p)) => match crypto::b64_decode(&strip_pem(p)) {
             Some(d) => (d, false),
             None => return Ok(Vec::new()),
@@ -459,7 +512,9 @@ pub fn client_keys(client: &Client) -> Result<Vec<PublicKey>, String> {
         _ => return Ok(Vec::new()),
     };
     let Some((key_type, curve, material)) = spki_key(&der) else {
-        if !default_client_certificate && spki_algorithm(&der) == Some(crypto::ec::OID_EC_PUBLIC_KEY) {
+        if !default_client_certificate
+            && spki_algorithm(&der) == Some(crypto::ec::OID_EC_PUBLIC_KEY)
+        {
             return Err(rsa_fallback_failure("1.2.840.10045.2.1"));
         }
         return Ok(Vec::new());
@@ -522,7 +577,11 @@ fn strip_pem(s: &str) -> String {
 /// `PemUtils.decodePublicKey`: a PEM (or bare base64) SubjectPublicKeyInfo, or an X.509 certificate's.
 pub fn pem_public_key(pem: &str) -> Option<PublicKey> {
     let der = crypto::b64_decode(&strip_pem(pem))?;
-    let spki = if pem.contains("CERTIFICATE") { certificate_spki(&der)? } else { der };
+    let spki = if pem.contains("CERTIFICATE") {
+        certificate_spki(&der)?
+    } else {
+        der
+    };
     let (key_type, curve, material) = spki_key(&spki).or_else(|| {
         let spki = certificate_spki(&spki)?;
         spki_key(&spki)
@@ -553,8 +612,19 @@ pub(crate) fn jwk_key(jwk: &Value) -> Option<PublicKey> {
         "EC" => {
             let crv = text("crv")?;
             let curve = Curve::named(&crv)?;
-            let (x, y) = (BigUint::from_bytes_be(&b("x")?), BigUint::from_bytes_be(&b("y")?));
-            ("EC", Some(crv), Material::Ec { curve: curve.name, x, y })
+            let (x, y) = (
+                BigUint::from_bytes_be(&b("x")?),
+                BigUint::from_bytes_be(&b("y")?),
+            );
+            (
+                "EC",
+                Some(crv),
+                Material::Ec {
+                    curve: curve.name,
+                    x,
+                    y,
+                },
+            )
         }
         // `OKPPublicKeyParser`: the curve's own point length, else the key fails to load and is skipped.
         "OKP" => {
@@ -654,15 +724,34 @@ fn spki_key(spki: &[u8]) -> Option<(&'static str, Option<&'static str>, Material
             return None;
         };
         okp_curve(curve, x.len())?;
-        return Some(("OKP", Some(curve), Material::Okp { curve, x: x.to_vec() }));
+        return Some((
+            "OKP",
+            Some(curve),
+            Material::Okp {
+                curve,
+                x: x.to_vec(),
+            },
+        ));
     }
     // `JcaPEMKeyConverter`: the named curve's own point length, on the curve.
     let (curve, x, y) = crypto::ec::from_spki(spki)?;
-    Some(("EC", None, Material::Ec { curve: curve.name, x, y }))
+    Some((
+        "EC",
+        None,
+        Material::Ec {
+            curve: curve.name,
+            x,
+            y,
+        },
+    ))
 }
 
 /// `PublicKeysWrapper.getKeyByKidAndAlg`.
-pub fn key_by_kid_and_alg<'k>(keys: &'k [PublicKey], kid: Option<&str>, alg: Option<&str>) -> Option<&'k PublicKey> {
+pub fn key_by_kid_and_alg<'k>(
+    keys: &'k [PublicKey],
+    kid: Option<&str>,
+    alg: Option<&str>,
+) -> Option<&'k PublicKey> {
     let by_kid_and_alg = keys
         .iter()
         .find(|k| k.kid.as_deref() == kid && k.algorithm.as_deref() == alg);
@@ -680,9 +769,8 @@ pub fn key_by_kid_and_alg<'k>(keys: &'k [PublicKey], kid: Option<&str>, alg: Opt
 pub fn verifier_kind(alg: &str) -> Option<bool> {
     match alg {
         "HS256" | "HS384" | "HS512" => Some(false),
-        "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "ES512" | "EdDSA" => {
-            Some(true)
-        }
+        "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "ES512"
+        | "EdDSA" => Some(true),
         _ => None,
     }
 }
@@ -705,7 +793,9 @@ pub fn verify_asymmetric(key: &PublicKey, alg: &str, jws: &Jws) -> bool {
     // `ClientEdDSASignatureVerifierContext` does not compare the key's algorithm with the JWS's: the key's own
     // (`getAlgorithmOrDefault`) picks the `Signature`, and only `EdDSA` names one (`JavaAlgorithm.getJavaAlgorithm`).
     if let Material::Okp { curve, x } = &key.material {
-        return alg == "EdDSA" && key.algorithm.as_deref().unwrap_or(alg) == "EdDSA" && verify_eddsa(curve, x, data, signature);
+        return alg == "EdDSA"
+            && key.algorithm.as_deref().unwrap_or(alg) == "EdDSA"
+            && verify_eddsa(curve, x, data, signature);
     }
     if key.algorithm.as_deref().is_some_and(|a| a != alg) {
         return false;
@@ -735,7 +825,8 @@ pub fn verify_asymmetric(key: &PublicKey, alg: &str, jws: &Jws) -> bool {
                 _ => 132,
             };
             signature.len() == expected
-                && Curve::named(curve).is_some_and(|c| c.verify(x, y, &digest(alg, data), signature))
+                && Curve::named(curve)
+                    .is_some_and(|c| c.verify(x, y, &digest(alg, data), signature))
         }
         _ => false,
     }
@@ -749,10 +840,15 @@ fn verify_eddsa(curve: &str, x: &[u8], data: &[u8], signature: &[u8]) -> bool {
             .is_ok(),
         "Ed448" => {
             use ed448_goldilocks_plus::{Signature, VerifyingKey};
-            let (Ok(x), Ok(signature)) = (<&[u8; 57]>::try_from(x), <&[u8; 114]>::try_from(signature)) else {
+            let (Ok(x), Ok(signature)) =
+                (<&[u8; 57]>::try_from(x), <&[u8; 114]>::try_from(signature))
+            else {
                 return false;
             };
-            match (VerifyingKey::from_bytes(x), Signature::from_bytes(signature)) {
+            match (
+                VerifyingKey::from_bytes(x),
+                Signature::from_bytes(signature),
+            ) {
                 (Ok(key), Ok(signature)) => key.verify_raw(&signature, data).is_ok(),
                 _ => false,
             }
@@ -806,16 +902,34 @@ mod tests {
     fn malformed_assertions_fail_as_jwsinput_does() {
         let hdr = crypto::b64url(br#"{"alg":"RS256"}"#);
         let cases = [
-            (format!("{hdr}."), "java.lang.IllegalArgumentException: Parsing error"),
-            ("a.b.c.d".into(), "java.lang.IllegalArgumentException: Parsing error"),
-            ("abc".into(), "java.lang.IllegalArgumentException: Parsing error"),
-            ("..".into(), "java.lang.IllegalArgumentException: Parsing error"),
-            ("".into(), "java.lang.IllegalArgumentException: Parsing error"),
+            (
+                format!("{hdr}."),
+                "java.lang.IllegalArgumentException: Parsing error",
+            ),
+            (
+                "a.b.c.d".into(),
+                "java.lang.IllegalArgumentException: Parsing error",
+            ),
+            (
+                "abc".into(),
+                "java.lang.IllegalArgumentException: Parsing error",
+            ),
+            (
+                "..".into(),
+                "java.lang.IllegalArgumentException: Parsing error",
+            ),
+            (
+                "".into(),
+                "java.lang.IllegalArgumentException: Parsing error",
+            ),
             (
                 "a.b.c".into(),
                 "java.lang.IllegalArgumentException: Input byte[] should at least have 2 bytes for base64 bytes",
             ),
-            (format!("{hdr}.a*b.AAAA"), "java.lang.IllegalArgumentException: Illegal base64 character 2a"),
+            (
+                format!("{hdr}.a*b.AAAA"),
+                "java.lang.IllegalArgumentException: Illegal base64 character 2a",
+            ),
             (
                 format!("{hdr}.abcde.AAAA"),
                 "java.lang.IllegalArgumentException: Last unit does not have enough valid bits",
@@ -829,7 +943,11 @@ mod tests {
             let got = Jws::parse(&wire).and_then(|j| j.claims().map(|_| ()));
             assert_eq!(got, Err(message.to_owned()), "{wire}");
         }
-        let foo = format!("{}.{}.AAAA", crypto::b64url(br#"{"alg":"FOO"}"#), crypto::b64url(br#"{"sub":"jwt"}"#));
+        let foo = format!(
+            "{}.{}.AAAA",
+            crypto::b64url(br#"{"alg":"FOO"}"#),
+            crypto::b64url(br#"{"sub":"jwt"}"#)
+        );
         assert_eq!(
             Jws::parse(&foo).unwrap_err(),
             "com.fasterxml.jackson.databind.exc.InvalidFormatException: Cannot deserialize value of type `org.keycloak.jose.jws.Algorithm` from String \"FOO\": not one of the values accepted for Enum class: [ES384, HS384, ES256, HS256, HS512, PS384, RS384, PS256, RS256, EdDSA, RS512, none, Ed448, Ed25519, ES512, PS512]\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 8] (through reference chain: org.keycloak.jose.jws.JWSHeader[\"alg\"])"
@@ -839,7 +957,10 @@ mod tests {
             Jws::parse(&array).unwrap().claims().unwrap_err(),
             "com.fasterxml.jackson.databind.exc.MismatchedInputException: Cannot deserialize value of type `org.keycloak.representations.JsonWebToken` from Array value (token `JsonToken.START_ARRAY`)\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]"
         );
-        let exp = format!("{hdr}.{}.AAAA", crypto::b64url(br#"{"sub":"jwt","iss":"jwt","exp":"x"}"#));
+        let exp = format!(
+            "{hdr}.{}.AAAA",
+            crypto::b64url(br#"{"sub":"jwt","iss":"jwt","exp":"x"}"#)
+        );
         assert_eq!(
             Jws::parse(&exp).unwrap().claims().unwrap_err(),
             "com.fasterxml.jackson.databind.exc.InvalidFormatException: Cannot deserialize value of type `java.lang.Long` from String \"x\": not a valid `java.lang.Long` value\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 32] (through reference chain: org.keycloak.representations.JsonWebToken[\"exp\"])"
@@ -850,7 +971,10 @@ mod tests {
     fn claims_coerce_as_jackson_does() {
         let hdr = crypto::b64url(br#"{"alg":"RS256","foo":1}"#);
         let body = crypto::b64url(br#"{"sub":5,"iss":"5","exp":"123","iat":1.9,"aud":["a",2]}"#);
-        let c = Jws::parse(&format!("{hdr}.{body}.")).unwrap().claims().unwrap();
+        let c = Jws::parse(&format!("{hdr}.{body}."))
+            .unwrap()
+            .claims()
+            .unwrap();
         assert_eq!(c.sub.as_deref(), Some("5"));
         assert_eq!(c.exp, Some(123));
         assert_eq!(c.iat, Some(1));
@@ -860,19 +984,42 @@ mod tests {
     #[test]
     fn keys_are_chosen_by_kid_then_algorithm() {
         let rsa = crypto::RsaKey::generate(1024).unwrap();
-        let k = |kid: Option<&str>, alg: Option<&str>, kty: &'static str, crv: Option<&str>| PublicKey {
-            kid: kid.map(str::to_owned),
-            algorithm: alg.map(str::to_owned),
-            key_type: kty,
-            curve: crv.map(str::to_owned),
-            default_client_certificate: false,
-            material: Material::Rsa(rsa.public()),
+        let k = |kid: Option<&str>, alg: Option<&str>, kty: &'static str, crv: Option<&str>| {
+            PublicKey {
+                kid: kid.map(str::to_owned),
+                algorithm: alg.map(str::to_owned),
+                key_type: kty,
+                curve: crv.map(str::to_owned),
+                default_client_certificate: false,
+                material: Material::Rsa(rsa.public()),
+            }
         };
-        let keys = vec![k(Some("r"), None, "RSA", None), k(Some("e"), None, "EC", Some("P-256"))];
-        assert_eq!(key_by_kid_and_alg(&keys, Some("e"), Some("RS256")).unwrap().kid.as_deref(), Some("e"));
+        let keys = vec![
+            k(Some("r"), None, "RSA", None),
+            k(Some("e"), None, "EC", Some("P-256")),
+        ];
+        assert_eq!(
+            key_by_kid_and_alg(&keys, Some("e"), Some("RS256"))
+                .unwrap()
+                .kid
+                .as_deref(),
+            Some("e")
+        );
         assert!(key_by_kid_and_alg(&keys, Some("x"), Some("RS256")).is_none());
-        assert_eq!(key_by_kid_and_alg(&keys, None, Some("ES256")).unwrap().kid.as_deref(), Some("e"));
-        assert_eq!(key_by_kid_and_alg(&keys, None, Some("RS256")).unwrap().kid.as_deref(), Some("r"));
+        assert_eq!(
+            key_by_kid_and_alg(&keys, None, Some("ES256"))
+                .unwrap()
+                .kid
+                .as_deref(),
+            Some("e")
+        );
+        assert_eq!(
+            key_by_kid_and_alg(&keys, None, Some("RS256"))
+                .unwrap()
+                .kid
+                .as_deref(),
+            Some("r")
+        );
         assert!(key_by_kid_and_alg(&keys, None, Some("PS512")).is_none());
     }
 }

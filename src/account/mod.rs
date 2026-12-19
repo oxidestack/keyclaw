@@ -78,14 +78,17 @@ fn html_error(request: &Request, response: Response) -> Response {
         .map(percent_decode)
         .unwrap_or_default();
     let page = match crate::realm::realm(&name) {
-        Some(realm) => crate::theme::resources::error_handler_page(request, &realm, response.status)
-            .map(|mut p| {
-                if request.method == "HEAD" {
-                    p.headers.retain(|(k, _)| *k != "content-length");
-                    p.body.clear();
-                }
-                p
-            }),
+        Some(realm) => {
+            crate::theme::resources::error_handler_page(request, &realm, response.status).map(
+                |mut p| {
+                    if request.method == "HEAD" {
+                        p.headers.retain(|(k, _)| *k != "content-length");
+                        p.body.clear();
+                    }
+                    p
+                },
+            )
+        }
         None => crate::realm::http::unknown_realm_page(request),
     };
     page.unwrap_or(response)

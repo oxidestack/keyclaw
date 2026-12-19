@@ -246,7 +246,10 @@ impl Snapshot {
                 .rows("resource_server_policy")
                 .iter()
                 .filter(|r| r.s("resource_server_id") == server)
-                .filter_map(|r| r.o("description").map(|d| (r.s("id").to_owned(), d.to_owned())))
+                .filter_map(|r| {
+                    r.o("description")
+                        .map(|d| (r.s("id").to_owned(), d.to_owned()))
+                })
                 .collect(),
             scope_ids: tables
                 .rows("resource_server_scope")
@@ -623,12 +626,22 @@ impl Evaluator<'_> {
                 .get(key)
                 .map(|v| v.trim())
                 .filter(|v| !v.is_empty())
-                .map(|v| if v.len() == 10 { format!("{v} 00:00:00") } else { v.to_owned() })
+                .map(|v| {
+                    if v.len() == 10 {
+                        format!("{v} 00:00:00")
+                    } else {
+                        v.to_owned()
+                    }
+                })
         };
         if bound("nbf").is_some_and(|b| now < b) || bound("noa").is_some_and(|b| now > b) {
             return false;
         }
-        let field = |from: usize, to: usize| now.get(from..to).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        let field = |from: usize, to: usize| {
+            now.get(from..to)
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(0)
+        };
         let invalid = |name: &str, value: i64| {
             let Some(start) = policy.config.get(name).and_then(|v| v.parse::<i64>().ok()) else {
                 return false;
@@ -687,13 +700,19 @@ impl Evaluator<'_> {
         let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
         attributes.push(("kc.time.date_time".to_owned(), vec![date_time()]));
         if let Some(addr) = &request.remote_addr {
-            attributes.push(("kc.client.network.ip_address".to_owned(), vec![addr.clone()]));
+            attributes.push((
+                "kc.client.network.ip_address".to_owned(),
+                vec![addr.clone()],
+            ));
         }
         if let Some(host) = &request.remote_host {
             attributes.push(("kc.client.network.host".to_owned(), vec![host.clone()]));
         }
         if !request.user_agent.is_empty() {
-            attributes.push(("kc.client.user_agent".to_owned(), request.user_agent.clone()));
+            attributes.push((
+                "kc.client.user_agent".to_owned(),
+                request.user_agent.clone(),
+            ));
         }
         attributes.push(("kc.realm.name".to_owned(), vec![self.realm.name.clone()]));
         if let Some(client) = &self.subject.client_id {
@@ -712,7 +731,11 @@ impl Evaluator<'_> {
         let Some(claim) = policy.config.get("targetClaim") else {
             return false;
         };
-        let attributes = if policy.config.get("targetContextAttributes").is_some_and(|v| v == "true") {
+        let attributes = if policy
+            .config
+            .get("targetContextAttributes")
+            .is_some_and(|v| v == "true")
+        {
             self.context_attributes()
         } else {
             SCRIPT_SCOPE.with(|s| s.borrow().request.claims.clone())
@@ -744,15 +767,16 @@ impl Evaluator<'_> {
     /// `ClientScopePolicyProvider.evaluate`: a configured scope the token's `scope` claim lists grants; one marked
     /// `required` that it does not list denies at once (a scope the realm no longer has is skipped).
     fn client_scope_granted(&self, policy: &Policy) -> bool {
-        let scope = SCRIPT_SCOPE.with(|s| {
-            s.borrow()
-                .request
-                .claims
-                .iter()
-                .find(|(n, _)| n == "scope")
-                .and_then(|(_, v)| v.first().cloned())
-        })
-        .unwrap_or_default();
+        let scope = SCRIPT_SCOPE
+            .with(|s| {
+                s.borrow()
+                    .request
+                    .claims
+                    .iter()
+                    .find(|(n, _)| n == "scope")
+                    .and_then(|(_, v)| v.first().cloned())
+            })
+            .unwrap_or_default();
         let granted: Vec<&str> = scope.split(' ').collect();
         let mut matched = false;
         for def in json_list(policy.config.get("clientScopes")) {
@@ -802,7 +826,11 @@ impl Evaluator<'_> {
     /// `denyIfNoEffect`). The context attributes are those of [`set_script_request`]. Ported for the providers that
     /// test evaluates this way, deployed scripts and `time`; another type answers `None`. A script that throws is
     /// `Err` with `JSPolicyProvider`'s `RuntimeException` text.
-    pub fn provider_effect(&self, policy: &Policy, resource: Option<Resource>) -> Result<Option<Effect>, String> {
+    pub fn provider_effect(
+        &self,
+        policy: &Policy,
+        resource: Option<Resource>,
+    ) -> Result<Option<Effect>, String> {
         SCRIPT_SCOPE.with(|s| {
             let mut scope = s.borrow_mut();
             scope.resource = resource;

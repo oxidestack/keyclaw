@@ -18,9 +18,9 @@ mod trigger;
 
 pub use redirect_uris::BaseUrls;
 pub use trigger::{
-    AuthFacts, CibaFacts, ClientFacts, Event, JwtGrant, Outcome, PreAuthFacts, Refusal, RequestObjectFacts, SecretRotation, TargetClient, TokenFacts, Trigger, Updater, UpdaterUser, expand_role_ids,
-    has_enabled_policies, run,
-    source_host_lists, trigger,
+    AuthFacts, CibaFacts, ClientFacts, Event, JwtGrant, Outcome, PreAuthFacts, Refusal,
+    RequestObjectFacts, SecretRotation, TargetClient, TokenFacts, Trigger, Updater, UpdaterUser,
+    expand_role_ids, has_enabled_policies, run, source_host_lists, trigger,
 };
 
 /// `Constants.CLIENT_PROFILES` / `Constants.CLIENT_POLICIES`: the realm attributes holding the documents.
@@ -35,7 +35,14 @@ pub const GLOBAL_PROFILES_JSON: &str = include_str!("keycloak-default-client-pro
 /// `ClientPolicyExecutorProviderFactory` ids with their `Configuration` classes' typed properties (the rest go to the
 /// `@JsonAnySetter` map) and the feature that must be on for the factory to be listed.
 const EXECUTORS: &[(&str, &[(&str, Ty)], Option<&str>)] = &[
-    ("secure-response-type", &[("auto-configure", Ty::Bool), ("allow-token-response-type", Ty::Bool)], None),
+    (
+        "secure-response-type",
+        &[
+            ("auto-configure", Ty::Bool),
+            ("allow-token-response-type", Ty::Bool),
+        ],
+        None,
+    ),
     (
         "secure-request-object",
         &[
@@ -48,22 +55,49 @@ const EXECUTORS: &[(&str, &[(&str, Ty)], Option<&str>)] = &[
     ),
     (
         "secure-client-authenticator",
-        &[("allowed-client-authenticators", Ty::StrList), ("default-client-authenticator", Ty::Str)],
+        &[
+            ("allowed-client-authenticators", Ty::StrList),
+            ("default-client-authenticator", Ty::Str),
+        ],
         None,
     ),
     ("pkce-enforcer", &[("auto-configure", Ty::Bool)], None),
     ("secure-session", &[], None),
-    ("secure-signature-algorithm", &[("default-algorithm", Ty::Str)], None),
+    (
+        "secure-signature-algorithm",
+        &[("default-algorithm", Ty::Str)],
+        None,
+    ),
     ("secure-client-uris", &[], None),
-    ("secure-signature-algorithm-signed-jwt", &[("require-client-assertion", Ty::Bool)], None),
-    ("holder-of-key-enforcer", &[("auto-configure", Ty::Bool)], None),
+    (
+        "secure-signature-algorithm-signed-jwt",
+        &[("require-client-assertion", Ty::Bool)],
+        None,
+    ),
+    (
+        "holder-of-key-enforcer",
+        &[("auto-configure", Ty::Bool)],
+        None,
+    ),
     ("confidential-client", &[], None),
     ("consent-required", &[("auto-configure", Ty::Bool)], None),
     ("full-scope-disabled", &[("auto-configure", Ty::Bool)], None),
     ("secure-ciba-session", &[], None),
-    ("secure-ciba-signed-authn-req", &[("available-period", Ty::Int)], None),
-    ("secure-ciba-req-sig-algorithm", &[("default-algorithm", Ty::Str)], None),
-    ("secure-logout", &[("allow-front-channel-logout", Ty::Bool)], None),
+    (
+        "secure-ciba-signed-authn-req",
+        &[("available-period", Ty::Int)],
+        None,
+    ),
+    (
+        "secure-ciba-req-sig-algorithm",
+        &[("default-algorithm", Ty::Str)],
+        None,
+    ),
+    (
+        "secure-logout",
+        &[("allow-front-channel-logout", Ty::Bool)],
+        None,
+    ),
     ("reject-ropc-grant", &[("auto-configure", Ty::Bool)], None),
     (
         "secret-rotation",
@@ -77,12 +111,19 @@ const EXECUTORS: &[(&str, &[(&str, Ty)], Option<&str>)] = &[
     ("reject-request", &[], None),
     (
         "intent-client-bind-checker",
-        &[("intent-client-bind-check-endpoint", Ty::Str), ("intent-name", Ty::Str)],
+        &[
+            ("intent-client-bind-check-endpoint", Ty::Str),
+            ("intent-name", Ty::Str),
+        ],
         None,
     ),
     ("suppress-refresh-token-rotation", &[], None),
     ("registration-access-token-rotation-disabled", &[], None),
-    ("reject-implicit-grant", &[("auto-configure", Ty::Bool)], None),
+    (
+        "reject-implicit-grant",
+        &[("auto-configure", Ty::Bool)],
+        None,
+    ),
     ("secure-par-content", &[], None),
     (
         "dpop-bind-enforcer",
@@ -108,19 +149,32 @@ const EXECUTORS: &[(&str, &[(&str, Ty)], Option<&str>)] = &[
         ],
         None,
     ),
-    ("saml-secure-client-uris", &[("allow-wildcard-redirects", Ty::Bool)], None),
+    (
+        "saml-secure-client-uris",
+        &[("allow-wildcard-redirects", Ty::Bool)],
+        None,
+    ),
     ("saml-avoid-redirect", &[], None),
     ("saml-signature-enforcer", &[], None),
-    ("auth-flow-enforcer", &[("auth-flow-alias", Ty::Str), ("auth-flow-loa", Ty::Int)], None),
+    (
+        "auth-flow-enforcer",
+        &[("auth-flow-alias", Ty::Str), ("auth-flow-loa", Ty::Int)],
+        None,
+    ),
     ("secure-client-authentication-assertion", &[], None),
     ("downscope-assertion-grant-enforcer", &[], None),
-    ("jwt-claim-enforcer", &[("claim-name", Ty::Str), ("allowed-value", Ty::Str)], None),
+    (
+        "jwt-claim-enforcer",
+        &[("claim-name", Ty::Str), ("allowed-value", Ty::Str)],
+        None,
+    ),
 ];
 
 /// The executors the old suite's testsuite providers JAR adds (`TestRaiseExceptionExecutorFactory`, always supported):
 /// listed only while that JAR is installed. `events` is a `List<ClientPolicyEvent>`; an unknown constant name would fail
 /// Jackson's enum binding on the oracle (not modelled: the names are bound as strings).
-const TESTSUITE_EXECUTORS: &[(&str, &[(&str, Ty)])] = &[("test-raise-exception", &[("events", Ty::StrList)])];
+const TESTSUITE_EXECUTORS: &[(&str, &[(&str, Ty)])] =
+    &[("test-raise-exception", &[("events", Ty::StrList)])];
 
 /// The conditions the same JAR adds (`TestRaiseExceptionConditionFactory`).
 const TESTSUITE_CONDITIONS: [&str; 1] = ["test-raise-exception"];
@@ -264,7 +318,9 @@ pub fn from_value(v: &serde_json::Value) -> Json {
         Value::Number(n) => Json::Number(n.to_string()),
         Value::String(s) => Json::String(s.clone()),
         Value::Array(items) => Json::Array(items.iter().map(from_value).collect()),
-        Value::Object(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), from_value(v))).collect()),
+        Value::Object(m) => {
+            Json::Object(m.iter().map(|(k, v)| (k.clone(), from_value(v))).collect())
+        }
     }
 }
 
@@ -293,7 +349,9 @@ pub fn node(v: &Json) -> Json {
 /// exponent as `DoubleNode` (`Double.toString`).
 fn number(n: &str) -> String {
     if n.contains(['.', 'e', 'E']) {
-        n.parse::<f64>().map(crate::java::double_to_string).unwrap_or_else(|_| n.to_owned())
+        n.parse::<f64>()
+            .map(crate::java::double_to_string)
+            .unwrap_or_else(|_| n.to_owned())
     } else if n == "-0" {
         "0".into()
     } else {
@@ -328,7 +386,9 @@ fn text(v: &Json) -> Option<String> {
 
 /// The members of a bean, failing on an unknown property (`FAIL_ON_UNKNOWN_PROPERTIES`) or a non-object.
 fn bean<'a>(v: &'a Json, known: &[&str]) -> Result<&'a [(String, Json)], String> {
-    let members = v.members().ok_or_else(|| "Cannot deserialize from a non-object value".to_owned())?;
+    let members = v
+        .members()
+        .ok_or_else(|| "Cannot deserialize from a non-object value".to_owned())?;
     match members.iter().find(|(k, _)| !known.contains(&k.as_str())) {
         Some((k, _)) => Err(format!("Unrecognized field \"{k}\"")),
         None => Ok(members),
@@ -344,15 +404,26 @@ fn string_property(v: &Json) -> Result<Option<String>, String> {
 }
 
 /// A `List<T>` property: null, or an array of nullable elements.
-fn list<T>(v: &Json, item: impl Fn(&Json) -> Result<T, String>) -> Result<Option<Vec<Option<T>>>, String> {
+fn list<T>(
+    v: &Json,
+    item: impl Fn(&Json) -> Result<T, String>,
+) -> Result<Option<Vec<Option<T>>>, String> {
     match v {
         Json::Null => Ok(None),
         Json::Array(items) => items
             .iter()
-            .map(|i| if *i == Json::Null { Ok(None) } else { item(i).map(Some) })
+            .map(|i| {
+                if *i == Json::Null {
+                    Ok(None)
+                } else {
+                    item(i).map(Some)
+                }
+            })
             .collect::<Result<Vec<_>, _>>()
             .map(Some),
-        _ => Err("Cannot deserialize value of type `java.util.ArrayList` from a non-array value".into()),
+        _ => Err(
+            "Cannot deserialize value of type `java.util.ArrayList` from a non-array value".into(),
+        ),
     }
 }
 
@@ -408,7 +479,10 @@ fn policy(v: &Json) -> Result<Policy, String> {
         conditions: None,
         profiles: None,
     };
-    for (k, v) in bean(v, &["name", "description", "enabled", "conditions", "profiles"])? {
+    for (k, v) in bean(
+        v,
+        &["name", "description", "enabled", "conditions", "profiles"],
+    )? {
         match k.as_str() {
             "name" => out.name = string_property(v)?,
             "description" => out.description = string_property(v)?,
@@ -437,7 +511,11 @@ pub fn parse_profiles(v: &Json) -> Result<Profiles, String> {
             out.global_profiles = items;
         }
     }
-    if out.profiles.is_none() && !v.members().is_some_and(|m| m.iter().any(|(k, _)| k == "profiles")) {
+    if out.profiles.is_none()
+        && !v
+            .members()
+            .is_some_and(|m| m.iter().any(|(k, _)| k == "profiles"))
+    {
         // The field's initial value: `new ArrayList<>()`.
         out.profiles = Some(Vec::new());
     }
@@ -456,7 +534,11 @@ pub fn parse_policies(v: &Json) -> Result<Policies, String> {
             out.global_policies = items;
         }
     }
-    if out.policies.is_none() && !v.members().is_some_and(|m| m.iter().any(|(k, _)| k == "policies")) {
+    if out.policies.is_none()
+        && !v
+            .members()
+            .is_some_and(|m| m.iter().any(|(k, _)| k == "policies"))
+    {
         out.policies = Some(Vec::new());
     }
     Ok(out)
@@ -465,7 +547,8 @@ pub fn parse_policies(v: &Json) -> Result<Policies, String> {
 /// The global profiles (`getGlobalClientProfiles`): `getValidatedGlobalClientProfilesRepresentation` of the file,
 /// which keeps name, description and executors (an empty list when absent).
 pub fn global_profiles() -> Vec<Profile> {
-    let v = json::parse(GLOBAL_PROFILES_JSON).expect("keycloak-default-client-profiles.json parses");
+    let v =
+        json::parse(GLOBAL_PROFILES_JSON).expect("keycloak-default-client-profiles.json parses");
     parse_profiles(&v)
         .expect("keycloak-default-client-profiles.json binds")
         .profiles
@@ -533,7 +616,9 @@ fn profile_equals(a: &Profile, b: &Profile) -> bool {
     a.name == b.name
         && a.description == b.description
         && match (&a.executors, &b.executors) {
-            (Some(x), Some(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| executor_equals(a, b)),
+            (Some(x), Some(y)) => {
+                x.len() == y.len() && x.iter().zip(y).all(|(a, b)| executor_equals(a, b))
+            }
             (x, y) => x == y,
         }
 }
@@ -630,9 +715,14 @@ pub fn validated_profiles(rep: &Profiles, ctx: &Context) -> Result<String, Failu
     let mut list: Vec<&Profile> = Vec::new();
     for p in &proposed {
         // `clientProfile.getName()` on a null element.
-        list.push(p.as_ref().ok_or_else(|| runtime("Cannot invoke \"getName()\" because \"clientProfile\" is null"))?);
+        list.push(p.as_ref().ok_or_else(|| {
+            runtime("Cannot invoke \"getName()\" because \"clientProfile\" is null")
+        })?);
     }
-    if list.iter().any(|p| p.name.as_deref().is_none_or(str::is_empty)) {
+    if list
+        .iter()
+        .any(|p| p.name.as_deref().is_none_or(str::is_empty))
+    {
         return Err(fail("client profile without its name not allowed."));
     }
     let mut names: Vec<&str> = list.iter().filter_map(|p| p.name.as_deref()).collect();
@@ -655,14 +745,16 @@ pub fn validated_profiles(rep: &Profiles, ctx: &Context) -> Result<String, Failu
     for p in &list {
         let name = p.name.as_deref().unwrap_or_default();
         if globals.iter().any(|g| g.name.as_deref() == Some(name)) {
-            return Err(fail(&format!("Proposed profile name '{name}' is duplicated as a global profile")));
+            return Err(fail(&format!(
+                "Proposed profile name '{name}' is duplicated as a global profile"
+            )));
         }
     }
     for p in &list {
         for e in p.executors.iter().flatten() {
-            let e = e
-                .as_ref()
-                .ok_or_else(|| runtime("Cannot invoke \"getExecutorProviderId()\" because \"executorRep\" is null"))?;
+            let e = e.as_ref().ok_or_else(|| {
+                runtime("Cannot invoke \"getExecutorProviderId()\" because \"executorRep\" is null")
+            })?;
             if !valid_executor(e, ctx)? {
                 return Err(fail(
                     "proposed client profile contains the executor, which does not have valid provider, or has invalid configuration.",
@@ -724,17 +816,26 @@ fn validate_condition_config(c: &Condition, ctx: &Context) -> Result<(), Failure
         }
         Some(c) => c,
     };
-    let members = config
-        .members()
-        .ok_or_else(|| jackson("Cannot construct instance of `ClientScopesCondition$Configuration`"))?;
+    let members = config.members().ok_or_else(|| {
+        jackson("Cannot construct instance of `ClientScopesCondition$Configuration`")
+    })?;
     let get = |n: &str| members.iter().find(|(k, _)| k == n).map(|(_, v)| v);
-    for (name, ty) in [("type", Ty::Str), ("scopes", Ty::StrList), ("is-negative-logic", Ty::Bool)] {
+    for (name, ty) in [
+        ("type", Ty::Str),
+        ("scopes", Ty::StrList),
+        ("is-negative-logic", Ty::Bool),
+    ] {
         if get(name).is_some_and(|v| !binds(ty, v)) {
-            return Err(jackson(&format!("Cannot deserialize value of property \"{name}\"")));
+            return Err(jackson(&format!(
+                "Cannot deserialize value of property \"{name}\""
+            )));
         }
     }
     if let Some(Json::Array(scopes)) = get("scopes") {
-        let scopes: Vec<String> = scopes.iter().map(|s| text(s).unwrap_or_else(|| "null".into())).collect();
+        let scopes: Vec<String> = scopes
+            .iter()
+            .map(|s| text(s).unwrap_or_else(|| "null".into()))
+            .collect();
         if !scopes.iter().all(|s| (ctx.has_client_scope)(s)) {
             return Err(policy_exception(
                 FAILED,
@@ -750,7 +851,11 @@ fn validate_condition_config(c: &Condition, ctx: &Context) -> Result<(), Failure
 
 /// `updateClientPolicies`: the validated policies (against `profiles`, the realm's stored profiles after this
 /// update's profiles were applied) as the `client-policies.policies` attribute's JSON.
-pub fn validated_policies(rep: &Policies, profiles: &[Profile], ctx: &Context) -> Result<String, Failure> {
+pub fn validated_policies(
+    rep: &Policies,
+    profiles: &[Profile],
+    ctx: &Context,
+) -> Result<String, Failure> {
     const FAILED: &str = "Failed to update client policies";
     let fail = |m: String| policy_exception(FAILED, m);
     if rep.global_policies.as_ref().is_some_and(|g| !g.is_empty()) {
@@ -763,7 +868,10 @@ pub fn validated_policies(rep: &Policies, profiles: &[Profile], ctx: &Context) -
     }
     let mut list: Vec<&Policy> = Vec::new();
     for p in &proposed {
-        list.push(p.as_ref().ok_or_else(|| runtime("Cannot invoke \"getName()\" because \"i\" is null"))?);
+        list.push(
+            p.as_ref()
+                .ok_or_else(|| runtime("Cannot invoke \"getName()\" because \"i\" is null"))?,
+        );
     }
     let mut names: Vec<Option<&str>> = list.iter().map(|p| p.name.as_deref()).collect();
     names.sort_unstable();
@@ -789,12 +897,17 @@ pub fn validated_policies(rep: &Policies, profiles: &[Profile], ctx: &Context) -
             if feature && !id.is_some_and(condition_listed) {
                 let id = id.unwrap_or("null");
                 crate::admin::warn(&format!("no condition provider found. providerId = {id}"));
-                return Err(fail(format!("Policy {name} contains invalid condition {id}")));
+                return Err(fail(format!(
+                    "Policy {name} contains invalid condition {id}"
+                )));
             }
             if feature {
                 validate_condition_config(c, ctx)?;
             }
-            let mut m: Vec<(String, Json)> = id.map(|id| ("condition".to_owned(), Json::String(id.into()))).into_iter().collect();
+            let mut m: Vec<(String, Json)> = id
+                .map(|id| ("condition".to_owned(), Json::String(id.into())))
+                .into_iter()
+                .collect();
             if let Some(config) = &c.configuration {
                 m.push(("configuration".into(), config.clone()));
             }
@@ -822,7 +935,10 @@ pub fn validated_policies(rep: &Policies, profiles: &[Profile], ctx: &Context) -
         }
         m.push(("enabled".into(), Json::Bool(p.enabled.unwrap_or(false))));
         m.push(("conditions".into(), Json::Array(conditions)));
-        m.push(("profiles".into(), Json::Array(wanted.into_iter().map(Json::String).collect())));
+        m.push((
+            "profiles".into(),
+            Json::Array(wanted.into_iter().map(Json::String).collect()),
+        ));
         out.push(Json::Object(m));
     }
     Ok(Json::Object(vec![("policies".into(), Json::Array(out))]).to_text())
@@ -833,7 +949,14 @@ pub fn validated_policies(rep: &Policies, profiles: &[Profile], ctx: &Context) -
 pub fn representation(attribute: Option<&str>, field: &str) -> String {
     let items = attribute
         .and_then(json::parse)
-        .and_then(|v| v.members().and_then(|m| m.iter().rev().find(|(k, _)| k == field).map(|(_, v)| v.clone())))
+        .and_then(|v| {
+            v.members().and_then(|m| {
+                m.iter()
+                    .rev()
+                    .find(|(k, _)| k == field)
+                    .map(|(_, v)| v.clone())
+            })
+        })
         .filter(|v| *v != Json::Null)
         .unwrap_or(Json::Array(Vec::new()));
     Json::Object(vec![(field.to_owned(), items)]).to_text()
@@ -842,15 +965,26 @@ pub fn representation(attribute: Option<&str>, field: &str) -> String {
 /// `ClientProfilesResource.getProfiles`: the realm's stored profiles, with `globalProfiles` (the security profile's
 /// default profiles) after them when asked for.
 pub fn profiles_document(attribute: Option<&str>, include_global: bool) -> String {
-    document(attribute, "profiles", include_global.then(|| {
-        ("globalProfiles", global_profiles().iter().map(profile_json).collect())
-    }))
+    document(
+        attribute,
+        "profiles",
+        include_global.then(|| {
+            (
+                "globalProfiles",
+                global_profiles().iter().map(profile_json).collect(),
+            )
+        }),
+    )
 }
 
 /// `ClientPoliciesResource.getPolicies`: the realm's stored policies, with `globalPolicies` (those of
 /// `none-security-profile`: none) after them when asked for.
 pub fn policies_document(attribute: Option<&str>, include_global: bool) -> String {
-    document(attribute, "policies", include_global.then(|| ("globalPolicies", Vec::new())))
+    document(
+        attribute,
+        "policies",
+        include_global.then(|| ("globalPolicies", Vec::new())),
+    )
 }
 
 fn document(attribute: Option<&str>, field: &str, global: Option<(&str, Vec<Json>)>) -> String {
@@ -858,7 +992,9 @@ fn document(attribute: Option<&str>, field: &str, global: Option<(&str, Vec<Json
     let Some((name, items)) = global else {
         return stored;
     };
-    let mut members = json::parse(&stored).and_then(|v| v.members().map(<[_]>::to_vec)).unwrap_or_default();
+    let mut members = json::parse(&stored)
+        .and_then(|v| v.members().map(<[_]>::to_vec))
+        .unwrap_or_default();
     members.push((name.to_owned(), Json::Array(items)));
     Json::Object(members).to_text()
 }
@@ -877,13 +1013,25 @@ mod tests {
     #[test]
     fn admin_documents_append_the_global_ones_when_asked() {
         assert_eq!(policies_document(None, false), r#"{"policies":[]}"#);
-        assert_eq!(policies_document(None, true), r#"{"policies":[],"globalPolicies":[]}"#);
+        assert_eq!(
+            policies_document(None, true),
+            r#"{"policies":[],"globalPolicies":[]}"#
+        );
         let stored = r#"{"profiles":[{"name":"x"}]}"#;
         assert_eq!(profiles_document(Some(stored), false), stored);
         let with_globals = profiles_document(Some(stored), true);
-        assert!(with_globals.starts_with(r#"{"profiles":[{"name":"x"}],"globalProfiles":[{"name":"fapi-1-baseline","#));
+        assert!(with_globals.starts_with(
+            r#"{"profiles":[{"name":"x"}],"globalProfiles":[{"name":"fapi-1-baseline","#
+        ));
         let file = json::parse(GLOBAL_PROFILES_JSON).unwrap();
-        let globals = file.members().unwrap().iter().find(|(k, _)| k == "profiles").unwrap().1.to_text();
+        let globals = file
+            .members()
+            .unwrap()
+            .iter()
+            .find(|(k, _)| k == "profiles")
+            .unwrap()
+            .1
+            .to_text();
         assert!(with_globals.ends_with(&format!("\"globalProfiles\":{globals}}}")));
     }
 
@@ -906,7 +1054,10 @@ mod tests {
             .unwrap(),
             r#"{"profiles":[{"name":"jc","description":"d","executors":[{"executor":"jwt-claim-enforcer","configuration":{"z":0,"claim-name":"u","b":[1,2.5,null],"a":1000.0}}]}]}"#
         );
-        assert_eq!(profiles(r#"{"profiles":null}"#).unwrap(), r#"{"profiles":[]}"#);
+        assert_eq!(
+            profiles(r#"{"profiles":null}"#).unwrap(),
+            r#"{"profiles":[]}"#
+        );
         assert_eq!(profiles(r#"{}"#).unwrap(), r#"{"profiles":[]}"#);
     }
 
@@ -921,7 +1072,10 @@ mod tests {
         ] {
             assert!(parse_profiles(&json::parse(bad).unwrap()).is_err(), "{bad}");
         }
-        for bad in [r#"{"policies":[{"name":"e","enabled":"yes"}]}"#, r#"{"policies":[{"name":"e","profiles":"a"}]}"#] {
+        for bad in [
+            r#"{"policies":[{"name":"e","enabled":"yes"}]}"#,
+            r#"{"policies":[{"name":"e","profiles":"a"}]}"#,
+        ] {
             assert!(parse_policies(&json::parse(bad).unwrap()).is_err(), "{bad}");
         }
     }
@@ -929,22 +1083,46 @@ mod tests {
     #[test]
     fn executors_are_checked_as_keycloak_checks_them() {
         let refused = |t: &str| profiles(t).is_err();
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer"}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":null}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":[1]}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":"yes"}}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":1.5}}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"secure-request-object","configuration":{"available-period":3000000000}}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"secret-rotation","configuration":{}}]}]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"nope","configuration":{}}]}]}"#));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer"}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":null}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":[1]}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":"yes"}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":1.5}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"secure-request-object","configuration":{"available-period":3000000000}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"secret-rotation","configuration":{}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"nope","configuration":{}}]}]}"#
+        ));
         assert!(refused(r#"{"profiles":[{"name":"fapi-1-baseline"}]}"#));
         assert!(refused(r#"{"profiles":[{"name":""}]}"#));
         assert!(refused(r#"{"profiles":[{"name":"d"},{"name":"d"}]}"#));
         assert!(refused(r#"{"profiles":[null]}"#));
-        assert!(refused(r#"{"profiles":[{"name":"n"}],"globalProfiles":[{"name":"g"}]}"#));
-        assert!(!refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":" true"}}]}]}"#));
-        assert!(!refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":2}}]}]}"#));
-        assert!(!refused(r#"{"profiles":[{"name":"n","executors":[{"executor":"jwt-claim-enforcer","configuration":{"claim-name":true}}]}]}"#));
+        assert!(refused(
+            r#"{"profiles":[{"name":"n"}],"globalProfiles":[{"name":"g"}]}"#
+        ));
+        assert!(!refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":" true"}}]}]}"#
+        ));
+        assert!(!refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"pkce-enforcer","configuration":{"auto-configure":2}}]}]}"#
+        ));
+        assert!(!refused(
+            r#"{"profiles":[{"name":"n","executors":[{"executor":"jwt-claim-enforcer","configuration":{"claim-name":true}}]}]}"#
+        ));
         let all = json::parse(GLOBAL_PROFILES_JSON).unwrap();
         let with_globals = format!(
             r#"{{"profiles":[{{"name":"n"}}],"globalProfiles":{}}}"#,
@@ -969,9 +1147,15 @@ mod tests {
             .unwrap();
             validated_profiles(&rep, &on).is_ok()
         };
-        assert!(check(r#"{"expiration-period":10,"rotated-expiration-period":5,"remaining-rotation-period":5}"#));
-        assert!(!check(r#"{"expiration-period":10,"rotated-expiration-period":11,"remaining-rotation-period":5}"#));
-        assert!(!check(r#"{"expiration-period":0,"rotated-expiration-period":0,"remaining-rotation-period":0}"#));
+        assert!(check(
+            r#"{"expiration-period":10,"rotated-expiration-period":5,"remaining-rotation-period":5}"#
+        ));
+        assert!(!check(
+            r#"{"expiration-period":10,"rotated-expiration-period":11,"remaining-rotation-period":5}"#
+        ));
+        assert!(!check(
+            r#"{"expiration-period":0,"rotated-expiration-period":0,"remaining-rotation-period":0}"#
+        ));
         assert!(!check(r#"{"expiration-period":10}"#));
     }
 
@@ -979,7 +1163,11 @@ mod tests {
     fn policies_are_checked_against_the_stored_and_global_profiles() {
         let stored = stored_profiles(Some(r#"{"profiles":[{"name":"jc"}]}"#));
         assert_eq!(
-            policies(r#"{"policies":[{"name":"p","profiles":["jc","fapi-ciba"]}]}"#, &stored).unwrap(),
+            policies(
+                r#"{"policies":[{"name":"p","profiles":["jc","fapi-ciba"]}]}"#,
+                &stored
+            )
+            .unwrap(),
             r#"{"policies":[{"name":"p","enabled":false,"conditions":[],"profiles":["jc","fapi-ciba"]}]}"#
         );
         assert_eq!(
@@ -991,21 +1179,45 @@ mod tests {
             r#"{"policies":[{"name":"5","description":"6","enabled":true,"conditions":[{"condition":"any-client","configuration":null},{"condition":"any-client"}],"profiles":[]}]}"#
         );
         let refused = |t: &str| policies(t, &stored).is_err();
-        assert!(refused(r#"{"policies":[{"name":"p","profiles":["missing"]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","profiles":["jc","jc"]}]}"#));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","profiles":["missing"]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","profiles":["jc","jc"]}]}"#
+        ));
         assert!(refused(r#"{"policies":[{"name":"p"},{"name":"p"}]}"#));
         assert!(refused(r#"{"policies":[{"name":null}]}"#));
         assert!(refused(r#"{"policies":[null]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"nope"}]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[{"configuration":{}}]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[null]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes"}]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"scopes":["nope"]}}]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"scopes":"profile"}}]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"is-negative-logic":"zz"}}]}]}"#));
-        assert!(refused(r#"{"policies":[{"name":"p"}],"globalPolicies":[{"name":"g"}]}"#));
-        assert!(!refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"scopes":["profile"]}}]}],"globalPolicies":[]}"#));
-        assert!(!refused(r#"{"policies":[{"name":"p","conditions":[{"condition":"any-client","configuration":{"is-negative-logic":"zz"}}]}]}"#));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"nope"}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[{"configuration":{}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[null]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes"}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"scopes":["nope"]}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"scopes":"profile"}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"is-negative-logic":"zz"}}]}]}"#
+        ));
+        assert!(refused(
+            r#"{"policies":[{"name":"p"}],"globalPolicies":[{"name":"g"}]}"#
+        ));
+        assert!(!refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"client-scopes","configuration":{"scopes":["profile"]}}]}],"globalPolicies":[]}"#
+        ));
+        assert!(!refused(
+            r#"{"policies":[{"name":"p","conditions":[{"condition":"any-client","configuration":{"is-negative-logic":"zz"}}]}]}"#
+        ));
     }
 
     #[test]
@@ -1018,7 +1230,12 @@ mod tests {
     #[test]
     fn the_representation_keeps_the_stored_order() {
         assert_eq!(
-            representation(Some(r#"{"profiles":[{"name":"a","executors":[{"executor":"x","configuration":{"z":1,"a":2}}]}]}"#), "profiles"),
+            representation(
+                Some(
+                    r#"{"profiles":[{"name":"a","executors":[{"executor":"x","configuration":{"z":1,"a":2}}]}]}"#
+                ),
+                "profiles"
+            ),
             r#"{"profiles":[{"name":"a","executors":[{"executor":"x","configuration":{"z":1,"a":2}}]}]}"#
         );
         assert_eq!(representation(None, "policies"), r#"{"policies":[]}"#);

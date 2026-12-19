@@ -65,7 +65,11 @@ impl Files {
                 });
             }
         });
-        Files { port, requests, task }
+        Files {
+            port,
+            requests,
+            task,
+        }
     }
 
     /// The requests received since the previous call, in order, and forgets them.

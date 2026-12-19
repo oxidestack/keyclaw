@@ -232,7 +232,9 @@ fn process_with(
         return cfg.process(template, data);
     }
     let key = format!("{}/{}", theme.theme_type().lower(), theme.name());
-    let mut cache = TEMPLATES.with(|t| t.borrow_mut().remove(&key)).unwrap_or_default();
+    let mut cache = TEMPLATES
+        .with(|t| t.borrow_mut().remove(&key))
+        .unwrap_or_default();
     let result = cfg.process_with_cache(&mut cache, template, data);
     TEMPLATES.with(|t| t.borrow_mut().insert(key, cache));
     result

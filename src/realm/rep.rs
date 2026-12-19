@@ -2,7 +2,6 @@
 //! `toBriefRepresentation`), from the stored rows with the getters' defaults of the JPA `RealmAdapter` and the Java
 //! collection orders the cached realm hands Jackson.
 
-
 use super::Realm;
 use std::collections::BTreeMap;
 
@@ -200,9 +199,12 @@ pub fn name_list(realm: &Realm, can_view_users: bool) -> String {
             &realm.registration_email_as_username().to_string(),
         );
     }
-    w.raw("bruteForceProtected", &realm.brute_force_protected().to_string())
-        .raw("supportedLocales", &list(&locales))
-        .str("defaultLocale", realm.default_locale());
+    w.raw(
+        "bruteForceProtected",
+        &realm.brute_force_protected().to_string(),
+    )
+    .raw("supportedLocales", &list(&locales))
+    .str("defaultLocale", realm.default_locale());
     w.finish()
 }
 
@@ -241,15 +243,21 @@ fn webauthn(realm: &Realm, w: &mut ObjectWriter, suffix: &str) {
     .str(
         &field("RequireResidentKey"),
         Some(
-            a("webAuthnPolicyRequireResidentKey")
-                .unwrap_or(if passwordless { "Yes" } else { not_specified }),
+            a("webAuthnPolicyRequireResidentKey").unwrap_or(if passwordless {
+                "Yes"
+            } else {
+                not_specified
+            }),
         ),
     )
     .str(
         &field("UserVerificationRequirement"),
         Some(
-            a("webAuthnPolicyUserVerificationRequirement")
-                .unwrap_or(if passwordless { "required" } else { not_specified }),
+            a("webAuthnPolicyUserVerificationRequirement").unwrap_or(if passwordless {
+                "required"
+            } else {
+                not_specified
+            }),
         ),
     );
     let raw = |name: &str| realm.attr(&format!("{name}{suffix}"));
@@ -323,19 +331,34 @@ fn representation(realm: &Realm, internal: bool) -> String {
         .str("displayName", realm.display_name())
         .str("displayNameHtml", realm.display_name_html())
         .num("notBefore", Some(realm.col_i64("not_before")))
-        .str("defaultSignatureAlgorithm", realm.attr("defaultSignatureAlgorithm"))
+        .str(
+            "defaultSignatureAlgorithm",
+            realm.attr("defaultSignatureAlgorithm"),
+        )
         .raw(
             "revokeRefreshToken",
             &realm.column_bool("revoke_refresh_token").to_string(),
         )
-        .num("refreshTokenMaxReuse", Some(realm.col_i64("refresh_token_max_reuse")))
-        .num("accessTokenLifespan", Some(realm.col_i64("access_token_lifespan")))
+        .num(
+            "refreshTokenMaxReuse",
+            Some(realm.col_i64("refresh_token_max_reuse")),
+        )
+        .num(
+            "accessTokenLifespan",
+            Some(realm.col_i64("access_token_lifespan")),
+        )
         .num(
             "accessTokenLifespanForImplicitFlow",
             Some(realm.col_i64("access_token_life_implicit")),
         )
-        .num("ssoSessionIdleTimeout", Some(realm.col_i64("sso_idle_timeout")))
-        .num("ssoSessionMaxLifespan", Some(realm.col_i64("sso_max_lifespan")))
+        .num(
+            "ssoSessionIdleTimeout",
+            Some(realm.col_i64("sso_idle_timeout")),
+        )
+        .num(
+            "ssoSessionMaxLifespan",
+            Some(realm.col_i64("sso_max_lifespan")),
+        )
         .num(
             "ssoSessionIdleTimeoutRememberMe",
             Some(realm.col_i64("sso_idle_timeout_remember_me")),
@@ -374,9 +397,15 @@ fn representation(realm: &Realm, internal: bool) -> String {
             "clientOfflineSessionMaxLifespan",
             Some(realm.attr_i64("clientOfflineSessionMaxLifespan", 0)),
         )
-        .num("accessCodeLifespan", Some(realm.col_i64("access_code_lifespan")))
+        .num(
+            "accessCodeLifespan",
+            Some(realm.col_i64("access_code_lifespan")),
+        )
         .num("accessCodeLifespanUserAction", Some(user_action))
-        .num("accessCodeLifespanLogin", Some(realm.col_i64("login_lifespan")))
+        .num(
+            "accessCodeLifespanLogin",
+            Some(realm.col_i64("login_lifespan")),
+        )
         .num(
             "actionTokenGeneratedByAdminLifespan",
             Some(realm.attr_i64("actionTokenGeneratedByAdminLifespan", 43_200)),
@@ -415,16 +444,22 @@ fn representation(realm: &Realm, internal: bool) -> String {
     ] {
         w.raw(field, &realm.column_bool(column).to_string());
     }
-    w.raw("bruteForceProtected", &realm.brute_force_protected().to_string())
-        .raw(
-            "permanentLockout",
-            &realm.attr_bool("permanentLockout", false).to_string(),
-        )
-        .num("maxTemporaryLockouts", Some(realm.attr_i64("maxTemporaryLockouts", 0)))
-        .str(
-            "bruteForceStrategy",
-            Some(realm.attr("bruteForceStrategy").unwrap_or("MULTIPLE")),
-        );
+    w.raw(
+        "bruteForceProtected",
+        &realm.brute_force_protected().to_string(),
+    )
+    .raw(
+        "permanentLockout",
+        &realm.attr_bool("permanentLockout", false).to_string(),
+    )
+    .num(
+        "maxTemporaryLockouts",
+        Some(realm.attr_i64("maxTemporaryLockouts", 0)),
+    )
+    .str(
+        "bruteForceStrategy",
+        Some(realm.attr("bruteForceStrategy").unwrap_or("MULTIPLE")),
+    );
     for name in [
         "maxFailureWaitSeconds",
         "minimumQuickLoginWaitSeconds",
@@ -515,7 +550,8 @@ fn representation(realm: &Realm, internal: bool) -> String {
     for (k, v) in &realm.rows.smtp {
         let masked = !internal
             && matches!(k.as_str(), "password" | "authTokenClientSecret")
-            && v.as_deref().is_some_and(|v| !(v.starts_with("${vault.") && v.ends_with('}')));
+            && v.as_deref()
+                .is_some_and(|v| !(v.starts_with("${vault.") && v.ends_with('}')));
         smtp.insert(
             k.clone(),
             if masked {
@@ -534,7 +570,10 @@ fn representation(realm: &Realm, internal: bool) -> String {
     ] {
         w.str(field, realm.column_str(column));
     }
-    w.raw("eventsEnabled", &realm.column_bool("events_enabled").to_string());
+    w.raw(
+        "eventsEnabled",
+        &realm.column_bool("events_enabled").to_string(),
+    );
     let expiration = realm.col_i64("events_expiration");
     if expiration != 0 {
         w.num("eventsExpiration", Some(expiration));
@@ -553,11 +592,15 @@ fn representation(realm: &Realm, internal: bool) -> String {
     )
     .raw(
         "adminEventsDetailsEnabled",
-        &realm.column_bool("admin_events_details_enabled").to_string(),
+        &realm
+            .column_bool("admin_events_details_enabled")
+            .to_string(),
     )
     .raw(
         "internationalizationEnabled",
-        &realm.column_bool("internationalization_enabled").to_string(),
+        &realm
+            .column_bool("internationalization_enabled")
+            .to_string(),
     );
     let locales = realm.supported_locales();
     if !locales.is_empty() {
@@ -629,12 +672,14 @@ fn representation(realm: &Realm, internal: bool) -> String {
         .raw(
             "verifiableCredentialsEnabled",
             &(crate::realm::features::enabled("oid4vc-vci")
-                    && realm.attr_bool("verifiableCredentialsEnabled", false))
+                && realm.attr_bool("verifiableCredentialsEnabled", false))
             .to_string(),
         )
         .raw(
             "adminPermissionsEnabled",
-            &realm.attr_bool("adminPermissionsEnabled", false).to_string(),
+            &realm
+                .attr_bool("adminPermissionsEnabled", false)
+                .to_string(),
         )
         .raw(
             "clientProfiles",

@@ -4,12 +4,14 @@
 use serde_json::{Value, json};
 
 use super::auth::AdminAuth;
-use super::clients::{self, MAPPER_REP, bind, commit, event, mapper_event_json, mappers_event_json, relative_path};
+use super::clients::{
+    self, MAPPER_REP, bind, commit, event, mapper_event_json, mappers_event_json, relative_path,
+};
 use super::events::Operation;
-use crate::json::{Json, Shape};
 use super::users::server_error;
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error, error_message_in};
 use crate::http1::{Request, Response};
+use crate::json::{Json, Shape};
 use crate::realm::import::clients as model_clients;
 use crate::realm::import::{field, text};
 use crate::realm::model::{Client, ProtocolMapper};
@@ -116,7 +118,8 @@ fn kind(provider: &str) -> Option<Kind> {
         .find(|(p, _)| *p == provider)
         .map(|(_, k)| *k)
         .or_else(|| {
-            (OID4VC_PROVIDERS.contains(&provider) && crate::realm::features::enabled("oid4vc-vci")).then_some(Kind::Plain)
+            (OID4VC_PROVIDERS.contains(&provider) && crate::realm::features::enabled("oid4vc-vci"))
+                .then_some(Kind::Plain)
         })
         // `DeployedScriptOIDCProtocolMapper` extends `AbstractOIDCProtocolMapper`.
         .or_else(|| crate::providers::scripts::mapper(provider).map(|_| Kind::Oidc))
@@ -126,7 +129,9 @@ fn kind(provider: &str) -> Option<Kind> {
 pub fn effective_rep(m: &ProtocolMapper) -> Option<String> {
     let kind = kind(&m.mapper)?;
     let mut config = clients::stored_config(m);
-    let get = |config: &[(String, String)], k: &str| config.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let get = |config: &[(String, String)], k: &str| {
+        config.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+    };
     let put = |config: &mut Vec<(String, String)>, k: &str, v: bool| {
         let v = v.to_string();
         match config.iter_mut().find(|(n, _)| n == k) {
@@ -266,7 +271,11 @@ fn provider_missing(target: &Realm, m: &ProtocolMapper) -> Response {
         "Protocol mapper provider '{}' not found. Configured on mapper with ID '{}'",
         m.mapper, m.id
     ));
-    error(Some(target), 404, r#"{"error":"Protocol mapper provider not found"}"#)
+    error(
+        Some(target),
+        404,
+        r#"{"error":"Protocol mapper provider not found"}"#,
+    )
 }
 
 /// `getMappers` / `getMappersPerProtocol`: the mappers of registered (enabled) providers, effective.
@@ -306,7 +315,11 @@ fn get(target: &Realm, owner: &Owner, id: &str) -> Response {
 async fn validate(target: &Realm, owner: &Owner, rep: &mut Value) -> Option<Response> {
     let provider = text(field(rep, "protocolMapper")).unwrap_or_default();
     if kind(&provider).is_none() {
-        return Some(error(Some(target), 404, r#"{"error":"ProtocolMapper provider not found"}"#));
+        return Some(error(
+            Some(target),
+            404,
+            r#"{"error":"ProtocolMapper provider not found"}"#,
+        ));
     }
     // `ScriptBasedOIDCProtocolMapper.validateConfig`: the script compiles, else a `ProtocolMapperConfigException` with
     // the `ScriptCompilationException`'s text (the name is the mapper's plus `-script`).
@@ -323,8 +336,14 @@ async fn validate(target: &Realm, owner: &Owner, rep: &mut Value) -> Option<Resp
     // which the resource does not catch (oracle-checked: the 500 `unknown_error`).
     if provider == "oid4vc-target-role-mapper" {
         let config = model_clients::mapper_config(rep);
-        let client = config.iter().find(|(k, _)| k == "clientId").map(|(_, v)| v.clone());
-        if client.as_deref().is_none_or(|c| target.client_by_client_id(c).is_none()) {
+        let client = config
+            .iter()
+            .find(|(k, _)| k == "clientId")
+            .map(|(_, v)| v.clone());
+        if client
+            .as_deref()
+            .is_none_or(|c| target.client_by_client_id(c).is_none())
+        {
             return Some(error(None, 500, SERVER_ERROR));
         }
         return None;
@@ -333,15 +352,24 @@ async fn validate(target: &Realm, owner: &Owner, rep: &mut Value) -> Option<Resp
         return None;
     }
     let config = model_clients::mapper_config(rep);
-    let get = |name: &str| config.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    let get = |name: &str| {
+        config
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
     if let Owner::Client(client) = owner {
         let root_url = client.columns.get("root_url").and_then(Value::as_str);
         let sector = get(SECTOR_IDENTIFIER_URI);
         if let Err((message, key)) =
-            crate::validation::pairwise_check(root_url, &client.redirect_uris, sector.as_deref()).await
+            crate::validation::pairwise_check(root_url, &client.redirect_uris, sector.as_deref())
+                .await
         {
             // `logger.error(ex.getMessage())`.
-            super::log_error_in("org.keycloak.services.resources.admin.ProtocolMappersResource", message);
+            super::log_error_in(
+                "org.keycloak.services.resources.admin.ProtocolMappersResource",
+                message,
+            );
             let localized = crate::validation::Error {
                 field: "",
                 message: message.to_owned(),
@@ -382,7 +410,12 @@ fn add(st: &mut Staging, owner: &Owner, rep: &Value) -> Result<String, ()> {
     if exists {
         return Err(());
     }
-    Ok(model_clients::add_protocol_mapper_plain(st, owner.column(), owner.id(), rep))
+    Ok(model_clients::add_protocol_mapper_plain(
+        st,
+        owner.column(),
+        owner.id(),
+        rep,
+    ))
 }
 
 fn exists_response(target: &Realm) -> Response {
@@ -396,10 +429,20 @@ fn bound(request: &Request) -> Result<Option<Json>, Response> {
 
 /// `rep.getId()` of a JSON `null` mapper (`addMapper`, `update`).
 fn null_mapper() -> Response {
-    super::uncaught_null(None, "org.keycloak.representations.idm.ProtocolMapperRepresentation.getId()", "rep")
+    super::uncaught_null(
+        None,
+        "org.keycloak.representations.idm.ProtocolMapperRepresentation.getId()",
+        "rep",
+    )
 }
 
-async fn create(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Owner, can_manage: bool) -> Response {
+async fn create(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    owner: &Owner,
+    can_manage: bool,
+) -> Response {
     let body = match bound(request) {
         Ok(b) => b,
         Err(r) => return r,
@@ -408,7 +451,9 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Own
     if let Err(r) = p.require(can_manage) {
         return r;
     }
-    let Some(body) = body else { return null_mapper() };
+    let Some(body) = body else {
+        return null_mapper();
+    };
     let mut rep = body.value();
     if let Some(r) = validate(target, owner, &mut rep).await {
         return r;
@@ -422,19 +467,34 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Own
     };
     let (_, writes) = st.finish();
     let path = format!("{}/{}", relative_path(request, target), id);
-    let ev = event(request, auth, target, "PROTOCOL_MAPPER", Operation::Create, &path)
-        .representation(mapper_event_json(&body));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "PROTOCOL_MAPPER",
+        Operation::Create,
+        &path,
+    )
+    .representation(mapper_event_json(&body));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
     let location = super::location::below(request, &id);
     super::security_headers_only(
-        Response::new(201).header("Cache-Control", "no-cache").header("Location", location),
+        Response::new(201)
+            .header("Cache-Control", "no-cache")
+            .header("Location", location),
         request,
     )
 }
 
-async fn add_models(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Owner, can_manage: bool) -> Response {
+async fn add_models(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    owner: &Owner,
+    can_manage: bool,
+) -> Response {
     static MAPPER: Shape = Shape::Class(&MAPPER_REP);
     let body = match crate::json::bind_shape(&request.body, Shape::List(&MAPPER), "ArrayList") {
         Ok(b) => b,
@@ -461,19 +521,37 @@ async fn add_models(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
         }
         if add(&mut st, owner, &rep).is_err() {
             // A `ModelDuplicateException` the method does not catch.
-            return error(Some(target), 409, r#"{"errorMessage":"Protocol mapper name must be unique per protocol"}"#);
+            return error(
+                Some(target),
+                409,
+                r#"{"errorMessage":"Protocol mapper name must be unique per protocol"}"#,
+            );
         }
     }
     let (_, writes) = st.finish();
-    let ev = event(request, auth, target, "PROTOCOL_MAPPER", Operation::Create, &relative_path(request, target))
-        .representation(mappers_event_json(&body));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "PROTOCOL_MAPPER",
+        Operation::Create,
+        &relative_path(request, target),
+    )
+    .representation(mappers_event_json(&body));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
     super::no_content_with(request, Some(target), true)
 }
 
-async fn update(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Owner, id: &str, can_manage: bool) -> Response {
+async fn update(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    owner: &Owner,
+    id: &str,
+    can_manage: bool,
+) -> Response {
     let body = match bound(request) {
         Ok(b) => b,
         Err(r) => return r,
@@ -485,14 +563,20 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Own
     if !owner.mappers().iter().any(|m| m.id == id) {
         return error(Some(target), 404, r#"{"error":"Model not found"}"#);
     }
-    let Some(body) = body else { return null_mapper() };
+    let Some(body) = body else {
+        return null_mapper();
+    };
     let mut rep = body.value();
     if let Some(r) = validate(target, owner, &mut rep).await {
         return r;
     }
     // `updateProtocolMapper(toModel(rep))`: the representation's id names the mapper.
     let rep_id = text(field(&rep, "id"));
-    let Some(mapper) = owner.mappers().iter().find(|m| Some(&m.id) == rep_id.as_ref()) else {
+    let Some(mapper) = owner
+        .mappers()
+        .iter()
+        .find(|m| Some(&m.id) == rep_id.as_ref())
+    else {
         // `ModelException("mapping with id ... does not exist")`: the generic server error.
         return server_error(&format!(
             "mapping with id {} does not exist",
@@ -500,15 +584,29 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Own
         ));
     };
     let writes = update_writes(&mapper.id, &rep);
-    let ev = event(request, auth, target, "PROTOCOL_MAPPER", Operation::Update, &relative_path(request, target))
-        .representation(mapper_event_json(&body));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "PROTOCOL_MAPPER",
+        Operation::Update,
+        &relative_path(request, target),
+    )
+    .representation(mapper_event_json(&body));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
     super::no_content_with(request, Some(target), true)
 }
 
-async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Owner, id: &str, can_manage: bool) -> Response {
+async fn delete(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    owner: &Owner,
+    id: &str,
+    can_manage: bool,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(can_manage) {
         return r;
@@ -516,7 +614,14 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, owner: &Own
     if !owner.mappers().iter().any(|m| m.id == id) {
         return error(Some(target), 404, r#"{"error":"Model not found"}"#);
     }
-    let ev = event(request, auth, target, "PROTOCOL_MAPPER", Operation::Delete, &relative_path(request, target));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "PROTOCOL_MAPPER",
+        Operation::Delete,
+        &relative_path(request, target),
+    );
     if let Err(r) = commit(target, removal_writes(id), Some(&ev)).await {
         return r;
     }

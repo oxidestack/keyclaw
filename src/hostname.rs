@@ -14,8 +14,8 @@ use std::sync::OnceLock;
 
 use crate::config::Config;
 use crate::http1::Request;
-use crate::realm::Realm;
 use crate::java::uri as java_uri;
+use crate::realm::Realm;
 
 pub mod debug;
 pub mod proxy_protocol;
@@ -458,7 +458,10 @@ fn host_address(host: &str) -> Option<IpAddr> {
     if parts.len() == 4 && parts.iter().all(word) {
         let mut octets = [0u8; 4];
         for (octet, part) in octets.iter_mut().zip(&parts) {
-            *octet = part.parse::<u16>().ok().and_then(|n| u8::try_from(n).ok())?;
+            *octet = part
+                .parse::<u16>()
+                .ok()
+                .and_then(|n| u8::try_from(n).ok())?;
         }
         return Some(IpAddr::from(octets));
     }
@@ -489,7 +492,11 @@ pub fn try_realm_issuer(request: &Request, realm: &Realm) -> Result<Base, BaseEr
 
 /// `getBaseUri(uriInfo, type).toString()` whole: the path as the base URI has it (trailing slash included), then the
 /// realm `frontendUrl`'s query and fragment, or the exception `getBaseUri` throws.
-pub fn try_base_uri(request: &Request, realm: Option<&Realm>, ty: UrlType) -> Result<String, BaseError> {
+pub fn try_base_uri(
+    request: &Request,
+    realm: Option<&Realm>,
+    ty: UrlType,
+) -> Result<String, BaseError> {
     resolve(settings(), current_scheme(), request, realm, ty).map(|url| {
         let base = url.base();
         let slash = if url.path.ends_with('/') { "/" } else { "" };

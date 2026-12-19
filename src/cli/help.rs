@@ -11,9 +11,11 @@ use crate::config;
 
 const BOOTSTRAP_ADMIN: &str = include_str!("help/bootstrapadminhelp.txt");
 pub(crate) const BOOTSTRAP_ADMIN_USER: &str = include_str!("help/bootstrapadminuserhelp.txt");
-pub(crate) const BOOTSTRAP_ADMIN_USER_ALL: &str = include_str!("help/bootstrapadminuserhelpall.txt");
+pub(crate) const BOOTSTRAP_ADMIN_USER_ALL: &str =
+    include_str!("help/bootstrapadminuserhelpall.txt");
 pub(crate) const BOOTSTRAP_ADMIN_SERVICE: &str = include_str!("help/bootstrapadminservicehelp.txt");
-pub(crate) const BOOTSTRAP_ADMIN_SERVICE_ALL: &str = include_str!("help/bootstrapadminservicehelpall.txt");
+pub(crate) const BOOTSTRAP_ADMIN_SERVICE_ALL: &str =
+    include_str!("help/bootstrapadminservicehelpall.txt");
 pub(crate) const UPDATE_COMPATIBILITY: &str = include_str!("help/updatecompatibilityhelp.txt");
 const UPDATE_COMPATIBILITY_CHECK: &str = include_str!("help/updatecompatibilitycheckhelp.txt");
 pub(crate) const UPDATE_COMPATIBILITY_CHECK_ALL: &str =

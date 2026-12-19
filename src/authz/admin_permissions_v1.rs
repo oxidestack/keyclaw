@@ -117,7 +117,10 @@ const USERS: [Permission; 6] = [
     p("view", "view.permission.users"),
     p("manage", "manage.permission.users"),
     p("map-roles", "map-roles.permission.users"),
-    p("manage-group-membership", "manage-group-membership.permission.users"),
+    p(
+        "manage-group-membership",
+        "manage-group-membership.permission.users",
+    ),
     p("impersonate", "admin-impersonating.permission.users"),
     p("user-impersonated", "user-impersonated.permission.users"),
 ];
@@ -143,7 +146,10 @@ const CLIENT_SCOPES: [&str; 7] = [
 impl Object<'_> {
     fn id(&self) -> &str {
         match self {
-            Object::Group(id) | Object::Role(id) | Object::Client(id) | Object::IdentityProvider(id) => id,
+            Object::Group(id)
+            | Object::Role(id)
+            | Object::Client(id)
+            | Object::IdentityProvider(id) => id,
             Object::Users => "",
         }
     }
@@ -174,7 +180,9 @@ impl Object<'_> {
             Object::Group(id) => (format!("group.resource.{id}"), Some("Group")),
             Object::Role(id) => (format!("role.resource.{id}"), Some("Role")),
             Object::Client(id) => (format!("client.resource.{id}"), Some("Client")),
-            Object::IdentityProvider(id) => (format!("idp.resource.{id}"), Some("IdentityProvider")),
+            Object::IdentityProvider(id) => {
+                (format!("idp.resource.{id}"), Some("IdentityProvider"))
+            }
             Object::Users => ("Users".to_owned(), None),
         }
     }

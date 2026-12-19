@@ -1478,14 +1478,22 @@ async fn process(
             client_id,
             params: &query.0,
             redirect_flow: found.map(|c| {
-                let flag = |column: &str| c.columns.get(column).and_then(serde_json::Value::as_bool).unwrap_or(false);
+                let flag = |column: &str| {
+                    c.columns
+                        .get(column)
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false)
+                };
                 flag("standard_flow_enabled") || flag("implicit_flow_enabled")
             }),
         });
         match crate::realm::client_policies::run(realm, &mut trigger) {
             Ok(_) => {}
             Err(Refusal::Runtime(m)) => return Err(m),
-            Err(Refusal::Policy { error: code, detail }) => {
+            Err(Refusal::Policy {
+                error: code,
+                detail,
+            }) => {
                 event
                     .detail(details::REASON, Some(details::CLIENT_POLICY_ERROR))
                     .detail(details::CLIENT_POLICY_ERROR, Some(&code))
@@ -1543,7 +1551,10 @@ async fn process(
     }
     // `session.getContext().setClient(client)` (`AuthorizationEndpoint.java:309`): the MDC's `clientId`.
     crate::logging::mdc_request_put("clientId", Some(&client.client_id));
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &client.client_id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::CLIENT_ID,
+        &client.client_id,
+    );
 
     // `AuthorizationEndpointRequestParserProcessor.parseRequest`: the known parameters' length limits. An
     // `ErrorResponseException` (fail-fast) is caught there: `invalidRequest` (KC-SERVICES0097) and the error page.
@@ -1908,26 +1919,27 @@ async fn process(
         Some(root) => root,
         None => {
             created_root = true;
-            let root = match boxed(|| user_session_from_identity_cookie(request, realm, &mut cookies))
-                .await?
-            {
-                // `getRootAuthenticationSession(realm, userSessionId)`: an existing root of that id (with the tabs
-                // other requests left in it) is reused, not re-created.
-                Some(id) if auth_session::root(realm, &id).is_some() => {
-                    auth_session::root(realm, &id).expect("checked")
-                }
-                Some(id) => {
-                    let root = RootSession {
-                        id,
-                        realm_id: realm.id.clone(),
-                        timestamp: crate::clock::current_time(),
-                        tabs: Vec::new(),
-                    };
-                    auth_session::store(root.clone());
-                    root
-                }
-                None => auth_session::create_root(realm),
-            };
+            let root =
+                match boxed(|| user_session_from_identity_cookie(request, realm, &mut cookies))
+                    .await?
+                {
+                    // `getRootAuthenticationSession(realm, userSessionId)`: an existing root of that id (with the tabs
+                    // other requests left in it) is reused, not re-created.
+                    Some(id) if auth_session::root(realm, &id).is_some() => {
+                        auth_session::root(realm, &id).expect("checked")
+                    }
+                    Some(id) => {
+                        let root = RootSession {
+                            id,
+                            realm_id: realm.id.clone(),
+                            timestamp: crate::clock::current_time(),
+                            tabs: Vec::new(),
+                        };
+                        auth_session::store(root.clone());
+                        root
+                    }
+                    None => auth_session::create_root(realm),
+                };
             let value = boxed(|| auth_session::signed_cookie_value(realm, &root.id)).await?;
             cookies.set("AUTH_SESSION_ID", &value);
             cookies.set_with(
@@ -1965,7 +1977,9 @@ async fn process(
     // client, with the session cookies already added.
     {
         let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
-        let mut trigger = crate::realm::client_policies::Trigger::new(crate::realm::client_policies::Event::AuthorizationRequest);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::AuthorizationRequest,
+        );
         let issuer_url = super::verify::realm_url(request, realm);
         trigger.client = Some(&facts);
         trigger.dpop_jkt = par_dpop_jkt.as_deref().or(query.first("dpop_jkt"));
@@ -1997,10 +2011,24 @@ async fn process(
                     .detail(details::CLIENT_POLICY_ERROR_DETAIL, Some(&detail));
                 event.error(&error);
                 auth_session::remove_tab(&root.id, &tab.tab_id);
-                let answer = redirect_error_in(request, realm, client, &redirect_uri, mode, &error, Some(&detail), state);
+                let answer = redirect_error_in(
+                    request,
+                    realm,
+                    client,
+                    &redirect_uri,
+                    mode,
+                    &error,
+                    Some(&detail),
+                    state,
+                );
                 return Ok(answer.map(|mut a| {
-                    a.headers
-                        .splice(0..0, cookies.into_headers().into_iter().map(|c| ("Set-Cookie", c)));
+                    a.headers.splice(
+                        0..0,
+                        cookies
+                            .into_headers()
+                            .into_iter()
+                            .map(|c| ("Set-Cookie", c)),
+                    );
                     a
                 }));
             }
@@ -2030,7 +2058,10 @@ async fn process(
     for (name, value) in &additional {
         tab.set_note(&format!("{ADDITIONAL_REQ_PARAMS_PREFIX}{name}"), value);
     }
-    if let Some((_, details)) = additional.iter().find(|(n, _)| n == "authorization_details") {
+    if let Some((_, details)) = additional
+        .iter()
+        .find(|(n, _)| n == "authorization_details")
+    {
         tab.set_note("authorization_details", details);
     }
     // `performActionOnParameters`: with a `:`, `kc_action.split(":")`'s first two strings are `kc_action` and
@@ -2147,7 +2178,13 @@ async fn process(
             .detail("auth_type", Some("code"))
             .detail("code_id", Some(&root.id));
         headers.cookies(cookies);
-        let location = browser::action_url(request, realm, &tab, None, crate::oidc::browser::AUTHENTICATE_PATH);
+        let location = browser::action_url(
+            request,
+            realm,
+            &tab,
+            None,
+            crate::oidc::browser::AUTHENTICATE_PATH,
+        );
         // `getLastExecutionUrl` without a current execution: the redirect's target runs the flow from its start
         // (the cookie, the organization authenticator, the first form).
         tab.execution = None;
@@ -2280,7 +2317,8 @@ async fn process(
         Err((done, stop)) => {
             root.tabs.push(tab.clone());
             let response = super::login_actions::script_authenticator::stop_page(
-                request, realm, client, &flow, root, tab, headers, cookies, event, None, &done, stop, false, true,
+                request, realm, client, &flow, root, tab, headers, cookies, event, None, &done,
+                stop, false, true,
             )
             .await;
             return Ok(Some(response));
@@ -2338,7 +2376,9 @@ async fn process(
             // The organization authenticator's `success`: the SSO session's login.
             boxed(|| super::organization::commit(step, &root.id, &mut tab, None)).await?;
             return boxed(|| {
-                cookie_login(request, realm, client, root, tab, sso, cookies, headers, event)
+                cookie_login(
+                    request, realm, client, root, tab, sso, cookies, headers, event,
+                )
             })
             .await
             .map(Some);
@@ -2435,8 +2475,7 @@ async fn process(
             // `IdentityProviderAuthenticator.redirect`: `forceChallenge` with a `303` to the broker.
             tab.execution = Some(e.id.clone());
             let Some(location) =
-                boxed(|| browser::idp_redirect_location(request, realm, &mut tab, e, hint))
-                    .await?
+                boxed(|| browser::idp_redirect_location(request, realm, &mut tab, e, hint)).await?
             else {
                 return Err("identity provider redirector without a target".into());
             };
@@ -2506,8 +2545,7 @@ async fn process(
         }
         browser::Step::Challenge(e, form) => {
             if let Some(step) = org_step.as_ref() {
-                boxed(|| super::organization::commit(step, &root.id, &mut tab, Some(form)))
-                    .await?;
+                boxed(|| super::organization::commit(step, &root.id, &mut tab, Some(form))).await?;
             }
             tab.execution = Some(e.id.clone());
             form
@@ -2541,8 +2579,7 @@ async fn process(
         let mut state = super::login_actions::required_actions::state(&root.id, &tab.tab_id);
         state.user_id = Some(user.id.clone());
         super::login_actions::required_actions::put_state(&root.id, &tab.tab_id, state);
-        state_form =
-            super::login_actions::second_factor_state(form, &tab, user, None, None, false);
+        state_form = super::login_actions::second_factor_state(form, &tab, user, None, None, false);
         // `AuthenticationContextBean.getAttemptedUsername`: without the `ATTEMPTED_USERNAME` note, the user's.
         state_form
             .attempted_username
@@ -2583,7 +2620,9 @@ async fn process(
     }
     let root_id = root.id.clone();
     let response = boxed(|| {
-        browser::form_page(request, realm, client, &root_id, &mut tab, form, state_form, headers)
+        browser::form_page(
+            request, realm, client, &root_id, &mut tab, form, state_form, headers,
+        )
     })
     .await;
     root.tabs.push(tab);

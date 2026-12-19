@@ -70,11 +70,15 @@ pub enum Offline {
 pub(super) async fn body(b: Body) -> Result<(), Stop> {
     match b {
         Body::CreateSessions => boxed(test_create_sessions).await,
-        Body::UpdateSession | Body::UpdateSessionInSameTransaction => boxed(test_update_session).await,
+        Body::UpdateSession | Body::UpdateSessionInSameTransaction => {
+            boxed(test_update_session).await
+        }
         Body::RestartSession => boxed(test_restart_session).await,
         Body::CreateClientSession => boxed(test_create_client_session).await,
         Body::UpdateClientSession => boxed(|| test_update_client_session(false)).await,
-        Body::UpdateClientSessionWithGetByClientId => boxed(|| test_update_client_session(true)).await,
+        Body::UpdateClientSessionWithGetByClientId => {
+            boxed(|| test_update_client_session(true)).await
+        }
         Body::UpdateClientSessionInSameTransaction => {
             boxed(test_update_client_session_in_same_transaction).await
         }
@@ -83,12 +87,20 @@ pub(super) async fn body(b: Body) -> Result<(), Stop> {
         Body::RemoveUserSession => boxed(test_remove_user_session).await,
         Body::RemoveUserSessionsByRealm => boxed(test_remove_user_sessions_by_realm).await,
         Body::OnClientRemoved => boxed(test_on_client_removed).await,
-        Body::RemoveUserSessionsByExpired => boxed(|| with_offset_reset(test_remove_by_expired())).await,
+        Body::RemoveUserSessionsByExpired => {
+            boxed(|| with_offset_reset(test_remove_by_expired())).await
+        }
         Body::TransientUserSession => boxed(test_transient_user_session).await,
-        Body::RemoveUserSessionsByExpiredRememberMe => boxed(test_remove_by_expired_remember_me).await,
-        Body::RemovingExpiredSession => boxed(|| with_offset_reset(test_removing_expired_session())).await,
+        Body::RemoveUserSessionsByExpiredRememberMe => {
+            boxed(test_remove_by_expired_remember_me).await
+        }
+        Body::RemovingExpiredSession => {
+            boxed(|| with_offset_reset(test_removing_expired_session())).await
+        }
         Body::GetByClient => boxed(test_get_by_client).await,
-        Body::GetByClientPaginated => boxed(|| with_offset_reset(test_get_by_client_paginated())).await,
+        Body::GetByClientPaginated => {
+            boxed(|| with_offset_reset(test_get_by_client_paginated())).await
+        }
         Body::CreateAndGetInSameTransaction => boxed(test_create_and_get_in_same_transaction).await,
         Body::AuthenticatedClientSessions => boxed(test_authenticated_client_sessions).await,
     }

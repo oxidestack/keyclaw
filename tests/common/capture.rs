@@ -49,7 +49,16 @@ pub fn substitute(step: &Value, vars: &Vars) -> Value {
         s
     };
     for field in [
-        "path", "headers", "body", "totp", "hotp", "dpop", "jws", "webauthn", "put_file", "files_requests",
+        "path",
+        "headers",
+        "body",
+        "totp",
+        "hotp",
+        "dpop",
+        "jws",
+        "webauthn",
+        "put_file",
+        "files_requests",
     ] {
         if let Some(v) = step.get_mut(field) {
             super::walk_strings(v, &fill);
@@ -388,7 +397,9 @@ pub fn form_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for b in value.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
+                out.push(b as char)
+            }
             b' ' => out.push('+'),
             _ => out.push_str(&format!("%{b:02X}")),
         }
@@ -729,7 +740,9 @@ pub fn dpop(spec: &Value, now: u64) -> Vec<(String, String)> {
     }
     // `ath_token`: the access token itself; its hash is `ath` (RFC 9449 section 4.2: base64url of SHA-256).
     if let Some(token) = text("ath_token") {
-        claims["ath"] = Value::String(keyclaw::crypto::b64url(&keyclaw::crypto::sha256(token.as_bytes())));
+        claims["ath"] = Value::String(keyclaw::crypto::b64url(&keyclaw::crypto::sha256(
+            token.as_bytes(),
+        )));
     }
     let header = serde_json::json!({"typ": "dpop+jwt", "alg": alg, "jwk": public});
     let signing_input = format!(
@@ -779,7 +792,11 @@ pub fn jws(spec: &Value, now: u64) -> (String, String) {
         &std::fs::read(&path).unwrap_or_else(|e| panic!("jws {into}: {}: {e}", path.display())),
     )
     .unwrap_or_else(|e| panic!("jws {into}: {} is not JSON: {e}", path.display()));
-    assert_eq!(jwk["crv"].as_str(), Some("P-256"), "jws {into}: only P-256 keys (ES256) are implemented");
+    assert_eq!(
+        jwk["crv"].as_str(),
+        Some("P-256"),
+        "jws {into}: only P-256 keys (ES256) are implemented"
+    );
     let curve = keyclaw::crypto::ec::Curve::named("P-256").expect("P-256");
     let d = jwk["d"]
         .as_str()
@@ -806,7 +823,10 @@ pub fn jws(spec: &Value, now: u64) -> (String, String) {
     );
     let digest = keyclaw::crypto::sha256(signing_input.as_bytes());
     let signature = curve.sign(&BigUint::from_bytes_be(&d), &digest);
-    (into, format!("{signing_input}.{}", keyclaw::crypto::b64url(&signature)))
+    (
+        into,
+        format!("{signing_input}.{}", keyclaw::crypto::b64url(&signature)),
+    )
 }
 
 /// A `jws` step with `"rsa_pem": "<PKCS#8 PEM RSA key under tests/fixtures/>"`: the same claims signed
@@ -823,9 +843,14 @@ fn jws_rs256(spec: &Value, into: &str, fixture: &str, now: u64) -> (String, Stri
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(fixture);
-    let pem = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("jws {into}: {}: {e}", path.display()));
-    let key = rsa::RsaPrivateKey::from_pkcs8_pem(&pem)
-        .unwrap_or_else(|e| panic!("jws {into}: {} is not a PKCS#8 PEM RSA key: {e}", path.display()));
+    let pem = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("jws {into}: {}: {e}", path.display()));
+    let key = rsa::RsaPrivateKey::from_pkcs8_pem(&pem).unwrap_or_else(|e| {
+        panic!(
+            "jws {into}: {} is not a PKCS#8 PEM RSA key: {e}",
+            path.display()
+        )
+    });
     let mut header = serde_json::json!({"alg": "RS256"});
     if let Some(extra) = spec["header"].as_object() {
         for (k, v) in extra {
@@ -847,5 +872,8 @@ fn jws_rs256(spec: &Value, into: &str, fixture: &str, now: u64) -> (String, Stri
     );
     let signer = rsa::pkcs1v15::SigningKey::<sha2::Sha256>::new(key);
     let signature = signer.sign(signing_input.as_bytes()).to_bytes();
-    (into.to_owned(), format!("{signing_input}.{}", keyclaw::crypto::b64url(&signature)))
+    (
+        into.to_owned(),
+        format!("{signing_input}.{}", keyclaw::crypto::b64url(&signature)),
+    )
 }

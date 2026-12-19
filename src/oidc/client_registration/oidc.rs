@@ -5,15 +5,15 @@
 use serde_json::{Map, Value, json};
 
 use super::{Cx, Fail, INVALID_CLIENT_METADATA};
-use crate::json::{self, BindError, Class, Shape};
 use crate::http1::Response;
 use crate::json::json_string;
+use crate::json::{self, BindError, Class, Shape};
 use crate::realm::Realm;
 use crate::realm::import::{boolean, field, strings, text};
-use sha2::Digest;
 use crate::realm::model::Client;
 use crate::realm::rows::Staging;
 use crate::store::Write;
+use sha2::Digest;
 
 static STRINGS: Shape = Shape::List(&Shape::Str);
 
@@ -93,7 +93,11 @@ const UMA_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:uma-ticket";
 /// `Constants.CFG_DELIMITER`.
 const DELIMITER: &str = "##";
 
-pub(super) async fn route(cx: &mut Cx<'_>, segments: &[String], method: &str) -> Result<Response, Fail> {
+pub(super) async fn route(
+    cx: &mut Cx<'_>,
+    segments: &[String],
+    method: &str,
+) -> Result<Response, Fail> {
     match (segments, method) {
         // `preflight` / `preflightClient`.
         ([] | [_], "OPTIONS") => Ok(crate::oidc::reply::preflight(
@@ -200,7 +204,10 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         client.insert("name".into(), json!(v));
     }
     if field(oidc, "redirect_uris").is_some() {
-        client.insert("redirectUris".into(), json!(strings(field(oidc, "redirect_uris"))));
+        client.insert(
+            "redirectUris".into(),
+            json!(strings(field(oidc, "redirect_uris"))),
+        );
     }
     if let Some(v) = s("client_uri") {
         client.insert("baseUrl".into(), json!(v));
@@ -232,8 +239,14 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
     }
     let parsed = parse_response_types(&response_types)?;
     let has = |t: &str| parsed.iter().any(|x| x == t);
-    client.insert("standardFlowEnabled".into(), json!(has("code") || has("none")));
-    client.insert("implicitFlowEnabled".into(), json!(has("token") || has("id_token")));
+    client.insert(
+        "standardFlowEnabled".into(),
+        json!(has("code") || has("none")),
+    );
+    client.insert(
+        "implicitFlowEnabled".into(),
+        json!(has("token") || has("id_token")),
+    );
     let grants = grant_types.clone().unwrap_or_default();
     let granted = |g: &str| grants.iter().any(|x| x == g);
     client.insert(
@@ -241,17 +254,33 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         json!(grant_types.is_some() && granted(PASSWORD)),
     );
     if grant_types.is_some() {
-        client.insert("serviceAccountsEnabled".into(), json!(granted(CLIENT_CREDENTIALS)));
+        client.insert(
+            "serviceAccountsEnabled".into(),
+            json!(granted(CLIENT_CREDENTIALS)),
+        );
         for (attribute, grant) in [
             ("oidc.ciba.grant.enabled", CIBA_GRANT_TYPE),
-            ("oauth2.device.authorization.grant.enabled", DEVICE_CODE_GRANT_TYPE),
+            (
+                "oauth2.device.authorization.grant.enabled",
+                DEVICE_CODE_GRANT_TYPE,
+            ),
             ("standard.token.exchange.enabled", TOKEN_EXCHANGE_GRANT_TYPE),
-            ("oauth2.jwt.authorization.grant.enabled", JWT_AUTHORIZATION_GRANT),
+            (
+                "oauth2.jwt.authorization.grant.enabled",
+                JWT_AUTHORIZATION_GRANT,
+            ),
         ] {
             set(&mut attributes, attribute, Some(granted(grant).to_string()));
         }
-        client.insert("authorizationServicesEnabled".into(), json!(granted(UMA_GRANT_TYPE)));
-        set(&mut attributes, "use.refresh.tokens", Some(granted(REFRESH_TOKEN).to_string()));
+        client.insert(
+            "authorizationServicesEnabled".into(),
+            json!(granted(UMA_GRANT_TYPE)),
+        );
+        set(
+            &mut attributes,
+            "use.refresh.tokens",
+            Some(granted(REFRESH_TOKEN).to_string()),
+        );
     }
     let auth_method = s("token_endpoint_auth_method");
     client.insert("publicClient".into(), json!(false));
@@ -270,7 +299,9 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
             Some(m) => authenticator_for(m),
         };
         let Some(authenticator) = authenticator else {
-            return Err("Not found clientAuthenticator for requested token_endpoint_auth_method".into());
+            return Err(
+                "Not found clientAuthenticator for requested token_endpoint_auth_method".into(),
+            );
         };
         client.insert("clientAuthenticatorType".into(), json!(authenticator));
     }
@@ -286,13 +317,22 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         };
         // `JWKSUtils.getKeyForUse(keySet, SIG)`: the first key with `use` `sig` of a supported type.
         let Some(keys) = keys else {
-            return Err(server("Cannot read the array length because the return value of \"org.keycloak.jose.jwk.JSONWebKeySet.getKeys()\" is null"));
+            return Err(server(
+                "Cannot read the array length because the return value of \"org.keycloak.jose.jwk.JSONWebKeySet.getKeys()\" is null",
+            ));
         };
         let signing = keys.iter().find(|k| {
             text(k.get("use")).as_deref() == Some("sig")
-                && matches!(text(k.get("kty")).as_deref(), Some("RSA" | "EC" | "OKP" | "AKP"))
+                && matches!(
+                    text(k.get("kty")).as_deref(),
+                    Some("RSA" | "EC" | "OKP" | "AKP")
+                )
         });
-        set(&mut attributes, "jwks.string", Some(jackson_pretty_jwks(jwks)));
+        set(
+            &mut attributes,
+            "jwks.string",
+            Some(jackson_pretty_jwks(jwks)),
+        );
         set(&mut attributes, "use.jwks.string", Some("true".into()));
         set(&mut attributes, "use.jwks.url", Some("false".into()));
         match signing {
@@ -327,40 +367,92 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         return Err("Didn't find key of supported keyType for use sig".into());
     }
     for (property, attribute) in [
-        ("userinfo_signed_response_alg", "user.info.response.signature.alg"),
+        (
+            "userinfo_signed_response_alg",
+            "user.info.response.signature.alg",
+        ),
         ("request_object_signing_alg", "request.object.signature.alg"),
-        ("userinfo_encrypted_response_alg", "user.info.encrypted.response.alg"),
-        ("userinfo_encrypted_response_enc", "user.info.encrypted.response.enc"),
+        (
+            "userinfo_encrypted_response_alg",
+            "user.info.encrypted.response.alg",
+        ),
+        (
+            "userinfo_encrypted_response_enc",
+            "user.info.encrypted.response.enc",
+        ),
     ] {
         if let Some(v) = s(property) {
             set(&mut attributes, attribute, Some(v));
         }
     }
     if let Some(b) = boolean(field(oidc, "tls_client_certificate_bound_access_tokens")) {
-        set(&mut attributes, "tls.client.certificate.bound.access.tokens", Some(b.to_string()));
+        set(
+            &mut attributes,
+            "tls.client.certificate.bound.access.tokens",
+            Some(b.to_string()),
+        );
     }
     if let Some(dn) = s("tls_client_auth_subject_dn") {
         set(&mut attributes, "x509.subjectdn", Some(dn));
-        set(&mut attributes, "x509.allow.regex.pattern.comparison", Some("false".into()));
+        set(
+            &mut attributes,
+            "x509.allow.regex.pattern.comparison",
+            Some("false".into()),
+        );
     }
-    set(&mut attributes, "id.token.signed.response.alg", s("id_token_signed_response_alg"));
+    set(
+        &mut attributes,
+        "id.token.signed.response.alg",
+        s("id_token_signed_response_alg"),
+    );
     for (property, attribute) in [
-        ("id_token_encrypted_response_alg", "id.token.encrypted.response.alg"),
-        ("id_token_encrypted_response_enc", "id.token.encrypted.response.enc"),
+        (
+            "id_token_encrypted_response_alg",
+            "id.token.encrypted.response.alg",
+        ),
+        (
+            "id_token_encrypted_response_enc",
+            "id.token.encrypted.response.enc",
+        ),
     ] {
         if let Some(v) = s(property) {
             set(&mut attributes, attribute, Some(v));
         }
     }
-    set(&mut attributes, "authorization.signed.response.alg", s("authorization_signed_response_alg"));
-    set(&mut attributes, "authorization.encrypted.response.alg", s("authorization_encrypted_response_alg"));
-    set(&mut attributes, "authorization.encrypted.response.enc", s("authorization_encrypted_response_enc"));
+    set(
+        &mut attributes,
+        "authorization.signed.response.alg",
+        s("authorization_signed_response_alg"),
+    );
+    set(
+        &mut attributes,
+        "authorization.encrypted.response.alg",
+        s("authorization_encrypted_response_alg"),
+    );
+    set(
+        &mut attributes,
+        "authorization.encrypted.response.enc",
+        s("authorization_encrypted_response_enc"),
+    );
     if field(oidc, "request_uris").is_some() {
-        set(&mut attributes, "request.uris", multivalued(strings(field(oidc, "request_uris"))));
+        set(
+            &mut attributes,
+            "request.uris",
+            multivalued(strings(field(oidc, "request_uris"))),
+        );
     }
-    set(&mut attributes, "token.endpoint.auth.signing.alg", s("token_endpoint_auth_signing_alg"));
-    set(&mut attributes, "backchannel.logout.url", s("backchannel_logout_uri"));
-    let flag = |name: &str, default: bool| boolean(field(oidc, name)).unwrap_or(default).to_string();
+    set(
+        &mut attributes,
+        "token.endpoint.auth.signing.alg",
+        s("token_endpoint_auth_signing_alg"),
+    );
+    set(
+        &mut attributes,
+        "backchannel.logout.url",
+        s("backchannel_logout_uri"),
+    );
+    let flag =
+        |name: &str, default: bool| boolean(field(oidc, name)).unwrap_or(default).to_string();
     set(
         &mut attributes,
         "backchannel.logout.session.required",
@@ -371,7 +463,11 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         "backchannel.logout.revoke.offline.tokens",
         Some(flag("backchannel_logout_revoke_offline_tokens", false)),
     );
-    for (property, attribute) in [("logo_uri", "logoUri"), ("policy_uri", "policyUri"), ("tos_uri", "tosUri")] {
+    for (property, attribute) in [
+        ("logo_uri", "logoUri"),
+        ("policy_uri", "policyUri"),
+        ("tos_uri", "tosUri"),
+    ] {
         if let Some(v) = s(property) {
             set(&mut attributes, attribute, Some(v));
         }
@@ -384,11 +480,21 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         );
     }
     if let Some(b) = boolean(field(oidc, "dpop_bound_access_tokens")) {
-        set(&mut attributes, "dpop.bound.access.tokens", Some(b.to_string()));
+        set(
+            &mut attributes,
+            "dpop.bound.access.tokens",
+            Some(b.to_string()),
+        );
     }
     for (property, attribute) in [
-        ("backchannel_token_delivery_mode", "ciba.backchannel.token.delivery.mode"),
-        ("backchannel_client_notification_endpoint", "ciba.backchannel.client.notification.endpoint"),
+        (
+            "backchannel_token_delivery_mode",
+            "ciba.backchannel.token.delivery.mode",
+        ),
+        (
+            "backchannel_client_notification_endpoint",
+            "ciba.backchannel.client.notification.endpoint",
+        ),
         (
             "backchannel_authentication_request_signing_alg",
             "ciba.backchannel.auth.request.signing.alg",
@@ -399,7 +505,11 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         }
     }
     if let Some(b) = boolean(field(oidc, "require_pushed_authorization_requests")) {
-        set(&mut attributes, "require.pushed.authorization.requests", Some(b.to_string()));
+        set(
+            &mut attributes,
+            "require.pushed.authorization.requests",
+            Some(b.to_string()),
+        );
     }
     // `setFrontChannelLogoutUrl`: also `frontchannelLogout` = the URL is not blank.
     let front = s("frontchannel_logout_uri");
@@ -414,7 +524,11 @@ pub(crate) fn to_internal(oidc: &Value) -> Result<Value, String> {
         Some(flag("frontchannel_logout_session_required", false)),
     );
     if field(oidc, "default_acr_values").is_some() {
-        set(&mut attributes, "default.acr.values", multivalued(strings(field(oidc, "default_acr_values"))));
+        set(
+            &mut attributes,
+            "default.acr.values",
+            multivalued(strings(field(oidc, "default_acr_values"))),
+        );
     }
     client.insert("attributes".into(), Value::Object(attributes));
     Ok(Value::Object(client))
@@ -446,7 +560,9 @@ fn jwk_spki(jwk: &Value) -> Result<Vec<u8>, String> {
     };
     public_key_spki(object).map_err(|e| match e {
         KeyError::Unsupported(kty) => {
-            crate::admin::warn(&format!("keyclaw does not register clients with inline {kty} jwks keys yet"));
+            crate::admin::warn(&format!(
+                "keyclaw does not register clients with inline {kty} jwks keys yet"
+            ));
             server("unsupported key type")
         }
         KeyError::Invalid(message) => server(&message),
@@ -474,7 +590,8 @@ fn jackson_pretty_jwks(jwks: &Value) -> String {
             match key.as_object() {
                 Some(_) => {
                     let members = jwk_members(key);
-                    let members: Vec<(String, &Value)> = members.iter().map(|(k, v)| (k.clone(), v)).collect();
+                    let members: Vec<(String, &Value)> =
+                        members.iter().map(|(k, v)| (k.clone(), v)).collect();
                     pretty_object(&mut out, &members, 1);
                 }
                 None => out.push_str("null"),
@@ -496,7 +613,10 @@ fn jwk_members(jwk: &Value) -> Vec<(String, Value)> {
     let chain: Vec<String> = strings(object.get("x5c"));
     for name in declared {
         let value = match name {
-            "x5c" => object.get("x5c").filter(|v| v.is_array()).map(|_| json!(chain)),
+            "x5c" => object
+                .get("x5c")
+                .filter(|v| v.is_array())
+                .map(|_| json!(chain)),
             "x5t" | "x5t#S256" => text(object.get(name)).map(Value::String).or_else(|| {
                 let first = chain.first()?;
                 let der = crate::crypto::b64_decode(&first.replace(['\r', '\n'], ""))?;
@@ -513,7 +633,10 @@ fn jwk_members(jwk: &Value) -> Vec<(String, Value)> {
             members.push((name.to_owned(), v));
         }
     }
-    let mut others: Vec<(&String, &Value)> = object.iter().filter(|(k, _)| !declared.contains(&k.as_str())).collect();
+    let mut others: Vec<(&String, &Value)> = object
+        .iter()
+        .filter(|(k, _)| !declared.contains(&k.as_str()))
+        .collect();
     others.sort_by(|a, b| a.0.cmp(b.0));
     for (k, v) in others {
         members.push((k.clone(), v.clone()));
@@ -569,7 +692,10 @@ fn pretty_object(out: &mut String, members: &[(String, &Value)], depth: usize) {
 /// `SubjectType.parse`: whether the metadata asks for pairwise subjects (absent is public; an unknown type is
 /// `valueOf`'s `IllegalArgumentException`).
 fn is_pairwise(oidc: &Value) -> Result<bool, Fail> {
-    match text(field(oidc, "subject_type")).map(|s| s.to_uppercase()).as_deref() {
+    match text(field(oidc, "subject_type"))
+        .map(|s| s.to_uppercase())
+        .as_deref()
+    {
         None | Some("PUBLIC") => Ok(false),
         Some("PAIRWISE") => Ok(true),
         Some(other) => Err(Fail::Server(format!(
@@ -585,7 +711,9 @@ const SECTOR_IDENTIFIER_URI: &str = "sectorIdentifierUri";
 
 /// What `createOIDC` / `updateOIDC` do after the shared operation: `updatePairwiseSubMappers` (the shared operation
 /// then validates the client with the metadata, `validatePairwiseInOIDCClient` included).
-fn pairwise_after(oidc: &Value) -> impl FnMut(&mut Staging, &mut Vec<Write>, &str) -> Result<(), Fail> + Send + use<> {
+fn pairwise_after(
+    oidc: &Value,
+) -> impl FnMut(&mut Staging, &mut Vec<Write>, &str) -> Result<(), Fail> + Send + use<> {
     let oidc = oidc.clone();
     move |st, writes, id| {
         let pairwise = is_pairwise(&oidc)?;
@@ -593,7 +721,9 @@ fn pairwise_after(oidc: &Value) -> impl FnMut(&mut Staging, &mut Vec<Write>, &st
         let existing: Vec<String> = st
             .rows("protocol_mapper")
             .iter()
-            .filter(|r| r.str("client_id") == id && r.str("protocol_mapper_name").ends_with(PAIRWISE_SUFFIX))
+            .filter(|r| {
+                r.str("client_id") == id && r.str("protocol_mapper_name").ends_with(PAIRWISE_SUFFIX)
+            })
             .map(|r| r.str("id").to_owned())
             .collect();
         if pairwise {
@@ -602,7 +732,10 @@ fn pairwise_after(oidc: &Value) -> impl FnMut(&mut Staging, &mut Vec<Write>, &st
             for mapper in &existing {
                 writes.push(Write::Delete {
                     table: "protocol_mapper_config",
-                    key: vec![("protocol_mapper_id", json!(mapper)), ("name", json!(SECTOR_IDENTIFIER_URI))],
+                    key: vec![
+                        ("protocol_mapper_id", json!(mapper)),
+                        ("name", json!(SECTOR_IDENTIFIER_URI)),
+                    ],
                 });
                 if let Some(sector) = &sector {
                     writes.push(Write::Insert {
@@ -625,7 +758,12 @@ fn pairwise_after(oidc: &Value) -> impl FnMut(&mut Staging, &mut Vec<Write>, &st
                         "pairwiseSubAlgorithmSalt": crate::crypto::uuid_v4(),
                     },
                 });
-                crate::realm::import::clients::add_protocol_mapper_plain(st, "client_id", id, &mapper);
+                crate::realm::import::clients::add_protocol_mapper_plain(
+                    st,
+                    "client_id",
+                    id,
+                    &mapper,
+                );
             }
         } else {
             for mapper in &existing {
@@ -644,11 +782,19 @@ fn pairwise_after(oidc: &Value) -> impl FnMut(&mut Staging, &mut Vec<Write>, &st
 
 /// `Urls.clientRegistration(backend base, realm, "openid-connect", clientId)`.
 fn registration_client_uri(cx: &Cx<'_>, client_id: &str) -> String {
-    let base = crate::hostname::try_base(cx.request, Some(cx.realm), crate::hostname::UrlType::Backend)
-        .unwrap_or_else(|_| crate::hostname::Base {
-            prefix: crate::hostname::base_url(cx.request, Some(cx.realm), crate::hostname::UrlType::Backend),
-            suffix: String::new(),
-        });
+    let base = crate::hostname::try_base(
+        cx.request,
+        Some(cx.realm),
+        crate::hostname::UrlType::Backend,
+    )
+    .unwrap_or_else(|_| crate::hostname::Base {
+        prefix: crate::hostname::base_url(
+            cx.request,
+            Some(cx.realm),
+            crate::hostname::UrlType::Backend,
+        ),
+        suffix: String::new(),
+    });
     base.join(&format!(
         "/realms/{}/clients-registrations/openid-connect/{}",
         crate::realm::http::path_segment(&cx.realm.name),
@@ -665,7 +811,14 @@ fn multivalued(client: &Client, name: &str) -> Vec<String> {
 }
 
 fn list(items: &[String]) -> String {
-    format!("[{}]", items.iter().map(|i| json_string(i)).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        items
+            .iter()
+            .map(|i| json_string(i))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 
 /// What `toExternalResponse` writes beyond the model.
@@ -679,7 +832,12 @@ pub(super) struct External<'a> {
 
 /// `DescriptionConverter.toExternalResponse` over the client's representation, in `OIDCClientRepresentation` field
 /// order, nulls left out.
-pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: External<'_>) -> Result<String, Fail> {
+pub(super) fn to_external(
+    cx: &Cx<'_>,
+    realm: &Realm,
+    client: &Client,
+    extra: External<'_>,
+) -> Result<String, Fail> {
     let col = |name: &str| client.columns.get(name).cloned().unwrap_or(Value::Null);
     let flag = |name: &str| col(name).as_bool().unwrap_or(false);
     let attr = |name: &str| client.attribute(name).map(str::to_owned);
@@ -704,7 +862,11 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
         response_types.extend(["id_token".into(), "id_token token".into()]);
     }
     if standard && implicit {
-        response_types.extend(["code id_token".into(), "code token".into(), "code id_token token".into()]);
+        response_types.extend([
+            "code id_token".into(),
+            "code token".into(),
+            "code id_token token".into(),
+        ]);
     }
     let attr_true = |name: &str, default: bool| {
         client
@@ -718,12 +880,21 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
         (implicit, IMPLICIT),
         (flag("direct_access_grants_enabled"), PASSWORD),
         (flag("service_accounts_enabled"), CLIENT_CREDENTIALS),
-        (attr_true("oauth2.device.authorization.grant.enabled", false), DEVICE_CODE_GRANT_TYPE),
+        (
+            attr_true("oauth2.device.authorization.grant.enabled", false),
+            DEVICE_CODE_GRANT_TYPE,
+        ),
         (attr_true("oidc.ciba.grant.enabled", false), CIBA_GRANT_TYPE),
         (extra.authorization, UMA_GRANT_TYPE),
         (attr_true("use.refresh.tokens", true), REFRESH_TOKEN),
-        (!public && attr_true("standard.token.exchange.enabled", false), TOKEN_EXCHANGE_GRANT_TYPE),
-        (!public && attr_true("oauth2.jwt.authorization.grant.enabled", false), JWT_AUTHORIZATION_GRANT),
+        (
+            !public && attr_true("standard.token.exchange.enabled", false),
+            TOKEN_EXCHANGE_GRANT_TYPE,
+        ),
+        (
+            !public && attr_true("oauth2.jwt.authorization.grant.enabled", false),
+            JWT_AUTHORIZATION_GRANT,
+        ),
     ] {
         if on {
             grant_types.push(grant.into());
@@ -746,7 +917,11 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
         } else if stored.iter().any(|u| u == "+") {
             // A Collectors.toSet set (OIDCAdvancedConfigWrapper.java:474-484): every URI once, order not contract.
             let mut out: Vec<String> = Vec::new();
-            for u in stored.iter().filter(|u| *u != "+").chain(&client.redirect_uris) {
+            for u in stored
+                .iter()
+                .filter(|u| *u != "+")
+                .chain(&client.redirect_uris)
+            {
                 if !out.contains(u) {
                     out.push(u.clone());
                 }
@@ -780,29 +955,50 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
         None
     };
     // `PairwiseSubMapperUtils.getPairwiseSubMappers`: pairwise subjects, the sector identifier of the first.
-    let pairwise: Vec<&crate::realm::model::ProtocolMapper> =
-        client.mappers.iter().filter(|m| m.mapper.ends_with(PAIRWISE_SUFFIX)).collect();
-    let subject_type = if pairwise.is_empty() { "public" } else { "pairwise" };
-    let sector_identifier_uri = pairwise.first().and_then(|m| m.config(SECTOR_IDENTIFIER_URI)).map(str::to_owned);
+    let pairwise: Vec<&crate::realm::model::ProtocolMapper> = client
+        .mappers
+        .iter()
+        .filter(|m| m.mapper.ends_with(PAIRWISE_SUFFIX))
+        .collect();
+    let subject_type = if pairwise.is_empty() {
+        "public"
+    } else {
+        "pairwise"
+    };
+    let sector_identifier_uri = pairwise
+        .first()
+        .and_then(|m| m.config(SECTOR_IDENTIFIER_URI))
+        .map(str::to_owned);
     let s = |v: Option<String>| v.map(|v| json_string(&v));
     let acr = multivalued(client, "default.acr.values");
     let fields: Vec<(&str, Option<String>)> = vec![
         ("redirect_uris", Some(list(&client.redirect_uris))),
         ("token_endpoint_auth_method", method.map(json_string)),
-        ("token_endpoint_auth_signing_alg", s(attr("token.endpoint.auth.signing.alg"))),
+        (
+            "token_endpoint_auth_signing_alg",
+            s(attr("token.endpoint.auth.signing.alg")),
+        ),
         ("grant_types", Some(list(&grant_types))),
         ("response_types", Some(list(&response_types))),
         ("client_id", Some(json_string(&client.client_id))),
         (
             "client_secret",
-            if supports_secret { extra.secret.map(json_string) } else { None },
+            if supports_secret {
+                extra.secret.map(json_string)
+            } else {
+                None
+            },
         ),
         ("client_name", s(col("name").as_str().map(str::to_owned))),
         ("client_uri", s(col("base_url").as_str().map(str::to_owned))),
         ("scope", Some(json_string(&scope.join(" ")))),
         (
             "jwks_uri",
-            if attr_true("use.jwks.url", false) { s(attr("jwks.url")) } else { None },
+            if attr_true("use.jwks.url", false) {
+                s(attr("jwks.url"))
+            } else {
+                None
+            },
         ),
         ("jwks", jwks),
         ("sector_identifier_uri", s(sector_identifier_uri)),
@@ -811,16 +1007,43 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
             "id_token_signed_response_alg",
             s(attr("id.token.signed.response.alg").or(default_alg)),
         ),
-        ("id_token_encrypted_response_alg", s(attr("id.token.encrypted.response.alg"))),
-        ("id_token_encrypted_response_enc", s(attr("id.token.encrypted.response.enc"))),
-        ("userinfo_signed_response_alg", s(attr("user.info.response.signature.alg"))),
-        ("userinfo_encrypted_response_alg", s(attr("user.info.encrypted.response.alg"))),
-        ("userinfo_encrypted_response_enc", s(attr("user.info.encrypted.response.enc"))),
-        ("request_object_signing_alg", s(attr("request.object.signature.alg"))),
-        ("request_object_encryption_alg", s(attr("request.object.encryption.alg"))),
-        ("request_object_encryption_enc", s(attr("request.object.encryption.enc"))),
+        (
+            "id_token_encrypted_response_alg",
+            s(attr("id.token.encrypted.response.alg")),
+        ),
+        (
+            "id_token_encrypted_response_enc",
+            s(attr("id.token.encrypted.response.enc")),
+        ),
+        (
+            "userinfo_signed_response_alg",
+            s(attr("user.info.response.signature.alg")),
+        ),
+        (
+            "userinfo_encrypted_response_alg",
+            s(attr("user.info.encrypted.response.alg")),
+        ),
+        (
+            "userinfo_encrypted_response_enc",
+            s(attr("user.info.encrypted.response.enc")),
+        ),
+        (
+            "request_object_signing_alg",
+            s(attr("request.object.signature.alg")),
+        ),
+        (
+            "request_object_encryption_alg",
+            s(attr("request.object.encryption.alg")),
+        ),
+        (
+            "request_object_encryption_enc",
+            s(attr("request.object.encryption.enc")),
+        ),
         ("default_acr_values", (!acr.is_empty()).then(|| list(&acr))),
-        ("request_uris", Some(list(&multivalued(client, "request.uris")))),
+        (
+            "request_uris",
+            Some(list(&multivalued(client, "request.uris"))),
+        ),
         (
             "tls_client_certificate_bound_access_tokens",
             Some(attr_true("tls.client.certificate.bound.access.tokens", false).to_string()),
@@ -831,13 +1054,22 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
             Some(attr_true("dpop.bound.access.tokens", false).to_string()),
         ),
         ("post_logout_redirect_uris", Some(list(&post_logout))),
-        ("client_id_issued_at", extra.issued_at.map(|t| t.to_string())),
-        ("client_secret_expires_at", secret_expires_at.map(|t| t.to_string())),
+        (
+            "client_id_issued_at",
+            extra.issued_at.map(|t| t.to_string()),
+        ),
+        (
+            "client_secret_expires_at",
+            secret_expires_at.map(|t| t.to_string()),
+        ),
         (
             "registration_client_uri",
             Some(json_string(&registration_client_uri(cx, &client.client_id))),
         ),
-        ("registration_access_token", extra.registration_access_token.map(json_string)),
+        (
+            "registration_access_token",
+            extra.registration_access_token.map(json_string),
+        ),
         ("backchannel_logout_uri", s(attr("backchannel.logout.url"))),
         // `setBackchannelLogoutSessionRequired` is called twice, the second time with the revoke flag.
         (
@@ -850,20 +1082,33 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
         ),
         (
             "backchannel_client_notification_endpoint",
-            s(attr("ciba.backchannel.client.notification.endpoint").filter(|v| !v.trim().is_empty())),
+            s(attr("ciba.backchannel.client.notification.endpoint")
+                .filter(|v| !v.trim().is_empty())),
         ),
         (
             "backchannel_authentication_request_signing_alg",
             s(attr("ciba.backchannel.auth.request.signing.alg").filter(|v| !v.trim().is_empty())),
         ),
-        ("authorization_signed_response_alg", s(attr("authorization.signed.response.alg"))),
-        ("authorization_encrypted_response_alg", s(attr("authorization.encrypted.response.alg"))),
-        ("authorization_encrypted_response_enc", s(attr("authorization.encrypted.response.enc"))),
+        (
+            "authorization_signed_response_alg",
+            s(attr("authorization.signed.response.alg")),
+        ),
+        (
+            "authorization_encrypted_response_alg",
+            s(attr("authorization.encrypted.response.alg")),
+        ),
+        (
+            "authorization_encrypted_response_enc",
+            s(attr("authorization.encrypted.response.enc")),
+        ),
         (
             "require_pushed_authorization_requests",
             Some(attr_true("require.pushed.authorization.requests", false).to_string()),
         ),
-        ("frontchannel_logout_uri", s(attr("frontchannel.logout.url"))),
+        (
+            "frontchannel_logout_uri",
+            s(attr("frontchannel.logout.url")),
+        ),
         (
             "frontchannel_logout_session_required",
             Some(attr_true("frontchannel.logout.session.required", true).to_string()),
@@ -880,7 +1125,11 @@ pub(super) fn to_external(cx: &Cx<'_>, realm: &Realm, client: &Client, extra: Ex
 async fn create(cx: &mut Cx<'_>) -> Result<Response, Fail> {
     let oidc = bind(cx)?;
     if field(&oidc, "client_id").is_some() {
-        return Err(Fail::error(400, INVALID_CLIENT_METADATA, "Client Identifier included"));
+        return Err(Fail::error(
+            400,
+            INVALID_CLIENT_METADATA,
+            "Client Identifier included",
+        ));
     }
     let mut rep = internal(&oidc)?;
     let mut after = pairwise_after(&oidc);
@@ -901,7 +1150,13 @@ async fn create(cx: &mut Cx<'_>) -> Result<Response, Fail> {
         },
     )?;
     let uri = registration_client_uri(cx, &client.client_id);
-    Ok(super::json_answer(cx.realm, 201, origin.as_deref(), body, &[("Location", uri)]))
+    Ok(super::json_answer(
+        cx.realm,
+        201,
+        origin.as_deref(),
+        body,
+        &[("Location", uri)],
+    ))
 }
 
 /// `GET {clientId}`: `getOIDC`.
@@ -931,7 +1186,13 @@ async fn get(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
         },
     )?;
     let origin = cx.cors_origin()?;
-    Ok(super::json_answer(cx.realm, 200, origin.as_deref(), body, &[]))
+    Ok(super::json_answer(
+        cx.realm,
+        200,
+        origin.as_deref(),
+        body,
+        &[],
+    ))
 }
 
 /// `PUT {clientId}`: `updateOIDC`.
@@ -951,7 +1212,8 @@ async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
         rep["defaultClientScopes"] = json!(defaults);
     }
     let mut after = pairwise_after(&oidc);
-    let (writes, token, shown) = super::update(cx, client_id, &mut rep, Some(&mut after), Some(&oidc)).await?;
+    let (writes, token, shown) =
+        super::update(cx, client_id, &mut rep, Some(&mut after), Some(&oidc)).await?;
     let origin = cx.cors_origin()?;
     super::commit_update(cx.realm, writes).await?;
     let (realm, mut client) = super::reloaded(cx.realm, client_id)?;
@@ -968,7 +1230,13 @@ async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
             authorization: super::has_authorization(&client).await?,
         },
     )?;
-    Ok(super::json_answer(cx.realm, 200, origin.as_deref(), body, &[]))
+    Ok(super::json_answer(
+        cx.realm,
+        200,
+        origin.as_deref(),
+        body,
+        &[],
+    ))
 }
 
 /// `DELETE {clientId}`: `deleteOIDC`.
@@ -986,7 +1254,10 @@ mod tests {
 
     #[test]
     fn response_types_parse_as_keycloak() {
-        assert_eq!(parse_response_types(&["code id_token".into()]).unwrap(), vec!["code", "id_token"]);
+        assert_eq!(
+            parse_response_types(&["code id_token".into()]).unwrap(),
+            vec!["code", "id_token"]
+        );
         assert!(parse_response_types(&["none code".into()]).is_err());
         assert!(parse_response_types(&["".into()]).is_err());
         assert!(parse_response_types(&[]).unwrap().is_empty());
@@ -1002,17 +1273,28 @@ mod tests {
         assert_eq!(rep["publicClient"], false);
         assert_eq!(rep["clientAuthenticatorType"], "client-secret");
         assert_eq!(rep["frontchannelLogout"], false);
-        assert_eq!(rep["attributes"]["backchannel.logout.session.required"], "true");
-        assert_eq!(rep["attributes"]["frontchannel.logout.session.required"], "false");
+        assert_eq!(
+            rep["attributes"]["backchannel.logout.session.required"],
+            "true"
+        );
+        assert_eq!(
+            rep["attributes"]["frontchannel.logout.session.required"],
+            "false"
+        );
         // Nulls set before the attribute map exists are dropped; later ones are kept.
-        assert!(rep["attributes"].get("id.token.signed.response.alg").is_none());
+        assert!(
+            rep["attributes"]
+                .get("id.token.signed.response.alg")
+                .is_none()
+        );
         assert!(rep["attributes"]["frontchannel.logout.url"].is_null());
         assert!(rep.get("serviceAccountsEnabled").is_none());
         assert_eq!(
             to_internal(&json!({"token_endpoint_auth_method": "x"})).unwrap_err(),
             "Not found clientAuthenticator for requested token_endpoint_auth_method"
         );
-        let grants = to_internal(&json!({"grant_types": ["client_credentials", "password"]})).unwrap();
+        let grants =
+            to_internal(&json!({"grant_types": ["client_credentials", "password"]})).unwrap();
         assert_eq!(grants["serviceAccountsEnabled"], true);
         assert_eq!(grants["directAccessGrantsEnabled"], true);
         assert_eq!(grants["standardFlowEnabled"], false);

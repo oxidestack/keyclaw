@@ -54,7 +54,10 @@ impl Feature {
     }
 
     fn priority(&self) -> usize {
-        TYPES.iter().position(|t| *t == self.kind).unwrap_or(TYPES.len())
+        TYPES
+            .iter()
+            .position(|t| *t == self.kind)
+            .unwrap_or(TYPES.len())
     }
 }
 
@@ -83,7 +86,11 @@ pub fn catalogue() -> &'static [Feature] {
                     kind: f["type"].as_str().unwrap_or_default().to_owned(),
                     dependencies: f["dependencies"]
                         .as_array()
-                        .map(|d| d.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                        .map(|d| {
+                            d.iter()
+                                .filter_map(|x| x.as_str().map(str::to_owned))
+                                .collect()
+                        })
                         .unwrap_or_default(),
                     name,
                     version,
@@ -98,7 +105,9 @@ pub fn catalogue() -> &'static [Feature] {
 /// then the higher version). Empty for an unknown key.
 pub fn versions(unversioned: &str) -> Vec<usize> {
     let all = catalogue();
-    let mut group: Vec<usize> = (0..all.len()).filter(|&i| all[i].unversioned == unversioned).collect();
+    let mut group: Vec<usize> = (0..all.len())
+        .filter(|&i| all[i].unversioned == unversioned)
+        .collect();
     group.sort_by_key(|&i| (all[i].priority(), std::cmp::Reverse(all[i].version)));
     group
 }
@@ -111,7 +120,10 @@ pub fn unversioned_names() -> Vec<String> {
 
 /// `Profile.getDisableableUnversionedFeatureNames`, sorted.
 pub fn disableable_names() -> Vec<String> {
-    unversioned_names().into_iter().filter(|f| !ESSENTIAL.contains(&f.as_str())).collect()
+    unversioned_names()
+        .into_iter()
+        .filter(|f| !ESSENTIAL.contains(&f.as_str()))
+        .collect()
 }
 
 /// `ProfileConfigResolver.FeatureConfig`.
@@ -176,12 +188,18 @@ impl Resolvers {
                 single.insert(feature.to_owned(), state);
             }
         }
-        Resolvers { single, features: config.value("features"), disabled: config.value("features-disabled") }
+        Resolvers {
+            single,
+            features: config.value("features"),
+            disabled: config.value("features-disabled"),
+        }
     }
 
     fn list(value: &Option<String>) -> Option<BTreeSet<&str>> {
         // `new HashSet<>(Arrays.asList(value.split(",")))`: entries are not trimmed.
-        value.as_deref().map(|v| crate::config::java_split(v).into_iter().collect())
+        value
+            .as_deref()
+            .map(|v| crate::config::java_split(v).into_iter().collect())
     }
 
     /// `ProfileConfigResolver.getProfileName`, first non-null: only the comma-separated lists name `preview`.
@@ -201,11 +219,17 @@ impl Resolvers {
         let disabled = off.as_ref().is_some_and(|l| l.contains(feature));
         if enabled {
             if disabled {
-                return Err(format!("{feature} is in both the enabled and disabled feature lists."));
+                return Err(format!(
+                    "{feature} is in both the enabled and disabled feature lists."
+                ));
             }
             return Ok(FeatureConfig::Enabled);
         }
-        Ok(if disabled { FeatureConfig::Disabled } else { FeatureConfig::Unconfigured })
+        Ok(if disabled {
+            FeatureConfig::Disabled
+        } else {
+            FeatureConfig::Unconfigured
+        })
     }
 }
 
@@ -240,7 +264,9 @@ impl Profile {
             for &i in &group {
                 let versioned = all[i].versioned_key();
                 let configuration = resolvers.config(&versioned)?;
-                if configuration != FeatureConfig::Unconfigured && unversioned != FeatureConfig::Unconfigured {
+                if configuration != FeatureConfig::Unconfigured
+                    && unversioned != FeatureConfig::Unconfigured
+                {
                     return Err(format!(
                         "Versioned feature {versioned} is not expected as {key} is already {}",
                         unversioned.name()
@@ -249,7 +275,9 @@ impl Profile {
                 match configuration {
                     FeatureConfig::Enabled => {
                         if explicit {
-                            let first = chosen.map(|c: usize| all[c].versioned_key()).unwrap_or_default();
+                            let first = chosen
+                                .map(|c: usize| all[c].versioned_key())
+                                .unwrap_or_default();
                             return Err(format!(
                                 "Multiple versions of the same feature {first}, {versioned} should not be enabled."
                             ));
@@ -258,7 +286,9 @@ impl Profile {
                         explicit = true;
                     }
                     FeatureConfig::Disabled => {
-                        return Err(format!("Feature {versioned} should not be disabled using a versioned key."));
+                        return Err(format!(
+                            "Feature {versioned} should not be disabled using a versioned key."
+                        ));
                     }
                     FeatureConfig::Unconfigured => {
                         let by_default = match all[i].kind.as_str() {
@@ -266,7 +296,10 @@ impl Profile {
                             "PREVIEW" => preview,
                             _ => false,
                         };
-                        if unversioned == FeatureConfig::Unconfigured && chosen.is_none() && by_default {
+                        if unversioned == FeatureConfig::Unconfigured
+                            && chosen.is_none()
+                            && by_default
+                        {
                             chosen = Some(i);
                         }
                     }
@@ -282,9 +315,16 @@ impl Profile {
                 continue;
             }
             for d in &f.dependencies {
-                let on = all.iter().position(|x| &x.name == d).is_some_and(|j| enabled[j]);
+                let on = all
+                    .iter()
+                    .position(|x| &x.name == d)
+                    .is_some_and(|j| enabled[j]);
                 if !on {
-                    return Err(format!("Feature {} depends on disabled feature {}", f.key(), key_of(d)));
+                    return Err(format!(
+                        "Feature {} depends on disabled feature {}",
+                        f.key(),
+                        key_of(d)
+                    ));
                 }
             }
         }
@@ -293,13 +333,18 @@ impl Profile {
 
     /// `Profile.isFeatureEnabled` by enum name (`LOGIN_V1`).
     pub fn is_enabled(&self, name: &str) -> bool {
-        catalogue().iter().position(|f| f.name == name).is_some_and(|i| self.enabled[i])
+        catalogue()
+            .iter()
+            .position(|f| f.name == name)
+            .is_some_and(|i| self.enabled[i])
     }
 
     /// The enabled version of an unversioned key (`login` → `Some(2)`), if any.
     pub fn enabled_version(&self, unversioned: &str) -> Option<u32> {
         let all = catalogue();
-        (0..all.len()).find(|&i| self.enabled[i] && all[i].unversioned == unversioned).map(|i| all[i].version)
+        (0..all.len())
+            .find(|&i| self.enabled[i] && all[i].unversioned == unversioned)
+            .map(|i| all[i].version)
     }
 }
 
@@ -316,17 +361,34 @@ pub fn log_unsupported_features(profile: &Profile) {
 /// (`PropertyMappers.sanitizeDisabledMappers` for a command that does not start).
 pub fn unsupported_features(profile: &Profile) -> Vec<(crate::logging::Level, String)> {
     [
-        ("Preview", &["PREVIEW", "PREVIEW_DISABLED_BY_DEFAULT"][..], crate::logging::Level::Info),
-        ("Experimental", &["EXPERIMENTAL"][..], crate::logging::Level::Warn),
-        ("Deprecated", &["DEPRECATED"][..], crate::logging::Level::Warn),
+        (
+            "Preview",
+            &["PREVIEW", "PREVIEW_DISABLED_BY_DEFAULT"][..],
+            crate::logging::Level::Info,
+        ),
+        (
+            "Experimental",
+            &["EXPERIMENTAL"][..],
+            crate::logging::Level::Warn,
+        ),
+        (
+            "Deprecated",
+            &["DEPRECATED"][..],
+            crate::logging::Level::Warn,
+        ),
     ]
     .into_iter()
-    .filter_map(|(label, kinds, level)| unsupported_features_line(profile, label, kinds).map(|m| (level, m)))
+    .filter_map(|(label, kinds, level)| {
+        unsupported_features_line(profile, label, kinds).map(|m| (level, m))
+    })
     .collect()
 }
 
 /// One `org.keycloak.common.Profile` record on the main thread.
-pub fn unsupported_features_record(level: crate::logging::Level, message: &str) -> crate::logging::Record<'_> {
+pub fn unsupported_features_record(
+    level: crate::logging::Level,
+    message: &str,
+) -> crate::logging::Record<'_> {
     crate::logging::Record {
         level,
         category: "org.keycloak.common.Profile",
@@ -400,7 +462,11 @@ pub fn init(config: &Config) {
         .and_then(|v| v.trim().parse::<f64>().ok())
         .unwrap_or(crate::credential::password_blacklist::DEFAULT_FALSE_POSITIVE_PROBABILITY);
     let profile = configure(config).unwrap_or_else(|_| Profile::defaults());
-    let _ = FEATURES.set(Features { profile: std::sync::RwLock::new(profile), blacklists: Some(blacklists.into()), blacklist_fpp: fpp });
+    let _ = FEATURES.set(Features {
+        profile: std::sync::RwLock::new(profile),
+        blacklists: Some(blacklists.into()),
+        blacklist_fpp: fpp,
+    });
 }
 
 /// The run-time profile (`Profile.getInstance`); the defaults before [`init`].
@@ -411,7 +477,10 @@ pub fn profile() -> Profile {
 fn with_profile<T>(f: impl FnOnce(&Profile) -> T) -> T {
     static DEFAULTS: OnceLock<Profile> = OnceLock::new();
     match FEATURES.get() {
-        Some(x) => f(&x.profile.read().unwrap_or_else(std::sync::PoisonError::into_inner)),
+        Some(x) => f(&x
+            .profile
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)),
         None => f(DEFAULTS.get_or_init(Profile::defaults)),
     }
 }
@@ -425,7 +494,10 @@ pub fn set_enabled(indexes: &[usize], on: bool) {
         blacklists: None,
         blacklist_fpp: crate::credential::password_blacklist::DEFAULT_FALSE_POSITIVE_PROBABILITY,
     });
-    let mut profile = features.profile.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut profile = features
+        .profile
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for &i in indexes {
         if let Some(state) = profile.enabled.get_mut(i) {
             *state = on;
@@ -441,7 +513,10 @@ pub fn password_blacklists() -> Option<std::path::PathBuf> {
 /// The password blacklists' false-positive probability (`falsePositiveProbability` of the `password-blacklist`
 /// provider; unparsable falls back to the default, as `getFalsePositiveProbability`).
 pub fn password_blacklist_fpp() -> f64 {
-    FEATURES.get().map_or(crate::credential::password_blacklist::DEFAULT_FALSE_POSITIVE_PROBABILITY, |f| f.blacklist_fpp)
+    FEATURES.get().map_or(
+        crate::credential::password_blacklist::DEFAULT_FALSE_POSITIVE_PROBABILITY,
+        |f| f.blacklist_fpp,
+    )
 }
 
 /// Whether any version of the feature with the unversioned key `name` is on (`Profile.isFeatureEnabled` for a
@@ -466,7 +541,11 @@ mod tests {
     use super::*;
 
     fn lists(features: Option<&str>, disabled: Option<&str>) -> Resolvers {
-        Resolvers { features: features.map(str::to_owned), disabled: disabled.map(str::to_owned), ..Default::default() }
+        Resolvers {
+            features: features.map(str::to_owned),
+            disabled: disabled.map(str::to_owned),
+            ..Default::default()
+        }
     }
 
     fn configure(features: Option<&str>, disabled: Option<&str>) -> Result<Profile, String> {
@@ -484,7 +563,10 @@ mod tests {
         assert!(p.is_enabled("TOKEN_EXCHANGE"));
         assert!(!p.is_enabled("IMPERSONATION"));
         let p = configure(Some("admin-fine-grained-authz:v1"), None).unwrap();
-        assert!(p.is_enabled("ADMIN_FINE_GRAINED_AUTHZ") && !p.is_enabled("ADMIN_FINE_GRAINED_AUTHZ_V2"));
+        assert!(
+            p.is_enabled("ADMIN_FINE_GRAINED_AUTHZ")
+                && !p.is_enabled("ADMIN_FINE_GRAINED_AUTHZ_V2")
+        );
         let p = configure(Some("admin-fine-grained-authz:v2"), None).unwrap();
         assert_eq!(p.enabled_version("admin-fine-grained-authz"), Some(2));
         let p = configure(Some("admin-fine-grained-authz"), None).unwrap();
@@ -493,7 +575,11 @@ mod tests {
         assert!(!p.is_enabled("LOGIN_V1") && !p.is_enabled("LOGIN_V2"));
         let p = configure(Some("instagram-broker"), None).unwrap();
         assert!(p.is_enabled("INSTAGRAM_BROKER"));
-        assert!(!configure(Some("preview"), None).unwrap().is_enabled("INSTAGRAM_BROKER"));
+        assert!(
+            !configure(Some("preview"), None)
+                .unwrap()
+                .is_enabled("INSTAGRAM_BROKER")
+        );
     }
 
     #[test]
@@ -503,10 +589,22 @@ mod tests {
             err(Some("login:v1,login:v2"), None),
             "Multiple versions of the same feature login:v2, login:v1 should not be enabled."
         );
-        assert_eq!(err(Some("login,login:v1"), None), "Versioned feature login:v1 is not expected as login is already enabled");
-        assert_eq!(err(Some("docker"), Some("docker")), "docker is in both the enabled and disabled feature lists.");
-        assert_eq!(err(None, Some("login:v1")), "Feature login:v1 should not be disabled using a versioned key.");
-        assert_eq!(err(None, Some("hostname")), "Feature hostname cannot be disabled.");
+        assert_eq!(
+            err(Some("login,login:v1"), None),
+            "Versioned feature login:v1 is not expected as login is already enabled"
+        );
+        assert_eq!(
+            err(Some("docker"), Some("docker")),
+            "docker is in both the enabled and disabled feature lists."
+        );
+        assert_eq!(
+            err(None, Some("login:v1")),
+            "Feature login:v1 should not be disabled using a versioned key."
+        );
+        assert_eq!(
+            err(None, Some("hostname")),
+            "Feature hostname cannot be disabled."
+        );
         assert_eq!(
             err(None, Some("authorization")),
             "Feature admin-fine-grained-authz-v2 depends on disabled feature authorization"
@@ -525,19 +623,30 @@ mod tests {
     fn unsupported_features_lines() {
         let p = configure(Some("jwt-authorization-grant"), None).unwrap();
         assert_eq!(
-            unsupported_features_line(&p, "Preview", &["PREVIEW", "PREVIEW_DISABLED_BY_DEFAULT"]).as_deref(),
+            unsupported_features_line(&p, "Preview", &["PREVIEW", "PREVIEW_DISABLED_BY_DEFAULT"])
+                .as_deref(),
             Some("Preview features enabled: jwt-authorization-grant:v1")
         );
-        assert_eq!(unsupported_features_line(&p, "Experimental", &["EXPERIMENTAL"]), None);
+        assert_eq!(
+            unsupported_features_line(&p, "Experimental", &["EXPERIMENTAL"]),
+            None
+        );
         let d = Profile::defaults();
-        for kinds in [&["PREVIEW", "PREVIEW_DISABLED_BY_DEFAULT"][..], &["EXPERIMENTAL"][..], &["DEPRECATED"][..]] {
+        for kinds in [
+            &["PREVIEW", "PREVIEW_DISABLED_BY_DEFAULT"][..],
+            &["EXPERIMENTAL"][..],
+            &["DEPRECATED"][..],
+        ] {
             assert_eq!(unsupported_features_line(&d, "X", kinds), None);
         }
     }
 
     #[test]
     fn versions_are_in_priority_order() {
-        let v: Vec<u32> = versions("login").iter().map(|&i| catalogue()[i].version).collect();
+        let v: Vec<u32> = versions("login")
+            .iter()
+            .map(|&i| catalogue()[i].version)
+            .collect();
         assert_eq!(v, [2, 1]);
         assert!(versions("nosuch").is_empty());
     }
@@ -547,7 +656,10 @@ mod tests {
     /// the server info's order, does not carry; versions are compared as sets.)
     #[test]
     fn catalogue_matches_the_features_option() {
-        let def = crate::config::options().iter().find(|d| d.key == "features").unwrap();
+        let def = crate::config::options()
+            .iter()
+            .find(|d| d.key == "features")
+            .unwrap();
         let normalise = |e: &str| -> String {
             match e.split_once("[:") {
                 Some((k, vs)) => {
@@ -561,7 +673,10 @@ mod tests {
         let mut ours: Vec<String> = unversioned_names()
             .iter()
             .map(|k| {
-                let mut vs: Vec<String> = versions(k).iter().map(|&i| format!("v{}", catalogue()[i].version)).collect();
+                let mut vs: Vec<String> = versions(k)
+                    .iter()
+                    .map(|&i| format!("v{}", catalogue()[i].version))
+                    .collect();
                 vs.sort();
                 format!("{k}[:{}]", vs.join(","))
             })

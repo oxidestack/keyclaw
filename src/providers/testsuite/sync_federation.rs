@@ -371,10 +371,10 @@ async fn remove_component(realm: &Realm, model: &ProviderModel) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use crate::java::jser;
     use super::super::super::run_on_server::recognise;
     use super::super::run_on_server::{OldLambda, TABLE};
     use super::*;
+    use crate::java::jser;
 
     const CLASS: &str = "org.keycloak.testsuite.federation.sync.SyncFederationTest";
 

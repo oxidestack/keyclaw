@@ -12,7 +12,7 @@
 
 mod cluster_support;
 
-use cluster_support::{check_golden, enabled, session_flow, Cluster, Kind};
+use cluster_support::{Cluster, Kind, check_golden, enabled, session_flow};
 
 const FLOW: &str = "session-refresh-logout";
 
@@ -25,11 +25,19 @@ fn two_oracle_nodes_form_one_cluster() {
     cluster.wait_view(2);
     let rows = cluster.jgroups_rows_of_first();
     assert_eq!(rows.len(), 2, "two JGROUPS_PING rows: {rows:?}");
-    assert_eq!(rows.iter().filter(|r| r.1).count(), 1, "one coord: {rows:?}");
+    assert_eq!(
+        rows.iter().filter(|r| r.1).count(),
+        1,
+        "one coord: {rows:?}"
+    );
     for node in &cluster.nodes {
         let health = node.management("/health/ready");
         assert_eq!(health.status, 200, "{}", health.body);
-        assert!(health.body.contains("Keycloak cluster health check"), "{}", health.body);
+        assert!(
+            health.body.contains("Keycloak cluster health check"),
+            "{}",
+            health.body
+        );
     }
 }
 

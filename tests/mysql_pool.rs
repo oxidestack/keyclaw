@@ -100,7 +100,9 @@ fn oracle_run(db: &Db, extra: &[&str], during: &mut dyn FnMut(u16)) {
         if logs.contains("Listening on") {
             break;
         }
-        let (_, running) = sh(&format!("docker inspect -f '{{{{.State.Running}}}}' {name}"));
+        let (_, running) = sh(&format!(
+            "docker inspect -f '{{{{.State.Running}}}}' {name}"
+        ));
         assert!(running.trim() == "true", "the oracle exited:\n{logs}");
         assert!(
             Instant::now() < deadline,
@@ -247,7 +249,12 @@ fn readiness(vendor: &'static str) {
     let mut failures: Vec<String> = Vec::new();
     let mut args = db.args();
     args.extend(
-        ["--health-enabled=true", "--metrics-enabled=true", "--cache=local"].map(str::to_owned),
+        [
+            "--health-enabled=true",
+            "--metrics-enabled=true",
+            "--cache=local",
+        ]
+        .map(str::to_owned),
     );
     let env = [
         ("KC_BOOTSTRAP_ADMIN_USERNAME", "admin"),

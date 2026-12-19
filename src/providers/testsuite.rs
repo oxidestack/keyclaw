@@ -47,10 +47,10 @@ use std::sync::Mutex;
 
 use super::timeoffset::json;
 pub(super) use super::timeoffset::{json as json_answer, uncaught};
-use crate::json::{self as rest_json, BindError, Json, Shape};
 use crate::http1::{Request, Response};
-use crate::oidc::event::Event;
 use crate::json::json_string;
+use crate::json::{self as rest_json, BindError, Json, Shape};
+use crate::oidc::event::Event;
 use crate::realm::Realm;
 use crate::realm::http::security_headers;
 
@@ -765,7 +765,8 @@ async fn remove_user_session(request: &Request, realm: &Realm) -> Response {
 
 /// The JVM system properties the suite sets through `set-system-property`, read back by whoever reads them
 /// (`CustomOIDCWellKnownProviderFactory` reads `oidc.wellknown.include.client.scopes` at init only).
-static SYSTEM_PROPERTIES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+static SYSTEM_PROPERTIES: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// `setSystemPropertyOnServer` (`GET`, `void`, `@NoCache`): a null value removes the property, a null name is the
 /// `NullPointerException` of `Hashtable.remove(null)` / `System.setProperty(null, ..)` (scenario

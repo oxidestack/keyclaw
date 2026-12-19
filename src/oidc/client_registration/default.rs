@@ -2,15 +2,19 @@
 //! and out, without `Cors`.
 
 use super::{Cx, Fail};
-use crate::json::{self, BindError};
 use crate::http1::Response;
+use crate::json::{self, BindError};
 use crate::realm::Realm;
 use crate::realm::model::Client;
 use crate::realm::rows::Staging;
 use crate::store::Write;
 use serde_json::{Value, json};
 
-pub(super) async fn route(cx: &mut Cx<'_>, segments: &[String], method: &str) -> Result<Response, Fail> {
+pub(super) async fn route(
+    cx: &mut Cx<'_>,
+    segments: &[String],
+    method: &str,
+) -> Result<Response, Fail> {
     match (segments, method) {
         // No `@OPTIONS` method: RESTEasy's automatic answer.
         ([] | [_], "OPTIONS") => Ok(crate::admin::automatic_options(
@@ -65,7 +69,11 @@ pub(super) async fn representation(
             || crate::authz::stored::has_resource_server(&client.id)
                 .await
                 .map_err(Fail::Server)?);
-    let settings = if authorization { settings.and_then(settings_json) } else { None };
+    let settings = if authorization {
+        settings.and_then(settings_json)
+    } else {
+        None
+    };
     Ok(crate::admin::clients::representation_with(
         realm,
         client,
@@ -83,7 +91,8 @@ fn settings_json(settings: &Value) -> Option<String> {
     let rewrite = |class: &str, name: &str, text: String| -> Option<String> {
         match (class, name) {
             // `@JsonInclude(NON_EMPTY)`.
-            ("ResourceRepresentation", "scopes") | ("PolicyRepresentation", "resourcesData" | "scopesData")
+            ("ResourceRepresentation", "scopes")
+            | ("PolicyRepresentation", "resourcesData" | "scopesData")
                 if text == "[]" =>
             {
                 None
@@ -105,14 +114,26 @@ async fn create(cx: &mut Cx<'_>) -> Result<Response, Fail> {
     super::commit(registered.writes).await?;
     cx.event.client(Some(&registered.client_id)).success();
     let (realm, client) = super::reloaded(cx.realm, &registered.client_id)?;
-    let body = representation(&realm, &client, Some(&registered.registration_access_token), None).await?;
+    let body = representation(
+        &realm,
+        &client,
+        Some(&registered.registration_access_token),
+        None,
+    )
+    .await?;
     let location = format!(
         "{}{}/{}",
         crate::realm::http::base_url(cx.request),
         cx.request.path().trim_end_matches('/'),
         crate::realm::http::path_segment(&client.client_id)
     );
-    Ok(super::json_answer(cx.realm, 201, None, body, &[("Location", location)]))
+    Ok(super::json_answer(
+        cx.realm,
+        201,
+        None,
+        body,
+        &[("Location", location)],
+    ))
 }
 
 /// `GET {clientId}`: `getDefault`.
@@ -140,7 +161,9 @@ type Flags = [(&'static str, Value); 3];
 async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
     use crate::realm::import::field;
     let mut rep = bind(cx)?;
-    let settings = field(&rep, "authorizationSettings").filter(|s| !s.is_null()).cloned();
+    let settings = field(&rep, "authorizationSettings")
+        .filter(|s| !s.is_null())
+        .cloned();
     let existing = cx.realm.client_by_client_id(client_id).cloned();
     let import = match &existing {
         Some(c) if crate::authz::enabled() => {
@@ -171,7 +194,11 @@ async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
         };
         let flags: Flags = ["service_accounts_enabled", "bearer_only", "public_client"]
             .map(|c| (c, st.rows("client")[i].value(c).clone()));
-        for (column, value) in [("service_accounts_enabled", true), ("bearer_only", false), ("public_client", false)] {
+        for (column, value) in [
+            ("service_accounts_enabled", true),
+            ("bearer_only", false),
+            ("public_client", false),
+        ] {
             if st.rows("client")[i].value(column).as_bool() != Some(value) {
                 st.set("client", i, column, json!(value));
             }
@@ -179,8 +206,13 @@ async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
         before = Some(flags);
         let mut resource_server = settings.clone().unwrap_or_else(|| json!({}));
         let mut authz = Staging::stored(tables);
-        crate::authz::resource_server::to_model_mut(&mut authz, &realm_id, id, &mut resource_server)
-            .map_err(super::authz_failure)?;
+        crate::authz::resource_server::to_model_mut(
+            &mut authz,
+            &realm_id,
+            id,
+            &mut resource_server,
+        )
+        .map_err(super::authz_failure)?;
         // `rep.setClientId(client.getId())` on the representation the answer carries.
         resource_server["clientId"] = json!(id);
         let (_, staged) = authz.finish();
@@ -188,7 +220,8 @@ async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
         echo = settings.is_some().then_some(resource_server);
         Ok(())
     };
-    let (writes, token, shown) = super::update(cx, client_id, &mut rep, Some(&mut hook), None).await?;
+    let (writes, token, shown) =
+        super::update(cx, client_id, &mut rep, Some(&mut hook), None).await?;
     super::commit_update(cx.realm, writes).await?;
     let (realm, mut client) = super::reloaded(cx.realm, client_id)?;
     shown.apply(&mut client);
@@ -206,7 +239,10 @@ async fn update(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
     }
     // `toRepresentation` reads the just-updated Infinispan `ClientAdapter`, whose `isFrontchannelLogout` answers
     // `isPublicClient`; the stored flag stays and a later `GET` reports it (oracle).
-    client.columns.insert("frontchannel_logout".into(), serde_json::json!(client.public_client));
+    client.columns.insert(
+        "frontchannel_logout".into(),
+        serde_json::json!(client.public_client),
+    );
     let body = representation(&realm, &client, token.as_deref(), echo.as_ref()).await?;
     Ok(super::json_answer(cx.realm, 200, None, body, &[]))
 }

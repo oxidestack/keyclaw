@@ -7,10 +7,10 @@ use serde_json::json;
 use super::auth::AdminAuth;
 use super::clients::{commit, event, relative_path, serialize};
 use super::events::Operation;
-use crate::json::{self, BindError, Class, Json, Shape};
 use super::users::{jlong, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, error};
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Class, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::http::security_headers;
 use crate::store::{self, Write};
@@ -20,7 +20,11 @@ static STRINGS: Shape = Shape::List(&Shape::Str);
 /// `ClientInitialAccessCreatePresentation`, in Jackson's write order.
 static CREATE_REP: Class = Class {
     name: "ClientInitialAccessCreatePresentation",
-    properties: &[("expiration", Shape::Int), ("count", Shape::Int), ("webOrigins", STRINGS)],
+    properties: &[
+        ("expiration", Shape::Int),
+        ("count", Shape::Int),
+        ("webOrigins", STRINGS),
+    ],
 };
 
 /// A stored `ClientInitialAccessModel`.
@@ -36,7 +40,9 @@ pub struct InitialAccess {
 impl InitialAccess {
     /// `ClientInitialAccessPresentation` (`wrap`), with the token when there is one.
     fn representation(&self, token: Option<&str>) -> String {
-        let token = token.map_or(String::new(), |t| format!(r#""token":{},"#, json::Json::String(t.into()).to_text()));
+        let token = token.map_or(String::new(), |t| {
+            format!(r#""token":{},"#, json::Json::String(t.into()).to_text())
+        });
         format!(
             r#"{{"id":{},{token}"timestamp":{},"expiration":{},"count":{},"remainingCount":{}}}"#,
             Json::String(self.id.clone()).to_text(),
@@ -69,7 +75,10 @@ pub async fn list_models(realm_id: &str) -> Result<Vec<InitialAccess>, String> {
 
 /// `RealmProvider.getClientInitialAccessModel(realm, id)`.
 pub async fn find_model(realm_id: &str, id: &str) -> Result<Option<InitialAccess>, String> {
-    Ok(list_models(realm_id).await?.into_iter().find(|m| m.id == id))
+    Ok(list_models(realm_id)
+        .await?
+        .into_iter()
+        .find(|m| m.id == id))
 }
 
 /// `decreaseClientInitialAccessRemainingCount`: `remainingCount - 1` on the row.
@@ -85,7 +94,9 @@ pub fn decrease_remaining_count(model: &InitialAccess) -> Write {
 /// with `expiration > 0 and timestamp + expiration < currentTime`, or `remainingCount = 0`.
 pub async fn remove_expired() -> Result<(), String> {
     let now = crate::clock::current_time();
-    let rows = store::backend().select("client_initial_access", &[]).await?;
+    let rows = store::backend()
+        .select("client_initial_access", &[])
+        .await?;
     let writes: Vec<Write> = rows
         .iter()
         .filter(|r| {
@@ -153,7 +164,13 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
         ("", "GET") => list(auth, target).await,
         ("", _) => error(Some(target), 405, METHOD_NOT_ALLOWED),
         (id, "DELETE") if !id.contains('/') => {
-            delete(request, auth, target, &crate::realm::http::percent_decode(id)).await
+            delete(
+                request,
+                auth,
+                target,
+                &crate::realm::http::percent_decode(id),
+            )
+            .await
         }
         (id, "GET" | "PUT" | "POST") if !id.contains('/') => error(Some(target), 404, NOT_FOUND),
         (id, _) if !id.contains('/') => error(Some(target), 405, METHOD_NOT_ALLOWED),
@@ -195,7 +212,11 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         );
     }
     if count < 0 {
-        return oauth_error(target, "Invalid value for count", "The count cannot be less than 0");
+        return oauth_error(
+            target,
+            "Invalid value for count",
+            "The count cannot be less than 0",
+        );
     }
     let origins: Option<Vec<String>> = match member(&body, "webOrigins") {
         Some(Json::Array(items)) => Some(items.iter().filter_map(super::users::jtext).collect()),
@@ -219,10 +240,18 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             ("remaining_count", json!(model.remaining_count)),
         ],
     }];
-    let representation = serialize(&body, Shape::Class(&CREATE_REP), &|_, _, t| Some(t)).unwrap_or_default();
+    let representation =
+        serialize(&body, Shape::Class(&CREATE_REP), &|_, _, t| Some(t)).unwrap_or_default();
     let path = format!("{}/{}", relative_path(request, target), model.id);
-    let ev = event(request, auth, target, "CLIENT_INITIAL_ACCESS_MODEL", Operation::Create, &path)
-        .representation(representation);
+    let ev = event(
+        request,
+        auth,
+        target,
+        "CLIENT_INITIAL_ACCESS_MODEL",
+        Operation::Create,
+        &path,
+    )
+    .representation(representation);
     let token = match crate::oidc::client_registration::initial_access_token(
         request,
         target,

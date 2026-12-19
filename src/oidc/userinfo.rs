@@ -3,11 +3,11 @@
 //! empty `text/plain` body (`OAuth2Error.json(false)`), and the claims of the userinfo mappers as a JSON map.
 
 use super::event::{EventBuilder, details};
-use crate::json::{JMap, JValue};
 use super::password::now_millis;
 use super::tokens::{self, Claims, Context, Target};
 use super::{CorsMode, Params, reply, verify};
 use crate::http1::{Request, Response};
+use crate::json::{JMap, JValue};
 use crate::realm::Realm;
 use crate::realm::http::{html_security_headers, security_headers};
 use crate::users;
@@ -57,7 +57,11 @@ impl<'a> Challenge<'a> {
 }
 
 /// The security headers of a `text/plain` answer: the HTML set for a form request, the generic set otherwise.
-fn page_security_headers(request: &Request, realm: &Realm, status: u16) -> Vec<(&'static str, String)> {
+fn page_security_headers(
+    request: &Request,
+    realm: &Realm,
+    status: u16,
+) -> Vec<(&'static str, String)> {
     if is_form(request) {
         html_security_headers(Response::new(status), Some(realm)).headers
     } else {
@@ -181,7 +185,11 @@ fn verify_signed(
     let header = (parts.len() == 3)
         .then(|| crate::crypto::b64url_decode(parts[0]))
         .flatten()
-        .filter(|_| parts[1..].iter().all(|p| crate::crypto::b64url_decode(p).is_some()))
+        .filter(|_| {
+            parts[1..]
+                .iter()
+                .all(|p| crate::crypto::b64url_decode(p).is_some())
+        })
         .and_then(|h| serde_json::from_slice::<Value>(&h).ok())
         .ok_or("Failed to parse JWT")?;
     // `SignatureProvider.verifier(kid)`: the key the header's `kid` names; `DefaultKeyManager.getKey` finds none for a
@@ -207,7 +215,10 @@ fn verify_signed(
         return Err("Failed to read access token from JWT".into());
     }
     let Some(t) = verify::decode_by_kid(realm, encoded) else {
-        return Err("org.keycloak.exceptions.TokenSignatureInvalidException: Invalid token signature".into());
+        return Err(
+            "org.keycloak.exceptions.TokenSignatureInvalidException: Invalid token signature"
+                .into(),
+        );
     };
     let realm_url = verify::realm_url(request, realm);
     if t.text("iss") != Some(realm_url.as_str()) {
@@ -239,7 +250,9 @@ async fn issue_user_info(
     // `triggerOnEvent(new UserInfoRequestContext(...))`: before the token is looked at, and before the context's client
     // is set (the conditions that read the client see none).
     {
-        let mut trigger = crate::realm::client_policies::Trigger::new(crate::realm::client_policies::Event::UserinfoRequest);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::UserinfoRequest,
+        );
         trigger.request = Some(request);
         trigger.realm = Some(realm);
         trigger.presented_token = token.as_deref();
@@ -266,10 +279,17 @@ async fn issue_user_info(
                         | "insufficient_scope"
                         | "server_error"
                 ) {
-                    return Err(format!("java.lang.IllegalArgumentException: Unrecognized OAuth 2.0 error: {error}"));
+                    return Err(format!(
+                        "java.lang.IllegalArgumentException: Unrecognized OAuth 2.0 error: {error}"
+                    ));
                 }
                 // `.status(cpe.getErrorStatus())`: 400 whatever the code.
-                return Ok(challenge.build(request, realm, 400, Some((error.as_str(), detail.as_str()))));
+                return Ok(challenge.build(
+                    request,
+                    realm,
+                    400,
+                    Some((error.as_str(), detail.as_str())),
+                ));
             }
         }
     }
@@ -293,7 +313,9 @@ async fn issue_user_info(
     // `TokenVerifier.withDefaultChecks().realmUrl(...)` with the DPoP verifier.
     let t = match verify_token(request, realm, &encoded, challenge.scheme.as_deref(), now) {
         Ok(t) => t,
-        Err(super::dpop::Refusal::Invalid(reason)) => return Ok(failed(&challenge, event, &reason)),
+        Err(super::dpop::Refusal::Invalid(reason)) => {
+            return Ok(failed(&challenge, event, &reason));
+        }
         // `JWKParser` does not know the proof's key type: an uncaught exception, not a verification failure.
         Err(super::dpop::Refusal::Uncaught(e)) => return Err(e),
     };
@@ -310,7 +332,10 @@ async fn issue_user_info(
             Some(("insufficient_scope", "Missing openid scope")),
         ));
     }
-    let Some(client) = t.text("azp").and_then(|azp| realm.any_client_by_client_id(azp)) else {
+    let Some(client) = t
+        .text("azp")
+        .and_then(|azp| realm.any_client_by_client_id(azp))
+    else {
         event.error("client_not_found");
         return Ok(challenge.build(
             request,
@@ -345,7 +370,10 @@ async fn issue_user_info(
     }
     // `session.getContext().setClient(clientModel)` (`UserInfoEndpoint.java:231`).
     crate::logging::mdc_request_put("clientId", Some(&client.client_id));
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &client.client_id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::CLIENT_ID,
+        &client.client_id,
+    );
     event.client(Some(&client.client_id));
     if !client.enabled {
         event.error("client_disabled");
@@ -356,7 +384,10 @@ async fn issue_user_info(
     let stored = match verify::find_valid_session(realm, &t, client, lookup, now_ms).await? {
         // `UserSessionUtil.findValidSession`: the valid session becomes the context's (`UserSessionUtil.java:267`).
         Ok(s) => {
-            crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::SESSION_ID, &s.id);
+            crate::tracing_provider::trace_attribute(
+                crate::tracing_provider::attributes::SESSION_ID,
+                &s.id,
+            );
             s
         }
         Err(code) => {
@@ -406,10 +437,18 @@ async fn issue_user_info(
     let jwe = super::authorize::response_jwe::encrypt_by;
     let userinfo = &super::authorize::response_jwe::USERINFO;
     let encrypt = client.attribute(USER_INFO_ENCRYPTED_RESPONSE_ALG).is_some();
-    let (body, content_type) = if let Some(signed_alg) = client.attribute(USER_INFO_RESPONSE_SIGNATURE_ALG) {
+    let (body, content_type) = if let Some(signed_alg) =
+        client.attribute(USER_INFO_RESPONSE_SIGNATURE_ALG)
+    {
         // `claims.put("iss", ..)`, `claims.put("aud", clientId)`: the audience a string here.
-        let claims = user_info_claims_signed(&info, &user.id, &verify::realm_url(request, realm), &client.client_id);
-        let alg = super::password::signature_algorithm(realm, client, USER_INFO_RESPONSE_SIGNATURE_ALG);
+        let claims = user_info_claims_signed(
+            &info,
+            &user.id,
+            &verify::realm_url(request, realm),
+            &client.client_id,
+        );
+        let alg =
+            super::password::signature_algorithm(realm, client, USER_INFO_RESPONSE_SIGNATURE_ALG);
         let signed = super::password::sign(realm, &alg, "JWT", &claims)?;
         // A failed encryption is `error.status(500).build()`: the bare challenge with a 500.
         let body = if encrypt {

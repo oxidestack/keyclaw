@@ -307,7 +307,12 @@ async fn process(
             artifact_sp::deflate_base64(&xml)?
         };
         let mut again = vec![(
-            if response { "SAMLResponse" } else { "SAMLRequest" }.to_owned(),
+            if response {
+                "SAMLResponse"
+            } else {
+                "SAMLRequest"
+            }
+            .to_owned(),
             encoded,
         )];
         if let Some(relay_state) = params.first("RelayState") {
@@ -529,9 +534,9 @@ fn verify_client_signature(
                 // `verifyRedirectSignature` wraps every exception, a failed key load's too, in a
                 // `VerificationException`.
                 signature::verify_redirect(raw, xml.as_deref(), &locator).map_err(|f| match f {
-                    signature::Failure::Load(cause) => signature::Failure::Invalid(format!(
-                        "java.lang.RuntimeException: {cause}"
-                    )),
+                    signature::Failure::Load(cause) => {
+                        signature::Failure::Invalid(format!("java.lang.RuntimeException: {cause}"))
+                    }
                     invalid => invalid,
                 })
             }
@@ -605,7 +610,10 @@ pub fn init(config: &crate::config::Config) {
             .filter_map(|item| {
                 let (scheme, port) = item.split_once('=')?;
                 let (scheme, port) = (scheme.trim(), port.trim());
-                let valid = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                let valid = scheme
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic())
                     && scheme
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
@@ -869,18 +877,20 @@ async fn login_request(
             headers.push("Cache-Control", NO_BACK_BUTTON);
         }
         // `authenticateOnly` finds no SSO session here: `sendError(PASSIVE_LOGIN_REQUIRED)`.
-        return boxed(|| passive_error(
-            request,
-            realm,
-            client,
-            &redirect,
-            &root,
-            &tab,
-            relay_state,
-            binding,
-            cookies,
-            headers,
-        ))
+        return boxed(|| {
+            passive_error(
+                request,
+                realm,
+                client,
+                &redirect,
+                &root,
+                &tab,
+                relay_state,
+                binding,
+                cookies,
+                headers,
+            )
+        })
         .await
         .map(|r| r.map(|r| post_no_cache(request, r)));
     }
@@ -894,7 +904,13 @@ async fn login_request(
         headers.cookies(cookies);
         // `@NoCache` of the POST resource method.
         headers.push("Cache-Control", "no-cache");
-        let location = browser::action_url(request, realm, &tab, None, crate::oidc::browser::AUTHENTICATE_PATH);
+        let location = browser::action_url(
+            request,
+            realm,
+            &tab,
+            None,
+            crate::oidc::browser::AUTHENTICATE_PATH,
+        );
         root.tabs.push(tab);
         auth_session::store(root);
         event.rollback();
@@ -1262,12 +1278,30 @@ mod tests {
     #[test]
     fn a_destination_may_leave_out_or_add_the_default_port() {
         use super::destination_matches as ok;
-        assert!(ok("http://h/realms/r/protocol/saml", "http://h/realms/r/protocol/saml"));
-        assert!(ok("http://h/realms/r/protocol/saml", "http://h:80/realms/r/protocol/saml"));
-        assert!(ok("https://h:443/realms/r/protocol/saml", "https://h/realms/r/protocol/saml"));
-        assert!(!ok("http://h:8080/realms/r/protocol/saml", "http://h/realms/r/protocol/saml"));
-        assert!(!ok("http://h/realms/r/protocol/saml", "http://h:123/realms/r/protocol/saml"));
-        assert!(!ok("http://h/realms/r/protocol/saml", "https://h/realms/r/protocol/saml"));
+        assert!(ok(
+            "http://h/realms/r/protocol/saml",
+            "http://h/realms/r/protocol/saml"
+        ));
+        assert!(ok(
+            "http://h/realms/r/protocol/saml",
+            "http://h:80/realms/r/protocol/saml"
+        ));
+        assert!(ok(
+            "https://h:443/realms/r/protocol/saml",
+            "https://h/realms/r/protocol/saml"
+        ));
+        assert!(!ok(
+            "http://h:8080/realms/r/protocol/saml",
+            "http://h/realms/r/protocol/saml"
+        ));
+        assert!(!ok(
+            "http://h/realms/r/protocol/saml",
+            "http://h:123/realms/r/protocol/saml"
+        ));
+        assert!(!ok(
+            "http://h/realms/r/protocol/saml",
+            "https://h/realms/r/protocol/saml"
+        ));
     }
 }
 

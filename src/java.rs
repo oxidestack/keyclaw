@@ -8,8 +8,8 @@
 pub mod ip;
 pub mod jser;
 pub mod pattern;
-pub mod uri;
 mod unicode_names;
+pub mod uri;
 
 /// `Double.toString` (OpenJDK 19+, shortest digits that round-trip): plain notation with at least one fraction digit
 /// for magnitudes in [10^-3, 10^7), computerised scientific notation (`8.347E10`, `1.0E-4`) otherwise.

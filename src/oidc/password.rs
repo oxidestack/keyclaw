@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use super::cookies::{self, Cookies};
 use super::event::{EventBuilder, details};
 use super::jose;
-use crate::json::{JMap, JValue, ObjectWriter};
 use super::session::{self, NewSession};
 use super::tokens::{self, Claims, Context, Target};
 use super::{Answer, CorsMode, Params};
@@ -16,8 +15,9 @@ use crate::admin::attack_detection;
 use crate::credential::{self, PasswordPolicy, StoredPassword};
 use crate::crypto;
 use crate::http1::{Request, Response};
-use crate::realm::client_policies;
+use crate::json::{JMap, JValue, ObjectWriter};
 use crate::realm::Realm;
+use crate::realm::client_policies;
 use crate::realm::model::{Client, Execution};
 use crate::store::{self, Write};
 use crate::users::{self, User};
@@ -34,7 +34,11 @@ pub(super) fn now_millis() -> i64 {
 /// The outcome of the direct grant flow.
 enum Flow {
     /// `walk` carries what the authenticators left on the authentication session.
-    Success { user: User, completed: Vec<String>, walk: Walk },
+    Success {
+        user: User,
+        completed: Vec<String>,
+        walk: Walk,
+    },
     Challenge(u16, &'static str, std::borrow::Cow<'static, str>),
     /// `context.failure(GENERIC_AUTHENTICATION_ERROR, challenge)`: the HTML error page of `user-session-limits`'s
     /// `Deny new session`.
@@ -65,7 +69,10 @@ pub(super) async fn find_user(
     }
     // `UserStorageManager.getUserByUsername` on a local miss asks the enabled user storage providers; a Kerberos
     // provider asks the KDC (`isUserAvailable`), and keyclaw answers as Keycloak does without a reachable one.
-    if !crate::admin::components::enabled_kerberos(realm).await?.is_empty() {
+    if !crate::admin::components::enabled_kerberos(realm)
+        .await?
+        .is_empty()
+    {
         return Err(crate::admin::components::kerberos_failure(Some(username)).into());
     }
     Ok(Ok(None))
@@ -82,9 +89,14 @@ pub(super) async fn kerberos_password_check(realm: &Realm, user: &User) -> Resul
         return Ok(());
     }
     let providers = crate::admin::components::enabled_kerberos(realm).await?;
-    if providers.iter().any(|p| p.id == link && p.allow_password_authentication) {
+    if providers
+        .iter()
+        .any(|p| p.id == link && p.allow_password_authentication)
+    {
         let principal = user.first_attribute("KERBEROS_PRINCIPAL");
-        return Err(crate::admin::components::kerberos_failure(principal.as_deref()));
+        return Err(crate::admin::components::kerberos_failure(
+            principal.as_deref(),
+        ));
     }
     Ok(())
 }
@@ -168,7 +180,11 @@ fn base32_decode(s: &str) -> Option<Vec<u8>> {
 
 /// The password check of `direct-grant-validate-password` (`PasswordCredentialProvider.isValid`); a successful check
 /// whose stored hash fails the policy check yields the rehash write.
-pub(super) fn check_password(realm: &Realm, user: &User, password: Option<&str>) -> (bool, Option<Write>) {
+pub(super) fn check_password(
+    realm: &Realm,
+    user: &User,
+    password: Option<&str>,
+) -> (bool, Option<Write>) {
     // `UserCredentialManager.validate`: traced, ERROR when the password is not valid.
     crate::tracing_provider::trace_span(
         "PasswordCredentialProvider",
@@ -187,7 +203,11 @@ fn password_is_valid(realm: &Realm, user: &User, password: Option<&str>) -> (boo
     };
     let valid = credential::verify(password, &parsed);
     // `publishMetricIfEnabled` (`keycloak_credentials_password_hashing_validations_total`).
-    crate::metrics::password_validation(&realm.name, &parsed, if valid { "valid" } else { "invalid" });
+    crate::metrics::password_validation(
+        &realm.name,
+        &parsed,
+        if valid { "valid" } else { "invalid" },
+    );
     if !valid {
         return (false, None);
     }
@@ -296,7 +316,9 @@ async fn direct_grant_flow_for<'r>(
         .await?
         .is_empty();
     if exists {
-        return Ok(std::borrow::Cow::Owned(super::browser::flow_of(flow_id).await?));
+        return Ok(std::borrow::Cow::Owned(
+            super::browser::flow_of(flow_id).await?,
+        ));
     }
     crate::logging::log(&crate::logging::Record {
         level: crate::logging::Level::Warn,
@@ -332,7 +354,11 @@ async fn run_flow(
     let mut page_tab = tab.clone();
     page_tab.action = "AUTHENTICATE".to_owned();
     page_tab.client_data = super::auth_session::client_data(None, None, None, None);
-    let walk = Walk { root_id: root_id.to_owned(), tab: Some(page_tab), ..Walk::default() };
+    let walk = Walk {
+        root_id: root_id.to_owned(),
+        tab: Some(page_tab),
+        ..Walk::default()
+    };
     let executions = direct_grant_flow_for(realm, client).await?;
     let mut cx = Cx {
         root: &executions,
@@ -359,9 +385,15 @@ async fn run_flow(
     };
     if !level.successful {
         // `new AuthenticationFlowException(getFlowExceptions())`: the caught alternatives' errors.
-        return Err(flow_exception(level.caught.first().copied().unwrap_or("INTERNAL_ERROR")));
+        return Err(flow_exception(
+            level.caught.first().copied().unwrap_or("INTERNAL_ERROR"),
+        ));
     }
-    Ok(Flow::Success { user, completed: cx.completed, walk: cx.walk })
+    Ok(Flow::Success {
+        user,
+        completed: cx.completed,
+        walk: cx.walk,
+    })
 }
 
 /// An `AuthenticationFlowException` the direct grant does not catch: `KeycloakErrorHandler`'s 500.
@@ -411,7 +443,10 @@ impl Cx<'_> {
 
     /// `processor.isSuccessful(e) || isSetupRequired(e)`.
     fn passed(&self, e: &Execution) -> bool {
-        matches!(self.statuses.get(&e.id), Some(Status::Success | Status::SetupRequired))
+        matches!(
+            self.statuses.get(&e.id),
+            Some(Status::Success | Status::SetupRequired)
+        )
     }
 }
 
@@ -454,7 +489,13 @@ async fn process_flow(cx: &mut Cx<'_>, executions: &[Execution]) -> Result<Level
         required_successful &= cx.passed(e);
         match ran {
             Ran::Null => {}
-            ran => return Ok(Level { ran, successful: false, caught: Vec::new() }),
+            ran => {
+                return Ok(Level {
+                    ran,
+                    successful: false,
+                    caught: Vec::new(),
+                });
+            }
         }
         if !required_successful {
             break;
@@ -463,33 +504,65 @@ async fn process_flow(cx: &mut Cx<'_>, executions: &[Execution]) -> Result<Level
     let mut caught = Vec::new();
     if !required_left {
         if alternatives.iter().any(|e| cx.passed(e)) {
-            return Ok(Level { ran: Ran::Null, successful: true, caught });
+            return Ok(Level {
+                ran: Ran::Null,
+                successful: true,
+                caught,
+            });
         }
         for e in alternatives {
             match Box::pin(process_single(cx, e)).await? {
-                Ran::Null if cx.passed(e) => return Ok(Level { ran: Ran::Null, successful: true, caught }),
+                Ran::Null if cx.passed(e) => {
+                    return Ok(Level {
+                        ran: Ran::Null,
+                        successful: true,
+                        caught,
+                    });
+                }
                 Ran::Null => {}
                 Ran::Thrown(error) => {
                     caught.push(error);
                     cx.statuses.insert(e.id.clone(), Status::Attempted);
                 }
-                ran => return Ok(Level { ran, successful: false, caught }),
+                ran => {
+                    return Ok(Level {
+                        ran,
+                        successful: false,
+                        caught,
+                    });
+                }
             }
         }
     } else if required_successful {
-        return Ok(Level { ran: Ran::Null, successful: true, caught });
+        return Ok(Level {
+            ran: Ran::Null,
+            successful: true,
+            caught,
+        });
     }
-    Ok(Level { ran: Ran::Null, successful: false, caught })
+    Ok(Level {
+        ran: Ran::Null,
+        successful: false,
+        caught,
+    })
 }
 
 /// `fillListsOfExecutions`: the `REQUIRED` and `CONDITIONAL` executions and the `ALTERNATIVE` ones of a level (conditions
 /// and disabled executions left out); alternatives beside required ones are ignored, with upstream's WARN.
 fn fill_lists(executions: &[Execution]) -> (Vec<&Execution>, Vec<&Execution>) {
-    let enabled = executions.iter().filter(|e| e.requirement != 3 && !is_condition(e));
-    let required: Vec<&Execution> = enabled.clone().filter(|e| matches!(e.requirement, 0 | 1)).collect();
+    let enabled = executions
+        .iter()
+        .filter(|e| e.requirement != 3 && !is_condition(e));
+    let required: Vec<&Execution> = enabled
+        .clone()
+        .filter(|e| matches!(e.requirement, 0 | 1))
+        .collect();
     let mut alternatives: Vec<&Execution> = enabled.filter(|e| e.requirement == 2).collect();
     if !required.is_empty() && !alternatives.is_empty() {
-        let ids: Vec<&str> = alternatives.iter().map(|e| e.authenticator.as_deref().unwrap_or("null")).collect();
+        let ids: Vec<&str> = alternatives
+            .iter()
+            .map(|e| e.authenticator.as_deref().unwrap_or("null"))
+            .collect();
         crate::logging::log(&crate::logging::Record {
             level: crate::logging::Level::Warn,
             category: "org.keycloak.authentication.DefaultAuthenticationFlow",
@@ -513,7 +586,12 @@ fn subflow_disabled(cx: &Cx<'_>, e: &Execution) -> bool {
         return false;
     }
     match &cx.user {
-        Some(u) => !e.children.iter().any(|c| c.requirement != 3 && is_condition(c)) || !conditions_hold(&e.children, u),
+        Some(u) => {
+            !e.children
+                .iter()
+                .any(|c| c.requirement != 3 && is_condition(c))
+                || !conditions_hold(&e.children, u)
+        }
         None => true,
     }
 }
@@ -543,7 +621,10 @@ async fn process_single(cx: &mut Cx<'_>, e: &Execution) -> Result<Ran, String> {
     cx.walk.selections = options.len();
     let e = match options {
         options if options.is_empty() => e,
-        options => match options.into_iter().find(|o| !is_flow(o) && !cx.processed(o)) {
+        options => match options
+            .into_iter()
+            .find(|o| !is_flow(o) && !cx.processed(o))
+        {
             Some(option) => {
                 chosen = option.clone();
                 &chosen
@@ -616,7 +697,12 @@ struct Traits {
 
 /// [`Traits`] of the authenticators [`authenticate`] runs; `None` for the others.
 fn traits(realm: &Realm, id: &str) -> Option<Traits> {
-    let plain = Traits { requires_user: false, setup_allowed: false, required_actions_enabled: true, credential_validator: false };
+    let plain = Traits {
+        requires_user: false,
+        setup_allowed: false,
+        required_actions_enabled: true,
+        credential_validator: false,
+    };
     Some(match id {
         "direct-grant-validate-username"
         | "direct-grant-auth-x509-username"
@@ -628,15 +714,29 @@ fn traits(realm: &Realm, id: &str) -> Option<Traits> {
         {
             plain
         }
-        "direct-grant-validate-password" => Traits { requires_user: true, ..plain },
-        "direct-grant-validate-otp" => Traits { requires_user: true, credential_validator: true, ..plain },
+        "direct-grant-validate-password" => Traits {
+            requires_user: true,
+            ..plain
+        },
+        "direct-grant-validate-otp" => Traits {
+            requires_user: true,
+            credential_validator: true,
+            ..plain
+        },
         // `PasswordForm`: the user's password is configured, no setup.
-        "auth-password-form" => Traits { requires_user: true, credential_validator: true, ..plain },
+        "auth-password-form" => Traits {
+            requires_user: true,
+            credential_validator: true,
+            ..plain
+        },
         // `OTPFormAuthenticator`: `CONFIGURE_TOTP` set up when the realm has it enabled.
         "auth-otp-form" => Traits {
             requires_user: true,
             setup_allowed: true,
-            required_actions_enabled: realm.required_actions.iter().any(|a| a.alias == "CONFIGURE_TOTP" && a.enabled),
+            required_actions_enabled: realm
+                .required_actions
+                .iter()
+                .any(|a| a.alias == "CONFIGURE_TOTP" && a.enabled),
             credential_validator: true,
         },
         id if id.starts_with("script-") => plain,
@@ -685,7 +785,11 @@ fn highest_useful_flow<'f>(flow: &'f [Execution], e: &Execution) -> Option<&'f [
     let mut level = above.len();
     let mut found: Option<&'f [Execution]> = None;
     loop {
-        let parent: &'f [Execution] = if level == 0 { flow } else { &above[level - 1].children };
+        let parent: &'f [Execution] = if level == 0 {
+            flow
+        } else {
+            &above[level - 1].children
+        };
         match x.requirement {
             2 => found = Some(parent),
             0 | 1 => {
@@ -735,7 +839,10 @@ impl<'f> Options<'f> {
     fn add_all(&mut self, cx: &Cx<'_>, executions: &'f [Execution]) -> bool {
         let (required, alternatives) = fill_lists(executions);
         if !required.is_empty() {
-            let Some(first) = required.into_iter().find(|x| x.requirement == 0 || !subflow_disabled(cx, x)) else {
+            let Some(first) = required
+                .into_iter()
+                .find(|x| x.requirement == 0 || !subflow_disabled(cx, x))
+            else {
                 return false;
             };
             if cx.processed(first) {
@@ -813,22 +920,23 @@ fn is_condition(e: &Execution) -> bool {
 /// `conditional-user-configured`: every required or alternative authenticator of the sub-flow is configured for the
 /// user.
 fn conditions_hold(children: &[Execution], user: &User) -> bool {
-    children.iter().filter(|c| is_condition(c)).all(|c| {
-        match c.authenticator.as_deref() {
+    children
+        .iter()
+        .filter(|c| is_condition(c))
+        .all(|c| match c.authenticator.as_deref() {
             Some("conditional-user-configured") => children
                 .iter()
                 .filter(|e| !is_condition(e) && matches!(e.requirement, 0 | 2))
                 .all(|e| match e.authenticator.as_deref() {
                     Some("direct-grant-validate-password") => user.password().is_some(),
                     Some("direct-grant-validate-username") => true,
-                    Some(id @ ("direct-grant-validate-otp" | "auth-otp-form" | "auth-password-form")) => {
-                        configured_for(id, user)
-                    }
+                    Some(
+                        id @ ("direct-grant-validate-otp" | "auth-otp-form" | "auth-password-form"),
+                    ) => configured_for(id, user),
                     _ => false,
                 }),
             _ => false,
-        }
-    })
+        })
 }
 
 /// `UserStorageManager.validateFederatedUser`: a user of a disabled user storage provider is
@@ -895,7 +1003,11 @@ async fn authenticate(
             let found = match find_user(realm, username).await {
                 Ok(Ok(u)) => u,
                 Ok(Err(())) => {
-                    return Ok(Step::End(challenge(401, "invalid_request", INVALID_CREDENTIALS)));
+                    return Ok(Step::End(challenge(
+                        401,
+                        "invalid_request",
+                        INVALID_CREDENTIALS,
+                    )));
                 }
                 Err(crate::users::UserError::Duplicate(d)) => {
                     crate::ldap::log_model_duplicate(&d);
@@ -910,7 +1022,11 @@ async fn authenticate(
             let Some(mut found) = found else {
                 dummy_hash(realm);
                 event.error("user_not_found");
-                return Ok(Step::End(challenge(401, "invalid_grant", INVALID_CREDENTIALS)));
+                return Ok(Step::End(challenge(
+                    401,
+                    "invalid_grant",
+                    INVALID_CREDENTIALS,
+                )));
             };
             // `UserStorageManager.validateFederatedUser`: a user of a disabled user storage provider is
             // `ReadOnlyUserModelDelegate(user, false)`, never enabled.
@@ -922,19 +1038,31 @@ async fn authenticate(
                 *failed = Some(found.id.clone());
                 event.detail(details::REASON, Some("User is a service account"));
                 event.error("invalid_user");
-                return Ok(Step::End(challenge(401, "invalid_grant", INVALID_CREDENTIALS)));
+                return Ok(Step::End(challenge(
+                    401,
+                    "invalid_grant",
+                    INVALID_CREDENTIALS,
+                )));
             }
             if let Some(error) = attack_detection::disabled_error(realm, &found) {
                 // `getDisabledByBruteForceEventError`, a forced challenge: no failure is counted.
                 dummy_hash(realm);
                 event.user(Some(&found.id));
                 event.error(error);
-                return Ok(Step::End(challenge(401, "invalid_grant", INVALID_CREDENTIALS)));
+                return Ok(Step::End(challenge(
+                    401,
+                    "invalid_grant",
+                    INVALID_CREDENTIALS,
+                )));
             }
             if !found.enabled {
                 event.user(Some(&found.id));
                 event.error("user_disabled");
-                return Ok(Step::End(challenge(400, "invalid_grant", "Account disabled")));
+                return Ok(Step::End(challenge(
+                    400,
+                    "invalid_grant",
+                    "Account disabled",
+                )));
             }
             *user = Some(found);
             Ok(Step::Success)
@@ -949,7 +1077,11 @@ async fn authenticate(
                 *failed = Some(u.id.clone());
                 event.user(Some(&u.id));
                 event.error("invalid_user_credentials");
-                return Ok(Step::End(challenge(401, "invalid_grant", INVALID_CREDENTIALS)));
+                return Ok(Step::End(challenge(
+                    401,
+                    "invalid_grant",
+                    INVALID_CREDENTIALS,
+                )));
             }
             writes.extend(rehash);
             Ok(Step::Success)
@@ -969,7 +1101,11 @@ async fn authenticate(
                     *failed = Some(u.id.clone());
                     event.user(Some(&u.id));
                     event.error("invalid_user_credentials");
-                    Ok(Step::End(challenge(401, "invalid_grant", INVALID_CREDENTIALS)))
+                    Ok(Step::End(challenge(
+                        401,
+                        "invalid_grant",
+                        INVALID_CREDENTIALS,
+                    )))
                 }
             }
         }
@@ -1005,7 +1141,9 @@ async fn authenticate(
                         event.error("generic_authentication_error");
                     }
                     *failed = Some(u.id.clone());
-                    Ok(Step::End(Flow::Page(error_page(request, realm, client, walk, Some(u), 403, &message).await)))
+                    Ok(Step::End(Flow::Page(
+                        error_page(request, realm, client, walk, Some(u), 403, &message).await,
+                    )))
                 }
             }
         }
@@ -1018,7 +1156,19 @@ async fn authenticate(
                 "auth-password-form" => super::browser::Form::Password,
                 _ => super::browser::Form::UsernamePassword,
             };
-            Ok(Step::End(Flow::Page(form_challenge(request, realm, client, execution, params, walk, user.as_ref(), form).await)))
+            Ok(Step::End(Flow::Page(
+                form_challenge(
+                    request,
+                    realm,
+                    client,
+                    execution,
+                    params,
+                    walk,
+                    user.as_ref(),
+                    form,
+                )
+                .await,
+            )))
         }
         // `DenyAccessAuthenticator`: `context.failure(ACCESS_DENIED, createErrorPage(UNAUTHORIZED))` with the configured
         // `denyErrorMessage` or `access-denied`.
@@ -1034,7 +1184,9 @@ async fn authenticate(
                 .filter(|m| !m.is_empty())
                 .cloned()
                 .unwrap_or_else(|| "access-denied".to_owned());
-            Ok(Step::End(Flow::Page(error_page(request, realm, client, walk, user.as_ref(), 401, &message).await)))
+            Ok(Step::End(Flow::Page(
+                error_page(request, realm, client, walk, user.as_ref(), 401, &message).await,
+            )))
         }
         // The test providers' `SetClientNoteAuthenticator` (`set-client-note-authenticator`): every `note-<key>` form
         // parameter becomes the authentication session's client note `<key>`.
@@ -1053,7 +1205,9 @@ async fn authenticate(
         }
         // The test providers' `UsernameOnlyAuthenticator` (`testsuite-username`): the `username` form parameter's user
         // (`findUserByNameOrEmail`), else `context.failure(UNKNOWN_USER)`.
-        Some("testsuite-username") if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) => {
+        Some("testsuite-username")
+            if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) =>
+        {
             let found = match params.first("username") {
                 Some(username) => find_user(realm, username).await?.ok().flatten(),
                 None => None,
@@ -1067,11 +1221,15 @@ async fn authenticate(
                 None => Ok(Step::Thrown("UNKNOWN_USER")),
             }
         }
-        Some("direct-grant-auth-x509-username") => x509::authenticate(realm, execution, user, event, &mut walk.attempted_username).await,
+        Some("direct-grant-auth-x509-username") => {
+            x509::authenticate(realm, execution, user, event, &mut walk.attempted_username).await
+        }
         // The test providers' `PassThroughAuthenticator` (`testsuite-dummy-passthrough`): the user its static
         // `username` names ([`passthrough_username`], `findUserByNameOrEmail`)
         // whatever the request says, else `context.failure(UNKNOWN_USER)`.
-        Some("testsuite-dummy-passthrough") if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) => {
+        Some("testsuite-dummy-passthrough")
+            if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) =>
+        {
             let username = passthrough_username();
             match find_user(realm, &username).await?.ok().flatten() {
                 Some(found) => {
@@ -1084,15 +1242,29 @@ async fn authenticate(
         // A deployed script authenticator (`DeployedScriptAuthenticatorFactory`, preview feature `scripts`): its
         // `authenticate(context)` runs on the script runtime.
         Some(id) if id.starts_with("script-") => {
-            let Some(script) = crate::providers::scripts::find(crate::providers::scripts::Kind::Authenticator, id)
-                .filter(|_| crate::realm::features::enabled("scripts"))
+            let Some(script) =
+                crate::providers::scripts::find(crate::providers::scripts::Kind::Authenticator, id)
+                    .filter(|_| crate::realm::features::enabled("scripts"))
             else {
                 return Ok(Step::End(Flow::Unsupported));
             };
             let session = crate::scripts::Model::new()
-                .nested("realm", crate::scripts::Model::new().string("name", Some(&realm.name)).string("id", Some(&realm.id)))
-                .nested("client", crate::scripts::Model::new().string("clientId", Some(&client.client_id)).string("id", Some(&client.id)))
-                .string("protocol", Some(client.protocol.as_deref().unwrap_or("openid-connect")));
+                .nested(
+                    "realm",
+                    crate::scripts::Model::new()
+                        .string("name", Some(&realm.name))
+                        .string("id", Some(&realm.id)),
+                )
+                .nested(
+                    "client",
+                    crate::scripts::Model::new()
+                        .string("clientId", Some(&client.client_id))
+                        .string("id", Some(&client.id)),
+                )
+                .string(
+                    "protocol",
+                    Some(client.protocol.as_deref().unwrap_or("openid-connect")),
+                );
             let mut bindings = vec![
                 (
                     "script",
@@ -1101,20 +1273,36 @@ async fn authenticate(
                         .string("description", script.description.as_deref()),
                 ),
                 ("authenticationSession", session),
-                ("realm", crate::scripts::Model::new().string("name", Some(&realm.name)).string("id", Some(&realm.id))),
+                (
+                    "realm",
+                    crate::scripts::Model::new()
+                        .string("name", Some(&realm.name))
+                        .string("id", Some(&realm.id)),
+                ),
             ];
             if let Some(u) = user.as_ref() {
-                bindings.push(("user", crate::scripts::Model::new().string("username", Some(&u.username)).string("id", Some(&u.id))));
+                bindings.push((
+                    "user",
+                    crate::scripts::Model::new()
+                        .string("username", Some(&u.username))
+                        .string("id", Some(&u.id)),
+                ));
             }
-            let outcome = crate::scripts::invoke_authenticator(&script.code, "authenticate", &bindings);
+            let outcome =
+                crate::scripts::invoke_authenticator(&script.code, "authenticate", &bindings);
             // `context.failure(<error>)` of an error the flow does not answer (everything but the challenge
             // errors) is `AuthenticationFlowException`, and so is a script that throws (`INTERNAL_ERROR`): the
             // oracle answers 500 `unknown_error` for both.
             match outcome {
                 Ok(crate::scripts::FlowOutcome::Success) => Ok(Step::Success),
-                Ok(crate::scripts::FlowOutcome::Failure(_)) => Err("AuthenticationFlowException".into()),
+                Ok(crate::scripts::FlowOutcome::Failure(_)) => {
+                    Err("AuthenticationFlowException".into())
+                }
                 Ok(crate::scripts::FlowOutcome::Undecided) => Ok(Step::End(Flow::Unsupported)),
-                Err(e) => Err(format!("Could not execute script '{}' problem was: {e}", script.name)),
+                Err(e) => Err(format!(
+                    "Could not execute script '{}' problem was: {e}",
+                    script.name
+                )),
             }
         }
         _ => Ok(Step::End(Flow::Unsupported)),
@@ -1152,9 +1340,17 @@ async fn error_page(
             )
             .await;
         }
-        return crate::theme::resources::error_page_with(realm, request, Some(client), status, message, &[]);
+        return crate::theme::resources::error_page_with(
+            realm,
+            request,
+            Some(client),
+            status,
+            message,
+            &[],
+        );
     }
-    let mut forms = crate::theme::login_forms::LoginForms::new(crate::theme::login_forms::RealmView::of(realm));
+    let mut forms =
+        crate::theme::login_forms::LoginForms::new(crate::theme::login_forms::RealmView::of(realm));
     if let Ok(texts) = crate::email::templates::localization_texts(&realm.id).await {
         forms.realm.localization_texts = texts;
     }
@@ -1289,11 +1485,11 @@ pub async fn grant<'a>(
                 message: &format!("Uncaught server error: {e}"),
             });
             Answer::error(
-            500,
-            "unknown_error",
-            "For more on this error consult the server log.",
-            CorsMode::None,
-        )
+                500,
+                "unknown_error",
+                "For more on this error consult the server log.",
+                CorsMode::None,
+            )
         }
     }
 }
@@ -1321,7 +1517,9 @@ async fn process<'a>(
     }
     // `triggerOnEvent(new ResourceOwnerPasswordCredentialsContext(formParams))`.
     let facts = client_policies::ClientFacts::of(realm, client);
-    let mut trigger = client_policies::Trigger::new(client_policies::Event::ResourceOwnerPasswordCredentialsRequest);
+    let mut trigger = client_policies::Trigger::new(
+        client_policies::Event::ResourceOwnerPasswordCredentialsRequest,
+    );
     trigger.client = Some(&facts);
     let lightweight = match client_policies::run(realm, &mut trigger) {
         Ok(outcome) => outcome.lightweight,
@@ -1349,8 +1547,18 @@ async fn process<'a>(
     let mut root = super::auth_session::create_root(realm);
     let tab = super::auth_session::create_tab(&mut root, &client.id, &client.client_id);
     event.auth_session(&root.id, &tab.tab_id);
-    let answer =
-        authenticate_and_issue(request, realm, client, params, event, lightweight, scope, &root.id, &tab).await;
+    let answer = authenticate_and_issue(
+        request,
+        realm,
+        client,
+        params,
+        event,
+        lightweight,
+        scope,
+        &root.id,
+        &tab,
+    )
+    .await;
     super::auth_session::remove_tab(&root.id, &tab.tab_id);
     answer
 }
@@ -1376,14 +1584,29 @@ async fn authenticate_and_issue<'a>(
         .detail(details::AUTH_METHOD, Some("openid-connect"));
     let mut writes = Vec::new();
     let mut failed = None;
-    let flow = run_flow(request, realm, client, params, &mut writes, event, &mut failed, session_id, tab).await?;
+    let flow = run_flow(
+        request,
+        realm,
+        client,
+        params,
+        &mut writes,
+        event,
+        &mut failed,
+        session_id,
+        tab,
+    )
+    .await?;
     if let Some(user_id) = &failed {
         // `AuthenticationProcessor.logFailure`: the executor counts the failure after the request's events are
         // stored, so the grant's `LOGIN_ERROR` precedes the lockout event it causes.
         attack_detection::failed_login_after(realm, request, user_id, event).await?;
     }
     let (mut user, completed, walk) = match flow {
-        Flow::Success { user, completed, walk } => (user, completed, walk),
+        Flow::Success {
+            user,
+            completed,
+            walk,
+        } => (user, completed, walk),
         Flow::Challenge(status, error, description) => {
             return Ok(Answer::error(status, error, &description, cors));
         }
@@ -1394,7 +1617,15 @@ async fn authenticate_and_issue<'a>(
     let rehash: Vec<Write> = std::mem::take(&mut writes);
 
     let mut cookies = Cookies::new(request, realm);
-    let session_actions = evaluate_required_actions(realm, client, params.first("scope"), &mut user, &mut writes, &mut cookies).await?;
+    let session_actions = evaluate_required_actions(
+        realm,
+        client,
+        params.first("scope"),
+        &mut user,
+        &mut writes,
+        &mut cookies,
+    )
+    .await?;
     if !user.required_actions.is_empty() || session_actions || walk.session_actions {
         store::backend().execute(&writes).await?;
         store::backend().execute(&rehash).await?;
@@ -1409,9 +1640,10 @@ async fn authenticate_and_issue<'a>(
         return Ok(answer);
     }
     // `attachSession`: the user and the name they gave (`ATTEMPTED_USERNAME`), else the user's username.
-    event
-        .user(Some(&user.id))
-        .detail(details::USERNAME, Some(walk.attempted_username.as_deref().unwrap_or(&user.username)));
+    event.user(Some(&user.id)).detail(
+        details::USERNAME,
+        Some(walk.attempted_username.as_deref().unwrap_or(&user.username)),
+    );
 
     let mut role_ids = user.role_ids.clone();
     for g in &user.groups {
@@ -1451,18 +1683,13 @@ async fn authenticate_and_issue<'a>(
     // session directly and never set it on the context.
     crate::logging::mdc_request_put("userId", Some(&user.id));
     crate::logging::mdc_request_put("sessionId", Some(session_id));
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::SESSION_ID, session_id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::SESSION_ID,
+        session_id,
+    );
     crate::logging::mdc_request_put("ipAddress", request.remote_host().as_deref());
     let answer = issue_with(
-        request,
-        realm,
-        client,
-        grant,
-        writes,
-        rehash,
-        event,
-        cookies,
-        session_id,
+        request, realm, client, grant, writes, rehash, event, cookies, session_id,
     )
     .await?;
     if answer.status == 200 {
@@ -1538,7 +1765,18 @@ pub(super) async fn issue<'a>(
     session_id: &str,
 ) -> Result<Answer<'a>, String> {
     let cookies = Cookies::new(request, realm);
-    issue_with(request, realm, client, grant, Vec::new(), Vec::new(), event, cookies, session_id).await
+    issue_with(
+        request,
+        realm,
+        client,
+        grant,
+        Vec::new(),
+        Vec::new(),
+        event,
+        cookies,
+        session_id,
+    )
+    .await
 }
 
 /// [`issue`] with the cookies the grant set before: `TokenManager.attachAuthenticationSession` ends with
@@ -1557,8 +1795,10 @@ async fn issue_with<'a>(
     session_id: &str,
 ) -> Result<Answer<'a>, String> {
     cookies.expire(cookies::AUTH_RESTART);
-    let mut answer =
-        issue_tokens(request, realm, client, grant, writes, after, event, session_id).await?;
+    let mut answer = issue_tokens(
+        request, realm, client, grant, writes, after, event, session_id,
+    )
+    .await?;
     answer.cookies = cookies.into_headers();
     Ok(answer)
 }
@@ -1613,14 +1853,36 @@ async fn issue_tokens<'a>(
     };
 
     // Access token (`initToken` + mappers).
-    let exp = access_expiration(realm, client, now_ms, now, now, offline && !grant.transient, false);
-    let exp = grant.access_exp_limit.filter(|limit| *limit < exp).unwrap_or(exp);
+    let exp = access_expiration(
+        realm,
+        client,
+        now_ms,
+        now,
+        now,
+        offline && !grant.transient,
+        false,
+    );
+    let exp = grant
+        .access_exp_limit
+        .filter(|limit| *limit < exp)
+        .unwrap_or(exp);
     // `checkAndBindMtlsHoKToken`: a bound client's tokens carry the request certificate's thumbprint; the missing
     // certificate is refused after the refresh token is generated.
     let mtls_bound = super::mtls::bound_client(client);
-    let mtls_x5t = if mtls_bound { super::mtls::thumbprint() } else { None };
-    let (mut access, mut access_token, token_type) =
-        access_token_of(&ctx, &issuer, &sid, now, exp, session_type, mtls_x5t.as_deref())?;
+    let mtls_x5t = if mtls_bound {
+        super::mtls::thumbprint()
+    } else {
+        None
+    };
+    let (mut access, mut access_token, token_type) = access_token_of(
+        &ctx,
+        &issuer,
+        &sid,
+        now,
+        exp,
+        session_type,
+        mtls_x5t.as_deref(),
+    )?;
     if grant.transient && !grant.transient_sid {
         // Transient sessions do not add the session id to the token.
         access.sid = None;
@@ -1666,13 +1928,22 @@ async fn issue_tokens<'a>(
                 event.error("not_allowed");
                 // `ErrorResponseException`: the request's transaction rolls back.
                 event.rollback();
-                return Ok(Answer::error(400, "not_allowed", description, CorsMode::None));
+                return Ok(Answer::error(
+                    400,
+                    "not_allowed",
+                    description,
+                    CorsMode::None,
+                ));
             }
             if realm.attribute("offlineSessionMaxLifespanEnabled") == Some("true") {
-                refresh.exp = Some(refresh_expiration(realm, client, now, now, now, true, false));
+                refresh.exp = Some(refresh_expiration(
+                    realm, client, now, now, now, true, false,
+                ));
             }
         } else {
-            refresh.exp = Some(refresh_expiration(realm, client, now, now, now, false, false));
+            refresh.exp = Some(refresh_expiration(
+                realm, client, now, now, now, false, false,
+            ));
         }
         if realm.column_bool("revoke_refresh_token") {
             refresh
@@ -1693,7 +1964,9 @@ async fn issue_tokens<'a>(
         match id_token(&ctx, &access, &access_token, now, None) {
             Ok(t) => Some(t),
             // `createTokenResponse(.., code = true)` (every grant but the password and device ones).
-            Err(e) if e == super::authorize::response_jwe::KEK_MISSING && grant.shortcut != "ro" => {
+            Err(e)
+                if e == super::authorize::response_jwe::KEK_MISSING && grant.shortcut != "ro" =>
+            {
                 return Ok(kek_missing(event, cors));
             }
             Err(e) => return Err(e),
@@ -1746,7 +2019,12 @@ async fn issue_tokens<'a>(
 
     // The user session (none for a transient one), then `AccessTokenResponseBuilder.build` and `success()`.
     event.session((!grant.transient || grant.transient_sid).then_some(sid.as_str()));
-    token_details(event, &access, refresh_jti.as_deref(), refresh_typ.as_deref());
+    token_details(
+        event,
+        &access,
+        refresh_jti.as_deref(),
+        refresh_typ.as_deref(),
+    );
     event.success();
 
     Ok(Answer {
@@ -1793,7 +2071,10 @@ pub(super) fn refresh_confirmation(client: &Client, access: &Claims) -> Option<S
     {
         return Some(proof.thumbprint);
     }
-    client.public_client.then(|| access.cnf_jkt.clone()).flatten()
+    client
+        .public_client
+        .then(|| access.cnf_jkt.clone())
+        .flatten()
 }
 
 /// The details `AccessTokenResponseBuilder.build` records: the access token's id, the refresh token's (as
@@ -1841,7 +2122,15 @@ pub(super) fn access_token_mtls(
     offline: bool,
     x5t: Option<&str>,
 ) -> Result<(Claims, String, &'static str), String> {
-    access_token_of(ctx, issuer, sid, now, exp, if offline { "of" } else { "on" }, x5t)
+    access_token_of(
+        ctx,
+        issuer,
+        sid,
+        now,
+        exp,
+        if offline { "of" } else { "on" },
+        x5t,
+    )
 }
 
 /// [`access_token`] for a session type (`on`, `of`, `tr`: `AccessTokenContext.SessionType`).
@@ -1890,7 +2179,8 @@ fn access_token_of(
     // `DpopProtocolMapper.transformAccessToken` (`DPoPUtil.getTransientProtocolMapper`, last of the mappers for an
     // OpenID Connect client): the proof's key binds the token and makes it a `DPoP` one.
     let mut token_type = token_type;
-    if let Some(proof) = super::dpop::current_proof().filter(|_| !super::dpop::bind_only_refresh()) {
+    if let Some(proof) = super::dpop::current_proof().filter(|_| !super::dpop::bind_only_refresh())
+    {
         access.cnf_jkt = Some(proof.thumbprint);
         access.typ = Some("DPoP".into());
         // `formatTokenType`: the token's type, lower-cased for `token.response.type.bearer.lower-case`.
@@ -2039,9 +2329,11 @@ pub(super) fn sign(realm: &Realm, alg: &str, typ: &str, payload: &str) -> Result
 fn signing_fallback(realm: &Realm, alg: &str) -> Result<crate::realm::Key, String> {
     use tokio::runtime::{Handle, RuntimeFlavor};
     match Handle::try_current() {
-        Ok(h) if h.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(|| {
-            h.block_on(crate::realm::keys::active_or_fallback(realm, "SIG", alg))
-        }),
+        Ok(h) if h.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| {
+                h.block_on(crate::realm::keys::active_or_fallback(realm, "SIG", alg))
+            })
+        }
         _ => Err(format!("no active {alg} key")),
     }
 }
@@ -2076,7 +2368,12 @@ fn regular_max_idle(realm: &Realm, remember_me: bool) -> i64 {
 }
 
 /// `SessionExpirationUtils.calculateUserSessionMaxLifespanTimestamp` (milliseconds; -1 for none).
-pub(super) fn user_session_max_lifespan(realm: &Realm, created_ms: i64, offline: bool, remember_me: bool) -> i64 {
+pub(super) fn user_session_max_lifespan(
+    realm: &Realm,
+    created_ms: i64,
+    offline: bool,
+    remember_me: bool,
+) -> i64 {
     if offline {
         if realm.attribute("offlineSessionMaxLifespanEnabled") == Some("true") {
             created_ms + positive_or(attr_i64(realm, "offlineSessionMaxLifespan"), 5_184_000) * 1000
@@ -2089,9 +2386,15 @@ pub(super) fn user_session_max_lifespan(realm: &Realm, created_ms: i64, offline:
 }
 
 /// `SessionExpirationUtils.calculateUserSessionIdleTimestamp` (milliseconds).
-pub(super) fn user_session_idle(realm: &Realm, last_refresh_ms: i64, offline: bool, remember_me: bool) -> i64 {
+pub(super) fn user_session_idle(
+    realm: &Realm,
+    last_refresh_ms: i64,
+    offline: bool,
+    remember_me: bool,
+) -> i64 {
     if offline {
-        last_refresh_ms + positive_or(realm.column_i64("offline_session_idle_timeout"), 2_592_000) * 1000
+        last_refresh_ms
+            + positive_or(realm.column_i64("offline_session_idle_timeout"), 2_592_000) * 1000
     } else {
         last_refresh_ms + regular_max_idle(realm, remember_me) * 1000
     }
@@ -2121,7 +2424,11 @@ pub(super) fn client_session_max_lifespan(
         };
         let ts = client_started_ms + lifespan * 1000;
         let user_expires = user_session_max_lifespan(realm, user_started_ms, true, remember_me);
-        if user_expires > 0 { ts.min(user_expires) } else { ts }
+        if user_expires > 0 {
+            ts.min(user_expires)
+        } else {
+            ts
+        }
     } else {
         let mut sso_max = positive_or(realm.column_i64("sso_max_lifespan"), 36_000);
         if remember_me {
@@ -2136,7 +2443,12 @@ pub(super) fn client_session_max_lifespan(
             sso_max
         };
         let ts = client_started_ms + lifespan * 1000;
-        ts.min(user_session_max_lifespan(realm, user_started_ms, false, remember_me))
+        ts.min(user_session_max_lifespan(
+            realm,
+            user_started_ms,
+            false,
+            remember_me,
+        ))
     }
 }
 
@@ -2249,10 +2561,13 @@ mod tests {
     /// A fresh realm (`ssoSessionIdleTimeout` 1800, `ssoSessionMaxLifespan` 36000, remember-me ones 0) with the
     /// given `REALM` columns, and its `account` client (no per-client session timeouts).
     fn realm_with(columns: &[(&str, i64)]) -> (Realm, Client) {
-        let tables = crate::realm::template::new_realm("rm", "rm-id", &|_| Some("ref".into())).unwrap();
+        let tables =
+            crate::realm::template::new_realm("rm", "rm-id", &|_| Some("ref".into())).unwrap();
         let mut realm = Realm::from_tables(&tables, "rm").unwrap();
         for (name, v) in columns {
-            realm.columns.insert((*name).to_owned(), serde_json::json!(v));
+            realm
+                .columns
+                .insert((*name).to_owned(), serde_json::json!(v));
         }
         let client = realm.client_by_client_id("account").unwrap().clone();
         (realm, client)
@@ -2267,17 +2582,38 @@ mod tests {
             ("sso_max_lifespan_remember_me", 86_400),
         ]);
         let t = 1_000_000_000_000;
-        assert_eq!(user_session_max_lifespan(&realm, t, false, false), t + 36_000_000);
-        assert_eq!(user_session_max_lifespan(&realm, t, false, true), t + 86_400_000);
+        assert_eq!(
+            user_session_max_lifespan(&realm, t, false, false),
+            t + 36_000_000
+        );
+        assert_eq!(
+            user_session_max_lifespan(&realm, t, false, true),
+            t + 86_400_000
+        );
         assert_eq!(user_session_idle(&realm, t, false, false), t + 1_800_000);
         assert_eq!(user_session_idle(&realm, t, false, true), t + 7_200_000);
-        assert_eq!(client_session_idle(&realm, &client, t, false, true), t + 7_200_000);
-        assert_eq!(client_session_max_lifespan(&realm, &client, t, t, false, true), t + 86_400_000);
-        assert_eq!(client_session_max_lifespan(&realm, &client, t, t, false, false), t + 36_000_000);
+        assert_eq!(
+            client_session_idle(&realm, &client, t, false, true),
+            t + 7_200_000
+        );
+        assert_eq!(
+            client_session_max_lifespan(&realm, &client, t, t, false, true),
+            t + 86_400_000
+        );
+        assert_eq!(
+            client_session_max_lifespan(&realm, &client, t, t, false, false),
+            t + 36_000_000
+        );
         // `getExpiration`: the refresh token by the remember-me idle, bounded by the remember-me lifespan.
         let s = t / 1000;
-        assert_eq!(refresh_expiration(&realm, &client, s, s, s, false, true), s + 7200);
-        assert_eq!(refresh_expiration(&realm, &client, s, s, s, false, false), s + 1800);
+        assert_eq!(
+            refresh_expiration(&realm, &client, s, s, s, false, true),
+            s + 7200
+        );
+        assert_eq!(
+            refresh_expiration(&realm, &client, s, s, s, false, false),
+            s + 1800
+        );
 
         // Remember-me limits below the regular ones: the regular ones.
         let (short, client) = realm_with(&[
@@ -2285,12 +2621,21 @@ mod tests {
             ("sso_max_lifespan_remember_me", 120),
         ]);
         assert_eq!(user_session_idle(&short, t, false, true), t + 1_800_000);
-        assert_eq!(user_session_max_lifespan(&short, t, false, true), t + 36_000_000);
-        assert_eq!(client_session_idle(&short, &client, t, false, true), t + 1_800_000);
+        assert_eq!(
+            user_session_max_lifespan(&short, t, false, true),
+            t + 36_000_000
+        );
+        assert_eq!(
+            client_session_idle(&short, &client, t, false, true),
+            t + 1_800_000
+        );
         // Unset regular limits: the `Constants` defaults.
         let (unset, _) = realm_with(&[("sso_idle_timeout", 0), ("sso_max_lifespan", 0)]);
         assert_eq!(user_session_idle(&unset, t, false, true), t + 1_800_000);
-        assert_eq!(user_session_max_lifespan(&unset, t, false, false), t + 36_000_000);
+        assert_eq!(
+            user_session_max_lifespan(&unset, t, false, false),
+            t + 36_000_000
+        );
     }
 
     /// `TokenManager.getTokenExpiration` with an access token lifespan of -1: the session's start plus the
@@ -2298,10 +2643,19 @@ mod tests {
     #[test]
     fn session_bound_access_token_takes_the_remember_me_lifespan_when_set() {
         let (realm, _) = realm_with(&[("sso_max_lifespan_remember_me", 600)]);
-        assert_eq!(session_bound_expiration(&realm, 1000, true), (1000 + 600) * 1000);
-        assert_eq!(session_bound_expiration(&realm, 1000, false), (1000 + 36_000) * 1000);
+        assert_eq!(
+            session_bound_expiration(&realm, 1000, true),
+            (1000 + 600) * 1000
+        );
+        assert_eq!(
+            session_bound_expiration(&realm, 1000, false),
+            (1000 + 36_000) * 1000
+        );
         let (unset, _) = realm_with(&[]);
-        assert_eq!(session_bound_expiration(&unset, 1000, true), (1000 + 36_000) * 1000);
+        assert_eq!(
+            session_bound_expiration(&unset, 1000, true),
+            (1000 + 36_000) * 1000
+        );
     }
 
     /// RFC 6238 appendix B, SHA-1, T = 59 s.
@@ -2350,7 +2704,10 @@ async fn form_challenge(
     // `Result.form()`: the POST's decoded form parameters are the form data (the grant's `username` fills the login
     // form).
     for (name, value) in &params.0 {
-        form_state.form_data.entry(name.clone()).or_insert_with(|| value.clone());
+        form_state
+            .form_data
+            .entry(name.clone())
+            .or_insert_with(|| value.clone());
     }
     let page = super::browser::form_page(
         request,

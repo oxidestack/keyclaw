@@ -17,8 +17,8 @@ use std::sync::Arc;
 use base64::Engine;
 use serde_json::{Value, json};
 
-use crate::java::jser;
 use super::run_on_server::{Thrown, hamcrest, junit};
+use crate::java::jser;
 use crate::realm::Realm;
 use crate::realm::rows::Staging;
 use crate::store::{self, Write};
@@ -85,9 +85,9 @@ mod auth_session_model;
 mod concurrency_model;
 pub mod consent_model;
 pub mod session_model;
-mod user_model;
 #[cfg(all(test, target_os = "linux"))]
 mod stack_guard;
+mod user_model;
 
 #[cfg(test)]
 const MODEL: &str = "org.keycloak.tests.model.";
@@ -218,66 +218,345 @@ pub const TABLE: &[(&str, &str, Test)] = &[
         "userSessionsTest",
         Test::OwnerReplacement(Owned::UserSession),
     ),
-    (model!("UserModelTest"), "persistUser", Test::User(UserBody::PersistUser)),
-    (model!("UserModelTest"), "webOriginSetTest", Test::User(UserBody::WebOriginSet)),
-    (model!("UserModelTest"), "testUserRequiredActions", Test::User(UserBody::RequiredActions)),
-    (model!("UserModelTest"), "testUserMultipleAttributes", Test::User(UserBody::MultipleAttributes)),
-    (model!("UserModelTest"), "testUpdateUserAttribute", Test::User(UserBody::UpdateAttribute)),
-    (model!("UserModelTest"), "testUpdateUserSingleAttribute", Test::User(UserBody::UpdateSingleAttribute)),
-    (model!("UserModelTest"), "testSearchByString", Test::User(UserBody::SearchByString)),
-    (model!("UserModelTest"), "testSearchByUserAttribute", Test::User(UserBody::SearchByUserAttribute)),
-    (model!("UserModelTest"), "testServiceAccountLink", Test::User(UserBody::ServiceAccountLink)),
-    (model!("UserModelTest"), "testGrantToAll", Test::User(UserBody::GrantToAll)),
-    (model!("UserModelTest"), "testUserNotBefore", Test::User(UserBody::NotBefore)),
-    (model!("UserConsentModelTest"), "basicConsentTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::Basic)),
-    (model!("UserConsentModelTest"), "getAllConsentTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::GetAll)),
-    (model!("UserConsentModelTest"), "updateWithClientScopeRemovalTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::UpdateWithClientScopeRemoval)),
-    (model!("UserConsentModelTest"), "revokeTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::Revoke)),
-    (model!("UserConsentModelTest"), "deleteUserTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::DeleteUser)),
-    (model!("UserConsentModelTest"), "deleteClientScopeTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::DeleteClientScope)),
-    (model!("UserConsentModelTest"), "deleteClientTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::DeleteClient)),
-    (model!("UserConsentModelTest"), "deleteClientStorageTest", Test::Consent(consent_model::Variant::Local, consent_model::Body::DeleteClientStorage)),
-    (model!("UserConsentWithUserStorageModelTest"), "basicConsentTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::Basic)),
-    (model!("UserConsentWithUserStorageModelTest"), "getAllConsentTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::GetAll)),
-    (model!("UserConsentWithUserStorageModelTest"), "updateWithClientScopeRemovalTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::UpdateWithClientScopeRemoval)),
-    (model!("UserConsentWithUserStorageModelTest"), "revokeTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::Revoke)),
-    (model!("UserConsentWithUserStorageModelTest"), "deleteUserTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::DeleteUser)),
-    (model!("UserConsentWithUserStorageModelTest"), "deleteClientScopeTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::DeleteClientScope)),
-    (model!("UserConsentWithUserStorageModelTest"), "deleteClientTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::DeleteClient)),
-    (model!("UserConsentWithUserStorageModelTest"), "deleteClientStorageTest", Test::Consent(consent_model::Variant::Federated, consent_model::Body::DeleteClientStorage)),
-    (model!("UserSessionProviderTest"), "testCreateSessions", Test::Session(session_model::Body::CreateSessions)),
-    (model!("UserSessionProviderTest"), "testUpdateSession", Test::Session(session_model::Body::UpdateSession)),
-    (model!("UserSessionProviderTest"), "testUpdateSessionInSameTransaction", Test::Session(session_model::Body::UpdateSessionInSameTransaction)),
-    (model!("UserSessionProviderTest"), "testRestartSession", Test::Session(session_model::Body::RestartSession)),
-    (model!("UserSessionProviderTest"), "testCreateClientSession", Test::Session(session_model::Body::CreateClientSession)),
-    (model!("UserSessionProviderTest"), "testUpdateClientSession", Test::Session(session_model::Body::UpdateClientSession)),
-    (model!("UserSessionProviderTest"), "testUpdateClientSessionWithGetByClientId", Test::Session(session_model::Body::UpdateClientSessionWithGetByClientId)),
-    (model!("UserSessionProviderTest"), "testUpdateClientSessionInSameTransaction", Test::Session(session_model::Body::UpdateClientSessionInSameTransaction)),
-    (model!("UserSessionProviderTest"), "testGetUserSessions", Test::Session(session_model::Body::GetUserSessions)),
-    (model!("UserSessionProviderTest"), "testRemoveUserSessionsByUser", Test::Session(session_model::Body::RemoveUserSessionsByUser)),
-    (model!("UserSessionProviderTest"), "testRemoveUserSession", Test::Session(session_model::Body::RemoveUserSession)),
-    (model!("UserSessionProviderTest"), "testRemoveUserSessionsByRealm", Test::Session(session_model::Body::RemoveUserSessionsByRealm)),
-    (model!("UserSessionProviderTest"), "testOnClientRemoved", Test::Session(session_model::Body::OnClientRemoved)),
-    (model!("UserSessionProviderTest"), "testRemoveUserSessionsByExpired", Test::Session(session_model::Body::RemoveUserSessionsByExpired)),
-    (model!("UserSessionProviderTest"), "testTransientUserSession", Test::Session(session_model::Body::TransientUserSession)),
-    (model!("UserSessionProviderTest"), "testRemoveUserSessionsByExpiredRememberMe", Test::Session(session_model::Body::RemoveUserSessionsByExpiredRememberMe)),
-    (model!("UserSessionProviderTest"), "testRemovingExpiredSession", Test::Session(session_model::Body::RemovingExpiredSession)),
-    (model!("UserSessionProviderTest"), "testGetByClient", Test::Session(session_model::Body::GetByClient)),
-    (model!("UserSessionProviderTest"), "testGetByClientPaginated", Test::Session(session_model::Body::GetByClientPaginated)),
-    (model!("UserSessionProviderTest"), "testCreateAndGetInSameTransaction", Test::Session(session_model::Body::CreateAndGetInSameTransaction)),
-    (model!("UserSessionProviderTest"), "testAuthenticatedClientSessions", Test::Session(session_model::Body::AuthenticatedClientSessions)),
-    (model!("UserSessionProviderOfflineTest"), "testOfflineSessionsCrud", Test::OfflineSession(session_model::Offline::OfflineSessionsCrud)),
-    (model!("UserSessionProviderOfflineTest"), "testOnRealmRemoved", Test::OfflineSession(session_model::Offline::OnRealmRemoved)),
-    (model!("UserSessionProviderOfflineTest"), "testOnClientRemoved", Test::OfflineSession(session_model::Offline::OnClientRemoved)),
-    (model!("UserSessionProviderOfflineTest"), "testOnUserRemoved", Test::OfflineSession(session_model::Offline::OnUserRemoved)),
-    (model!("AuthenticationSessionProviderTest"), "testLoginSessionsCRUD", Test::AuthSession(auth_session_model::Body::LoginSessionsCrud)),
-    (model!("AuthenticationSessionProviderTest"), "testAuthenticationSessionRestart", Test::AuthSession(auth_session_model::Body::AuthenticationSessionRestart)),
-    (model!("AuthenticationSessionProviderTest"), "testExpiredAuthSessions", Test::AuthSession(auth_session_model::Body::ExpiredAuthSessions)),
-    (model!("AuthenticationSessionProviderTest"), "testOnRealmRemoved", Test::AuthSession(auth_session_model::Body::OnRealmRemoved)),
-    (model!("AuthenticationSessionProviderTest"), "testOnClientRemoved", Test::AuthSession(auth_session_model::Body::OnClientRemoved)),
-    (model!("SingleUseProviderTest"), "testConcurrentRemoveFromSingleUseCacheShouldFail", Test::SingleUseRemove),
-    (model!("ConcurrentTransactionsTest"), "persistClient", Test::Concurrent(concurrency_model::Concurrent::PersistClient)),
-    (model!("ConcurrentTransactionsTest"), "removeUserAttribute", Test::Concurrent(concurrency_model::Concurrent::RemoveUserAttribute)),
+    (
+        model!("UserModelTest"),
+        "persistUser",
+        Test::User(UserBody::PersistUser),
+    ),
+    (
+        model!("UserModelTest"),
+        "webOriginSetTest",
+        Test::User(UserBody::WebOriginSet),
+    ),
+    (
+        model!("UserModelTest"),
+        "testUserRequiredActions",
+        Test::User(UserBody::RequiredActions),
+    ),
+    (
+        model!("UserModelTest"),
+        "testUserMultipleAttributes",
+        Test::User(UserBody::MultipleAttributes),
+    ),
+    (
+        model!("UserModelTest"),
+        "testUpdateUserAttribute",
+        Test::User(UserBody::UpdateAttribute),
+    ),
+    (
+        model!("UserModelTest"),
+        "testUpdateUserSingleAttribute",
+        Test::User(UserBody::UpdateSingleAttribute),
+    ),
+    (
+        model!("UserModelTest"),
+        "testSearchByString",
+        Test::User(UserBody::SearchByString),
+    ),
+    (
+        model!("UserModelTest"),
+        "testSearchByUserAttribute",
+        Test::User(UserBody::SearchByUserAttribute),
+    ),
+    (
+        model!("UserModelTest"),
+        "testServiceAccountLink",
+        Test::User(UserBody::ServiceAccountLink),
+    ),
+    (
+        model!("UserModelTest"),
+        "testGrantToAll",
+        Test::User(UserBody::GrantToAll),
+    ),
+    (
+        model!("UserModelTest"),
+        "testUserNotBefore",
+        Test::User(UserBody::NotBefore),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "basicConsentTest",
+        Test::Consent(consent_model::Variant::Local, consent_model::Body::Basic),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "getAllConsentTest",
+        Test::Consent(consent_model::Variant::Local, consent_model::Body::GetAll),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "updateWithClientScopeRemovalTest",
+        Test::Consent(
+            consent_model::Variant::Local,
+            consent_model::Body::UpdateWithClientScopeRemoval,
+        ),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "revokeTest",
+        Test::Consent(consent_model::Variant::Local, consent_model::Body::Revoke),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "deleteUserTest",
+        Test::Consent(
+            consent_model::Variant::Local,
+            consent_model::Body::DeleteUser,
+        ),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "deleteClientScopeTest",
+        Test::Consent(
+            consent_model::Variant::Local,
+            consent_model::Body::DeleteClientScope,
+        ),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "deleteClientTest",
+        Test::Consent(
+            consent_model::Variant::Local,
+            consent_model::Body::DeleteClient,
+        ),
+    ),
+    (
+        model!("UserConsentModelTest"),
+        "deleteClientStorageTest",
+        Test::Consent(
+            consent_model::Variant::Local,
+            consent_model::Body::DeleteClientStorage,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "basicConsentTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::Basic,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "getAllConsentTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::GetAll,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "updateWithClientScopeRemovalTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::UpdateWithClientScopeRemoval,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "revokeTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::Revoke,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "deleteUserTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::DeleteUser,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "deleteClientScopeTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::DeleteClientScope,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "deleteClientTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::DeleteClient,
+        ),
+    ),
+    (
+        model!("UserConsentWithUserStorageModelTest"),
+        "deleteClientStorageTest",
+        Test::Consent(
+            consent_model::Variant::Federated,
+            consent_model::Body::DeleteClientStorage,
+        ),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testCreateSessions",
+        Test::Session(session_model::Body::CreateSessions),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testUpdateSession",
+        Test::Session(session_model::Body::UpdateSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testUpdateSessionInSameTransaction",
+        Test::Session(session_model::Body::UpdateSessionInSameTransaction),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRestartSession",
+        Test::Session(session_model::Body::RestartSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testCreateClientSession",
+        Test::Session(session_model::Body::CreateClientSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testUpdateClientSession",
+        Test::Session(session_model::Body::UpdateClientSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testUpdateClientSessionWithGetByClientId",
+        Test::Session(session_model::Body::UpdateClientSessionWithGetByClientId),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testUpdateClientSessionInSameTransaction",
+        Test::Session(session_model::Body::UpdateClientSessionInSameTransaction),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testGetUserSessions",
+        Test::Session(session_model::Body::GetUserSessions),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRemoveUserSessionsByUser",
+        Test::Session(session_model::Body::RemoveUserSessionsByUser),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRemoveUserSession",
+        Test::Session(session_model::Body::RemoveUserSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRemoveUserSessionsByRealm",
+        Test::Session(session_model::Body::RemoveUserSessionsByRealm),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testOnClientRemoved",
+        Test::Session(session_model::Body::OnClientRemoved),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRemoveUserSessionsByExpired",
+        Test::Session(session_model::Body::RemoveUserSessionsByExpired),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testTransientUserSession",
+        Test::Session(session_model::Body::TransientUserSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRemoveUserSessionsByExpiredRememberMe",
+        Test::Session(session_model::Body::RemoveUserSessionsByExpiredRememberMe),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testRemovingExpiredSession",
+        Test::Session(session_model::Body::RemovingExpiredSession),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testGetByClient",
+        Test::Session(session_model::Body::GetByClient),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testGetByClientPaginated",
+        Test::Session(session_model::Body::GetByClientPaginated),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testCreateAndGetInSameTransaction",
+        Test::Session(session_model::Body::CreateAndGetInSameTransaction),
+    ),
+    (
+        model!("UserSessionProviderTest"),
+        "testAuthenticatedClientSessions",
+        Test::Session(session_model::Body::AuthenticatedClientSessions),
+    ),
+    (
+        model!("UserSessionProviderOfflineTest"),
+        "testOfflineSessionsCrud",
+        Test::OfflineSession(session_model::Offline::OfflineSessionsCrud),
+    ),
+    (
+        model!("UserSessionProviderOfflineTest"),
+        "testOnRealmRemoved",
+        Test::OfflineSession(session_model::Offline::OnRealmRemoved),
+    ),
+    (
+        model!("UserSessionProviderOfflineTest"),
+        "testOnClientRemoved",
+        Test::OfflineSession(session_model::Offline::OnClientRemoved),
+    ),
+    (
+        model!("UserSessionProviderOfflineTest"),
+        "testOnUserRemoved",
+        Test::OfflineSession(session_model::Offline::OnUserRemoved),
+    ),
+    (
+        model!("AuthenticationSessionProviderTest"),
+        "testLoginSessionsCRUD",
+        Test::AuthSession(auth_session_model::Body::LoginSessionsCrud),
+    ),
+    (
+        model!("AuthenticationSessionProviderTest"),
+        "testAuthenticationSessionRestart",
+        Test::AuthSession(auth_session_model::Body::AuthenticationSessionRestart),
+    ),
+    (
+        model!("AuthenticationSessionProviderTest"),
+        "testExpiredAuthSessions",
+        Test::AuthSession(auth_session_model::Body::ExpiredAuthSessions),
+    ),
+    (
+        model!("AuthenticationSessionProviderTest"),
+        "testOnRealmRemoved",
+        Test::AuthSession(auth_session_model::Body::OnRealmRemoved),
+    ),
+    (
+        model!("AuthenticationSessionProviderTest"),
+        "testOnClientRemoved",
+        Test::AuthSession(auth_session_model::Body::OnClientRemoved),
+    ),
+    (
+        model!("SingleUseProviderTest"),
+        "testConcurrentRemoveFromSingleUseCacheShouldFail",
+        Test::SingleUseRemove,
+    ),
+    (
+        model!("ConcurrentTransactionsTest"),
+        "persistClient",
+        Test::Concurrent(concurrency_model::Concurrent::PersistClient),
+    ),
+    (
+        model!("ConcurrentTransactionsTest"),
+        "removeUserAttribute",
+        Test::Concurrent(concurrency_model::Concurrent::RemoveUserAttribute),
+    ),
 ];
 
 /// The `(testClass, testMethod)` of a `RunTestOnServer` object, when `v` is one.
@@ -389,11 +668,17 @@ async fn body(test: Test) -> Result<(), Stop> {
         Test::CompositesNoClientId => boxed(no_client_id).await,
         Test::Composites => boxed(composites).await,
         Test::CredentialCrud => boxed(credential_crud).await,
-        Test::CredentialUpdateWithDuplicateLabel => boxed(credential_update_with_duplicate_label).await,
+        Test::CredentialUpdateWithDuplicateLabel => {
+            boxed(credential_update_with_duplicate_label).await
+        }
         Test::MultipleRealmsUsers => boxed(multiple_realms_users).await,
         Test::MultipleRealmsGetById => boxed(multiple_realms_get_by_id).await,
-        Test::ClientRoleRemovalAndClientScope => boxed(|| client_role_removal_and_client_scope(false)).await,
-        Test::ClientRoleRemovalAndClientScopeSameTx => boxed(|| client_role_removal_and_client_scope(true)).await,
+        Test::ClientRoleRemovalAndClientScope => {
+            boxed(|| client_role_removal_and_client_scope(false)).await
+        }
+        Test::ClientRoleRemovalAndClientScopeSameTx => {
+            boxed(|| client_role_removal_and_client_scope(true)).await
+        }
         Test::RealmRoleRemovalAndClientScope => boxed(realm_role_removal_and_client_scope).await,
         Test::CircularClientScopes => boxed(circular_client_scopes).await,
         Test::ClientPersist => boxed(client_persist).await,
@@ -408,7 +693,9 @@ async fn body(test: Test) -> Result<(), Stop> {
             UserBody::RequiredActions => boxed(user_model::user_required_actions).await,
             UserBody::MultipleAttributes => boxed(user_model::user_multiple_attributes).await,
             UserBody::UpdateAttribute => boxed(user_model::update_user_attribute).await,
-            UserBody::UpdateSingleAttribute => boxed(user_model::update_user_single_attribute).await,
+            UserBody::UpdateSingleAttribute => {
+                boxed(user_model::update_user_single_attribute).await
+            }
             UserBody::SearchByString => boxed(user_model::search_by_string).await,
             UserBody::SearchByUserAttribute => boxed(user_model::search_by_user_attribute).await,
             UserBody::ServiceAccountLink => boxed(user_model::service_account_link).await,
@@ -419,7 +706,9 @@ async fn body(test: Test) -> Result<(), Stop> {
         Test::Session(b) => boxed(|| session_model::body(b)).await,
         Test::OfflineSession(b) => boxed(|| session_model::offline_body(b)).await,
         Test::AuthSession(b) => boxed(|| auth_session_model::body(b)).await,
-        Test::SingleUseRemove => boxed(concurrency_model::concurrent_remove_from_single_use_cache).await,
+        Test::SingleUseRemove => {
+            boxed(concurrency_model::concurrent_remove_from_single_use_cache).await
+        }
         Test::Concurrent(c) => boxed(|| concurrency_model::body(c)).await,
     }
 }

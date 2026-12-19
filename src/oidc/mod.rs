@@ -11,31 +11,29 @@ pub mod authorize;
 pub mod broker;
 pub(crate) mod broker_mappers;
 pub mod browser;
-pub mod conditional_otp;
 pub mod ciba;
 pub mod client_auth;
 pub mod client_credentials;
 pub mod client_jws;
 pub mod client_registration;
 pub mod code_grant;
+pub mod conditional_otp;
 pub mod cookies;
 pub mod discovery;
 pub mod dpop;
-pub mod mtls;
 pub mod evaluate;
 pub mod event;
 pub mod federated;
 pub mod first_broker_login;
-pub mod key_storage;
 pub mod identity;
 pub mod iframes;
 pub mod introspect;
 pub mod jose;
 pub mod jwt_grant;
-pub mod token_exchange;
-pub mod uma_grant;
+pub mod key_storage;
 pub mod login_actions;
 pub mod logout;
+pub mod mtls;
 pub mod organization;
 pub mod pairwise;
 pub mod par;
@@ -47,7 +45,9 @@ pub mod revoke;
 pub mod server_metadata;
 pub mod session;
 pub mod session_cache;
+pub mod token_exchange;
 pub mod tokens;
+pub mod uma_grant;
 pub mod userinfo;
 pub mod verify;
 
@@ -131,7 +131,10 @@ pub async fn handle(request: &Request) -> Option<Response> {
         && (registrations.is_empty() || registrations.starts_with('/'))
     {
         let Some(realm) = realm::realm(&percent_decode(name)) else {
-            return Some(client_registration::head(request, json(None, 404, REALM_NOT_FOUND)));
+            return Some(client_registration::head(
+                request,
+                json(None, 404, REALM_NOT_FOUND),
+            ));
         };
         return Some(boxed(|| client_registration::handle(request, &realm, registrations)).await);
     }
@@ -142,7 +145,10 @@ pub async fn handle(request: &Request) -> Option<Response> {
         let realm = realm::realm(&percent_decode(name))?;
         return boxed(|| logout::browser::confirm(request, &realm)).await;
     }
-    if !matches!(endpoint, "token" | "token/introspect" | "revoke" | "userinfo" | "logout") {
+    if !matches!(
+        endpoint,
+        "token" | "token/introspect" | "revoke" | "userinfo" | "logout"
+    ) {
         return None;
     }
     // Browser logout (GET, or a POST without `refresh_token`): what it does not port falls through to the 404.
@@ -380,7 +386,10 @@ pub fn init_cors(config: &crate::config::Config) {
 /// `Config.Scope.getArray` splits on unescaped commas (`\,` is a literal comma), keeps each item untrimmed and drops
 /// empty ones, as the oracle answers ` a ` for ` a ,`; the set is case-sensitive and drops exact duplicates.
 fn join_allowed_headers(option: Option<&str>) -> String {
-    let mut headers: Vec<String> = DEFAULT_ALLOW_HEADERS.iter().map(|h| (*h).to_owned()).collect();
+    let mut headers: Vec<String> = DEFAULT_ALLOW_HEADERS
+        .iter()
+        .map(|h| (*h).to_owned())
+        .collect();
     if let Some(value) = option {
         let mut item = String::new();
         let mut chars = value.chars().peekable();
@@ -514,7 +523,11 @@ pub(crate) fn ssl_required(realm: &Realm, request: &Request) -> bool {
     if crate::hostname::frontend(request, Some(realm)).starts_with("https:") {
         return false;
     }
-    match realm.column_str("ssl_required").map(str::to_ascii_uppercase).as_deref() {
+    match realm
+        .column_str("ssl_required")
+        .map(str::to_ascii_uppercase)
+        .as_deref()
+    {
         Some("ALL") => true,
         Some("EXTERNAL") => !request.peer.is_some_and(is_local),
         _ => false,
@@ -550,7 +563,11 @@ fn grant_event_type(grant_type: &str) -> &'static str {
 }
 
 /// `TokenEndpoint.processGrantRequest`.
-async fn token<'a>(request: &Request, realm: &'a Realm, event: &mut event::EventBuilder) -> Answer<'a> {
+async fn token<'a>(
+    request: &Request,
+    realm: &'a Realm,
+    event: &mut event::EventBuilder,
+) -> Answer<'a> {
     if let Some(e) = uri_failure(request, realm) {
         log_uncaught(&e);
         return Answer::error(
@@ -578,8 +595,7 @@ async fn token<'a>(request: &Request, realm: &'a Realm, event: &mut event::Event
     let served = matches!(
         grant_type.as_str(),
         "password" | "refresh_token" | "client_credentials" | "authorization_code"
-    )
-        || grant_type == jwt_grant::GRANT_TYPE && jwt_grant::supported()
+    ) || grant_type == jwt_grant::GRANT_TYPE && jwt_grant::supported()
         || grant_type == token_exchange::GRANT_TYPE && token_exchange::supported()
         || grant_type == ciba::GRANT_TYPE && ciba::supported()
         || grant_type == uma_grant::GRANT_TYPE && crate::authz::enabled();
@@ -632,17 +648,28 @@ async fn token<'a>(request: &Request, realm: &'a Realm, event: &mut event::Event
     };
     // The proof is the request's `DPOP_SESSION_ATTRIBUTE` for the grant: it binds the tokens (`DpopProtocolMapper`)
     // and is checked against a DPoP-bound refresh token.
-    dpop::with_proof(proof.clone(), crate::main_plane::boxed(|| async {
-        match grant_type.as_str() {
-            "refresh_token" => refresh::grant(request, realm, client, &params, event).await,
-            "client_credentials" => client_credentials::grant(request, realm, client, &params, event).await,
-            "authorization_code" => code_grant::grant(request, realm, client, &params, event, proof.as_ref()).await,
-            jwt_grant::GRANT_TYPE => jwt_grant::grant(request, realm, client, &params, event).await,
-            token_exchange::GRANT_TYPE => token_exchange::grant(request, realm, client, &params, event).await,
-            ciba::GRANT_TYPE => ciba::grant(request, realm, client, &params, event).await,
-            _ => password::grant(request, realm, client, &params, event).await,
-        }
-    }))
+    dpop::with_proof(
+        proof.clone(),
+        crate::main_plane::boxed(|| async {
+            match grant_type.as_str() {
+                "refresh_token" => refresh::grant(request, realm, client, &params, event).await,
+                "client_credentials" => {
+                    client_credentials::grant(request, realm, client, &params, event).await
+                }
+                "authorization_code" => {
+                    code_grant::grant(request, realm, client, &params, event, proof.as_ref()).await
+                }
+                jwt_grant::GRANT_TYPE => {
+                    jwt_grant::grant(request, realm, client, &params, event).await
+                }
+                token_exchange::GRANT_TYPE => {
+                    token_exchange::grant(request, realm, client, &params, event).await
+                }
+                ciba::GRANT_TYPE => ciba::grant(request, realm, client, &params, event).await,
+                _ => password::grant(request, realm, client, &params, event).await,
+            }
+        }),
+    )
     .await
 }
 
@@ -671,14 +698,28 @@ mod tests {
     /// of defaults merged, case kept.
     #[test]
     fn allowed_headers_add_the_configured_items() {
-        let mut h: Vec<String> = join_allowed_headers(Some(" a , Origin,origin,,b ,Content-Type,x\\,y"))
-            .split(", ")
-            .map(str::to_owned)
-            .collect();
+        let mut h: Vec<String> =
+            join_allowed_headers(Some(" a , Origin,origin,,b ,Content-Type,x\\,y"))
+                .split(", ")
+                .map(str::to_owned)
+                .collect();
         h.sort_unstable();
         assert_eq!(
             h,
-            [" Origin", " a ", "Accept", "Access-Control-Request-Headers", "Access-Control-Request-Method", "Content-Type", "DPoP", "Origin", "X-Requested-With", "b ", "origin", "x,y"]
+            [
+                " Origin",
+                " a ",
+                "Accept",
+                "Access-Control-Request-Headers",
+                "Access-Control-Request-Method",
+                "Content-Type",
+                "DPoP",
+                "Origin",
+                "X-Requested-With",
+                "b ",
+                "origin",
+                "x,y"
+            ]
         );
         assert_eq!(join_allowed_headers(Some("")), join_allowed_headers(None));
     }
@@ -689,7 +730,15 @@ mod tests {
         h.sort_unstable();
         assert_eq!(
             h,
-            ["Accept", "Access-Control-Request-Headers", "Access-Control-Request-Method", "Content-Type", "DPoP", "Origin", "X-Requested-With"]
+            [
+                "Accept",
+                "Access-Control-Request-Headers",
+                "Access-Control-Request-Method",
+                "Content-Type",
+                "DPoP",
+                "Origin",
+                "X-Requested-With"
+            ]
         );
     }
 
@@ -706,6 +755,12 @@ mod tests {
         assert!(!p.duplicated());
         assert!(form(&post("grant_type=password", Some("application/json"))).is_empty());
         assert!(form(&post("grant_type=password", None)).is_empty());
-        assert!(Params(form(&post("a=1&a=2", Some("application/x-www-form-urlencoded")))).duplicated());
+        assert!(
+            Params(form(&post(
+                "a=1&a=2",
+                Some("application/x-www-form-urlencoded")
+            )))
+            .duplicated()
+        );
     }
 }

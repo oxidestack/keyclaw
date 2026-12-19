@@ -278,7 +278,9 @@ fn broker_endpoint(provider_id: Option<&str>) -> &'static str {
         Some("oidc" | "google" | "gitlab" | "linkedin-openid-connect") => {
             "OIDCIdentityProvider.OIDCEndpoint"
         }
-        Some("keycloak-oidc" | "test-keycloak-oidc") => "KeycloakOIDCIdentityProvider.KeycloakEndpoint",
+        Some("keycloak-oidc" | "test-keycloak-oidc") => {
+            "KeycloakOIDCIdentityProvider.KeycloakEndpoint"
+        }
         Some("saml") => "SAMLEndpoint",
         Some("twitter") => "TwitterIdentityProvider.Endpoint",
         _ => "AbstractOAuth2IdentityProvider.Endpoint",

@@ -15,7 +15,9 @@ use crate::crypto::{self, Certificate, RsaKey, ec, eddsa};
 mod keystore;
 #[path = "vault.rs"]
 mod vault;
-pub use vault::{init_vault, startup_failure as vault_startup_failure, vault_secret, vault_string_secret};
+pub use vault::{
+    init_vault, startup_failure as vault_startup_failure, vault_secret, vault_string_secret,
+};
 
 pub const KEY_PROVIDER: &str = "org.keycloak.keys.KeyProvider";
 
@@ -62,7 +64,11 @@ const fn prop(name: &'static str, label: &'static str) -> Property {
     }
 }
 
-const fn list(name: &'static str, label: &'static str, options: &'static [&'static str]) -> Property {
+const fn list(
+    name: &'static str,
+    label: &'static str,
+    options: &'static [&'static str],
+) -> Property {
     Property {
         name,
         label,
@@ -102,16 +108,29 @@ const RS_ALGORITHM: Property = list(
     &["RS256", "RS384", "RS512", "PS256", "PS384", "PS512"],
 );
 const HS_ALGORITHM: Property = list("algorithm", "Algorithm", &["HS256", "HS384", "HS512"]);
-const RS_ENC_ALGORITHM: Property = list("algorithm", "Algorithm", &["RSA1_5", "RSA-OAEP", "RSA-OAEP-256"]);
+const RS_ENC_ALGORITHM: Property = list(
+    "algorithm",
+    "Algorithm",
+    &["RSA1_5", "RSA-OAEP", "RSA-OAEP-256"],
+);
 const CURVES: &[&str] = &["P-256", "P-384", "P-521"];
 const ECDSA_CURVE: Property = list("ecdsaEllipticCurveKey", "Elliptic Curve", CURVES);
 const ECDH_CURVE: Property = list("ecdhEllipticCurveKey", "Elliptic Curve", CURVES);
 const ECDH_ALGORITHM: Property = list(
     "ecdhAlgorithm",
     "Algorithm",
-    &["ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A192KW", "ECDH-ES+A256KW"],
+    &[
+        "ECDH-ES",
+        "ECDH-ES+A128KW",
+        "ECDH-ES+A192KW",
+        "ECDH-ES+A256KW",
+    ],
 );
-const EDDSA_CURVE: Property = list("eddsaEllipticCurveKey", "Elliptic Curve", &["Ed25519", "Ed448"]);
+const EDDSA_CURVE: Property = list(
+    "eddsaEllipticCurveKey",
+    "Elliptic Curve",
+    &["Ed25519", "Ed448"],
+);
 /// `JavaKeystoreKeyProviderFactory.mergedAlgorithmProperties`.
 const KEYSTORE_ALGORITHM: Property = list(
     "algorithm",
@@ -165,11 +184,31 @@ pub fn properties(provider_id: &str) -> Option<&'static [Property]> {
     Some(match provider_id {
         "rsa-generated" => &[PRIORITY, ENABLED, ACTIVE, KEY_SIZE, RS_ALGORITHM],
         "rsa-enc-generated" => &[PRIORITY, ENABLED, ACTIVE, KEY_SIZE, RS_ENC_ALGORITHM],
-        "rsa" => &[PRIORITY, ENABLED, ACTIVE, PRIVATE_KEY, CERTIFICATE, RS_ALGORITHM],
-        "rsa-enc" => &[PRIORITY, ENABLED, ACTIVE, PRIVATE_KEY, CERTIFICATE, RS_ENC_ALGORITHM],
+        "rsa" => &[
+            PRIORITY,
+            ENABLED,
+            ACTIVE,
+            PRIVATE_KEY,
+            CERTIFICATE,
+            RS_ALGORITHM,
+        ],
+        "rsa-enc" => &[
+            PRIORITY,
+            ENABLED,
+            ACTIVE,
+            PRIVATE_KEY,
+            CERTIFICATE,
+            RS_ENC_ALGORITHM,
+        ],
         "hmac-generated" => &[PRIORITY, ENABLED, ACTIVE, SECRET_SIZE, HS_ALGORITHM],
         "aes-generated" => &[PRIORITY, ENABLED, ACTIVE, AES_SECRET_SIZE],
-        "ecdsa-generated" => &[PRIORITY, ENABLED, ACTIVE, EC_GENERATE_CERTIFICATE, ECDSA_CURVE],
+        "ecdsa-generated" => &[
+            PRIORITY,
+            ENABLED,
+            ACTIVE,
+            EC_GENERATE_CERTIFICATE,
+            ECDSA_CURVE,
+        ],
         "ecdh-generated" => &[
             PRIORITY,
             ENABLED,
@@ -231,7 +270,10 @@ impl Check<'_> {
             && v != "true"
             && v != "false"
         {
-            return Err(invalid(format!("'{}' should be 'true' or 'false'", p.label)));
+            return Err(invalid(format!(
+                "'{}' should be 'true' or 'false'",
+                p.label
+            )));
         }
         Ok(self)
     }
@@ -281,7 +323,12 @@ fn int(config: &Config, name: &str) -> Option<usize> {
 
 /// `KeyProviderFactory.validateConfiguration` of `provider_id` in realm `realm_name`: checks `config` and stores the
 /// key material the factory generates into it. `now_millis` dates generated certificates.
-pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_millis: i64) -> Result<(), Invalid> {
+pub fn validate(
+    provider_id: &str,
+    realm_name: &str,
+    config: &mut Config,
+    now_millis: i64,
+) -> Result<(), Invalid> {
     match provider_id {
         "rsa-generated" | "rsa-enc-generated" => {
             Check(config).common()?.list(&KEY_SIZE)?;
@@ -307,7 +354,9 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                 if current.is_none() {
                     log_generated(provider_id, realm_name);
                 } else {
-                    debug(provider_id, || format!("Key size changed, generating new keys for {realm_name}"));
+                    debug(provider_id, || {
+                        format!("Key size changed, generating new keys for {realm_name}")
+                    });
                 }
             }
             Ok(())
@@ -343,7 +392,11 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
         "hmac-generated" | "aes-generated" => {
             // `AbstractGeneratedSecretKeyProviderFactory` checks the HMAC list for both (`Attributes.SECRET_SIZE_PROPERTY`).
             Check(config).common()?.list(&SECRET_SIZE)?;
-            let default = if provider_id == "aes-generated" { 16 } else { 128 };
+            let default = if provider_id == "aes-generated" {
+                16
+            } else {
+                128
+            };
             if !contains(config, "secret") {
                 let size = int(config, "secretSize").unwrap_or(default);
                 generate_secret(config, size);
@@ -355,7 +408,9 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                 let size = int(config, "secretSize").unwrap_or(current);
                 if current != size {
                     generate_secret(config, size);
-                    debug(provider_id, || format!("Secret size changed, generating new secret for {realm_name}"));
+                    debug(provider_id, || {
+                        format!("Secret size changed, generating new secret for {realm_name}")
+                    });
                 } else if get(config, "secretSize").is_none() && current != default {
                     put(config, "secretSize", current.to_string());
                 }
@@ -368,7 +423,9 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                 .common()?
                 .boolean(&EC_GENERATE_CERTIFICATE)?
                 .list(curve_property)?;
-            let wanted = get(config, curve_property.name).unwrap_or("P-256").to_owned();
+            let wanted = get(config, curve_property.name)
+                .unwrap_or("P-256")
+                .to_owned();
             let current = if contains(config, private) && contains(config, public) {
                 let spki = get(config, public)
                     .and_then(crypto::b64_decode)
@@ -379,7 +436,8 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                 None
             };
             if current.as_deref() != Some(wanted.as_str()) {
-                let curve = ec::Curve::named(&wanted).ok_or_else(|| invalid("Failed to generate EC keys"))?;
+                let curve = ec::Curve::named(&wanted)
+                    .ok_or_else(|| invalid("Failed to generate EC keys"))?;
                 let key = ec::EcKey::generate(curve);
                 put(config, private, crypto::b64(&key.pkcs8_der()));
                 put(config, public, crypto::b64(&key.spki_der()));
@@ -387,25 +445,33 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                 if current.is_none() {
                     log_generated(provider_id, realm_name);
                 } else {
-                    debug(provider_id, || format!("Elliptic Curve changed, generating new keys for {realm_name}"));
+                    debug(provider_id, || {
+                        format!("Elliptic Curve changed, generating new keys for {realm_name}")
+                    });
                 }
             }
             Ok(())
         }
         "eddsa-generated" => {
             Check(config).common()?.list(&EDDSA_CURVE)?;
-            let wanted = get(config, EDDSA_CURVE.name).unwrap_or("Ed25519").to_owned();
-            let current = if contains(config, "eddsaPrivateKey") && contains(config, "eddsaPublicKey") {
-                let (curve, _) = get(config, "eddsaPublicKey")
-                    .and_then(crypto::b64_decode)
-                    .and_then(|der| eddsa::from_spki(&der))
-                    .ok_or_else(|| invalid("Failed to get Twisted Edwards Curve from its public key"))?;
-                Some(curve)
-            } else {
-                None
-            };
+            let wanted = get(config, EDDSA_CURVE.name)
+                .unwrap_or("Ed25519")
+                .to_owned();
+            let current =
+                if contains(config, "eddsaPrivateKey") && contains(config, "eddsaPublicKey") {
+                    let (curve, _) = get(config, "eddsaPublicKey")
+                        .and_then(crypto::b64_decode)
+                        .and_then(|der| eddsa::from_spki(&der))
+                        .ok_or_else(|| {
+                            invalid("Failed to get Twisted Edwards Curve from its public key")
+                        })?;
+                    Some(curve)
+                } else {
+                    None
+                };
             if current != Some(wanted.as_str()) {
-                let key = eddsa::EdKey::generate(&wanted).ok_or_else(|| invalid("Failed to generate EdDSA keys"))?;
+                let key = eddsa::EdKey::generate(&wanted)
+                    .ok_or_else(|| invalid("Failed to generate EdDSA keys"))?;
                 put(config, "eddsaPrivateKey", crypto::b64(&key.pkcs8_der()));
                 put(config, "eddsaPublicKey", crypto::b64(&key.spki_der()));
                 put(config, EDDSA_CURVE.name, wanted);
@@ -413,7 +479,9 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                     log_generated(provider_id, realm_name);
                 } else {
                     debug(provider_id, || {
-                        format!("Twisted Edwards Curve changed, generating new keys for {realm_name}")
+                        format!(
+                            "Twisted Edwards Curve changed, generating new keys for {realm_name}"
+                        )
                     });
                 }
             }
@@ -436,7 +504,9 @@ pub fn validate(provider_id: &str, realm_name: &str, config: &mut Config, now_mi
                     .iter()
                     .any(|c| !c.valid_at(crate::clock::system_millis()))
             {
-                return Err(invalid("Certificate error on server. validity check failed"));
+                return Err(invalid(
+                    "Certificate error on server. validity check failed",
+                ));
             }
             Ok(())
         }
@@ -473,13 +543,21 @@ fn debug(provider_id: &str, message: impl FnOnce() -> String) {
 /// `AbstractGeneratedEcKeyProviderFactory.java:93`, `GeneratedEddsaKeyProviderFactory.java:111`) or
 /// `Generated secret for {0}` (HMAC, AES: `AbstractGeneratedSecretKeyProviderFactory.java:44`).
 pub(crate) fn log_generated(provider_id: &str, realm_name: &str) {
-    let what = if matches!(provider_id, "hmac-generated" | "aes-generated") { "secret" } else { "keys" };
+    let what = if matches!(provider_id, "hmac-generated" | "aes-generated") {
+        "secret"
+    } else {
+        "keys"
+    };
     debug(provider_id, || format!("Generated {what} for {realm_name}"));
 }
 
 /// `AbstractGeneratedSecretKeyProviderFactory.generateSecret`: a new secret and a new random kid.
 fn generate_secret(config: &mut Config, size: usize) {
-    put(config, "secret", crypto::b64url(&crypto::random_bytes(size)));
+    put(
+        config,
+        "secret",
+        crypto::b64url(&crypto::random_bytes(size)),
+    );
     put(config, "kid", crypto::uuid_v4());
 }
 
@@ -513,12 +591,19 @@ fn flag(config: &Config, name: &str) -> bool {
 
 /// The key the provider `provider_id` of component `component_id` holds, as its `KeyProviderFactory.create` loads it;
 /// `None` when it loads none (or keyclaw does not load that provider yet).
-pub fn load(component_id: &str, provider_id: &str, config: &Config, realm_name: &str) -> Option<Key> {
+pub fn load(
+    component_id: &str,
+    provider_id: &str,
+    config: &Config,
+    realm_name: &str,
+) -> Option<Key> {
     let status = KeyStatus::from(flag(config, "active"), flag(config, "enabled"));
-    let priority = get(config, "priority")
-        .and_then(parse_long)
-        .unwrap_or(0);
-    let base = |kid: String, key_type: &'static str, algorithm: String, key_use: &str, material: Material| Key {
+    let priority = get(config, "priority").and_then(parse_long).unwrap_or(0);
+    let base = |kid: String,
+                key_type: &'static str,
+                algorithm: String,
+                key_use: &str,
+                material: Material| Key {
         provider_id: component_id.to_owned(),
         priority,
         kid,
@@ -541,7 +626,11 @@ pub fn load(component_id: &str, provider_id: &str, config: &Config, realm_name: 
                     .map(str::to_ascii_uppercase)
                     .unwrap_or_else(|| "SIG".into())
             };
-            let default_alg = if key_use == "ENC" { "RSA-OAEP" } else { "RS256" };
+            let default_alg = if key_use == "ENC" {
+                "RSA-OAEP"
+            } else {
+                "RS256"
+            };
             let kid = get(config, "kid")
                 .map(str::to_owned)
                 .unwrap_or_else(|| crypto::key_id(&key.spki_der()));
@@ -550,7 +639,10 @@ pub fn load(component_id: &str, provider_id: &str, config: &Config, realm_name: 
             let expires = if provider_id == "rsa-generated" {
                 None
             } else {
-                certificate.as_ref().and_then(Certificate::validity).map(|(_, to)| to)
+                certificate
+                    .as_ref()
+                    .and_then(Certificate::validity)
+                    .map(|(_, to)| to)
             };
             let mut k = base(
                 kid,
@@ -570,7 +662,10 @@ pub fn load(component_id: &str, provider_id: &str, config: &Config, realm_name: 
             let (key_use, algorithm) = if provider_id == "aes-generated" {
                 ("ENC", "AES".to_owned())
             } else {
-                ("SIG", get(config, "algorithm").unwrap_or("HS256").to_owned())
+                (
+                    "SIG",
+                    get(config, "algorithm").unwrap_or("HS256").to_owned(),
+                )
             };
             Some(base(
                 get(config, "kid")?.to_owned(),
@@ -589,14 +684,19 @@ pub fn load(component_id: &str, provider_id: &str, config: &Config, realm_name: 
             }
             let certificate = match get(config, "certificate").and_then(Certificate::from_stored) {
                 Some(c) => Some(c),
-                None if get(config, "ecGenerateCertificate").is_some_and(|v| v.eq_ignore_ascii_case("true")) => {
+                None if get(config, "ecGenerateCertificate")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true")) =>
+                {
                     Some(ec_certificate(component_id, &key, realm_name))
                 }
                 None => None,
             };
             let (algorithm, key_use) = if provider_id == "ecdh-generated" {
                 // `getAlgorithmOrDefault` of an EC key without algorithm and curve falls through to RS256.
-                (get(config, "ecdhAlgorithm").unwrap_or("RS256").to_owned(), "ENC")
+                (
+                    get(config, "ecdhAlgorithm").unwrap_or("RS256").to_owned(),
+                    "ENC",
+                )
             } else {
                 let curve = get(config, curve_property.name).unwrap_or_default();
                 (es_algorithm(curve)?.to_owned(), "SIG")
@@ -640,7 +740,11 @@ pub fn load(component_id: &str, provider_id: &str, config: &Config, realm_name: 
 
 /// The public half of an Edwards-curve key (`OKP` keys).
 pub fn okp_public(key: &Key) -> Option<keystore::OkpPublic> {
-    let Material::Okp { key: ed, certificate } = &key.material else {
+    let Material::Okp {
+        key: ed,
+        certificate,
+    } = &key.material
+    else {
         return None;
     };
     Some(keystore::OkpPublic {
@@ -655,12 +759,15 @@ pub fn okp_public(key: &Key) -> Option<keystore::OkpPublic> {
 /// creates one .
 pub fn fallback(key_use: &str, algorithm: &str) -> Option<(&'static str, Config)> {
     let priority = ("priority".to_owned(), vec!["-100".to_owned()]);
-    let with = |name: &str, value: &str| vec![priority.clone(), (name.to_owned(), vec![value.to_owned()])];
+    let with =
+        |name: &str, value: &str| vec![priority.clone(), (name.to_owned(), vec![value.to_owned()])];
     Some(match (key_use, algorithm) {
         ("SIG", "RS256" | "PS256" | "RS384" | "PS384" | "RS512" | "PS512") => {
             ("rsa-generated", with("algorithm", algorithm))
         }
-        ("ENC", "RSA1_5" | "RSA-OAEP" | "RSA-OAEP-256") => ("rsa-enc-generated", with("algorithm", algorithm)),
+        ("ENC", "RSA1_5" | "RSA-OAEP" | "RSA-OAEP-256") => {
+            ("rsa-enc-generated", with("algorithm", algorithm))
+        }
         ("SIG", "HS256" | "HS384" | "HS512") => ("hmac-generated", with("algorithm", algorithm)),
         ("SIG", "EdDSA") => ("eddsa-generated", with("eddsaEllipticCurveKey", "Ed25519")),
         ("ENC", "AES") => ("aes-generated", vec![priority]),
@@ -689,7 +796,11 @@ pub fn fallback(key_use: &str, algorithm: &str) -> Option<(&'static str, Config)
 /// `fallback-<alg>` component (`createFallbackKeys`, then `RealmAdapter.addComponentModel`: validated, stored, the
 /// realm cache rebuilt). The realm is read afresh first, so a fallback an earlier step of the same request created is
 /// reused. An error when no key can be found or made (Keycloak's `RuntimeException`).
-pub async fn active_or_fallback(realm: &super::Realm, key_use: &str, algorithm: &str) -> Result<Key, String> {
+pub async fn active_or_fallback(
+    realm: &super::Realm,
+    key_use: &str,
+    algorithm: &str,
+) -> Result<Key, String> {
     let current = super::realm_by_id(&realm.id);
     let current = current.as_deref().unwrap_or(realm);
     if let Some(k) = current.active_key(key_use, algorithm) {
@@ -704,7 +815,13 @@ pub async fn active_or_fallback(realm: &super::Realm, key_use: &str, algorithm: 
     let Some((provider_id, mut config)) = fallback(key_use, algorithm) else {
         return Err(failed());
     };
-    validate(provider_id, &realm.name, &mut config, super::seed::now_millis()).map_err(|_| failed())?;
+    validate(
+        provider_id,
+        &realm.name,
+        &mut config,
+        super::seed::now_millis(),
+    )
+    .map_err(|_| failed())?;
     let id = crypto::uuid_v4();
     let mut writes = vec![crate::store::Write::Insert {
         table: "component",
@@ -752,14 +869,20 @@ pub async fn active_or_fallback(realm: &super::Realm, key_use: &str, algorithm: 
 
 /// [`active_or_fallback`] from synchronous code: blocks the worker (`block_in_place`) on the multi-thread runtime; an
 /// error elsewhere.
-pub fn active_or_fallback_blocking(realm: &super::Realm, key_use: &str, algorithm: &str) -> Result<Key, String> {
+pub fn active_or_fallback_blocking(
+    realm: &super::Realm,
+    key_use: &str,
+    algorithm: &str,
+) -> Result<Key, String> {
     use tokio::runtime::{Handle, RuntimeFlavor};
     if let Some(k) = realm.active_key(key_use, algorithm) {
         return Ok(k.clone());
     }
     match Handle::try_current() {
         Ok(h) if h.runtime_flavor() == RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(|| h.block_on(active_or_fallback(realm, key_use, algorithm)))
+            tokio::task::block_in_place(|| {
+                h.block_on(active_or_fallback(realm, key_use, algorithm))
+            })
         }
         _ => Err(format!("no active {algorithm} key")),
     }
@@ -801,7 +924,9 @@ mod tests {
         let mut c = cfg(&[("secretSize", "1234")]);
         assert_eq!(
             validate("hmac-generated", "r", &mut c, 0),
-            Err(invalid("'Secret size' should be 16, 24, 32, 64, 128, 256 or 512"))
+            Err(invalid(
+                "'Secret size' should be 16, 24, 32, 64, 128, 256 or 512"
+            ))
         );
         let mut c = cfg(&[("keySize", "1234")]);
         assert_eq!(
@@ -833,25 +958,45 @@ mod tests {
             validate("rsa-enc", "r", &mut c, 0),
             Err(invalid("Failed to decode private key"))
         );
-        let mut c = cfg(&[("keystore", "/nosuchfile"), ("keystorePassword", "p"), ("keyAlias", "a"), ("keyPassword", "p")]);
+        let mut c = cfg(&[
+            ("keystore", "/nosuchfile"),
+            ("keystorePassword", "p"),
+            ("keyAlias", "a"),
+            ("keyPassword", "p"),
+        ]);
         assert_eq!(
             validate("java-keystore", "r", &mut c, 0),
-            Err(invalid("Failed to load keys. File not found on server. /nosuchfile (No such file or directory)"))
+            Err(invalid(
+                "Failed to load keys. File not found on server. /nosuchfile (No such file or directory)"
+            ))
         );
         let ks = |file: &str| {
-            let path = format!("{}/src/crypto/keystore/testdata/{file}", env!("CARGO_MANIFEST_DIR"));
-            cfg(&[("keystore", &path), ("keystorePassword", "password"), ("keyAlias", "keyalias"), ("keyPassword", "password")])
+            let path = format!(
+                "{}/src/crypto/keystore/testdata/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            cfg(&[
+                ("keystore", &path),
+                ("keystorePassword", "password"),
+                ("keyAlias", "keyalias"),
+                ("keyPassword", "password"),
+            ])
         };
         // `validateCertificateChain` (PKIX) refuses an expired certificate; no `Failed to load keys.` prefix.
         assert_eq!(
             validate("java-keystore", "r", &mut ks("bcfks-rsa-expired.bcfks"), 0),
-            Err(invalid("Certificate error on server. validity check failed"))
+            Err(invalid(
+                "Certificate error on server. validity check failed"
+            ))
         );
         let mut c = ks("bcfks-rsa.bcfks");
         validate("java-keystore", "r", &mut c, 0).unwrap();
         assert_eq!(c.len(), 4, "validation adds nothing to the configuration");
         let k = load("cid", "java-keystore", &c, "r").unwrap();
-        assert_eq!((k.key_type, k.algorithm.as_str(), k.key_use.as_str()), ("RSA", "RS256", "SIG"));
+        assert_eq!(
+            (k.key_type, k.algorithm.as_str(), k.key_use.as_str()),
+            ("RSA", "RS256", "SIG")
+        );
         assert!(k.expires.is_some());
     }
 
@@ -859,21 +1004,37 @@ mod tests {
     fn generated_providers_store_and_load_their_keys() {
         let mut c = cfg(&[("priority", "5")]);
         validate("hmac-generated", "r", &mut c, 0).unwrap();
-        assert_eq!(crypto::b64url_decode(get(&c, "secret").unwrap()).unwrap().len(), 128);
+        assert_eq!(
+            crypto::b64url_decode(get(&c, "secret").unwrap())
+                .unwrap()
+                .len(),
+            128
+        );
         let k = load("id", "hmac-generated", &c, "r").unwrap();
-        assert_eq!((k.key_type, k.algorithm.as_str(), k.priority), ("OCT", "HS256", 5));
+        assert_eq!(
+            (k.key_type, k.algorithm.as_str(), k.priority),
+            ("OCT", "HS256", 5)
+        );
 
-        let mut c = cfg(&[("ecdhEllipticCurveKey", "P-384"), ("ecdhAlgorithm", "ECDH-ES+A192KW")]);
+        let mut c = cfg(&[
+            ("ecdhEllipticCurveKey", "P-384"),
+            ("ecdhAlgorithm", "ECDH-ES+A192KW"),
+        ]);
         validate("ecdh-generated", "r", &mut c, 0).unwrap();
         let k = load("id", "ecdh-generated", &c, "r").unwrap();
-        assert_eq!((k.key_type, k.algorithm.as_str(), k.key_use.as_str()), ("EC", "ECDH-ES+A192KW", "ENC"));
+        assert_eq!(
+            (k.key_type, k.algorithm.as_str(), k.key_use.as_str()),
+            ("EC", "ECDH-ES+A192KW", "ENC")
+        );
 
         let mut c = cfg(&[("ecGenerateCertificate", "true")]);
         validate("ecdsa-generated", "r", &mut c, 0).unwrap();
         assert_eq!(get(&c, "ecdsaEllipticCurveKey"), Some("P-256"));
         let k = load("id", "ecdsa-generated", &c, "r").unwrap();
         assert_eq!(k.algorithm, "ES256");
-        let Material::Ec { certificate, .. } = &k.material else { panic!() };
+        let Material::Ec { certificate, .. } = &k.material else {
+            panic!()
+        };
         assert!(certificate.is_some());
         let kid = k.kid.clone();
         // A curve change regenerates the keys.
@@ -900,14 +1061,23 @@ mod tests {
             validate("rsa", "r", &mut c, now),
             Err(invalid("Certificate does not match private key"))
         );
-        let mut c = cfg(&[("privateKey", &key.stored_private_key()), ("certificate", "nonsense")]);
-        assert_eq!(validate("rsa", "r", &mut c, now), Err(invalid("Failed to decode certificate")));
+        let mut c = cfg(&[
+            ("privateKey", &key.stored_private_key()),
+            ("certificate", "nonsense"),
+        ]);
+        assert_eq!(
+            validate("rsa", "r", &mut c, now),
+            Err(invalid("Failed to decode certificate"))
+        );
         let mut c = cfg(&[
             ("privateKey", &key.stored_private_key()),
             ("certificate", &crypto::b64(&key.self_signed_v1("t", now))),
         ]);
         let late = now + 11 * 366 * 86_400_000;
-        assert_eq!(validate("rsa", "r", &mut c, late), Err(invalid("Certificate is not valid")));
+        assert_eq!(
+            validate("rsa", "r", &mut c, late),
+            Err(invalid("Certificate is not valid"))
+        );
         let k = load("id", "rsa", &c, "r").unwrap();
         assert_eq!(k.status_at(now), KeyStatus::Active);
         assert_eq!(k.status_at(late), KeyStatus::Passive);

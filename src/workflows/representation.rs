@@ -12,8 +12,8 @@
 //! is left.
 
 use super::{Config, Step, Workflow};
-use crate::json::{BindError, Json};
 use crate::json::json_string;
+use crate::json::{BindError, Json};
 
 /// A step as read from a request.
 #[derive(Debug, Clone, Default)]

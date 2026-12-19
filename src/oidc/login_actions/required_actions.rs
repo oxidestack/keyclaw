@@ -27,9 +27,9 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::{Value, json};
 
 use super::session_checks::{self, CURRENT_FLOW_PATH, FORWARDED_ERROR_MESSAGE};
-use crate::json::Json;
 use crate::credential::PasswordPolicy;
 use crate::http1::{Request, Response};
+use crate::json::Json;
 use crate::main_plane::boxed;
 use crate::oidc::auth_session::{self, AuthSession, RootSession};
 use crate::oidc::browser::{self, Authenticated, Headers, NO_BACK_BUTTON};
@@ -764,7 +764,8 @@ async fn next_action_unboxed(
             .iter()
             .filter_map(|a| applicable(phase.realm, a).map(|p| p.provider_id.clone()))
             .collect();
-        let scopes = up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
+        let scopes =
+            up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
         boxed(|| {
             evaluate_triggers(
                 phase.realm,
@@ -904,9 +905,14 @@ async fn next_action_unboxed(
                 return Ok(response);
             }
             "VERIFY_PROFILE" => {
-                let scopes =
-                    up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
-                let errors = boxed(|| up::form::verify_profile_errors(phase.realm, &phase.user, scopes)).await?;
+                let scopes = up::form::requested_scope_names(
+                    phase.realm,
+                    phase.client,
+                    phase.tab.note("scope"),
+                );
+                let errors =
+                    boxed(|| up::form::verify_profile_errors(phase.realm, &phase.user, scopes))
+                        .await?;
                 if errors.is_empty() {
                     // `context.success()`: as for a verified address below.
                     event.send_copy(|done| {
@@ -922,7 +928,8 @@ async fn next_action_unboxed(
                 }
                 // The page with the profile's errors (and, answering a `POST`, its form), then a `VERIFY_PROFILE`
                 // event naming the fields.
-                let messages: Vec<FormMessage> = errors.iter().map(up::form::form_message).collect();
+                let messages: Vec<FormMessage> =
+                    errors.iter().map(up::form::form_message).collect();
                 let mut fields: Vec<&str> = Vec::new();
                 for m in &messages {
                     if let Some(f) = m.field.as_deref()
@@ -2248,7 +2255,14 @@ async fn verify_email_process(
             forms.messages = vec![FormMessage::new("emailSendErrorMessage")];
             forms.message_type = MessageType::Error;
             forms.status = Some(500);
-            Ok(error_page(phase.request, phase.realm, headers, forms, 500, None))
+            Ok(error_page(
+                phase.request,
+                phase.realm,
+                headers,
+                forms,
+                500,
+                None,
+            ))
         }
     }
 }
@@ -2316,10 +2330,9 @@ async fn send_verify_mail(
     match sent {
         Ok(()) => Ok(Ok(())),
         Err(failure) => match &failure.error {
-            crate::email::Error::Email(message) => Ok(Err((
-                message.clone(),
-                crate::email::failure_text(&failure),
-            ))),
+            crate::email::Error::Email(message) => {
+                Ok(Err((message.clone(), crate::email::failure_text(&failure))))
+            }
             crate::email::Error::Unexpected(m) => Err(m.clone()),
         },
     }
@@ -2421,8 +2434,8 @@ fn update_profile_view(
     scopes: Vec<String>,
     form: Option<&Params>,
 ) -> ProfileView {
-    let profile =
-        up::Profile::update_profile(realm, user, stored_attributes(user)).with_requested_scopes(scopes);
+    let profile = up::Profile::update_profile(realm, user, stored_attributes(user))
+        .with_requested_scopes(scopes);
     profile_view(&profile, user, form)
 }
 
@@ -2499,7 +2512,8 @@ async fn update_profile_page(
         forms.messages = messages;
         forms.message_type = MessageType::Error;
     }
-    let scopes = up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
+    let scopes =
+        up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
     forms.profile = Some(update_profile_view(phase.realm, &phase.user, scopes, form));
     let history = replace_history.then(|| {
         required_action_url(
@@ -2528,7 +2542,10 @@ async fn verify_profile_trigger(
     state: &mut TabState,
     scopes: Vec<String>,
 ) -> Result<(), String> {
-    if up::form::verify_profile_errors(realm, user, scopes).await?.is_empty() {
+    if up::form::verify_profile_errors(realm, user, scopes)
+        .await?
+        .is_empty()
+    {
         state.remove_required_action("VERIFY_PROFILE");
         remove_user_required_action(user, "VERIFY_PROFILE").await
     } else {
@@ -2553,10 +2570,15 @@ async fn update_profile_action(
         .await?;
     let lookup = up::Lookup::of_users(&users);
     let user = phase.user.clone();
-    let scopes = up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
+    let scopes =
+        up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
     let profile = up::Profile::update_profile(phase.realm, &user, form_attributes(posted))
         .with_requested_scopes(scopes)
-        .with_locale_inputs(browser::locale_inputs(phase.request, Some(&phase.tab), Some(&user)));
+        .with_locale_inputs(browser::locale_inputs(
+            phase.request,
+            Some(&phase.tab),
+            Some(&user),
+        ));
     let errors = profile.validate(&lookup);
     if let Some(e) = lookup.thrown() {
         return Err(format!("org.keycloak.models.ModelException: {e}"));
@@ -3260,12 +3282,9 @@ async fn delete_credential_action(
             .detail("credential_user_label", c.user_label.as_deref());
         deprecated = c.kind == "otp";
     }
-    let current_loa = crate::oidc::acr::AcrStore::load(
-        &phase.state,
-        &phase.tab,
-        crate::clock::current_time(),
-    )
-    .current();
+    let current_loa =
+        crate::oidc::acr::AcrStore::load(&phase.state, &phase.tab, crate::clock::current_time())
+            .current();
     match remove_credential(phase.realm, &phase.user, &id, current_loa).await? {
         Ok(()) => {
             if deprecated {
@@ -3945,10 +3964,9 @@ async fn send_update_email_mail(
     match sent {
         Ok(()) => Ok(Ok(())),
         Err(failure) => match &failure.error {
-            crate::email::Error::Email(message) => Ok(Err((
-                message.clone(),
-                crate::email::failure_text(&failure),
-            ))),
+            crate::email::Error::Email(message) => {
+                Ok(Err((message.clone(), crate::email::failure_text(&failure))))
+            }
             crate::email::Error::Unexpected(m) => Err(m.clone()),
         },
     }

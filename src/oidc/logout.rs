@@ -7,12 +7,12 @@
 pub mod browser;
 
 use super::event::{EventBuilder, details};
-use crate::json::ObjectWriter;
 use super::password::{self, now_millis};
 use super::tokens::{self, Claims, Context, Target};
 use super::{CorsMode, Params, client_auth, refresh, reply, session};
 use crate::admin::management;
 use crate::http1::{Request, Response};
+use crate::json::ObjectWriter;
 use crate::realm::Realm;
 use crate::realm::model::Client;
 use crate::{store, users};
@@ -23,7 +23,9 @@ const EXPOSED: &[&str] = &["Access-Control-Allow-Methods"];
 pub fn is_token_logout(request: &Request) -> bool {
     request.method == "OPTIONS"
         || (request.method == "POST"
-            && super::form(request).iter().any(|(k, _)| k == "refresh_token"))
+            && super::form(request)
+                .iter()
+                .any(|(k, _)| k == "refresh_token"))
 }
 
 pub async fn handle(request: &Request, realm: &Realm) -> Result<Response, String> {
@@ -34,24 +36,46 @@ pub async fn handle(request: &Request, realm: &Realm) -> Result<Response, String
 }
 
 /// `LogoutEndpoint.logoutToken`.
-async fn logout_token(request: &Request, realm: &Realm, event: &mut EventBuilder) -> Result<Response, String> {
+async fn logout_token(
+    request: &Request,
+    realm: &Realm,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
     let params = Params(super::form(request));
     let error = |status: u16, error: &str, description: &str, mode: CorsMode<'_>| {
         reply::json_error(request, realm, status, error, description, mode, EXPOSED)
     };
     if super::ssl_required(realm, request) {
-        return Ok(error(403, "invalid_request", "HTTPS required", CorsMode::All));
+        return Ok(error(
+            403,
+            "invalid_request",
+            "HTTPS required",
+            CorsMode::All,
+        ));
     }
     event.event("LOGOUT");
     let client = match client_auth::authenticate_client(request, realm, &params, event) {
         Ok(c) => c,
         Err(a) => {
-            return Ok(reply::json(request, realm, a.status, a.body, a.cors, EXPOSED, &[]));
+            return Ok(reply::json(
+                request,
+                realm,
+                a.status,
+                a.body,
+                a.cors,
+                EXPOSED,
+                &[],
+            ));
         }
     };
     let cors = CorsMode::Client(client);
     if client.bearer_only {
-        return Ok(error(400, "invalid_client", "Bearer-only not allowed", cors));
+        return Ok(error(
+            400,
+            "invalid_client",
+            "Bearer-only not allowed",
+            cors,
+        ));
     }
     // `OAuthErrorException`: the description as the reason, `invalid_token`.
     let invalid_grant = |event: &mut EventBuilder, description: &str| {
@@ -79,38 +103,58 @@ async fn logout_token(request: &Request, realm: &Realm, event: &mut EventBuilder
         match crate::realm::client_policies::run(realm, &mut trigger) {
             Ok(_) => {}
             Err(Refusal::Runtime(m)) => return Err(m),
-            Err(Refusal::Policy { error: code, detail }) => {
+            Err(Refusal::Policy {
+                error: code,
+                detail,
+            }) => {
                 event
                     .detail(details::REASON, Some(details::CLIENT_POLICY_ERROR))
                     .detail(details::CLIENT_POLICY_ERROR, Some(&code))
                     .detail(details::CLIENT_POLICY_ERROR_DETAIL, Some(&detail));
                 event.error(&code);
-                return Ok(error(super::mtls::policy_status(&code, &detail), &code, &detail, cors));
+                return Ok(error(
+                    super::mtls::policy_status(&code, &detail),
+                    &code,
+                    &detail,
+                    cors,
+                ));
             }
         }
     }
     let now_ms = now_millis();
-    let token =
-        match refresh::verify_refresh_token(request, realm, client, encoded, false, crate::clock::seconds(now_ms)) {
-            Ok(t) => t,
-            // KEYCLOAK-6771 Certificate Bound Token: 401 `unauthorized_client`, event error `not_allowed`.
-            Err(description) if description == super::mtls::CERT_VERIFY_ERROR_DESC => {
-                event.detail(details::REASON, Some(&description));
-                event.error("not_allowed");
-                return Ok(error(401, "unauthorized_client", &description, cors));
-            }
-            Err(description) => return Ok(invalid_grant(event, &description)),
-        };
+    let token = match refresh::verify_refresh_token(
+        request,
+        realm,
+        client,
+        encoded,
+        false,
+        crate::clock::seconds(now_ms),
+    ) {
+        Ok(t) => t,
+        // KEYCLOAK-6771 Certificate Bound Token: 401 `unauthorized_client`, event error `not_allowed`.
+        Err(description) if description == super::mtls::CERT_VERIFY_ERROR_DESC => {
+            event.detail(details::REASON, Some(&description));
+            event.error("not_allowed");
+            return Ok(error(401, "unauthorized_client", &description, cors));
+        }
+        Err(description) => return Ok(invalid_grant(event, &description)),
+    };
     let offline = token.typ.as_deref() == Some("Offline");
     let sid = token.sid.clone().unwrap_or_default();
     if let Some(stored) = session::load(&sid, offline, &client.id).await? {
         if token.iat + 1 < stored.started {
-            return Ok(invalid_grant(event, "Toked issued before the user session started"));
+            return Ok(invalid_grant(
+                event,
+                "Toked issued before the user session started",
+            ));
         }
         // `createOrJoinLogoutSession`: the logout authentication session (a root of the user session's id, a new
         // `LOGGING_OUT` tab, removed again when the logout ends) becomes the context's (`AuthenticationManager.java:430`).
         // keyclaw does not store that transient tab; the request trace gets its ids.
-        crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::AUTH_SESSION_ID, &stored.id);
+        crate::tracing_provider::trace_attribute(
+            crate::tracing_provider::attributes::AUTH_SESSION_ID,
+            &stored.id,
+        );
         crate::tracing_provider::trace_attribute(
             crate::tracing_provider::attributes::AUTH_TAB_ID,
             &super::auth_session::new_tab_id(),
@@ -119,7 +163,10 @@ async fn logout_token(request: &Request, realm: &Realm, event: &mut EventBuilder
         // whose client has a backchannel logout URL, the requesting client included, sent one after the other
         // before the answer), then the session and its client sessions go. The oracle answers 204 whatever the
         // clients answer, so the endpoint's answer does not depend on them.
-        for logout in backchannel_logout_requests(request, realm, &stored, crate::clock::seconds(now_ms)).await? {
+        for logout in
+            backchannel_logout_requests(request, realm, &stored, crate::clock::seconds(now_ms))
+                .await?
+        {
             logout.send();
         }
         // `logoutBroker = true`: the brokered session at its identity provider.
@@ -134,7 +181,8 @@ async fn logout_token(request: &Request, realm: &Realm, event: &mut EventBuilder
     }
     let r = reply::cors(Response::new(204), request, cors, EXPOSED);
     let mut headers = vec![("Cache-Control", "no-cache".to_owned())];
-    headers.extend(crate::realm::http::html_security_headers(Response::new(204), Some(realm)).headers);
+    headers
+        .extend(crate::realm::http::html_security_headers(Response::new(204), Some(realm)).headers);
     Ok(reply::sorted(r, headers))
 }
 
@@ -166,7 +214,8 @@ impl BackchannelLogoutRequest {
         let answer = match &self.body {
             LogoutBody::LogoutToken(token) => {
                 let form = [("logout_token", token.as_str())];
-                crate::outgoing::blocking(|| crate::outgoing::post_form(&self.url, &form)).map(|a| a.status)
+                crate::outgoing::blocking(|| crate::outgoing::post_form(&self.url, &form))
+                    .map(|a| a.status)
             }
             LogoutBody::AdminAction(token) => {
                 crate::outgoing::blocking(|| crate::outgoing::post_text(&self.url, token))
@@ -181,7 +230,10 @@ impl BackchannelLogoutRequest {
                     logger_class: "org.jboss.logging.Logger",
                     thread: "executor-thread-1",
                     thread_id: 0,
-                    message: &format!("KC-SERVICES0057: Logout for client '{}' failed: {e}", self.client_id),
+                    message: &format!(
+                        "KC-SERVICES0057: Logout for client '{}' failed: {e}",
+                        self.client_id
+                    ),
                 });
                 None
             }
@@ -236,20 +288,36 @@ pub async fn backchannel_logout_requests(
         let Some(client) = realm.any_client_by_id(&client_session.client_id) else {
             continue;
         };
-        if client.protocol.as_deref().is_some_and(|p| p != "openid-connect") {
+        if client
+            .protocol
+            .as_deref()
+            .is_some_and(|p| p != "openid-connect")
+        {
             continue;
         }
         // `AuthenticationManager.backchannelLogoutClientSession` (`AuthenticationManager.java:538-552`): clients
         // with front-channel logout are left to the browser, disabled clients get nothing.
         // A client session already `LOGGED_OUT` is skipped too.
-        let frontchannel = client.columns.get("frontchannel_logout").and_then(serde_json::Value::as_bool);
-        if frontchannel == Some(true) || client_session.action.as_deref() == Some("LOGGED_OUT") || !client.enabled {
+        let frontchannel = client
+            .columns
+            .get("frontchannel_logout")
+            .and_then(serde_json::Value::as_bool);
+        if frontchannel == Some(true)
+            || client_session.action.as_deref() == Some("LOGGED_OUT")
+            || !client.enabled
+        {
             continue;
         }
         // `OIDCLoginProtocol.backchannelLogout`: the backchannel logout URL when the client has one, else the
         // `LogoutAction` to its management URL.
-        let Some(url) = client.attribute("backchannel.logout.url").filter(|u| !u.is_empty()) else {
-            requests.extend(admin_url_logout_requests(request, realm, client, &stored.id, client_session).await?);
+        let Some(url) = client
+            .attribute("backchannel.logout.url")
+            .filter(|u| !u.is_empty())
+        else {
+            requests.extend(
+                admin_url_logout_requests(request, realm, client, &stored.id, client_session)
+                    .await?,
+            );
             continue;
         };
         // `backchannelLogoutClientSession`'s `catch (Exception)`: a URL that cannot be built (a `getUri` failure, a
@@ -263,10 +331,23 @@ pub async fn backchannel_logout_requests(
             }
         };
         // `DefaultClientSessionContext.fromClientSessionScopeParameter`.
-        let mut ctx = Context::new(realm, client, &user, &role_ids, client_session.note("scope"), "rt");
+        let mut ctx = Context::new(
+            realm,
+            client,
+            &user,
+            &role_ids,
+            client_session.note("scope"),
+            "rt",
+        );
         ctx.user_session_notes = stored.note_strings();
-        let token = init_logout_token(&ctx, client_session.note("iss"), &stored.id, &crate::crypto::secure_uuid(), now)
-            .map_err(|_| "mapper failure".to_owned())?;
+        let token = init_logout_token(
+            &ctx,
+            client_session.note("iss"),
+            &stored.id,
+            &crate::crypto::secure_uuid(),
+            now,
+        )
+        .map_err(|_| "mapper failure".to_owned())?;
         // `session.getContext().setClient(resource)`: the ID token algorithm of the receiving client.
         let alg = password::signature_algorithm(realm, client, "id.token.signed.response.alg");
         let logout_token = password::sign(realm, &alg, "logout+jwt", &token.to_json())?;
@@ -294,7 +375,9 @@ async fn admin_url_logout_requests(
     user_session_id: &str,
     client_session: &session::StoredClientSession,
 ) -> Result<Vec<BackchannelLogoutRequest>, String> {
-    let Some(base) = management::try_management_url(request, realm, client).map_err(|e| e.exception())? else {
+    let Some(base) =
+        management::try_management_url(request, realm, client).map_err(|e| e.exception())?
+    else {
         return Ok(Vec::new());
     };
     let Some(adapter_session_id) = client_session.note(refresh::CLIENT_SESSION_STATE) else {
@@ -302,7 +385,9 @@ async fn admin_url_logout_requests(
     };
     let url = if base.contains(CLIENT_SESSION_HOST_PROPERTY) {
         // `String.replace` with the `MultivaluedHashMap` key: a missing host note is the text `null`.
-        let host = client_session.note(refresh::CLIENT_SESSION_HOST).unwrap_or("null");
+        let host = client_session
+            .note(refresh::CLIENT_SESSION_HOST)
+            .unwrap_or("null");
         base.replace(CLIENT_SESSION_HOST_PROPERTY, host)
     } else {
         base
@@ -333,7 +418,8 @@ fn backchannel_logout_url(
     url: &str,
     client_session: &session::StoredClientSession,
 ) -> Result<String, String> {
-    let url = management::try_resolve_relative(request, realm, client, url).map_err(|e| e.exception())?;
+    let url =
+        management::try_resolve_relative(request, realm, client, url).map_err(|e| e.exception())?;
     if !url.contains(CLIENT_SESSION_HOST_PROPERTY) {
         return Ok(url);
     }
@@ -403,7 +489,11 @@ pub fn init_logout_token(
     now: i64,
 ) -> Result<LogoutToken, tokens::MapperFailure> {
     // `Boolean.parseBoolean`.
-    let flag = |name: &str| ctx.client.attribute(name).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let flag = |name: &str| {
+        ctx.client
+            .attribute(name)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    };
     let mut claims = Claims {
         sub: Some(ctx.user.id.clone()),
         ..Claims::default()

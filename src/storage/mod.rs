@@ -6,8 +6,8 @@ pub mod h2;
 pub(crate) mod mirror;
 pub(crate) mod model_upgrade;
 pub mod mssql;
-pub mod oracle;
 pub mod mysql;
+pub mod oracle;
 pub mod postgres;
 pub mod transaction;
 
@@ -89,27 +89,39 @@ pub async fn bootstrap(config: &Config) -> Result<(), i32> {
                     .await
                     .map_err(|postgres::Failure(lines)| fail(config, lines))?
             {
-                return application_bootstrap(config, true, crate::realm::bootstrap_mssql(config, store))
-                    .await
-                    .map_err(|postgres::Failure(lines)| fail(config, lines));
+                return application_bootstrap(
+                    config,
+                    true,
+                    crate::realm::bootstrap_mssql(config, store),
+                )
+                .await
+                .map_err(|postgres::Failure(lines)| fail(config, lines));
             }
             if oracle::handles(db)
                 && let Some(store) = oracle::bootstrap(config)
                     .await
                     .map_err(|postgres::Failure(lines)| fail(config, lines))?
             {
-                return application_bootstrap(config, true, crate::realm::bootstrap_oracle(config, store))
-                    .await
-                    .map_err(|postgres::Failure(lines)| fail(config, lines));
+                return application_bootstrap(
+                    config,
+                    true,
+                    crate::realm::bootstrap_oracle(config, store),
+                )
+                .await
+                .map_err(|postgres::Failure(lines)| fail(config, lines));
             }
             if mysql::handles(db)
                 && let Some(store) = mysql::bootstrap(config, db)
                     .await
                     .map_err(|postgres::Failure(lines)| fail(config, lines))?
             {
-                return application_bootstrap(config, true, crate::realm::bootstrap_mysql(config, store))
-                    .await
-                    .map_err(|postgres::Failure(lines)| fail(config, lines));
+                return application_bootstrap(
+                    config,
+                    true,
+                    crate::realm::bootstrap_mysql(config, store),
+                )
+                .await
+                .map_err(|postgres::Failure(lines)| fail(config, lines));
             }
             return application_bootstrap(config, false, async {
                 crate::realm::bootstrap_in_memory(config)

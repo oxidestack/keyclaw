@@ -64,7 +64,11 @@ pub async fn send(port: u16, step: &Value, tls: bool) -> Value {
     config.alpn_protocols = vec![b"h2".to_vec()];
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
-    let stream = match tokio::time::timeout(super::scaled(super::STEP_TIMEOUT), connector.connect(name, tcp)).await
+    let stream = match tokio::time::timeout(
+        super::scaled(super::STEP_TIMEOUT),
+        connector.connect(name, tcp),
+    )
+    .await
     {
         Ok(Ok(s)) => s,
         Ok(Err(_)) => return json!({ "error": "tls" }),

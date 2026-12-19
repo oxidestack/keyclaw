@@ -61,7 +61,14 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
             m,
         ) if !id.is_empty() => mismatch(target, m),
         ([parent, "mappers", id, "sync"], "POST") if !parent.is_empty() && !id.is_empty() => {
-            mapper_sync(request, auth, target, &percent_decode(parent), &percent_decode(id)).await
+            mapper_sync(
+                request,
+                auth,
+                target,
+                &percent_decode(parent),
+                &percent_decode(id),
+            )
+            .await
         }
         ([parent, "mappers", id, "sync"], m) if !parent.is_empty() && !id.is_empty() => {
             mismatch(target, m)
@@ -186,7 +193,13 @@ async fn sync(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -> 
 }
 
 /// `syncMapperData(parentId, id, direction)`.
-async fn mapper_sync(request: &Request, auth: &AdminAuth, target: &Realm, parent: &str, id: &str) -> Response {
+async fn mapper_sync(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    parent: &str,
+    id: &str,
+) -> Response {
     use crate::ldap::mappers;
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_manage_users()) {
@@ -203,7 +216,9 @@ async fn mapper_sync(request: &Request, auth: &AdminAuth, target: &Realm, parent
     let Some(ldap) = crate::ldap::provider_any(target, &parent_model.id) else {
         return server_error("component is not an LDAP storage provider");
     };
-    if mapper.provider_type.as_deref() != Some("org.keycloak.storage.ldap.mappers.LDAPStorageMapper") {
+    if mapper.provider_type.as_deref()
+        != Some("org.keycloak.storage.ldap.mappers.LDAPStorageMapper")
+    {
         return server_error("component is not an LDAP storage mapper");
     }
     // An empty `direction` reads as Java `null` (the oracle answers "Unknown direction: null").
@@ -216,19 +231,29 @@ async fn mapper_sync(request: &Request, auth: &AdminAuth, target: &Realm, parent
             return error(
                 Some(target),
                 400,
-                format!(r#"{{"error":{}}}"#, json_string(&format!("Unknown direction: {shown}"))),
+                format!(
+                    r#"{{"error":{}}}"#,
+                    json_string(&format!("Unknown direction: {shown}"))
+                ),
             );
         }
     };
     let done = match run {
         Ok(d) => d,
         Err(e) => {
-            return error(Some(target), 400, format!(r#"{{"errorMessage":{}}}"#, json_string(e.code)));
+            return error(
+                Some(target),
+                400,
+                format!(r#"{{"errorMessage":{}}}"#, json_string(e.code)),
+            );
         }
     };
     let body = result_json_with(&done.result, &done.status);
     let direction = direction.unwrap_or_default();
-    let rep = format!(r#"{{"result":{body},"action":{}}}"#, json_string(&direction));
+    let rep = format!(
+        r#"{{"result":{body},"action":{}}}"#,
+        json_string(&direction)
+    );
     let path = super::clients::relative_path(request, target);
     let ev = super::clients::event(
         request,

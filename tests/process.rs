@@ -1754,237 +1754,237 @@ async fn replay(name: &str, scenario: &Value) -> Result<Vec<Value>, String> {
         let snapshot = common::port_guard::snapshot(&home);
         let mut attempt = 0;
         'attempt: loop {
-        attempt += 1;
-        let ports_file = BoundPorts::file(&home);
-        let _ = std::fs::remove_file(&ports_file);
-        let mut ports: Option<BoundPorts> = None;
-        // Paths in the scenario name the image's home; keyclaw's home is the temporary directory.
-        let home_str = home.to_string_lossy().into_owned();
-        let listener = SyslogCapture::start(invocation, "127.0.0.1").await;
-        let smtp = SmtpSink::start(invocation, "127.0.0.1").await;
-        let ldap = match LdapSidecar::start(
-            &format!(
-                "keycloak-rs-proc-ldap-{}-{}-{index}",
-                name.replace('_', "-"),
-                std::process::id()
-            ),
-            invocation,
-            "127.0.0.1",
-        )
-        .await
-        {
-            Ok(ldap) => ldap,
-            Err(error) => return Err(format!("ldap sidecar: {error}")),
-        };
-        let self_url = names_self_url(invocation).then(String::new);
-        let endpoint = |s: &str| with_endpoint(s, listener.as_ref(), "127.0.0.1");
-        let args: Vec<String> = strings(&invocation["args"])
-            .iter()
-            .map(|a| endpoint(&a.replace("/opt/keycloak", &home_str)))
-            .collect();
-        let env: Vec<(String, String)> = env_of(invocation)
-            .into_iter()
-            .map(|(k, v)| (k, endpoint(&v.replace("/opt/keycloak", &home_str))))
-            .collect();
-        let mut child = common::keyclaw_home::spawn_retrying_tokio(
-            Command::new(home.join("bin/kc.sh"))
-                .args(args)
-                .env_clear()
-                .env("KC_RUN_IN_CONTAINER", "true")
-                .env("KEYCLOAK_RS_BIND_PORTS", common::BIND_EPHEMERAL)
-                .env("KEYCLOAK_RS_PORTS_FILE", &ports_file)
-                .env("KEYCLOAK_RS_SHUTDOWN_TRACE", home.join(SHUTDOWN_TRACE))
-                .envs(env)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true),
-        )
-        .expect("spawn keyclaw");
-        let stdout = Arc::new(Mutex::new(String::new()));
-        let stderr = Arc::new(Mutex::new(String::new()));
-        let out_task = tokio::spawn(drain(child.stdout.take().unwrap(), stdout.clone()));
-        let err_task = tokio::spawn(drain(child.stderr.take().unwrap(), stderr.clone()));
-        let server = invocation["server"].as_bool().unwrap_or(false);
-        let budget = rs_timeout();
-        let deadline = Instant::now() + budget;
-        let mut steps = Vec::new();
-        loop {
-            if let Some(_status) = child.try_wait().unwrap() {
-                break;
-            }
-            // The server writes its bound ports before its started line.
-            if server && ports.is_none() {
-                ports = BoundPorts::read(&ports_file);
-            }
-            let ready = match (&ports, invocation["ready"].as_str()) {
-                (None, _) => false,
-                (Some(ports), Some("http")) => answers_http(ports.http).await,
-                (Some(_), _) => stdout.lock().await.contains(" started in "),
+            attempt += 1;
+            let ports_file = BoundPorts::file(&home);
+            let _ = std::fs::remove_file(&ports_file);
+            let mut ports: Option<BoundPorts> = None;
+            // Paths in the scenario name the image's home; keyclaw's home is the temporary directory.
+            let home_str = home.to_string_lossy().into_owned();
+            let listener = SyslogCapture::start(invocation, "127.0.0.1").await;
+            let smtp = SmtpSink::start(invocation, "127.0.0.1").await;
+            let ldap = match LdapSidecar::start(
+                &format!(
+                    "keycloak-rs-proc-ldap-{}-{}-{index}",
+                    name.replace('_', "-"),
+                    std::process::id()
+                ),
+                invocation,
+                "127.0.0.1",
+            )
+            .await
+            {
+                Ok(ldap) => ldap,
+                Err(error) => return Err(format!("ldap sidecar: {error}")),
             };
-            if let Some(ports) = ready.then_some(ports.as_ref()).flatten() {
-                let bound = [ports.http, ports.management, ports.https]
-                    .into_iter()
-                    .filter(|p| !ports.unbound.contains(p))
-                    .collect::<Vec<_>>();
-                let pid = child.id().expect("keyclaw runs");
-                let strangers = common::port_guard::foreign_listeners(pid, &bound);
-                if !strangers.is_empty() {
-                    eprintln!(
-                        "harness: another process listens on keyclaw's port for {name} invocation {index} \
+            let self_url = names_self_url(invocation).then(String::new);
+            let endpoint = |s: &str| with_endpoint(s, listener.as_ref(), "127.0.0.1");
+            let args: Vec<String> = strings(&invocation["args"])
+                .iter()
+                .map(|a| endpoint(&a.replace("/opt/keycloak", &home_str)))
+                .collect();
+            let env: Vec<(String, String)> = env_of(invocation)
+                .into_iter()
+                .map(|(k, v)| (k, endpoint(&v.replace("/opt/keycloak", &home_str))))
+                .collect();
+            let mut child = common::keyclaw_home::spawn_retrying_tokio(
+                Command::new(home.join("bin/kc.sh"))
+                    .args(args)
+                    .env_clear()
+                    .env("KC_RUN_IN_CONTAINER", "true")
+                    .env("KEYCLOAK_RS_BIND_PORTS", common::BIND_EPHEMERAL)
+                    .env("KEYCLOAK_RS_PORTS_FILE", &ports_file)
+                    .env("KEYCLOAK_RS_SHUTDOWN_TRACE", home.join(SHUTDOWN_TRACE))
+                    .envs(env)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .kill_on_drop(true),
+            )
+            .expect("spawn keyclaw");
+            let stdout = Arc::new(Mutex::new(String::new()));
+            let stderr = Arc::new(Mutex::new(String::new()));
+            let out_task = tokio::spawn(drain(child.stdout.take().unwrap(), stdout.clone()));
+            let err_task = tokio::spawn(drain(child.stderr.take().unwrap(), stderr.clone()));
+            let server = invocation["server"].as_bool().unwrap_or(false);
+            let budget = rs_timeout();
+            let deadline = Instant::now() + budget;
+            let mut steps = Vec::new();
+            loop {
+                if let Some(_status) = child.try_wait().unwrap() {
+                    break;
+                }
+                // The server writes its bound ports before its started line.
+                if server && ports.is_none() {
+                    ports = BoundPorts::read(&ports_file);
+                }
+                let ready = match (&ports, invocation["ready"].as_str()) {
+                    (None, _) => false,
+                    (Some(ports), Some("http")) => answers_http(ports.http).await,
+                    (Some(_), _) => stdout.lock().await.contains(" started in "),
+                };
+                if let Some(ports) = ready.then_some(ports.as_ref()).flatten() {
+                    let bound = [ports.http, ports.management, ports.https]
+                        .into_iter()
+                        .filter(|p| !ports.unbound.contains(p))
+                        .collect::<Vec<_>>();
+                    let pid = child.id().expect("keyclaw runs");
+                    let strangers = common::port_guard::foreign_listeners(pid, &bound);
+                    if !strangers.is_empty() {
+                        eprintln!(
+                            "harness: another process listens on keyclaw's port for {name} invocation {index} \
                          (attempt {attempt}): {}",
-                        strangers.join("; ")
-                    );
+                            strangers.join("; ")
+                        );
+                        let _ = child.kill().await;
+                        out_task.abort();
+                        err_task.abort();
+                        let _ = std::fs::remove_file(&ports_file);
+                        if attempt >= common::port_guard::ATTEMPTS {
+                            let _ = std::fs::remove_dir_all(&home);
+                            return Err(format!(
+                                "harness error: another process listens on the port keyclaw bound for {name} invocation \
+                             {index}, {attempt} starts in a row: {}",
+                                strangers.join("; ")
+                            ));
+                        }
+                        common::port_guard::restore(&home, &snapshot);
+                        continue 'attempt;
+                    }
+                    let mut vars = Vars::new();
+                    if let Some(sink) = &smtp {
+                        sink.seed(&mut vars);
+                    }
+                    if let Some(sidecar) = &ldap {
+                        sidecar.seed(&mut vars);
+                    }
+                    if self_url.is_some() {
+                        vars.insert(
+                            "self-url".to_owned(),
+                            format!("http://127.0.0.1:{}", ports.http),
+                        );
+                    }
+                    for step in invocation["steps"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[])
+                    {
+                        if let Some(action) = step_action(step) {
+                            apply_in_home(&home, &action).await;
+                            continue;
+                        }
+                        if let (Some(sink), Some(script)) = (&smtp, step.get("smtp_script")) {
+                            sink.0.set_script(script);
+                        }
+                        let step = &substitute(step, &vars);
+                        let port = if step["port"].as_str() == Some("management") {
+                            ports.management
+                        } else {
+                            ports.http
+                        };
+                        let result = common::send(port, step).await;
+                        common::check_unbound(port, &ports.unbound, &result);
+                        capture(step, &result, &mut vars);
+                        steps.push(result);
+                    }
+                    let pid = child.id().expect("pid").to_string();
+                    Command::new("kill")
+                        .args(["-TERM", &pid])
+                        .status()
+                        .await
+                        .unwrap();
+                    break;
+                }
+                if Instant::now() > deadline {
+                    let state = child
+                        .id()
+                        .map_or_else(|| "child already reaped".into(), child_state);
                     let _ = child.kill().await;
                     out_task.abort();
                     err_task.abort();
                     let _ = std::fs::remove_file(&ports_file);
-                    if attempt >= common::port_guard::ATTEMPTS {
-                        let _ = std::fs::remove_dir_all(&home);
-                        return Err(format!(
-                            "harness error: another process listens on the port keyclaw bound for {name} invocation \
-                             {index}, {attempt} starts in a row: {}",
-                            strangers.join("; ")
-                        ));
-                    }
-                    common::port_guard::restore(&home, &snapshot);
-                    continue 'attempt;
-                }
-                let mut vars = Vars::new();
-                if let Some(sink) = &smtp {
-                    sink.seed(&mut vars);
-                }
-                if let Some(sidecar) = &ldap {
-                    sidecar.seed(&mut vars);
-                }
-                if self_url.is_some() {
-                    vars.insert(
-                        "self-url".to_owned(),
-                        format!("http://127.0.0.1:{}", ports.http),
-                    );
-                }
-                for step in invocation["steps"]
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-                {
-                    if let Some(action) = step_action(step) {
-                        apply_in_home(&home, &action).await;
-                        continue;
-                    }
-                    if let (Some(sink), Some(script)) = (&smtp, step.get("smtp_script")) {
-                        sink.0.set_script(script);
-                    }
-                    let step = &substitute(step, &vars);
-                    let port = if step["port"].as_str() == Some("management") {
-                        ports.management
-                    } else {
-                        ports.http
-                    };
-                    let result = common::send(port, step).await;
-                    common::check_unbound(port, &ports.unbound, &result);
-                    capture(step, &result, &mut vars);
-                    steps.push(result);
-                }
-                let pid = child.id().expect("pid").to_string();
-                Command::new("kill")
-                    .args(["-TERM", &pid])
-                    .status()
-                    .await
-                    .unwrap();
-                break;
-            }
-            if Instant::now() > deadline {
-                let state = child
-                    .id()
-                    .map_or_else(|| "child already reaped".into(), child_state);
-                let _ = child.kill().await;
-                out_task.abort();
-                err_task.abort();
-                let _ = std::fs::remove_file(&ports_file);
-                let trace = shutdown_trace(&home);
-                let _ = std::fs::remove_dir_all(&home);
-                let stdout = stdout.lock().await;
-                let last: Vec<&str> = stdout.lines().rev().take(3).collect();
-                return Err(format!(
-                    "{name} invocation {index}: keyclaw did not finish in time ({} s, {}; last stdout lines, newest \
+                    let trace = shutdown_trace(&home);
+                    let _ = std::fs::remove_dir_all(&home);
+                    let stdout = stdout.lock().await;
+                    let last: Vec<&str> = stdout.lines().rev().take(3).collect();
+                    return Err(format!(
+                        "{name} invocation {index}: keyclaw did not finish in time ({} s, {}; last stdout lines, newest \
                      first: {last:?}; shutdown phases: {trace}; child state at the timeout: {state})",
-                    budget.as_secs(),
-                    match (server, &ports) {
-                        (false, _) => "still running",
-                        (true, None) => "no bound ports reported",
-                        (true, Some(_)) => "not ready for its steps",
-                    }
-                ));
+                        budget.as_secs(),
+                        match (server, &ports) {
+                            (false, _) => "still running",
+                            (true, None) => "no bound ports reported",
+                            (true, Some(_)) => "not ready for its steps",
+                        }
+                    ));
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        // Shutdown is bounded work (runtime drop, H2 close, output drain of at most 5 s): 0.05-0.5 s idle. On CI runners
-        // at load ~60 the same work crossed the former 20 s in a different scenario each pipeline, with no
-        // in-process hang; the budget is the one a start is given on those runners ([`rs_timeout`]).
-        let stopping = Instant::now();
-        let status = match tokio::time::timeout(rs_timeout(), child.wait()).await {
-            Ok(status) => status.unwrap(),
-            Err(_) => {
-                let state = child
-                    .id()
-                    .map_or_else(|| "child already reaped".into(), child_state);
-                let _ = child.kill().await;
-                let _ = std::fs::remove_file(&ports_file);
-                let trace = shutdown_trace(&home);
-                let _ = std::fs::remove_dir_all(&home);
-                return Err(format!(
-                    "{name} invocation {index}: keyclaw did not exit within {} s of SIGTERM (host load {}; shutdown \
+            // Shutdown is bounded work (runtime drop, H2 close, output drain of at most 5 s): 0.05-0.5 s idle. On CI runners
+            // at load ~60 the same work crossed the former 20 s in a different scenario each pipeline, with no
+            // in-process hang; the budget is the one a start is given on those runners ([`rs_timeout`]).
+            let stopping = Instant::now();
+            let status = match tokio::time::timeout(rs_timeout(), child.wait()).await {
+                Ok(status) => status.unwrap(),
+                Err(_) => {
+                    let state = child
+                        .id()
+                        .map_or_else(|| "child already reaped".into(), child_state);
+                    let _ = child.kill().await;
+                    let _ = std::fs::remove_file(&ports_file);
+                    let trace = shutdown_trace(&home);
+                    let _ = std::fs::remove_dir_all(&home);
+                    return Err(format!(
+                        "{name} invocation {index}: keyclaw did not exit within {} s of SIGTERM (host load {}; shutdown \
                      phases: {trace}; child state at the timeout: {state})",
-                    stopping.elapsed().as_secs(),
-                    common::load_note()
-                ));
-            }
-        };
-        let _ = out_task.await;
-        let _ = err_task.await;
-        let _ = std::fs::remove_file(&ports_file);
-        let exit = status.code().or_else(|| {
-            use std::os::unix::process::ExitStatusExt;
-            status.signal().map(|s| 128 + s)
-        });
-        let files = read_paths(invocation)
-            .into_iter()
-            .map(|path| {
-                let content = std::fs::read_to_string(home.join(&path)).ok();
-                (path, content)
-            })
-            .collect();
-        let endpoint = listener.as_ref().map(|_| endpoint("{{syslog-endpoint}}"));
-        let syslog = match listener {
-            Some(c) => {
-                let mut records = c.finish().await;
-                records.extend(max_length_overruns(&records, invocation));
-                Some(records)
-            }
-            None => None,
-        };
-        let outcome = Outcome {
-            exit,
-            stdout: stdout.lock().await.clone(),
-            stderr: stderr.lock().await.clone(),
-            steps,
-            // Steps, the only text these normalise, ran only once the ports were known.
-            http: ports.as_ref().map_or(0, |p| p.http),
-            management: ports.as_ref().map_or(0, |p| p.management),
-            files,
-            json: strings(&invocation["read_json"]),
-            syslog,
-            endpoint,
-            smtp: smtp.as_ref().map(SmtpSink::address),
-            ldap: ldap.as_ref().map(LdapSidecar::address),
-            self_url: ports
-                .as_ref()
-                .and(self_url.as_ref())
-                .map(|_| format!("http://127.0.0.1:{}", ports.as_ref().map_or(0, |p| p.http))),
-            client_ip: Some("127.0.0.1".to_owned()),
-        };
-        results.push(normalise(outcome, scenario, Some(&home)));
-        break;
+                        stopping.elapsed().as_secs(),
+                        common::load_note()
+                    ));
+                }
+            };
+            let _ = out_task.await;
+            let _ = err_task.await;
+            let _ = std::fs::remove_file(&ports_file);
+            let exit = status.code().or_else(|| {
+                use std::os::unix::process::ExitStatusExt;
+                status.signal().map(|s| 128 + s)
+            });
+            let files = read_paths(invocation)
+                .into_iter()
+                .map(|path| {
+                    let content = std::fs::read_to_string(home.join(&path)).ok();
+                    (path, content)
+                })
+                .collect();
+            let endpoint = listener.as_ref().map(|_| endpoint("{{syslog-endpoint}}"));
+            let syslog = match listener {
+                Some(c) => {
+                    let mut records = c.finish().await;
+                    records.extend(max_length_overruns(&records, invocation));
+                    Some(records)
+                }
+                None => None,
+            };
+            let outcome = Outcome {
+                exit,
+                stdout: stdout.lock().await.clone(),
+                stderr: stderr.lock().await.clone(),
+                steps,
+                // Steps, the only text these normalise, ran only once the ports were known.
+                http: ports.as_ref().map_or(0, |p| p.http),
+                management: ports.as_ref().map_or(0, |p| p.management),
+                files,
+                json: strings(&invocation["read_json"]),
+                syslog,
+                endpoint,
+                smtp: smtp.as_ref().map(SmtpSink::address),
+                ldap: ldap.as_ref().map(LdapSidecar::address),
+                self_url: ports
+                    .as_ref()
+                    .and(self_url.as_ref())
+                    .map(|_| format!("http://127.0.0.1:{}", ports.as_ref().map_or(0, |p| p.http))),
+                client_ip: Some("127.0.0.1".to_owned()),
+            };
+            results.push(normalise(outcome, scenario, Some(&home)));
+            break;
         }
         let _ = std::fs::remove_dir_all(&snapshot);
     }

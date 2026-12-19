@@ -218,17 +218,48 @@ pub fn set_enabled(st: &mut Staging, realm_id: &str, enabled: bool) {
 
 /// `resolveClient` / `resolveGroup` / `resolveRole` / `resolveUser`: the id of the object a resource type names by id
 /// (or `clientId`, username), from the staged realm rows.
-fn resolve(st: &Staging, realm_id: &str, resource_type: &str, id: &str) -> Option<(String, String)> {
+fn resolve(
+    st: &Staging,
+    realm_id: &str,
+    resource_type: &str,
+    id: &str,
+) -> Option<(String, String)> {
     let by = |table: &str, key: &[(&str, &str)], name: &str| {
-        st.find(table, key).map(|r| (r.s("id").to_owned(), r.s(name).to_owned()))
+        st.find(table, key)
+            .map(|r| (r.s("id").to_owned(), r.s(name).to_owned()))
     };
     match resource_type {
-        "Clients" => by("client", &[("realm_id", realm_id), ("id", id)], "client_id")
-            .or_else(|| by("client", &[("realm_id", realm_id), ("client_id", id)], "client_id")),
-        "Groups" => by("keycloak_group", &[("realm_id", realm_id), ("id", id)], "name"),
-        "Roles" => by("keycloak_role", &[("realm_id", realm_id), ("id", id)], "name"),
-        "Users" => by("user_entity", &[("realm_id", realm_id), ("id", id)], "username")
-            .or_else(|| by("user_entity", &[("realm_id", realm_id), ("username", &id.to_lowercase())], "username")),
+        "Clients" => {
+            by("client", &[("realm_id", realm_id), ("id", id)], "client_id").or_else(|| {
+                by(
+                    "client",
+                    &[("realm_id", realm_id), ("client_id", id)],
+                    "client_id",
+                )
+            })
+        }
+        "Groups" => by(
+            "keycloak_group",
+            &[("realm_id", realm_id), ("id", id)],
+            "name",
+        ),
+        "Roles" => by(
+            "keycloak_role",
+            &[("realm_id", realm_id), ("id", id)],
+            "name",
+        ),
+        "Users" => by(
+            "user_entity",
+            &[("realm_id", realm_id), ("id", id)],
+            "username",
+        )
+        .or_else(|| {
+            by(
+                "user_entity",
+                &[("realm_id", realm_id), ("username", &id.to_lowercase())],
+                "username",
+            )
+        }),
         _ => None,
     }
 }
@@ -236,13 +267,26 @@ fn resolve(st: &Staging, realm_id: &str, resource_type: &str, id: &str) -> Optio
 /// `AdminPermissionsSchema.getOrCreateResource` on the admin permissions client's resource server `rs`: the resource
 /// by id, else the one named after the object's id (the type's own resource when the object does not resolve),
 /// created with the type's scopes when missing. `None` for an unknown resource type.
-pub fn get_or_create_resource(st: &mut Staging, realm_id: &str, rs: &str, resource_type: &str, id: &str) -> Option<String> {
-    if let Some(r) = st.find("resource_server_resource", &[("resource_server_id", rs), ("id", id)]) {
+pub fn get_or_create_resource(
+    st: &mut Staging,
+    realm_id: &str,
+    rs: &str,
+    resource_type: &str,
+    id: &str,
+) -> Option<String> {
+    if let Some(r) = st.find(
+        "resource_server_resource",
+        &[("resource_server_id", rs), ("id", id)],
+    ) {
         return Some(r.s("id").to_owned());
     }
     let (_, scopes) = RESOURCE_TYPES.iter().find(|(t, _)| *t == resource_type)?;
-    let name = resolve(st, realm_id, resource_type, id).map_or_else(|| resource_type.to_owned(), |(id, _)| id);
-    if let Some(r) = st.find("resource_server_resource", &[("resource_server_id", rs), ("name", &name), ("owner", rs)]) {
+    let name = resolve(st, realm_id, resource_type, id)
+        .map_or_else(|| resource_type.to_owned(), |(id, _)| id);
+    if let Some(r) = st.find(
+        "resource_server_resource",
+        &[("resource_server_id", rs), ("name", &name), ("owner", rs)],
+    ) {
         return Some(r.s("id").to_owned());
     }
     let resource = crate::crypto::uuid_v4();
@@ -258,7 +302,12 @@ pub fn get_or_create_resource(st: &mut Staging, realm_id: &str, rs: &str, resour
     );
     let scope_ids: Vec<String> = scopes
         .iter()
-        .filter_map(|n| st.find("resource_server_scope", &[("resource_server_id", rs), ("name", n)]))
+        .filter_map(|n| {
+            st.find(
+                "resource_server_scope",
+                &[("resource_server_id", rs), ("name", n)],
+            )
+        })
         .map(|r| r.s("id").to_owned())
         .collect();
     crate::authz::resource_server::update_resource_scopes(st, &resource, &scope_ids);
@@ -267,12 +316,20 @@ pub fn get_or_create_resource(st: &mut Staging, realm_id: &str, rs: &str, resour
 
 /// `AdminPermissionsSchema.addUResourceTypeResource`: a permission without resources applies to its type's resource;
 /// one with several drops it.
-pub fn add_resource_type_resource(st: &mut Staging, rs: &str, policy: &str, resource_type: Option<&str>) {
+pub fn add_resource_type_resource(
+    st: &mut Staging,
+    rs: &str,
+    policy: &str,
+    resource_type: Option<&str>,
+) {
     let Some(t) = resource_type.filter(|t| RESOURCE_TYPES.iter().any(|(n, _)| n == t)) else {
         return;
     };
     let Some(type_resource) = st
-        .find("resource_server_resource", &[("resource_server_id", rs), ("name", t), ("owner", rs)])
+        .find(
+            "resource_server_resource",
+            &[("resource_server_id", rs), ("name", t), ("owner", rs)],
+        )
         .map(|r| r.s("id").to_owned())
     else {
         return;
@@ -284,7 +341,13 @@ pub fn add_resource_type_resource(st: &mut Staging, rs: &str, policy: &str, reso
         .map(|r| r.s("resource_id").to_owned())
         .collect();
     if linked.is_empty() {
-        st.insert("resource_policy", vec![("resource_id", json!(type_resource)), ("policy_id", json!(policy))]);
+        st.insert(
+            "resource_policy",
+            vec![
+                ("resource_id", json!(type_resource)),
+                ("policy_id", json!(policy)),
+            ],
+        );
     } else if linked.len() > 1 {
         crate::authz::resource_server::remove_where(st, "resource_policy", |r| {
             r.s("policy_id") == policy && r.s("resource_id") == type_resource
@@ -299,15 +362,22 @@ pub fn remove_orphan_resources(st: &mut Staging, rs: &str, policy: &str) {
         .iter()
         .filter(|r| r.s("policy_id") == policy)
         .filter_map(|r| {
-            st.find("resource_server_resource", &[("id", r.s("resource_id")), ("resource_server_id", rs)])
-                .map(|x| (x.s("id").to_owned(), x.s("name").to_owned()))
+            st.find(
+                "resource_server_resource",
+                &[("id", r.s("resource_id")), ("resource_server_id", rs)],
+            )
+            .map(|x| (x.s("id").to_owned(), x.s("name").to_owned()))
         })
         .collect();
     for (id, name) in linked {
         if RESOURCE_TYPES.iter().any(|(t, _)| *t == name) {
             continue;
         }
-        let users = st.rows("resource_policy").iter().filter(|r| r.s("resource_id") == id).count();
+        let users = st
+            .rows("resource_policy")
+            .iter()
+            .filter(|r| r.s("resource_id") == id)
+            .count();
         if users == 1 {
             crate::authz::resource_server::delete_resource(st, rs, &id, false);
         }
@@ -420,7 +490,12 @@ mod tests {
 /// `AdminPermissionsSchema.getResourceName(session, server, resourceType, name)`: the object an admin permissions
 /// resource names, by its display name (username, group name, client id, role name); the type name when there is none.
 /// `st` must hold the realm's `user_entity`, `keycloak_group`, `client` and `keycloak_role` rows.
-pub fn resource_name(st: &Staging, realm: &crate::realm::Realm, resource_type: &str, name: &str) -> Option<String> {
+pub fn resource_name(
+    st: &Staging,
+    realm: &crate::realm::Realm,
+    resource_type: &str,
+    name: &str,
+) -> Option<String> {
     let realm_id = realm.id.as_str();
     let found = match resource_type {
         "Users" => st

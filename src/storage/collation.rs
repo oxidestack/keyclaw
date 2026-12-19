@@ -31,7 +31,10 @@ pub async fn sort_by_key<T>(items: &mut Vec<T>, key: impl Fn(&T) -> &str) -> Res
                 )
                 .await
                 .map_err(|e| e.to_string())?;
-            reorder(items, rows.iter().map(|r| r.get::<_, i32>(0) as usize).collect());
+            reorder(
+                items,
+                rows.iter().map(|r| r.get::<_, i32>(0) as usize).collect(),
+            );
             Ok(())
         }
         Backend::Database(store::Database::MySql(m)) => {
@@ -98,7 +101,10 @@ pub async fn sort_by_keys<T>(
                 )
                 .await
                 .map_err(|e| e.to_string())?;
-            reorder(items, rows.iter().map(|r| r.get::<_, i32>(0) as usize).collect());
+            reorder(
+                items,
+                rows.iter().map(|r| r.get::<_, i32>(0) as usize).collect(),
+            );
             Ok(())
         }
         Backend::Database(store::Database::MySql(m)) => {

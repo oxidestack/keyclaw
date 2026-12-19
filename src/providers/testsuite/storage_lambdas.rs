@@ -584,15 +584,30 @@ pub(in crate::providers::testsuite) async fn credential_crud() -> Result<(), Sto
     let otp2 = create_stored(&realm, uid, otp_credential(&realm, "secret2", "label2")).await?;
 
     assert_order(uid, &[&password, &otp1, &otp2]).await?;
-    junit::assert_false(fed::move_credential_to(uid, &password, Some("not-known")).await?, None)?;
-    junit::assert_false(fed::move_credential_to(uid, "not-known", Some(&otp2)).await?, None)?;
-    junit::assert_true(fed::move_credential_to(uid, &otp2, Some(&password)).await?, None)?;
+    junit::assert_false(
+        fed::move_credential_to(uid, &password, Some("not-known")).await?,
+        None,
+    )?;
+    junit::assert_false(
+        fed::move_credential_to(uid, "not-known", Some(&otp2)).await?,
+        None,
+    )?;
+    junit::assert_true(
+        fed::move_credential_to(uid, &otp2, Some(&password)).await?,
+        None,
+    )?;
     assert_order(uid, &[&password, &otp2, &otp1]).await?;
     junit::assert_true(fed::move_credential_to(uid, &otp2, None).await?, None)?;
     assert_order(uid, &[&otp2, &password, &otp1]).await?;
-    junit::assert_true(fed::move_credential_to(uid, &password, Some(&otp1)).await?, None)?;
+    junit::assert_true(
+        fed::move_credential_to(uid, &password, Some(&otp1)).await?,
+        None,
+    )?;
     assert_order(uid, &[&otp2, &otp1, &password]).await?;
-    junit::assert_true(fed::move_credential_to(uid, &otp2, Some(&password)).await?, None)?;
+    junit::assert_true(
+        fed::move_credential_to(uid, &otp2, Some(&password)).await?,
+        None,
+    )?;
     assert_order(uid, &[&otp1, &password, &otp2]).await?;
     junit::assert_true(fed::remove_credential(uid, &password).await?, None)?;
     assert_order(uid, &[&otp1, &otp2]).await?;
@@ -799,7 +814,11 @@ async fn broken(lambda: Lambda) -> Result<Answer, Stop> {
 fn hooks(lambda: Lambda) -> Result<(), Stop> {
     match lambda {
         Lambda::HooksReset => {
-            for r in [crate::users::Removal::Realm, crate::users::Removal::Group, crate::users::Removal::Role] {
+            for r in [
+                crate::users::Removal::Realm,
+                crate::users::Removal::Group,
+                crate::users::Removal::Role,
+            ] {
                 crate::users::set_removals(r, 0);
             }
         }

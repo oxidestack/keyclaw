@@ -260,5 +260,9 @@ async fn devices(request: &Request, auth: &Auth<'_>) -> Result<Response, String>
 /// `Response.noContent()` of a `@NoCache` method; the security headers follow the request's media type.
 fn no_content(request: &Request, auth: &Auth<'_>) -> Response {
     let r = Response::new(204).header("Cache-Control", "no-cache");
-    auth.cors(crate::admin::security_headers_by_media_type(r, request, Some(auth.realm)))
+    auth.cors(crate::admin::security_headers_by_media_type(
+        r,
+        request,
+        Some(auth.realm),
+    ))
 }

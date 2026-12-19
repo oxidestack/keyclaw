@@ -7,7 +7,6 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 
-
 use crate::json::{JMap, JValue, ObjectWriter};
 use crate::store::{self, Write};
 
@@ -37,7 +36,10 @@ impl NewSession {
         ObjectWriter::new()
             .str("ipAddress", Some(&self.ip_address))
             .str("authMethod", Some(self.auth_method))
-            .raw("rememberMe", if self.remember_me { "true" } else { "false" })
+            .raw(
+                "rememberMe",
+                if self.remember_me { "true" } else { "false" },
+            )
             .num("started", Some(0))
             .raw("notes", &notes)
             .str("state", self.state)
@@ -107,7 +109,10 @@ pub fn client_notes(
 ) -> JMap {
     let mut notes = JMap::new();
     notes.insert("clientId".to_owned(), JValue::str(client_internal_id));
-    notes.insert("userSessionStartedAt".to_owned(), JValue::str(started.to_string()));
+    notes.insert(
+        "userSessionStartedAt".to_owned(),
+        JValue::str(started.to_string()),
+    );
     notes.insert("iss".to_owned(), JValue::str(issuer));
     if let Some(scope) = scope {
         notes.insert("scope".to_owned(), JValue::str(scope));
@@ -129,7 +134,11 @@ pub fn authenticators_completed(executions: &[String], time: i64) -> String {
 
 /// `AuthenticatorUtils.updateCompletedExecutions` for one execution over the previous user session's note: the
 /// previous entries in their order (`putAll`), then `execution_id` at `time` (an existing key keeps its place).
-pub fn authenticators_completed_merged(previous: Option<&str>, execution_id: &str, time: i64) -> String {
+pub fn authenticators_completed_merged(
+    previous: Option<&str>,
+    execution_id: &str,
+    time: i64,
+) -> String {
     let mut entries: Vec<(String, i64)> = previous.map(ordered_completed).unwrap_or_default();
     match entries.iter_mut().find(|(id, _)| id == execution_id) {
         Some(entry) => entry.1 = time,
@@ -296,7 +305,10 @@ pub async fn load(
     let users = store::backend()
         .select(
             "offline_user_session",
-            &[("user_session_id", json!(id)), ("offline_flag", json!(flag))],
+            &[
+                ("user_session_id", json!(id)),
+                ("offline_flag", json!(flag)),
+            ],
         )
         .await?;
     let Some(row) = users.first() else {
@@ -345,13 +357,20 @@ impl StoredSession {
     /// (verified on the oracle's rows).
     ///
     /// With `notes` (rotation's use counters), the client session's `DATA` is rewritten with them.
-    pub fn refresh_writes(&self, now: i64, notes: Option<&serde_json::Map<String, Value>>) -> Vec<Write> {
+    pub fn refresh_writes(
+        &self,
+        now: i64,
+        notes: Option<&serde_json::Map<String, Value>>,
+    ) -> Vec<Write> {
         let flag = if self.offline { "1" } else { "0" };
         let mut writes = Vec::new();
         if let Some(c) = &self.client
             && (now > c.timestamp || notes.is_some())
         {
-            let mut set = vec![("timestamp", json!(now.max(c.timestamp))), ("version", json!(c.version + 1))];
+            let mut set = vec![
+                ("timestamp", json!(now.max(c.timestamp))),
+                ("version", json!(c.version + 1)),
+            ];
             if let Some(notes) = notes {
                 set.push(("data", json!(client_data_with_notes(notes))));
             }
@@ -368,7 +387,10 @@ impl StoredSession {
         if now > self.last_session_refresh {
             writes.push(Write::Update {
                 table: "offline_user_session",
-                key: vec![("user_session_id", json!(self.id)), ("offline_flag", json!(flag))],
+                key: vec![
+                    ("user_session_id", json!(self.id)),
+                    ("offline_flag", json!(flag)),
+                ],
                 set: vec![
                     ("last_session_refresh", json!(now)),
                     ("version", json!(self.version + 1)),
@@ -386,7 +408,10 @@ pub async fn client_sessions(id: &str, offline: bool) -> Result<Vec<StoredClient
     Ok(store::backend()
         .select(
             "offline_client_session",
-            &[("user_session_id", json!(id)), ("offline_flag", json!(flag))],
+            &[
+                ("user_session_id", json!(id)),
+                ("offline_flag", json!(flag)),
+            ],
         )
         .await?
         .iter()
@@ -395,7 +420,7 @@ pub async fn client_sessions(id: &str, offline: bool) -> Result<Vec<StoredClient
             timestamp: int(c.value("timestamp")),
             version: int(c.value("version")),
             notes: notes_of(c.value("data")),
-        action: action_of(c.value("data")),
+            action: action_of(c.value("data")),
         })
         .collect())
 }
@@ -406,7 +431,10 @@ pub async fn client_session_count(id: &str, offline: bool) -> Result<usize, Stri
     Ok(store::backend()
         .select(
             "offline_client_session",
-            &[("user_session_id", json!(id)), ("offline_flag", json!(flag))],
+            &[
+                ("user_session_id", json!(id)),
+                ("offline_flag", json!(flag)),
+            ],
         )
         .await?
         .iter()
@@ -421,22 +449,35 @@ pub async fn client_session_count(id: &str, offline: bool) -> Result<usize, Stri
 pub fn remove_user_session_writes(id: &str, offline: bool) -> Vec<Write> {
     let flag = if offline { "1" } else { "0" };
     if offline {
-        offline_cache().lock().expect("offline session cache").remove(id);
+        offline_cache()
+            .lock()
+            .expect("offline session cache")
+            .remove(id);
     }
     vec![
         Write::Delete {
             table: "offline_client_session",
-            key: vec![("user_session_id", json!(id)), ("offline_flag", json!(flag))],
+            key: vec![
+                ("user_session_id", json!(id)),
+                ("offline_flag", json!(flag)),
+            ],
         },
         Write::Delete {
             table: "offline_user_session",
-            key: vec![("user_session_id", json!(id)), ("offline_flag", json!(flag))],
+            key: vec![
+                ("user_session_id", json!(id)),
+                ("offline_flag", json!(flag)),
+            ],
         },
     ]
 }
 
 /// `AuthenticatedClientSessionModel.detachFromUserSession` on persistent sessions: the client session row goes.
-pub fn detach_client_session_writes(id: &str, offline: bool, client_internal_id: &str) -> Vec<Write> {
+pub fn detach_client_session_writes(
+    id: &str,
+    offline: bool,
+    client_internal_id: &str,
+) -> Vec<Write> {
     let flag = if offline { "1" } else { "0" };
     vec![Write::Delete {
         table: "offline_client_session",
@@ -468,7 +509,11 @@ pub async fn detach_writes(
             .insert(id.to_owned(), residue);
         return Ok(writes);
     }
-    Ok(detach_client_session_writes(id, stored.offline, client_internal_id))
+    Ok(detach_client_session_writes(
+        id,
+        stored.offline,
+        client_internal_id,
+    ))
 }
 
 fn offline_cache() -> &'static Mutex<HashMap<String, StoredSession>> {
@@ -545,7 +590,10 @@ pub async fn user_sessions(
 }
 
 /// A listed session from its `OFFLINE_USER_SESSION` row, with every client session of its flag.
-async fn listed_session(row: crate::realm::Row<'_>, offline: bool) -> Result<ListedSession, String> {
+async fn listed_session(
+    row: crate::realm::Row<'_>,
+    offline: bool,
+) -> Result<ListedSession, String> {
     let data = row
         .value("data")
         .as_str()
@@ -584,7 +632,10 @@ pub async fn client_user_sessions(
     let client_rows = store::backend()
         .select(
             "offline_client_session",
-            &[("client_id", json!(client_internal_id)), ("offline_flag", json!(flag))],
+            &[
+                ("client_id", json!(client_internal_id)),
+                ("offline_flag", json!(flag)),
+            ],
         )
         .await?;
     let mut listed = Vec::new();
@@ -608,12 +659,18 @@ pub async fn client_user_sessions(
 }
 
 /// `findClientSessionsCountByClient`: the client sessions of the given flag a client has, expired or not.
-pub async fn client_session_count_of_client(client_internal_id: &str, offline: bool) -> Result<usize, String> {
+pub async fn client_session_count_of_client(
+    client_internal_id: &str,
+    offline: bool,
+) -> Result<usize, String> {
     let flag = if offline { "1" } else { "0" };
     Ok(store::backend()
         .select(
             "offline_client_session",
-            &[("client_id", json!(client_internal_id)), ("offline_flag", json!(flag))],
+            &[
+                ("client_id", json!(client_internal_id)),
+                ("offline_flag", json!(flag)),
+            ],
         )
         .await?
         .iter()
@@ -719,25 +776,45 @@ impl RealmExpiration {
         let max_idle = positive_or(realm.column_i64("sso_idle_timeout"), 1800);
         let lifespan = positive_or(realm.column_i64("sso_max_lifespan"), 36000);
         // `RealmAdapter.getAttribute(name, int)`: the default when the attribute is absent.
-        let attr = |name: &str| realm.attribute(name).and_then(|v| v.trim().parse::<i64>().ok());
-        let offline_lifespan = (realm.attribute("offlineSessionMaxLifespanEnabled") == Some("true"))
-            .then(|| positive_or(attr("offlineSessionMaxLifespan").unwrap_or(5_184_000), 5_184_000));
+        let attr = |name: &str| {
+            realm
+                .attribute(name)
+                .and_then(|v| v.trim().parse::<i64>().ok())
+        };
+        let offline_lifespan =
+            (realm.attribute("offlineSessionMaxLifespanEnabled") == Some("true")).then(|| {
+                positive_or(
+                    attr("offlineSessionMaxLifespan").unwrap_or(5_184_000),
+                    5_184_000,
+                )
+            });
         RealmExpiration {
             lifespan,
             max_idle,
             offline_lifespan,
-            offline_max_idle: positive_or(realm.column_i64("offline_session_idle_timeout"), 2_592_000),
+            offline_max_idle: positive_or(
+                realm.column_i64("offline_session_idle_timeout"),
+                2_592_000,
+            ),
             remember_me_lifespan: lifespan.max(realm.column_i64("sso_max_lifespan_remember_me")),
             remember_me_max_idle: max_idle.max(realm.column_i64("sso_idle_timeout_remember_me")),
         }
     }
 
     pub fn lifespan(&self, remember_me: bool) -> i64 {
-        if remember_me { self.remember_me_lifespan } else { self.lifespan }
+        if remember_me {
+            self.remember_me_lifespan
+        } else {
+            self.lifespan
+        }
     }
 
     pub fn max_idle(&self, remember_me: bool) -> i64 {
-        if remember_me { self.remember_me_max_idle } else { self.max_idle }
+        if remember_me {
+            self.remember_me_max_idle
+        } else {
+            self.max_idle
+        }
     }
 }
 
@@ -773,14 +850,22 @@ pub struct ExpiryPlan {
 ///    remember me off, every remember-me session left is invalid.
 ///
 /// Every limit has the cleaner's 180-second window added, except the column migration's.
-pub fn expiry_plan(rows: &[ExpiryRow], expiration: &RealmExpiration, realm_remember_me: bool, now: i64) -> ExpiryPlan {
+pub fn expiry_plan(
+    rows: &[ExpiryRow],
+    expiration: &RealmExpiration,
+    realm_remember_me: bool,
+    now: i64,
+) -> ExpiryPlan {
     let mut plan = Planner {
         plan: ExpiryPlan::default(),
         gone: std::collections::HashSet::new(),
     };
     // The column as the queries see it after the migration's updates.
-    let mut column: HashMap<&str, Option<bool>> =
-        rows.iter().filter(|r| !r.offline).map(|r| (r.id.as_str(), r.remember_me)).collect();
+    let mut column: HashMap<&str, Option<bool>> = rows
+        .iter()
+        .filter(|r| !r.offline)
+        .map(|r| (r.id.as_str(), r.remember_me))
+        .collect();
     let offline = || rows.iter().filter(|r| r.offline);
     let online = || rows.iter().filter(|r| !r.offline);
 
@@ -789,7 +874,9 @@ pub fn expiry_plan(rows: &[ExpiryRow], expiration: &RealmExpiration, realm_remem
     for r in offline().filter(|r| r.last_session_refresh < oldest_refresh) {
         plan.take(r, EXPIRED_REASON);
     }
-    let oldest_created = expiration.offline_lifespan.map_or(0, |l| now - l - CLEANER_WINDOW);
+    let oldest_created = expiration
+        .offline_lifespan
+        .map_or(0, |l| now - l - CLEANER_WINDOW);
     for r in offline().filter(|r| r.created_on < oldest_created) {
         plan.take(r, EXPIRED_REASON);
     }
@@ -827,10 +914,16 @@ pub fn expiry_plan(rows: &[ExpiryRow], expiration: &RealmExpiration, realm_remem
     let regular = |plan: &mut Planner, rm: bool| {
         let oldest_refresh = now - expiration.max_idle(rm) - CLEANER_WINDOW;
         let oldest_created = now - expiration.lifespan(rm) - CLEANER_WINDOW;
-        for r in online().filter(with(rm)).filter(|r| r.last_session_refresh < oldest_refresh) {
+        for r in online()
+            .filter(with(rm))
+            .filter(|r| r.last_session_refresh < oldest_refresh)
+        {
             plan.take(r, EXPIRED_REASON);
         }
-        for r in online().filter(with(rm)).filter(|r| r.created_on < oldest_created) {
+        for r in online()
+            .filter(with(rm))
+            .filter(|r| r.created_on < oldest_created)
+        {
             plan.take(r, EXPIRED_REASON);
         }
     };
@@ -875,7 +968,8 @@ async fn expiry_rows(realm_id: &str) -> Result<Vec<ExpiryRow>, String> {
         .map(|row| ExpiryRow {
             id: row.str("user_session_id").to_owned(),
             user_id: row.str("user_id").to_owned(),
-            offline: row.str("offline_flag") == "1" || row.value("offline_flag").as_i64() == Some(1),
+            offline: row.str("offline_flag") == "1"
+                || row.value("offline_flag").as_i64() == Some(1),
             created_on: int(row.value("created_on")),
             last_session_refresh: int(row.value("last_session_refresh")),
             remember_me: row.value("remember_me").as_bool(),
@@ -902,7 +996,12 @@ pub async fn remove_expired(realm: &crate::realm::Realm) -> Result<(), String> {
     super::session_cache::purge_expired(realm);
     let now = crate::clock::current_time();
     let rows = expiry_rows(&realm.id).await?;
-    let plan = expiry_plan(&rows, &RealmExpiration::of(realm), realm.column_bool("remember_me"), now);
+    let plan = expiry_plan(
+        &rows,
+        &RealmExpiration::of(realm),
+        realm.column_bool("remember_me"),
+        now,
+    );
     if plan.delete.is_empty() && plan.set_remember_me.is_empty() {
         return Ok(());
     }
@@ -937,14 +1036,23 @@ pub async fn remove_expired(realm: &crate::realm::Realm) -> Result<(), String> {
         let flag = if row.offline { "1" } else { "0" };
         writes.push(Write::Delete {
             table: "offline_client_session",
-            key: vec![("user_session_id", json!(row.id)), ("offline_flag", json!(flag))],
+            key: vec![
+                ("user_session_id", json!(row.id)),
+                ("offline_flag", json!(flag)),
+            ],
         });
         writes.push(Write::Delete {
             table: "offline_user_session",
-            key: vec![("user_session_id", json!(row.id)), ("offline_flag", json!(flag))],
+            key: vec![
+                ("user_session_id", json!(row.id)),
+                ("offline_flag", json!(flag)),
+            ],
         });
         if row.offline {
-            offline_cache().lock().expect("offline session cache").remove(&row.id);
+            offline_cache()
+                .lock()
+                .expect("offline session cache")
+                .remove(&row.id);
         }
         events
             .event("USER_SESSION_DELETED")
@@ -1023,7 +1131,14 @@ pub fn init_expiration(config: &crate::config::Config) {
 mod tests {
     use super::*;
 
-    fn row(id: &str, offline: bool, created_on: i64, refresh: i64, rm: Option<bool>, data_rm: bool) -> ExpiryRow {
+    fn row(
+        id: &str,
+        offline: bool,
+        created_on: i64,
+        refresh: i64,
+        rm: Option<bool>,
+        data_rm: bool,
+    ) -> ExpiryRow {
         ExpiryRow {
             id: id.into(),
             user_id: "u".into(),
@@ -1049,7 +1164,10 @@ mod tests {
     }
 
     fn deleted(plan: &ExpiryPlan) -> Vec<(&str, &str)> {
-        plan.delete.iter().map(|(r, reason)| (r.id.as_str(), *reason)).collect()
+        plan.delete
+            .iter()
+            .map(|(r, reason)| (r.id.as_str(), *reason))
+            .collect()
     }
 
     /// Master's defaults (remember me off, offline max lifespan off): the window, the invalid remember-me sessions,
@@ -1122,7 +1240,9 @@ mod tests {
     /// A rotation rewrite writes every note (their order is not contract).
     #[test]
     fn rewritten_client_data_keeps_every_note() {
-        let data = json!(r#"{"authMethod":"openid-connect","notes":{"clientId":"c","scope":"openid","iss":"http://x/realms/master"}}"#);
+        let data = json!(
+            r#"{"authMethod":"openid-connect","notes":{"clientId":"c","scope":"openid","iss":"http://x/realms/master"}}"#
+        );
         let mut notes = notes_of(&data);
         notes.insert("refreshTokenPrefix".into(), json!("j"));
         assert_eq!(

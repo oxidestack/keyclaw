@@ -41,7 +41,10 @@ pub enum SetKind {
     GroupedBy(&'static [&'static str]),
     /// [`SetKind::GroupedBy`] `by`, for arrays whose every element is an object with member `has` only; other arrays
     /// under the same path (a root path matches every root array of a scenario) keep their order as contract.
-    GroupedByIfAll { has: &'static str, by: &'static [&'static str] },
+    GroupedByIfAll {
+        has: &'static str,
+        by: &'static [&'static str],
+    },
     /// A JSON array whose leading elements, when they are the named ones (as written, e.g. `"\"openid\""`) in that
     /// order, are a `List` prefix and stay in place; the elements after them are a set and are sorted.
     ArrayAfter(&'static [&'static str]),
@@ -106,7 +109,10 @@ pub const SCRIPT_DEPLOYED_CONTEXTS: &[&str] = &["script_deployed_authenticators_
 /// The scenarios whose `policy/evaluate` answers come from the admin-permissions client, built by
 /// `FGAPPolicyEvaluationResponseBuilder` (services/.../authorization/admin/representation/). The plain
 /// `PolicyEvaluationResponseBuilder` groups its results through a HashMap too, but no scenario records it yet.
-pub const FGAP_EVALUATE_CONTEXTS: &[&str] = &["admin_fgap_evaluate_nameless_resource", "admin_fgap_policy_evaluate"];
+pub const FGAP_EVALUATE_CONTEXTS: &[&str] = &[
+    "admin_fgap_evaluate_nameless_resource",
+    "admin_fgap_policy_evaluate",
+];
 
 /// The scenarios that read LDAP users with default (random-id) mappers: their `userProfileMetadata.attributes` order is
 /// the mapper components' stream order, not contract ("collection order is not contract", user decision 2026-10-03).
@@ -443,7 +449,12 @@ pub const SET_VALUED: &[SetRule] = &[
     SetRule {
         path: "results",
         kind: SetKind::Array,
-        only_in: &["admin_partial_import", "admin_fgap_partial_import", "deployed_script_policy", "admin_partial_import_order_flush"],
+        only_in: &[
+            "admin_partial_import",
+            "admin_fgap_partial_import",
+            "deployed_script_policy",
+            "admin_partial_import_order_flush",
+        ],
         upstream: "PartialImportResults.importResults: a HashSet<PartialImportResult> (server-spi-private/.../partialimport/PartialImportResults.java:38), \
                    and PartialImportResult has no hashCode, so the order is identity-hash order: two oracle recordings of \
                    admin_partial_import answer a role overwrite's OVERWRITTEN and ADDED results in opposite orders.",
@@ -753,7 +764,10 @@ pub const SET_VALUED: &[SetRule] = &[
     SetRule {
         path: "post_logout_redirect_uris",
         kind: SetKind::Array,
-        only_in: &["client_registration_leftovers", "client_registration_post_logout_plus"],
+        only_in: &[
+            "client_registration_leftovers",
+            "client_registration_post_logout_plus",
+        ],
         upstream: "Set-valued only when the stored attribute is empty: OIDCAdvancedConfigWrapper.getPostLogoutRedirectUris then \
                    falls back to the representation's redirect URIs, the set above (services/.../protocol/oidc/\
                    OIDCAdvancedConfigWrapper.java:460-468; answered at DescriptionConverter.java:452-453), or when the \
@@ -792,7 +806,10 @@ pub const SET_VALUED: &[SetRule] = &[
     SetRule {
         path: "",
         kind: SetKind::GroupedBy(&["name"]),
-        only_in: &["admin_clients", "admin_realm_client_scopes_features_disabled_196"],
+        only_in: &[
+            "admin_clients",
+            "admin_realm_client_scopes_features_disabled_196",
+        ],
         upstream: "GET clients/{id}/default-client-scopes and optional-client-scopes: client.getClientScopes(bool).values().stream() \
                    (services/.../resources/admin/ClientResource.java getDefaultClientScopes), the values of a HashMap \
                    (JpaRealmProvider.java:1381); GET client-scopes: realm.getClientScopesStream(), served by the realm cache from \
@@ -935,7 +952,16 @@ pub const SET_VALUED: &[SetRule] = &[
     SetRule {
         path: "",
         kind: SetKind::GroupedBy(&["name"]),
-        only_in: &["admin_roles", "admin_role_mappings", "admin_roles_scope_param", "realm_import_migrations_groups", "ldap_mapper_import", "ldap_mapper_proxy", "ldap_mapper_proxy_no_import", "ldap_mapper_uid"],
+        only_in: &[
+            "admin_roles",
+            "admin_role_mappings",
+            "admin_roles_scope_param",
+            "realm_import_migrations_groups",
+            "ldap_mapper_import",
+            "ldap_mapper_proxy",
+            "ldap_mapper_proxy_no_import",
+            "ldap_mapper_uid",
+        ],
         upstream: "role lists served from the realm cache: GET roles / clients/{id}/roles and the effective and available \
                    role mappings filter realm.getRolesStream() / client.getRolesStream(), RealmCacheSession \
                    getRealmRolesStream / getClientRolesStream (model/infinispan/.../RealmCacheSession.java:736-745, :771-773: \
@@ -972,7 +998,10 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "internalId", by: &["alias"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "internalId",
+            by: &["alias"],
+        },
         only_in: &["admin_organization_idps"],
         upstream: "GET organizations/{id}/identity-providers streams OrganizationModel.getIdentityProviders(): \
                    InfinispanIdentityProviderStorageProvider.getByOrganization caches the broker ids with \
@@ -985,7 +1014,11 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByFirstOf(&[("inUse", &["clientId"]), ("realmId", &["type"]), ("domains", &["alias"])]),
+        kind: SetKind::GroupedByFirstOf(&[
+            ("inUse", &["clientId"]),
+            ("realmId", &["type"]),
+            ("domains", &["alias"]),
+        ]),
         only_in: ACCOUNT_CONTEXTS,
         upstream: "GET account/applications: AccountRestService.applications() collects the clients into a HashSet<ClientModel> \
                    (:458-478) and streams it, so the list is in hash order; `clientId` is unique, so sorting by it sorts the \
@@ -1029,8 +1062,14 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "type", by: &["clientId"] },
-        only_in: &["saml_client_frontchannel_logout", "saml_client_frontchannel_logout_post"],
+        kind: SetKind::GroupedByIfAll {
+            has: "type",
+            by: &["clientId"],
+        },
+        only_in: &[
+            "saml_client_frontchannel_logout",
+            "saml_client_frontchannel_logout_post",
+        ],
         upstream: "GET events?type=LOGOUT: JpaEventQuery orders by `time` descending only \
                    (model/jpa/.../events/JpaEventQuery.java), and a SAML front-channel logout writes two LOGOUT events in the \
                    same millisecond (SamlService.handleSamlResponse's blank one, then the OIDC client's \
@@ -1040,7 +1079,10 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "type", by: &["clientId"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "type",
+            by: &["clientId"],
+        },
         only_in: &[
             "saml_idp_sp_logout",
             "saml_idp_artifact_login",
@@ -1072,7 +1114,10 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "offline", by: &["clientId"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "offline",
+            by: &["clientId"],
+        },
         only_in: &["events_uncaught_plain"],
         upstream: "GET client-session-stats: RealmAdminResource.getClientSessionStats walks a HashMap<String, Long> of client \
                    ids (services/.../resources/admin/RealmAdminResource.java), and the scenario's clients get random ids, so \
@@ -1081,7 +1126,10 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "parentId", by: &["path"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "parentId",
+            by: &["path"],
+        },
         only_in: &["testsuite_providers_ldap_testing_groups"],
         upstream: "GET default-groups streams RealmModel.getDefaultGroupsStream(), which RealmAdapter (model/jpa/.../RealmAdapter.java:773) \
                    builds from the realm's default group ids, a hash-ordered collection, so two default groups come in an order \
@@ -1090,7 +1138,10 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "componentTypes.*",
-        kind: SetKind::GroupedByIfAll { has: "id", by: &["id"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "id",
+            by: &["id"],
+        },
         only_in: SCRIPT_DEPLOYED_CONTEXTS,
         upstream: "GET serverinfo componentTypes: ServerInfoAdminResource.setProviders puts one list per component SPI, filled \
                    from the HashMap of its factories (services/.../resources/admin/info/ServerInfoAdminResource.java \
@@ -1108,14 +1159,20 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "protocolMapperTypes.*",
-        kind: SetKind::GroupedByIfAll { has: "id", by: &["id"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "id",
+            by: &["id"],
+        },
         only_in: SCRIPT_DEPLOYED_CONTEXTS,
         upstream: "GET serverinfo protocolMapperTypes: one list per protocol, built from the factories' HashMap \
                    (ServerInfoAdminResource.java:230-250); `id` is unique per list.",
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "id", by: &["id"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "id",
+            by: &["id"],
+        },
         only_in: SCRIPT_DEPLOYED_CONTEXTS,
         upstream: "GET authentication/authenticator-providers: AuthenticationManagementResource.getAuthenticatorProviders \
                    lists the authenticator factories of a HashMap-backed provider set (services/.../resources/admin/ \
@@ -1214,7 +1271,10 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
-        kind: SetKind::GroupedByIfAll { has: "key", by: &["key", "source", "value"] },
+        kind: SetKind::GroupedByIfAll {
+            has: "key",
+            by: &["key", "source", "value"],
+        },
         only_in: &[
             "theme_localization_texts",
             "theme_resources_prod",
@@ -1233,8 +1293,7 @@ pub const SET_VALUED: &[SetRule] = &[
 ];
 
 /// The multivalued `oidc-usermodel-attribute-mapper` claims of `group_mapper_attributes` (`color_one` is single-valued).
-const GROUP_DERIVED_ATTRIBUTE: &str =
-    "KeycloakModelUtils.resolveAttribute (server-spi-private/.../models/utils/KeycloakModelUtils.java:687-716): a group's \
+const GROUP_DERIVED_ATTRIBUTE: &str = "KeycloakModelUtils.resolveAttribute (server-spi-private/.../models/utils/KeycloakModelUtils.java:687-716): a group's \
      values and its ancestors' are a Set from Collectors.toSet() (:688-690), and with aggregate.attrs the user's own and \
      every group's values are merged into a HashSet (:697, :703, :712); OIDCAttributeMapperHelper.mapAttributeValue \
      copies that iteration order into the multivalued claim's List (services/.../oidc/mappers/ \
@@ -1287,7 +1346,11 @@ pub const JSON_TEXT: &[(&str, &str)] = &[
 fn is_json_text(path: &[&str]) -> bool {
     JSON_TEXT.iter().any(|(p, _)| {
         let segments: Vec<&str> = p.split('.').collect();
-        segments.len() == path.len() && segments.iter().zip(path).all(|(s, p)| *s == "*" && *p != "[]" || s == p)
+        segments.len() == path.len()
+            && segments
+                .iter()
+                .zip(path)
+                .all(|(s, p)| *s == "*" && *p != "[]" || s == p)
     })
 }
 
@@ -1297,7 +1360,11 @@ pub fn result(v: &Value, context: &str) -> Value {
     let mut v = v.clone();
     let mut size_only = false;
     if let Some(Value::String(body)) = v.get_mut("body") {
-        *body = match PROPS_PAGE_CONTEXTS.contains(&context).then(|| props_page(body)).flatten() {
+        *body = match PROPS_PAGE_CONTEXTS
+            .contains(&context)
+            .then(|| props_page(body))
+            .flatten()
+        {
             Some(size) => {
                 size_only = true;
                 size
@@ -1307,14 +1374,20 @@ pub fn result(v: &Value, context: &str) -> Value {
     }
     if let Some(Value::Array(headers)) = v.get_mut("headers") {
         for h in headers {
-            let Some(pair) = h.as_array_mut() else { continue };
-            let declared = pair
-                .first()
-                .and_then(Value::as_str)
-                .is_some_and(|n| SET_VALUED_HEADERS.iter().any(|(d, _)| d.eq_ignore_ascii_case(n)));
+            let Some(pair) = h.as_array_mut() else {
+                continue;
+            };
+            let declared = pair.first().and_then(Value::as_str).is_some_and(|n| {
+                SET_VALUED_HEADERS
+                    .iter()
+                    .any(|(d, _)| d.eq_ignore_ascii_case(n))
+            });
             // The names in a size-only page decide its byte length too.
             if size_only
-                && pair.first().and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case("content-length"))
+                && pair
+                    .first()
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| n.eq_ignore_ascii_case("content-length"))
             {
                 pair[1] = Value::String("<size-only>".into());
             }
@@ -1384,7 +1457,11 @@ fn extract_jwts(s: &str, context: &str) -> (String, Vec<String>) {
             Some((h, p)) => {
                 let header = &after[..h];
                 let payload = &after[h + 1..h + 1 + p];
-                jwts.push(format!("<jwt {}.{}>", text_in(header, context), text_in(payload, context)));
+                jwts.push(format!(
+                    "<jwt {}.{}>",
+                    text_in(header, context),
+                    text_in(payload, context)
+                ));
                 out.push(HOLE);
                 out.push_str(&(jwts.len() - 1).to_string());
                 out.push(HOLE);
@@ -1453,7 +1530,10 @@ fn parse_document(s: &str) -> Option<Node> {
     if !(t.starts_with('{') || t.starts_with('[')) {
         return None;
     }
-    let mut p = Parser { s: t.as_bytes(), i: 0 };
+    let mut p = Parser {
+        s: t.as_bytes(),
+        i: 0,
+    };
     let node = p.value()?;
     // A trailing newline would be lost by the canonical form; such texts are compared as they are.
     (p.i == p.s.len() && t.len() == s.len()).then_some(node)
@@ -1536,7 +1616,9 @@ impl Parser<'_> {
             match (escaped, c) {
                 (true, _) => escaped = false,
                 (false, b'\\') => escaped = true,
-                (false, b'"') => return Some(String::from_utf8_lossy(&self.s[start..self.i]).into_owned()),
+                (false, b'"') => {
+                    return Some(String::from_utf8_lossy(&self.s[start..self.i]).into_owned());
+                }
                 _ => {}
             }
         }
@@ -1546,7 +1628,9 @@ impl Parser<'_> {
     fn token(&mut self) -> Option<String> {
         let start = self.i;
         while let Some(c) = self.peek() {
-            if matches!(c, b',' | b':' | b'}' | b']' | b'{' | b'[' | b'"') || c.is_ascii_whitespace() {
+            if matches!(c, b',' | b':' | b'}' | b']' | b'{' | b'[' | b'"')
+                || c.is_ascii_whitespace()
+            {
                 break;
             }
             self.i += 1;
@@ -1557,16 +1641,23 @@ impl Parser<'_> {
 
 /// The unescaped key of a string lexeme, for matching rule paths (keys with escapes never match a rule).
 fn key_name(lexeme: &str) -> &str {
-    lexeme.strip_prefix('"').and_then(|k| k.strip_suffix('"')).unwrap_or(lexeme)
+    lexeme
+        .strip_prefix('"')
+        .and_then(|k| k.strip_suffix('"'))
+        .unwrap_or(lexeme)
 }
 
 /// The written value of member `key` of an object node (empty when absent).
 fn member<'a>(node: &'a Node, key: &str) -> &'a str {
-    let Node::Object(members) = node else { return "" };
+    let Node::Object(members) = node else {
+        return "";
+    };
     members
         .iter()
         .find_map(|m| match m {
-            Member::Pair(k, Node::Str(v) | Node::Token(v)) if key_name(k) == key => Some(v.as_str()),
+            Member::Pair(k, Node::Str(v) | Node::Token(v)) if key_name(k) == key => {
+                Some(v.as_str())
+            }
             _ => None,
         })
         .unwrap_or("")
@@ -1574,14 +1665,22 @@ fn member<'a>(node: &'a Node, key: &str) -> &'a str {
 
 /// Whether an object node has a member named `key` (with any value).
 fn has_member(node: &Node, key: &str) -> bool {
-    let Node::Object(members) = node else { return false };
-    members.iter().any(|m| matches!(m, Member::Pair(k, _) if key_name(k) == key))
+    let Node::Object(members) = node else {
+        return false;
+    };
+    members
+        .iter()
+        .any(|m| matches!(m, Member::Pair(k, _) if key_name(k) == key))
 }
 
 fn rule_for(path: &[&str], context: &str) -> Option<SetKind> {
     SET_VALUED.iter().find_map(|r| {
         // The empty path is the document root.
-        let segments: Vec<&str> = if r.path.is_empty() { Vec::new() } else { r.path.split('.').collect() };
+        let segments: Vec<&str> = if r.path.is_empty() {
+            Vec::new()
+        } else {
+            r.path.split('.').collect()
+        };
         (segments.len() == path.len()
             && (r.only_in.is_empty() || r.only_in.contains(&context))
             && segments.iter().zip(path).all(|(s, p)| match *s {
@@ -1618,7 +1717,13 @@ impl Node {
                     written.sort_by(|a, b| a.0.cmp(&b.0));
                 }
                 out.push('{');
-                out.push_str(&written.into_iter().map(|(_, s)| s).collect::<Vec<_>>().join(","));
+                out.push_str(
+                    &written
+                        .into_iter()
+                        .map(|(_, s)| s)
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
                 out.push('}');
             }
             Node::Array(items) => {
@@ -1647,30 +1752,49 @@ impl Node {
                 path.pop();
                 match rule {
                     Some(SetKind::Array) => written.sort_by(|a, b| a.1.cmp(&b.1)),
-                    Some(SetKind::Scalars) if items.iter().all(|v| matches!(v, Node::Str(_) | Node::Token(_))) => {
+                    Some(SetKind::Scalars)
+                        if items
+                            .iter()
+                            .all(|v| matches!(v, Node::Str(_) | Node::Token(_))) =>
+                    {
                         written.sort_by(|a, b| a.1.cmp(&b.1))
                     }
                     // Stable: elements with equal keys keep their relative order.
                     Some(SetKind::GroupedBy(_)) => written.sort_by(|a, b| a.0.cmp(&b.0)),
-                    Some(SetKind::GroupedByIfAll { has, .. }) if items.iter().all(|v| has_member(v, has)) => {
+                    Some(SetKind::GroupedByIfAll { has, .. })
+                        if items.iter().all(|v| has_member(v, has)) =>
+                    {
                         written.sort_by(|a, b| a.0.cmp(&b.0))
                     }
                     Some(SetKind::GroupedByFirstOf(pairs)) => {
-                        if pairs.iter().any(|(has, _)| items.iter().all(|i| has_member(i, has))) {
+                        if pairs
+                            .iter()
+                            .any(|(has, _)| items.iter().all(|i| has_member(i, has)))
+                        {
                             written.sort_by(|a, b| a.0.cmp(&b.0))
-                        } else if items.iter().all(|v| matches!(v, Node::Str(_) | Node::Token(_))) {
+                        } else if items
+                            .iter()
+                            .all(|v| matches!(v, Node::Str(_) | Node::Token(_)))
+                        {
                             written.sort_by(|a, b| a.1.cmp(&b.1))
                         }
                     }
                     Some(SetKind::ScalarsOrGroupedBy(_)) => {
-                        if items.iter().all(|v| matches!(v, Node::Str(_) | Node::Token(_))) {
+                        if items
+                            .iter()
+                            .all(|v| matches!(v, Node::Str(_) | Node::Token(_)))
+                        {
                             written.sort_by(|a, b| a.1.cmp(&b.1))
                         } else {
                             written.sort_by(|a, b| a.0.cmp(&b.0))
                         }
                     }
                     Some(SetKind::ArrayAfter(head)) => {
-                        let fixed = head.iter().zip(&written).take_while(|(h, w)| **h == w.1).count();
+                        let fixed = head
+                            .iter()
+                            .zip(&written)
+                            .take_while(|(h, w)| **h == w.1)
+                            .count();
                         written[fixed..].sort_by(|a, b| a.1.cmp(&b.1));
                     }
                     _ => {}
@@ -1680,8 +1804,14 @@ impl Node {
                 out.push_str(&written.join(","));
                 out.push(']');
             }
-            Node::Str(s) if matches!(rule, Some(SetKind::Words | SetKind::Commas)) && !s.contains(HOLE) => {
-                let separator = if rule == Some(SetKind::Words) { " " } else { "," };
+            Node::Str(s)
+                if matches!(rule, Some(SetKind::Words | SetKind::Commas)) && !s.contains(HOLE) =>
+            {
+                let separator = if rule == Some(SetKind::Words) {
+                    " "
+                } else {
+                    ","
+                };
                 let inner = &s[1..s.len() - 1];
                 let mut words: Vec<&str> = inner.split(separator).collect();
                 words.sort_unstable();
@@ -1691,7 +1821,9 @@ impl Node {
             }
             Node::Str(s) if is_json_text(&p) && !s.contains(HOLE) => {
                 match serde_json::from_str::<String>(s) {
-                    Ok(inner) => out.push_str(&serde_json::to_string(&text_in(&inner, context)).expect("string")),
+                    Ok(inner) => out.push_str(
+                        &serde_json::to_string(&text_in(&inner, context)).expect("string"),
+                    ),
                     Err(_) => out.push_str(s),
                 }
             }
@@ -1707,7 +1839,10 @@ mod tests {
 
     #[test]
     fn member_order_is_canonical_and_scalars_are_kept() {
-        assert_eq!(text(r#"{"b":1.0,"a":[3,1],"c":{"z":null,"y":"\"x"}}"#), r#"{"a":[3,1],"b":1.0,"c":{"y":"\"x","z":null}}"#);
+        assert_eq!(
+            text(r#"{"b":1.0,"a":[3,1],"c":{"z":null,"y":"\"x"}}"#),
+            r#"{"a":[3,1],"b":1.0,"c":{"y":"\"x","z":null}}"#
+        );
         assert_ne!(text(r#"{"a":1.0}"#), text(r#"{"a":1}"#));
         assert_ne!(text(r#"{"a":1,"a":2}"#), text(r#"{"a":2,"a":1}"#));
     }
@@ -1715,7 +1850,10 @@ mod tests {
     #[test]
     fn props_pages_compare_by_size_in_their_scenario_only() {
         let page = |names: &[&str]| {
-            let users: Vec<String> = names.iter().map(|n| format!(r#"{{"id":"f:c:{n}","username":"{n}"}}"#)).collect();
+            let users: Vec<String> = names
+                .iter()
+                .map(|n| format!(r#"{{"id":"f:c:{n}","username":"{n}"}}"#))
+                .collect();
             json!({ "body": format!("[{}]", users.join(",")) })
         };
         let ctx = "testsuite_providers_ldap_count_query";
@@ -1729,17 +1867,30 @@ mod tests {
             p
         };
         assert_eq!(result(&sized(&a, "10"), ctx), result(&sized(&b, "99"), ctx));
-        assert_ne!(result(&sized(&a, "10"), "other"), result(&sized(&a, "99"), "other"));
+        assert_ne!(
+            result(&sized(&a, "10"), "other"),
+            result(&sized(&a, "99"), "other")
+        );
         // A different size, another scenario, and a page with a local user all keep their content.
         assert_ne!(result(&a, ctx), result(&page(&["thor"]), ctx));
         assert_ne!(result(&a, "other"), result(&b, "other"));
         let mixed = json!({ "body": r#"[{"id":"f:c:a"},{"id":"1"}]"# });
-        assert_eq!(result(&mixed, ctx)["body"], r#"[{"id":"f:c:a"},{"id":"1"}]"#);
+        assert_eq!(
+            result(&mixed, ctx)["body"],
+            r#"[{"id":"f:c:a"},{"id":"1"}]"#
+        );
     }
 
     #[test]
     fn non_compact_or_non_json_texts_are_unchanged() {
-        for s in [r#"{"b": 1, "a": 2}"#, "{\"b\":1,\"a\":2}\n", "plain text", r#"{"b":1"#, "", "\"str\""] {
+        for s in [
+            r#"{"b": 1, "a": 2}"#,
+            "{\"b\":1,\"a\":2}\n",
+            "plain text",
+            r#"{"b":1"#,
+            "",
+            "\"str\"",
+        ] {
             assert_eq!(text(s), s);
         }
     }
@@ -1755,14 +1906,22 @@ mod tests {
     #[test]
     fn only_declared_sets_are_sorted() {
         assert_eq!(
-            text(r#"{"realm_access":{"roles":["b","a"]},"groups":["b","a"],"resource_access":{"c":{"roles":["y","x"]}}}"#),
+            text(
+                r#"{"realm_access":{"roles":["b","a"]},"groups":["b","a"],"resource_access":{"c":{"roles":["y","x"]}}}"#
+            ),
             r#"{"groups":["b","a"],"realm_access":{"roles":["a","b"]},"resource_access":{"c":{"roles":["x","y"]}}}"#
         );
         assert_eq!(text(r#"{"x":{"scope":"b a"}}"#), r#"{"x":{"scope":"b a"}}"#);
-        assert_ne!(text(r#"{"aud":["a","b"]}"#), text(r#"{"aud":["a","b","b"]}"#));
+        assert_ne!(
+            text(r#"{"aud":["a","b"]}"#),
+            text(r#"{"aud":["a","b","b"]}"#)
+        );
         // A scoped rule applies only in its scenarios.
         assert_eq!(text(r#"{"groups":["b","a"]}"#), r#"{"groups":["b","a"]}"#);
-        assert_eq!(text_in(r#"{"groups":["b","a"]}"#, "userinfo"), r#"{"groups":["a","b"]}"#);
+        assert_eq!(
+            text_in(r#"{"groups":["b","a"]}"#, "userinfo"),
+            r#"{"groups":["a","b"]}"#
+        );
     }
 
     #[test]
@@ -1772,9 +1931,15 @@ mod tests {
             text(a),
             r#"{"access_token":"<jwt {"alg":"RS256","typ" : "JWT"}.{"a":2,"b":1,"scope":"x y"}>","z":0}"#
         );
-        assert_eq!(text(r#"<jwt {"b":1,"a":2}.{"d":1,"c":2}>"#), r#"<jwt {"a":2,"b":1}.{"c":2,"d":1}>"#);
+        assert_eq!(
+            text(r#"<jwt {"b":1,"a":2}.{"d":1,"c":2}>"#),
+            r#"<jwt {"a":2,"b":1}.{"c":2,"d":1}>"#
+        );
         // The JWS header string is compared byte for byte (it has spaces).
-        assert_ne!(text(r#"<jwt {"typ" : "JWT","alg":"RS256"}.{}>"#), text(r#"<jwt {"alg":"RS256","typ" : "JWT"}.{}>"#));
+        assert_ne!(
+            text(r#"<jwt {"typ" : "JWT","alg":"RS256"}.{}>"#),
+            text(r#"<jwt {"alg":"RS256","typ" : "JWT"}.{}>"#)
+        );
     }
 
     #[test]
@@ -1784,7 +1949,10 @@ mod tests {
         assert_eq!(text(a), text(b));
         // Arrays inside keep their order, and other string fields stay byte for byte.
         assert_ne!(text(a), text(&a.replace("[2,1]", "[1,2]")));
-        assert_ne!(text(a), text(&a.replace(r#""z":"{\"b\":1,\"a\":2}""#, r#""z":"{\"a\":2,\"b\":1}""#)));
+        assert_ne!(
+            text(a),
+            text(&a.replace(r#""z":"{\"b\":1,\"a\":2}""#, r#""z":"{\"a\":2,\"b\":1}""#))
+        );
     }
 
     #[test]
@@ -1798,7 +1966,9 @@ mod tests {
 
     #[test]
     fn grouped_arrays_sort_by_their_hash_ordered_members_only() {
-        let e = |m: &str, f: &str, p: &str| format!(r#"{{"field":"{f}","errorMessage":"{m}","params":[{p}]}}"#);
+        let e = |m: &str, f: &str, p: &str| {
+            format!(r#"{{"field":"{f}","errorMessage":"{m}","params":[{p}]}}"#)
+        };
         let body = |items: &[String]| format!(r#"{{"errors":[{}]}}"#, items.join(","));
         let oracle = body(&[e("b", "x", "1"), e("a", "y", "2"), e("a", "x", "3")]);
         let ours = body(&[e("a", "x", "3"), e("b", "x", "1"), e("a", "y", "2")]);
@@ -1808,7 +1978,10 @@ mod tests {
         let swapped = body(&[e("a", "x", "2"), e("a", "x", "1")]);
         assert_ne!(text(&first), text(&swapped));
         // Undeclared arrays of the same shape are left alone.
-        assert_eq!(text(r#"{"other":[{"errorMessage":"b"},{"errorMessage":"a"}]}"#), r#"{"other":[{"errorMessage":"b"},{"errorMessage":"a"}]}"#);
+        assert_eq!(
+            text(r#"{"other":[{"errorMessage":"b"},{"errorMessage":"a"}]}"#),
+            r#"{"other":[{"errorMessage":"b"},{"errorMessage":"a"}]}"#
+        );
     }
 
     #[test]
@@ -1816,12 +1989,18 @@ mod tests {
         let blank = r#"{"id":<masked>,"time":<masked>,"type":"LOGOUT","realmId":<masked>}"#;
         let app = r#"{"id":<masked>,"time":<masked>,"type":"LOGOUT","realmId":<masked>,"clientId":"app"}"#;
         let (a, b) = (format!("[{blank},{app}]"), format!("[{app},{blank}]"));
-        for scenario in ["saml_client_frontchannel_logout", "saml_client_frontchannel_logout_post"] {
+        for scenario in [
+            "saml_client_frontchannel_logout",
+            "saml_client_frontchannel_logout_post",
+        ] {
             assert_eq!(text_in(&a, scenario), text_in(&b, scenario));
         }
         // Everywhere else the order of an events list is contract, and a missing event still differs.
         assert_ne!(text(&a), text(&b));
-        assert_ne!(text_in(&a, "saml_client_frontchannel_logout"), text_in(&format!("[{app},{app}]"), "saml_client_frontchannel_logout"));
+        assert_ne!(
+            text_in(&a, "saml_client_frontchannel_logout"),
+            text_in(&format!("[{app},{app}]"), "saml_client_frontchannel_logout")
+        );
     }
 
     #[test]
@@ -1833,81 +2012,170 @@ mod tests {
         assert_eq!(text_in(&a, scenario), text_in(&b, scenario));
         assert_ne!(text(&a), text(&b));
         // One client's events keep their order.
-        let u = |n: &str| format!(r#"{{"type":"LOGOUT","clientId":"plain-sp","details":{{"username":"{n}"}}}}"#);
-        assert_ne!(text_in(&format!("[{},{}]", u("u1"), u("u2")), scenario), text_in(&format!("[{},{}]", u("u2"), u("u1")), scenario));
+        let u = |n: &str| {
+            format!(r#"{{"type":"LOGOUT","clientId":"plain-sp","details":{{"username":"{n}"}}}}"#)
+        };
+        assert_ne!(
+            text_in(&format!("[{},{}]", u("u1"), u("u2")), scenario),
+            text_in(&format!("[{},{}]", u("u2"), u("u1")), scenario)
+        );
         let session = |c: &str| format!(r#"[{{"clients":{{{c}}},"id":"<masked>"}}]"#);
-        let (ps, sp) = (session(r#""<masked>":"plain-sp","<masked>":"sig-sp""#), session(r#""<masked>":"sig-sp","<masked>":"plain-sp""#));
+        let (ps, sp) = (
+            session(r#""<masked>":"plain-sp","<masked>":"sig-sp""#),
+            session(r#""<masked>":"sig-sp","<masked>":"plain-sp""#),
+        );
         assert_eq!(text_in(&ps, scenario), text_in(&sp, scenario));
         assert_ne!(text(&ps), text(&sp));
         // A missing client still differs.
-        assert_ne!(text_in(&ps, scenario), text_in(&session(r#""<masked>":"sig-sp""#), scenario));
+        assert_ne!(
+            text_in(&ps, scenario),
+            text_in(&session(r#""<masked>":"sig-sp""#), scenario)
+        );
     }
 
     #[test]
     fn organization_broker_lists_sort_by_alias_and_organization_lists_do_not() {
         let scenario = "admin_organization_idps";
-        let b = |a: &str| format!(r#"{{"alias":"{a}","internalId":"<masked>","providerId":"oidc"}}"#);
-        let (b21, b12) = (format!("[{},{}]", b("b2"), b("b1")), format!("[{},{}]", b("b1"), b("b2")));
+        let b =
+            |a: &str| format!(r#"{{"alias":"{a}","internalId":"<masked>","providerId":"oidc"}}"#);
+        let (b21, b12) = (
+            format!("[{},{}]", b("b2"), b("b1")),
+            format!("[{},{}]", b("b1"), b("b2")),
+        );
         assert_eq!(text_in(&b21, scenario), text_in(&b12, scenario));
         assert_ne!(text(&b21), text(&b12));
         let o = |a: &str| format!(r#"{{"id":"<masked>","name":"{a}","alias":"{a}"}}"#);
-        let (ba, ab) = (format!("[{},{}]", o("b"), o("a")), format!("[{},{}]", o("a"), o("b")));
+        let (ba, ab) = (
+            format!("[{},{}]", o("b"), o("a")),
+            format!("[{},{}]", o("a"), o("b")),
+        );
         assert_ne!(text_in(&ba, scenario), text_in(&ab, scenario));
         // A broker list mixed with other objects is not one.
-        let (mixed, swapped) = (format!("[{},{}]", b("b2"), o("a")), format!("[{},{}]", o("a"), b("b2")));
+        let (mixed, swapped) = (
+            format!("[{},{}]", b("b2"), o("a")),
+            format!("[{},{}]", o("a"), b("b2")),
+        );
         assert_ne!(text_in(&mixed, scenario), text_in(&swapped, scenario));
     }
 
     #[test]
     fn organization_domains_are_a_set_of_values_that_stay_compared() {
         let d = |n: &str, v: bool| format!(r#"{{"name":"{n}","verified":{v}}}"#);
-        let org = |ds: &[String]| format!(r#"{{"alias":"o","domains":[{}],"name":"o"}}"#, ds.join(","));
-        let (ab, ba) = (org(&[d("a.org", false), d("b.org", true)]), org(&[d("b.org", true), d("a.org", false)]));
+        let org =
+            |ds: &[String]| format!(r#"{{"alias":"o","domains":[{}],"name":"o"}}"#, ds.join(","));
+        let (ab, ba) = (
+            org(&[d("a.org", false), d("b.org", true)]),
+            org(&[d("b.org", true), d("a.org", false)]),
+        );
         assert_eq!(text(&ab), text(&ba));
         assert_eq!(text(&format!("[{ab}]")), text(&format!("[{ba}]")));
         // The admin event's `representation` carries the same set.
-        let event = |o: &str| format!(r#"[{{"representation":{}}}]"#, serde_json::to_string(o).unwrap());
+        let event = |o: &str| {
+            format!(
+                r#"[{{"representation":{}}}]"#,
+                serde_json::to_string(o).unwrap()
+            )
+        };
         assert_eq!(text(&event(&ab)), text(&event(&ba)));
         // A different value, a missing or an extra domain still differs.
-        assert_ne!(text(&ab), text(&org(&[d("b.org", false), d("a.org", false)])));
-        assert_ne!(text(&ab), text(&org(&[d("b.org", true), d("c.org", false)])));
+        assert_ne!(
+            text(&ab),
+            text(&org(&[d("b.org", false), d("a.org", false)]))
+        );
+        assert_ne!(
+            text(&ab),
+            text(&org(&[d("b.org", true), d("c.org", false)]))
+        );
         assert_ne!(text(&ab), text(&org(&[d("b.org", true)])));
-        assert_ne!(text(&ab), text(&org(&[d("b.org", true), d("a.org", false), d("a.org", false)])));
+        assert_ne!(
+            text(&ab),
+            text(&org(&[
+                d("b.org", true),
+                d("a.org", false),
+                d("a.org", false)
+            ]))
+        );
         // Nowhere else: `domains` under another key, and arrays of strings, keep their order.
-        assert_ne!(text(&format!(r#"{{"x":{ab}}}"#)), text(&format!(r#"{{"x":{ba}}}"#)));
-        assert_ne!(text(r#"[{"domains":["b.org","a.org"]}]"#), text(r#"[{"domains":["a.org","b.org"]}]"#));
+        assert_ne!(
+            text(&format!(r#"{{"x":{ab}}}"#)),
+            text(&format!(r#"{{"x":{ba}}}"#))
+        );
+        assert_ne!(
+            text(r#"[{"domains":["b.org","a.org"]}]"#),
+            text(r#"[{"domains":["a.org","b.org"]}]"#)
+        );
     }
 
     #[test]
     fn fields_to_update_of_listed_events_are_a_comma_separated_set() {
-        let events = |f: &str| format!(r#"[{{"details":{{"fields_to_update":"{f}","username":"u"}},"type":"T"}}]"#);
-        assert_eq!(text(&events("lastName,email,firstName")), text(&events("email,firstName,lastName")));
-        assert_eq!(text(&events("lastName,email,firstName")), events("email,firstName,lastName"));
+        let events = |f: &str| {
+            format!(r#"[{{"details":{{"fields_to_update":"{f}","username":"u"}},"type":"T"}}]"#)
+        };
+        assert_eq!(
+            text(&events("lastName,email,firstName")),
+            text(&events("email,firstName,lastName"))
+        );
+        assert_eq!(
+            text(&events("lastName,email,firstName")),
+            events("email,firstName,lastName")
+        );
         // A missing, extra or duplicated field still differs, and so does another separator.
         assert_ne!(text(&events("lastName,email")), text(&events("email")));
-        assert_ne!(text(&events("lastName,email")), text(&events("email,lastName,firstName")));
-        assert_ne!(text(&events("lastName,email")), text(&events("email,lastName,email")));
-        assert_ne!(text(&events("lastName,email")), text(&events("email lastName")));
+        assert_ne!(
+            text(&events("lastName,email")),
+            text(&events("email,lastName,firstName"))
+        );
+        assert_ne!(
+            text(&events("lastName,email")),
+            text(&events("email,lastName,email"))
+        );
+        assert_ne!(
+            text(&events("lastName,email")),
+            text(&events("email lastName"))
+        );
         // Nowhere else: the same key outside the root array's details, and other details, keep their order.
         let nested = |f: &str| format!(r#"{{"details":{{"fields_to_update":"{f}"}}}}"#);
-        assert_ne!(text(&nested("lastName,email")), text(&nested("email,lastName")));
+        assert_ne!(
+            text(&nested("lastName,email")),
+            text(&nested("email,lastName"))
+        );
         let other = |f: &str| format!(r#"[{{"details":{{"fields":"{f}"}}}}]"#);
-        assert_ne!(text(&other("lastName,email")), text(&other("email,lastName")));
+        assert_ne!(
+            text(&other("lastName,email")),
+            text(&other("email,lastName"))
+        );
         // Space-separated sets stay space-separated: a comma inside a `scope` word is not a separator.
         assert_ne!(text(r#"{"scope":"b,a c"}"#), text(r#"{"scope":"a,b c"}"#));
     }
 
     #[test]
     fn granted_client_scopes_of_consents_are_a_set() {
-        let consents = |s: &str| format!(r#"[{{"clientId":"c","grantedClientScopes":[{s}],"additionalGrants":[]}}]"#);
-        assert_eq!(text(&consents(r#""profile","email""#)), text(&consents(r#""email","profile""#)));
+        let consents = |s: &str| {
+            format!(r#"[{{"clientId":"c","grantedClientScopes":[{s}],"additionalGrants":[]}}]"#)
+        };
+        assert_eq!(
+            text(&consents(r#""profile","email""#)),
+            text(&consents(r#""email","profile""#))
+        );
         // A missing, extra or duplicated scope still differs.
-        assert_ne!(text(&consents(r#""profile","email""#)), text(&consents(r#""email""#)));
-        assert_ne!(text(&consents(r#""profile","email""#)), text(&consents(r#""email","profile","roles""#)));
-        assert_ne!(text(&consents(r#""profile","email""#)), text(&consents(r#""email","profile","email""#)));
+        assert_ne!(
+            text(&consents(r#""profile","email""#)),
+            text(&consents(r#""email""#))
+        );
+        assert_ne!(
+            text(&consents(r#""profile","email""#)),
+            text(&consents(r#""email","profile","roles""#))
+        );
+        assert_ne!(
+            text(&consents(r#""profile","email""#)),
+            text(&consents(r#""email","profile","email""#))
+        );
         // Nowhere else: the same key outside a root array keeps its order.
         let nested = |s: &str| format!(r#"{{"grantedClientScopes":[{s}]}}"#);
-        assert_ne!(text(&nested(r#""profile","email""#)), text(&nested(r#""email","profile""#)));
+        assert_ne!(
+            text(&nested(r#""profile","email""#)),
+            text(&nested(r#""email","profile""#))
+        );
     }
 
     #[test]
@@ -1916,75 +2184,170 @@ mod tests {
         let scope = |n: &str| format!(r#"{{"displayText":"{n}","id":"<masked>","name":"{n}"}}"#);
         let app = |id: &str, scopes: &[&str]| {
             let scopes: Vec<String> = scopes.iter().map(|n| scope(n)).collect();
-            format!(r#"{{"clientId":"{id}","consent":{{"grantedScopes":[{}]}},"inUse":true}}"#, scopes.join(","))
+            format!(
+                r#"{{"clientId":"{id}","consent":{{"grantedScopes":[{}]}},"inUse":true}}"#,
+                scopes.join(",")
+            )
         };
         let list = |a: &[String]| format!("[{}]", a.join(","));
         let (x, y) = (app("a", &["p", "q"]), app("b", &["q"]));
         // The applications list and the scopes of each consent are sets.
-        assert_eq!(text_in(&list(&[x.clone(), y.clone()]), sc), text_in(&list(&[y.clone(), x.clone()]), sc));
-        assert_eq!(text_in(&list(&[app("a", &["p", "q"])]), sc), text_in(&list(&[app("a", &["q", "p"])]), sc));
-        let consent = |a: &str, b: &str| format!(r#"{{"grantedScopes":[{},{}]}}"#, scope(a), scope(b));
-        assert_eq!(text_in(&consent("p", "q"), sc), text_in(&consent("q", "p"), sc));
-        // A missing, extra or different element still differs.
-        assert_ne!(text_in(&list(&[x.clone(), y.clone()]), sc), text_in(&list(&[x.clone()]), sc));
-        assert_ne!(text_in(&list(&[x.clone()]), sc), text_in(&list(&[app("a", &["p"])]), sc));
-        assert_ne!(text_in(&list(&[x.clone(), x.clone()]), sc), text_in(&list(&[x.clone(), y.clone()]), sc));
-        // Same-instant events sort by type; events of one type keep their order.
-        let ev = |t: &str, d: &str| format!(r#"{{"details":{{"k":"{d}"}},"realmId":"<masked>","type":"{t}"}}"#);
         assert_eq!(
-            text_in(&list(&[ev("REMOVE_CREDENTIAL", "1"), ev("REMOVE_TOTP", "1")]), sc),
-            text_in(&list(&[ev("REMOVE_TOTP", "1"), ev("REMOVE_CREDENTIAL", "1")]), sc)
+            text_in(&list(&[x.clone(), y.clone()]), sc),
+            text_in(&list(&[y.clone(), x.clone()]), sc)
+        );
+        assert_eq!(
+            text_in(&list(&[app("a", &["p", "q"])]), sc),
+            text_in(&list(&[app("a", &["q", "p"])]), sc)
+        );
+        let consent =
+            |a: &str, b: &str| format!(r#"{{"grantedScopes":[{},{}]}}"#, scope(a), scope(b));
+        assert_eq!(
+            text_in(&consent("p", "q"), sc),
+            text_in(&consent("q", "p"), sc)
+        );
+        // A missing, extra or different element still differs.
+        assert_ne!(
+            text_in(&list(&[x.clone(), y.clone()]), sc),
+            text_in(&list(&[x.clone()]), sc)
+        );
+        assert_ne!(
+            text_in(&list(&[x.clone()]), sc),
+            text_in(&list(&[app("a", &["p"])]), sc)
+        );
+        assert_ne!(
+            text_in(&list(&[x.clone(), x.clone()]), sc),
+            text_in(&list(&[x.clone(), y.clone()]), sc)
+        );
+        // Same-instant events sort by type; events of one type keep their order.
+        let ev = |t: &str, d: &str| {
+            format!(r#"{{"details":{{"k":"{d}"}},"realmId":"<masked>","type":"{t}"}}"#)
+        };
+        assert_eq!(
+            text_in(
+                &list(&[ev("REMOVE_CREDENTIAL", "1"), ev("REMOVE_TOTP", "1")]),
+                sc
+            ),
+            text_in(
+                &list(&[ev("REMOVE_TOTP", "1"), ev("REMOVE_CREDENTIAL", "1")]),
+                sc
+            )
         );
         assert_ne!(
             text_in(&list(&[ev("REMOVE_TOTP", "1"), ev("REMOVE_TOTP", "2")]), sc),
             text_in(&list(&[ev("REMOVE_TOTP", "2"), ev("REMOVE_TOTP", "1")]), sc)
         );
-        assert_ne!(text_in(&list(&[ev("REMOVE_TOTP", "1")]), sc), text_in(&list(&[ev("REMOVE_TOTP", "2")]), sc));
+        assert_ne!(
+            text_in(&list(&[ev("REMOVE_TOTP", "1")]), sc),
+            text_in(&list(&[ev("REMOVE_TOTP", "2")]), sc)
+        );
         // Credential containers (a root array with `type` and no `realmId`) keep their order.
         let c = |t: &str| format!(r#"{{"category":"basic-authentication","type":"{t}"}}"#);
-        assert_ne!(text_in(&list(&[c("otp"), c("password")]), sc), text_in(&list(&[c("password"), c("otp")]), sc));
+        assert_ne!(
+            text_in(&list(&[c("otp"), c("password")]), sc),
+            text_in(&list(&[c("password"), c("otp")]), sc)
+        );
         // Supported locales are a set: arrays of scalars only, and only in account scenarios.
         assert_eq!(text_in(r#"["en","de"]"#, sc), text_in(r#"["de","en"]"#, sc));
         assert_ne!(text_in(r#"["en","de"]"#, sc), text_in(r#"["de"]"#, sc));
-        assert_ne!(text_in(r#"["en","de"]"#, "other"), text_in(r#"["de","en"]"#, "other"));
-        assert_ne!(text_in(&list(&[x.clone(), y.clone()]), "other"), text_in(&list(&[y.clone(), x.clone()]), "other"));
+        assert_ne!(
+            text_in(r#"["en","de"]"#, "other"),
+            text_in(r#"["de","en"]"#, "other")
+        );
+        assert_ne!(
+            text_in(&list(&[x.clone(), y.clone()]), "other"),
+            text_in(&list(&[y.clone(), x.clone()]), "other")
+        );
         // Organization domains: the account answer's names sort, the admin objects sort by name as before.
         let org = |d: &str| format!(r#"[{{"alias":"o","domains":[{d}],"name":"o"}}]"#);
-        assert_eq!(text_in(&org(r#""a.org","b.org""#), sc), text_in(&org(r#""b.org","a.org""#), sc));
-        assert_ne!(text_in(&org(r#""a.org","b.org""#), sc), text_in(&org(r#""a.org""#), sc));
+        assert_eq!(
+            text_in(&org(r#""a.org","b.org""#), sc),
+            text_in(&org(r#""b.org","a.org""#), sc)
+        );
+        assert_ne!(
+            text_in(&org(r#""a.org","b.org""#), sc),
+            text_in(&org(r#""a.org""#), sc)
+        );
         let obj = |n: &str| format!(r#"{{"name":"{n}","verified":{}}}"#, n == "b.org");
         let objs = |a: &str, b: &str| org(&format!("{},{}", obj(a), obj(b)));
-        assert_eq!(text_in(&objs("a.org", "b.org"), sc), text_in(&objs("b.org", "a.org"), sc));
-        assert_ne!(text_in(&org(r#""a.org","b.org""#), "other"), text_in(&org(r#""b.org","a.org""#), "other"));
+        assert_eq!(
+            text_in(&objs("a.org", "b.org"), sc),
+            text_in(&objs("b.org", "a.org"), sc)
+        );
+        assert_ne!(
+            text_in(&org(r#""a.org","b.org""#), "other"),
+            text_in(&org(r#""b.org","a.org""#), "other")
+        );
         // The organizations of a member come in hash order: sorted by alias when every one carries `domains`.
         let o = |a: &str| format!(r#"{{"alias":"{a}","domains":[],"name":"{a}"}}"#);
-        assert_eq!(text_in(&list(&[o("a"), o("b")]), sc), text_in(&list(&[o("b"), o("a")]), sc));
-        assert_ne!(text_in(&list(&[o("a"), o("b")]), sc), text_in(&list(&[o("a")]), sc));
+        assert_eq!(
+            text_in(&list(&[o("a"), o("b")]), sc),
+            text_in(&list(&[o("b"), o("a")]), sc)
+        );
+        assert_ne!(
+            text_in(&list(&[o("a"), o("b")]), sc),
+            text_in(&list(&[o("a")]), sc)
+        );
         let admin = |a: &str| format!(r#"{{"alias":"{a}","name":"{a}"}}"#);
-        assert_ne!(text_in(&list(&[o("a"), admin("b")]), sc), text_in(&list(&[admin("b"), o("a")]), sc));
-        assert_ne!(text_in(&list(&[o("a"), o("b")]), "other"), text_in(&list(&[o("b"), o("a")]), "other"));
+        assert_ne!(
+            text_in(&list(&[o("a"), admin("b")]), sc),
+            text_in(&list(&[admin("b"), o("a")]), sc)
+        );
+        assert_ne!(
+            text_in(&list(&[o("a"), o("b")]), "other"),
+            text_in(&list(&[o("b"), o("a")]), "other")
+        );
     }
 
     #[test]
     fn deployed_script_provider_lists_are_sets_keyed_by_id() {
         let sc = "script_deployed_authenticators_mappers";
         let e = |i: &str| format!(r#"{{"id":"{i}","name":"n"}}"#);
-        let info = |a: &str, b: &str| format!(r#"{{"componentTypes":{{"x":[{},{}]}},"protocolMapperTypes":{{"p":[{},{}]}}}}"#, e(a), e(b), e(a), e(b));
+        let info = |a: &str, b: &str| {
+            format!(
+                r#"{{"componentTypes":{{"x":[{},{}]}},"protocolMapperTypes":{{"p":[{},{}]}}}}"#,
+                e(a),
+                e(b),
+                e(a),
+                e(b)
+            )
+        };
         assert_eq!(text_in(&info("a", "b"), sc), text_in(&info("b", "a"), sc));
-        assert_eq!(text_in(&format!("[{},{}]", e("a"), e("b")), sc), text_in(&format!("[{},{}]", e("b"), e("a")), sc));
+        assert_eq!(
+            text_in(&format!("[{},{}]", e("a"), e("b")), sc),
+            text_in(&format!("[{},{}]", e("b"), e("a")), sc)
+        );
         assert_ne!(text_in(&info("a", "b"), sc), text_in(&info("a", "c"), sc));
-        assert_ne!(text_in(&info("a", "b"), "other"), text_in(&info("b", "a"), "other"));
+        assert_ne!(
+            text_in(&info("a", "b"), "other"),
+            text_in(&info("b", "a"), "other")
+        );
         // The mapper-type option lists of the client registration policies are sets of ids; a missing id still differs.
-        let opts = |o: &str| format!(r#"{{"componentTypes":{{"x":[{{"id":"p","properties":[{{"name":"n","options":[{o}]}}]}}]}}}}"#);
-        assert_eq!(text_in(&opts(r#""a","b""#), sc), text_in(&opts(r#""b","a""#), sc));
-        assert_ne!(text_in(&opts(r#""a","b""#), sc), text_in(&opts(r#""a""#), sc));
-        assert_ne!(text_in(&opts(r#""a","b""#), "other"), text_in(&opts(r#""b","a""#), "other"));
+        let opts = |o: &str| {
+            format!(
+                r#"{{"componentTypes":{{"x":[{{"id":"p","properties":[{{"name":"n","options":[{o}]}}]}}]}}}}"#
+            )
+        };
+        assert_eq!(
+            text_in(&opts(r#""a","b""#), sc),
+            text_in(&opts(r#""b","a""#), sc)
+        );
+        assert_ne!(
+            text_in(&opts(r#""a","b""#), sc),
+            text_in(&opts(r#""a""#), sc)
+        );
+        assert_ne!(
+            text_in(&opts(r#""a","b""#), "other"),
+            text_in(&opts(r#""b","a""#), "other")
+        );
     }
 
     #[test]
     fn serverinfo_feature_sets_are_sorted_and_the_feature_list_is_not() {
         assert_eq!(
-            text(r#"{"profileInfo":{"name":"default","disabledFeatures":["B","A"],"previewFeatures":["D","C"],"experimentalFeatures":["F","E"]},"features":[{"name":"Y","dependencies":["Q","P"]},{"name":"X","dependencies":[]}]}"#),
+            text(
+                r#"{"profileInfo":{"name":"default","disabledFeatures":["B","A"],"previewFeatures":["D","C"],"experimentalFeatures":["F","E"]},"features":[{"name":"Y","dependencies":["Q","P"]},{"name":"X","dependencies":[]}]}"#
+            ),
             r#"{"features":[{"dependencies":["P","Q"],"name":"Y"},{"dependencies":[],"name":"X"}],"profileInfo":{"disabledFeatures":["A","B"],"experimentalFeatures":["E","F"],"name":"default","previewFeatures":["C","D"]}}"#
         );
     }
@@ -1996,20 +2359,47 @@ mod tests {
             r#"{"scopes_supported":["openid","acr","address","phone"]}"#
         );
         // `openid` elsewhere is not a head: everything is sorted, so a moved `openid` still differs.
-        assert_eq!(text(r#"{"scopes_supported":["phone","openid","acr"]}"#), r#"{"scopes_supported":["acr","openid","phone"]}"#);
-        assert_ne!(text(r#"{"scopes_supported":["openid","b","a"]}"#), text(r#"{"scopes_supported":["b","openid","a"]}"#));
-        assert_ne!(text(r#"{"scopes_supported":["openid","a"]}"#), text(r#"{"scopes_supported":["openid","a","a"]}"#));
+        assert_eq!(
+            text(r#"{"scopes_supported":["phone","openid","acr"]}"#),
+            r#"{"scopes_supported":["acr","openid","phone"]}"#
+        );
+        assert_ne!(
+            text(r#"{"scopes_supported":["openid","b","a"]}"#),
+            text(r#"{"scopes_supported":["b","openid","a"]}"#)
+        );
+        assert_ne!(
+            text(r#"{"scopes_supported":["openid","a"]}"#),
+            text(r#"{"scopes_supported":["openid","a","a"]}"#)
+        );
     }
 
     #[test]
     fn sub_component_types_are_a_set_of_factories_whose_properties_keep_their_order() {
         let t = |id: &str, props: &str| format!(r#"{{"id":"{id}","properties":[{props}]}}"#);
-        let oracle = format!("[{},{}]", t("rsa", r#"{"name":"b"},{"name":"a"}"#), t("aes", ""));
-        let ours = format!("[{},{}]", t("aes", ""), t("rsa", r#"{"name":"b"},{"name":"a"}"#));
-        assert_eq!(text_in(&oracle, "admin_components_sub_types"), text_in(&ours, "admin_components_sub_types"));
+        let oracle = format!(
+            "[{},{}]",
+            t("rsa", r#"{"name":"b"},{"name":"a"}"#),
+            t("aes", "")
+        );
+        let ours = format!(
+            "[{},{}]",
+            t("aes", ""),
+            t("rsa", r#"{"name":"b"},{"name":"a"}"#)
+        );
+        assert_eq!(
+            text_in(&oracle, "admin_components_sub_types"),
+            text_in(&ours, "admin_components_sub_types")
+        );
         assert_ne!(text(&oracle), text(&ours));
-        let reordered = format!("[{},{}]", t("aes", ""), t("rsa", r#"{"name":"a"},{"name":"b"}"#));
-        assert_ne!(text_in(&oracle, "admin_components_sub_types"), text_in(&reordered, "admin_components_sub_types"));
+        let reordered = format!(
+            "[{},{}]",
+            t("aes", ""),
+            t("rsa", r#"{"name":"a"},{"name":"b"}"#)
+        );
+        assert_ne!(
+            text_in(&oracle, "admin_components_sub_types"),
+            text_in(&reordered, "admin_components_sub_types")
+        );
     }
 
     #[test]
@@ -2020,7 +2410,10 @@ mod tests {
         let s = "old_suite_script_providers";
         assert_eq!(text_in(&oracle, s), text_in(&ours, s));
         assert_ne!(text(&oracle), text(&ours));
-        assert_ne!(text_in(&oracle, s), text_in(&format!("[{},{}]", p("js"), p("role")), s));
+        assert_ne!(
+            text_in(&oracle, s),
+            text_in(&format!("[{},{}]", p("js"), p("role")), s)
+        );
     }
 
     #[test]
@@ -2038,10 +2431,38 @@ mod tests {
         assert_ne!(text(&a), text(&b));
         let export = "export_import_master";
         // An undeclared array keeps its order; a changed, missing or extra element still differs.
-        assert_ne!(text_in(&a, export), text_in(&realm(r#"{"name":"b"},{"name":"a"}"#, r#""2","1""#, r#""e","f""#), export));
-        assert_ne!(text_in(&a, export), text_in(&realm(r#"{"name":"b"},{"name":"c"}"#, r#""2","1""#, r#""f","e""#), export));
-        assert_ne!(text_in(&a, export), text_in(&realm(r#"{"name":"b"}"#, r#""2","1""#, r#""f","e""#), export));
-        assert_ne!(text_in(&a, export), text_in(&realm(r#"{"name":"b"},{"name":"a"}"#, r#""2","1","1""#, r#""f","e""#), export));
+        assert_ne!(
+            text_in(&a, export),
+            text_in(
+                &realm(r#"{"name":"b"},{"name":"a"}"#, r#""2","1""#, r#""e","f""#),
+                export
+            )
+        );
+        assert_ne!(
+            text_in(&a, export),
+            text_in(
+                &realm(r#"{"name":"b"},{"name":"c"}"#, r#""2","1""#, r#""f","e""#),
+                export
+            )
+        );
+        assert_ne!(
+            text_in(&a, export),
+            text_in(
+                &realm(r#"{"name":"b"}"#, r#""2","1""#, r#""f","e""#),
+                export
+            )
+        );
+        assert_ne!(
+            text_in(&a, export),
+            text_in(
+                &realm(
+                    r#"{"name":"b"},{"name":"a"}"#,
+                    r#""2","1","1""#,
+                    r#""f","e""#
+                ),
+                export
+            )
+        );
     }
 
     #[test]
@@ -2051,26 +2472,55 @@ mod tests {
                 r#"{{"results":[{{"resource":{{"name":"Users with scopes [a, b]"}},"scopes":[{scopes}],"allowedScopes":[{scopes}],"policies":[{policies}]}}],"status":"PERMIT"}}"#
             )
         };
-        let p = |n: &str, s: &str| format!(r#"{{"policy":{{"name":"{n}","scopes":[{s}],"resources":[]}},"associatedPolicies":[]}}"#);
-        let a = answer(r#"{"name":"b"},{"name":"a"}"#, &format!("{},{}", p("y", r#""b","a""#), p("x", r#""a""#)));
-        let b = answer(r#"{"name":"a"},{"name":"b"}"#, &format!("{},{}", p("x", r#""a""#), p("y", r#""a","b""#)));
+        let p = |n: &str, s: &str| {
+            format!(
+                r#"{{"policy":{{"name":"{n}","scopes":[{s}],"resources":[]}},"associatedPolicies":[]}}"#
+            )
+        };
+        let a = answer(
+            r#"{"name":"b"},{"name":"a"}"#,
+            &format!("{},{}", p("y", r#""b","a""#), p("x", r#""a""#)),
+        );
+        let b = answer(
+            r#"{"name":"a"},{"name":"b"}"#,
+            &format!("{},{}", p("x", r#""a""#), p("y", r#""a","b""#)),
+        );
         for context in FGAP_EVALUATE_CONTEXTS {
             assert_eq!(text_in(&a, context), text_in(&b, context), "{context}");
         }
         assert_ne!(text(&a), text(&b));
         let s = "admin_fgap_evaluate_nameless_resource";
         // A missing or extra element still differs.
-        assert_ne!(text_in(&a, s), text_in(&answer(r#"{"name":"a"}"#, &p("x", r#""a""#)), s));
-        assert_ne!(text_in(&a, s), text_in(&answer(r#"{"name":"a"},{"name":"b"},{"name":"b"}"#, &p("x", r#""a""#)), s));
+        assert_ne!(
+            text_in(&a, s),
+            text_in(&answer(r#"{"name":"a"}"#, &p("x", r#""a""#)), s)
+        );
+        assert_ne!(
+            text_in(&a, s),
+            text_in(
+                &answer(
+                    r#"{"name":"a"},{"name":"b"},{"name":"b"}"#,
+                    &p("x", r#""a""#)
+                ),
+                s
+            )
+        );
     }
 
     #[test]
     fn admin_sets_are_sorted_where_declared() {
-        assert_eq!(text(r#"{"requiredActions":["b","a"]}"#), r#"{"requiredActions":["a","b"]}"#);
+        assert_eq!(
+            text(r#"{"requiredActions":["b","a"]}"#),
+            r#"{"requiredActions":["a","b"]}"#
+        );
         // A realm's required action providers are a list sorted by priority.
-        let realm = r#"{"requiredActions":[{"alias":"b","priority":10},{"alias":"a","priority":20}]}"#;
+        let realm =
+            r#"{"requiredActions":[{"alias":"b","priority":10},{"alias":"a","priority":20}]}"#;
         assert_eq!(text(realm), realm);
-        assert_eq!(text(r#"[{"requiredActions":["b","a"]}]"#), r#"[{"requiredActions":["a","b"]}]"#);
+        assert_eq!(
+            text(r#"[{"requiredActions":["b","a"]}]"#),
+            r#"[{"requiredActions":["a","b"]}]"#
+        );
         assert_eq!(
             text(r#"{"attributes":[{"permissions":{"view":["user","admin"],"edit":["b","a"]},"x":["b","a"]}]}"#),
             r#"{"attributes":[{"permissions":{"edit":["a","b"],"view":["admin","user"]},"x":["a","b"]}]}"#
@@ -2084,8 +2534,10 @@ mod tests {
 
     #[test]
     fn ldap_user_profile_attributes_are_sorted_in_declared_scenarios() {
-        let list = r#"[{"userProfileMetadata":{"attributes":[{"name":"b"},{"name":"c"},{"name":"a"}]}}]"#;
-        let sorted = r#"[{"userProfileMetadata":{"attributes":[{"name":"a"},{"name":"b"},{"name":"c"}]}}]"#;
+        let list =
+            r#"[{"userProfileMetadata":{"attributes":[{"name":"b"},{"name":"c"},{"name":"a"}]}}]"#;
+        let sorted =
+            r#"[{"userProfileMetadata":{"attributes":[{"name":"a"},{"name":"b"},{"name":"c"}]}}]"#;
         for context in LDAP_PROFILE_CONTEXTS {
             assert_eq!(text_in(list, context), sorted, "{context}");
             // A missing or extra attribute still differs.

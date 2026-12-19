@@ -3,9 +3,9 @@
 //! `KEYCLOAK_SESSION`, the session id's SHA-256 for the session iframe.
 
 use super::cookies::Cookies;
-use crate::json::json_string;
 use super::session::{self, StoredSession};
 use crate::http1::Request;
+use crate::json::json_string;
 use crate::realm::Realm;
 use crate::users::{self, User};
 

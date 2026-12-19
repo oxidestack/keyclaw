@@ -2,8 +2,8 @@
 //! `testing-timeoffset`: `GET` answers `{"offset":n}`, `PUT {"offset":n}` moves Keycloak's clock ([`crate::clock`]),
 //! as `Time.setOffset` does inside Keycloak. The body binds to a `Map<String, Integer>` through Jackson.
 
-use crate::json::{self, BindError, Json, Shape};
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::http::security_headers;
 
@@ -12,9 +12,9 @@ pub const ID: &str = "testing-timeoffset";
 const REALM_NOT_FOUND: &str = r#"{"error":"Realm does not exist"}"#;
 const NOT_FOUND: &str = r#"{"error":"HTTP 404 Not Found"}"#;
 const METHOD_NOT_ALLOWED: &str = r#"{"error":"HTTP 405 Method Not Allowed"}"#;
-const UNSUPPORTED: &str = r#"{"error":"The content-type header value did not match the value in @Consumes"}"#;
-const SERVER_ERROR: &str =
-    r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#;
+const UNSUPPORTED: &str =
+    r#"{"error":"The content-type header value did not match the value in @Consumes"}"#;
+const SERVER_ERROR: &str = r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#;
 
 /// A JSON answer with the REST security headers.
 pub(super) fn json(realm: Option<&Realm>, status: u16, body: &str) -> Response {
@@ -59,7 +59,9 @@ pub fn handle(request: &Request, realm: &str, sub: &str) -> Response {
             Some(realm),
             true,
         ),
-        "OPTIONS" => crate::admin::automatic_options(request, Some(realm), "HEAD, GET, OPTIONS, PUT"),
+        "OPTIONS" => {
+            crate::admin::automatic_options(request, Some(realm), "HEAD, GET, OPTIONS, PUT")
+        }
         "PUT" => put(request, realm),
         _ => json(Some(realm), 405, METHOD_NOT_ALLOWED),
     }
@@ -85,7 +87,9 @@ enum Unbound {
 fn integer(v: &Json) -> Result<Option<i32>, Unbound> {
     match v {
         Json::Null => Ok(None),
-        Json::Number(n) if !n.contains(['.', 'e', 'E']) => n.parse::<i32>().map(Some).map_err(|_| Unbound::Overflow),
+        Json::Number(n) if !n.contains(['.', 'e', 'E']) => {
+            n.parse::<i32>().map(Some).map_err(|_| Unbound::Overflow)
+        }
         Json::Number(n) => {
             // `ACCEPT_FLOAT_AS_INT`: the fraction is truncated.
             let f: f64 = n.parse().map_err(|_| Unbound::Mapping)?;
@@ -96,16 +100,23 @@ fn integer(v: &Json) -> Result<Option<i32>, Unbound> {
             }
         }
         Json::String(s) if s.trim().is_empty() => Ok(None),
-        Json::String(s) => s.trim().parse::<i32>().map(Some).map_err(|_| Unbound::Mapping),
+        Json::String(s) => s
+            .trim()
+            .parse::<i32>()
+            .map(Some)
+            .map_err(|_| Unbound::Mapping),
         _ => Err(Unbound::Mapping),
     }
 }
 
 /// What a body binds to: the map's members (`None` for a null map), or the answer for a body that does not bind.
 fn bind(body: &[u8]) -> Result<Option<Vec<(String, Option<i32>)>>, &'static str> {
-    const MAPPING: &str = r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#;
-    const SYNTAX: &str = r#"{"error":"invalid_request","error_description":"Cannot parse the JSON"}"#;
-    const OVERFLOW: &str = r#"{"error":"HTTP 400 Bad Request","error_description":"Cannot parse the JSON"}"#;
+    const MAPPING: &str =
+        r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#;
+    const SYNTAX: &str =
+        r#"{"error":"invalid_request","error_description":"Cannot parse the JSON"}"#;
+    const OVERFLOW: &str =
+        r#"{"error":"HTTP 400 Bad Request","error_description":"Cannot parse the JSON"}"#;
     let members = match json::bind_shape(body, Shape::Map(&Shape::Any), "Map") {
         Err((BindError::Null, _)) => return Ok(None),
         Err((BindError::Syntax, _)) => return Err(SYNTAX),
@@ -142,7 +153,8 @@ fn put(request: &Request, realm: &Realm) -> Response {
     };
     // A `HashMap`: a repeated key keeps its last value.
     let Some((_, offset)) = time.iter().rev().find(|(k, _)| k == "offset") else {
-        return security_headers(Response::new(400), Some(realm), true).header("content-length", "0");
+        return security_headers(Response::new(400), Some(realm), true)
+            .header("content-length", "0");
     };
     let Some(offset) = offset else {
         return uncaught(
@@ -151,8 +163,12 @@ fn put(request: &Request, realm: &Realm) -> Response {
         );
     };
     crate::clock::set_offset(*offset);
-    security_headers(Response::new(200).header("Content-Type", "application/json"), Some(realm), true)
-        .header("content-length", "0")
+    security_headers(
+        Response::new(200).header("Content-Type", "application/json"),
+        Some(realm),
+        true,
+    )
+    .header("content-length", "0")
 }
 
 #[cfg(test)]
@@ -161,16 +177,40 @@ mod tests {
 
     #[test]
     fn binds_as_jackson_map_of_integer() {
-        assert_eq!(bind(br#"{"offset":10}"#), Ok(Some(vec![("offset".into(), Some(10))])));
-        assert_eq!(bind(br#"{"offset":"5"}"#), Ok(Some(vec![("offset".into(), Some(5))])));
-        assert_eq!(bind(br#"{"offset":1.5}"#), Ok(Some(vec![("offset".into(), Some(1))])));
+        assert_eq!(
+            bind(br#"{"offset":10}"#),
+            Ok(Some(vec![("offset".into(), Some(10))]))
+        );
+        assert_eq!(
+            bind(br#"{"offset":"5"}"#),
+            Ok(Some(vec![("offset".into(), Some(5))]))
+        );
+        assert_eq!(
+            bind(br#"{"offset":1.5}"#),
+            Ok(Some(vec![("offset".into(), Some(1))]))
+        );
         assert_eq!(bind(br#"{"offset":-7,"x":1}"#).unwrap().unwrap().len(), 2);
-        assert_eq!(bind(br#"{"offset":null}"#), Ok(Some(vec![("offset".into(), None)])));
+        assert_eq!(
+            bind(br#"{"offset":null}"#),
+            Ok(Some(vec![("offset".into(), None)]))
+        );
         assert_eq!(bind(b""), Ok(None));
-        assert!(bind(br#"{"offset":true}"#).unwrap_err().contains("unknown_error"));
+        assert!(
+            bind(br#"{"offset":true}"#)
+                .unwrap_err()
+                .contains("unknown_error")
+        );
         assert!(bind(b"[]").unwrap_err().contains("unknown_error"));
-        assert!(bind(br#"{"offset":10,"x":"y"}"#).unwrap_err().contains("unknown_error"));
-        assert!(bind(br#"{"offset":99999999999}"#).unwrap_err().contains("HTTP 400 Bad Request"));
+        assert!(
+            bind(br#"{"offset":10,"x":"y"}"#)
+                .unwrap_err()
+                .contains("unknown_error")
+        );
+        assert!(
+            bind(br#"{"offset":99999999999}"#)
+                .unwrap_err()
+                .contains("HTTP 400 Bad Request")
+        );
         assert!(bind(b"nope").unwrap_err().contains("invalid_request"));
     }
 }

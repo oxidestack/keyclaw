@@ -100,9 +100,11 @@ fn error_response<'a>(status: u16, error: &str, description: &str) -> Answer<'a>
 /// `AuthenticationProcessor.handleClientAuthException` for an `AuthenticationFlowException`.
 fn flow_exception<'a>(error: Option<FlowError>) -> Answer<'a> {
     match error {
-        Some(FlowError::CredentialsSetupRequired) => {
-            error_response(400, "unauthorized_client", "Client credentials setup required")
-        }
+        Some(FlowError::CredentialsSetupRequired) => error_response(
+            400,
+            "unauthorized_client",
+            "Client credentials setup required",
+        ),
         _ => error_response(401, "invalid_client", INVALID_CLIENT),
     }
 }
@@ -134,11 +136,18 @@ pub fn authenticate_client<'a>(
         .is_some_and(|p| p != "openid-connect")
     {
         flow.event.error("invalid_client");
-        return Err(error_response(400, "invalid_client", "Wrong client protocol."));
+        return Err(error_response(
+            400,
+            "invalid_client",
+            "Wrong client protocol.",
+        ));
     }
     // `session.getContext().setClient(client)`: the MDC's `clientId`.
     crate::logging::mdc_request_put("clientId", Some(&client.client_id));
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &client.client_id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::CLIENT_ID,
+        &client.client_id,
+    );
     Ok(client)
 }
 
@@ -241,11 +250,17 @@ impl<'r, 'a> Flow<'r, 'a> {
             Some(flow) => executions_to_run(flow),
             // No stored flow under the realm's column: the default `clients` flow
             // (`DefaultAuthenticationFlows.clientAuthFlow`, `federated-jwt` when its feature is on).
-            None => ["client-secret", "client-jwt", "client-secret-jwt", "client-x509", "federated-jwt"]
-                .into_iter()
-                .filter(|id| *id != "federated-jwt" || Authenticator::of(id).is_some())
-                .map(Some)
-                .collect(),
+            None => [
+                "client-secret",
+                "client-jwt",
+                "client-secret-jwt",
+                "client-x509",
+                "federated-jwt",
+            ]
+            .into_iter()
+            .filter(|id| *id != "federated-jwt" || Authenticator::of(id).is_some())
+            .map(Some)
+            .collect(),
         };
         for id in ids {
             // "Could not find ClientAuthenticatorFactory": `INTERNAL_ERROR`, out of the flow.
@@ -280,7 +295,8 @@ impl<'r, 'a> Flow<'r, 'a> {
             }
             return match status {
                 Status::Success => {
-                    self.event.detail(details::CLIENT_AUTH_METHOD, Some(authenticator.id()));
+                    self.event
+                        .detail(details::CLIENT_AUTH_METHOD, Some(authenticator.id()));
                     Ok(client)
                 }
                 // `sendChallenge`: the flow error, else `INVALID_CLIENT_CREDENTIALS` (the client is known here).
@@ -293,7 +309,8 @@ impl<'r, 'a> Flow<'r, 'a> {
                     Err(challenge)
                 }
                 Status::Failed(error, None) => {
-                    self.event.error(FlowError::exception_event_error(Some(error)));
+                    self.event
+                        .error(FlowError::exception_event_error(Some(error)));
                     Err(flow_exception(Some(error)))
                 }
                 // `GENERIC_AUTHENTICATION_ERROR`.
@@ -303,7 +320,9 @@ impl<'r, 'a> Flow<'r, 'a> {
                 }
             };
         }
-        self.event.error(FlowError::exception_event_error(Some(FlowError::ClientNotFound)));
+        self.event.error(FlowError::exception_event_error(Some(
+            FlowError::ClientNotFound,
+        )));
         Err(flow_exception(Some(FlowError::ClientNotFound)))
     }
 
@@ -389,7 +408,11 @@ impl<'r, 'a> Flow<'r, 'a> {
             )
         };
         let Some(given) = client_secret else {
-            return Ok(Status::Challenge(error_response(401, "unauthorized_client", INVALID_CLIENT)));
+            return Ok(Status::Challenge(error_response(
+                401,
+                "unauthorized_client",
+                INVALID_CLIENT,
+            )));
         };
         let Some(secret) = client.secret.as_deref() else {
             return Ok(failed());
@@ -407,7 +430,10 @@ impl<'r, 'a> Flow<'r, 'a> {
     /// `ClientAssertionState.supplier()`, evaluated once.
     fn assertion_state(&mut self) -> Result<&mut AssertionState<'a>, String> {
         if self.assertion.is_none() {
-            let assertion_type = self.params.first("client_assertion_type").map(str::to_owned);
+            let assertion_type = self
+                .params
+                .first("client_assertion_type")
+                .map(str::to_owned);
             let assertion = self.params.first("client_assertion").map(str::to_owned);
             let state = match &assertion {
                 Some(a) => Jws::parse(a)
@@ -443,7 +469,10 @@ impl<'r, 'a> Flow<'r, 'a> {
     /// `JWTClientAuthenticator` and `JWTClientSecretAuthenticator.authenticateClient`.
     fn signed_jwt(&mut self, which: Authenticator) -> Status<'a> {
         let (error, prefix) = match which {
-            Authenticator::Jwt => ("invalid_client", "Client authentication with signed JWT failed: "),
+            Authenticator::Jwt => (
+                "invalid_client",
+                "Client authentication with signed JWT failed: ",
+            ),
             _ => (
                 "unauthorized_client",
                 "Client authentication with client secret signed JWT failed: ",
@@ -594,7 +623,8 @@ impl<'r, 'a> Flow<'r, 'a> {
         if claims.as_ref().is_none_or(|c| c.iss == c.sub) && claims.is_some() {
             return Status::Attempted;
         }
-        let spiffe = assertion_type == SPIFFE_ASSERTION_TYPE && crate::realm::features::enabled("spiffe");
+        let spiffe =
+            assertion_type == SPIFFE_ASSERTION_TYPE && crate::realm::features::enabled("spiffe");
         if assertion_type != ASSERTION_TYPE_JWT && !spiffe {
             return Status::Attempted;
         }
@@ -623,17 +653,26 @@ impl<'r, 'a> Flow<'r, 'a> {
                 .and_then(|sub| by_attributes(&[(JWT_CREDENTIAL_SUBJECT, sub)]))
                 .and_then(|client| {
                     let client = client.ok_or("no client")?;
-                    let idp = client.attribute(JWT_CREDENTIAL_ISSUER).and_then(|a| realm.identity_provider(a));
+                    let idp = client
+                        .attribute(JWT_CREDENTIAL_ISSUER)
+                        .and_then(|a| realm.identity_provider(a));
                     Ok((Some(client), idp))
                 })
         } else {
             match claims.iss.as_deref() {
                 None => Err("null issuer".into()),
-                Some(iss) => match realm.identity_providers.iter().find(|i| i.issuer() == Some(iss)) {
+                Some(iss) => match realm
+                    .identity_providers
+                    .iter()
+                    .find(|i| i.issuer() == Some(iss))
+                {
                     None => Ok((None, None)),
                     Some(idp) => match (claims.sub.as_deref(), idp.alias.as_deref()) {
-                        (Some(sub), Some(alias)) => by_attributes(&[(JWT_CREDENTIAL_SUBJECT, sub), (JWT_CREDENTIAL_ISSUER, alias)])
-                            .map(|c| (c, Some(idp))),
+                        (Some(sub), Some(alias)) => by_attributes(&[
+                            (JWT_CREDENTIAL_SUBJECT, sub),
+                            (JWT_CREDENTIAL_ISSUER, alias),
+                        ])
+                        .map(|c| (c, Some(idp))),
                         _ => Err("null subject or alias".into()),
                     },
                 },
@@ -653,31 +692,57 @@ impl<'r, 'a> Flow<'r, 'a> {
         if client.client_authenticator_type.as_deref() != Some(Authenticator::Federated.id()) {
             return Status::Attempted;
         }
-        let (expected_issuer, max_exp, reuse, expected_type) = match crate::realm::idps::kind(&idp.provider_id) {
-            Some(Kind::Oidc) => {
-                if !idp.supports_client_assertions() {
-                    warn_federated("Issuer does not support client assertions");
+        let (expected_issuer, max_exp, reuse, expected_type) =
+            match crate::realm::idps::kind(&idp.provider_id) {
+                Some(Kind::Oidc) => {
+                    if !idp.supports_client_assertions() {
+                        warn_federated("Issuer does not support client assertions");
+                        return Status::Failed(FlowError::InvalidClientCredentials, None);
+                    }
+                    (
+                        idp.issuer().map(str::to_owned),
+                        300,
+                        idp.supports_client_assertion_reuse(),
+                        ASSERTION_TYPE_JWT,
+                    )
+                }
+                Some(Kind::Spiffe) => {
+                    let domain = idp.config("trustDomain").unwrap_or("null");
+                    if !claims
+                        .sub
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with(&format!("{domain}/")))
+                    {
+                        warn_federated("Invalid trust-domain");
+                        return Status::Failed(FlowError::InvalidClientCredentials, None);
+                    }
+                    (None, 300, true, SPIFFE_ASSERTION_TYPE)
+                }
+                Some(Kind::Kubernetes) => (
+                    idp.issuer().map(str::to_owned),
+                    3600,
+                    true,
+                    ASSERTION_TYPE_JWT,
+                ),
+                _ => {
+                    warn_federated(&format!(
+                        "{} is not a client assertion identity provider",
+                        idp.provider_id
+                    ));
                     return Status::Failed(FlowError::InvalidClientCredentials, None);
                 }
-                (idp.issuer().map(str::to_owned), 300, idp.supports_client_assertion_reuse(), ASSERTION_TYPE_JWT)
-            }
-            Some(Kind::Spiffe) => {
-                let domain = idp.config("trustDomain").unwrap_or("null");
-                if !claims.sub.as_deref().is_some_and(|s| s.starts_with(&format!("{domain}/"))) {
-                    warn_federated("Invalid trust-domain");
-                    return Status::Failed(FlowError::InvalidClientCredentials, None);
-                }
-                (None, 300, true, SPIFFE_ASSERTION_TYPE)
-            }
-            Some(Kind::Kubernetes) => (idp.issuer().map(str::to_owned), 3600, true, ASSERTION_TYPE_JWT),
-            _ => {
-                warn_federated(&format!("{} is not a client assertion identity provider", idp.provider_id));
-                return Status::Failed(FlowError::InvalidClientCredentials, None);
-            }
-        };
-        match self.validate_federated(idp, expected_issuer.as_deref(), expected_type, max_exp, reuse) {
+            };
+        match self.validate_federated(
+            idp,
+            expected_issuer.as_deref(),
+            expected_type,
+            max_exp,
+            reuse,
+        ) {
             Ok(()) => Status::Success,
-            Err(status) => status.unwrap_or(Status::Failed(FlowError::InvalidClientCredentials, None)),
+            Err(status) => {
+                status.unwrap_or(Status::Failed(FlowError::InvalidClientCredentials, None))
+            }
         }
     }
 
@@ -743,13 +808,17 @@ impl<'r, 'a> Flow<'r, 'a> {
         // validateTokenAudience([realm issuer], multiple not allowed)
         let issuer = super::verify::realm_url(request, realm);
         let audience = claims.aud.clone().unwrap_or_default();
-        if !audience.iter().any(|a| a.as_deref() == Some(issuer.as_str())) {
+        if !audience
+            .iter()
+            .any(|a| a.as_deref() == Some(issuer.as_str()))
+        {
             return Err(fail("Invalid token audience"));
         }
         if audience.len() > 1 {
             return Err(fail("Multiple audiences not allowed"));
         }
-        token_active(&claims, idp.allowed_clock_skew(), max_exp, reuse_permitted).map_err(|m| fail(&m))
+        token_active(&claims, idp.allowed_clock_skew(), max_exp, reuse_permitted)
+            .map_err(|m| fail(&m))
     }
 
     /// `X509ClientAuthenticator.authenticateClient` over the request's TLS client certificate chain
@@ -838,7 +907,12 @@ fn warn_x509(message: &str) {
 }
 
 /// `AbstractBaseJWTValidator.validateTokenActive(allowedClockSkew, maxExp, reusePermitted)`: the failure's description.
-pub(crate) fn token_active(claims: &Claims, skew: i64, max_exp: i64, reuse_permitted: bool) -> Result<(), String> {
+pub(crate) fn token_active(
+    claims: &Claims,
+    skew: i64,
+    max_exp: i64,
+    reuse_permitted: bool,
+) -> Result<(), String> {
     let now = crate::clock::seconds(now_millis());
     let Some(exp) = claims.exp else {
         return Err("Token exp claim is required".into());
@@ -852,7 +926,10 @@ pub(crate) fn token_active(claims: &Claims, skew: i64, max_exp: i64, reuse_permi
     match claims.iat {
         None => {
             if lifespan > max_exp {
-                return Err("Token expiration is too far in the future and iat claim not present in token".into());
+                return Err(
+                    "Token expiration is too far in the future and iat claim not present in token"
+                        .into(),
+                );
             }
         }
         Some(iat) => {
@@ -908,22 +985,32 @@ fn warn_federated(message: &str) {
 }
 
 /// `JWTClientAuthenticator.verifySignature`.
-fn verify_client_jwt<'a>(realm_id: &str, client: &Client, jws: &Jws, alg: &str) -> Result<(), Option<Status<'a>>> {
+fn verify_client_jwt<'a>(
+    realm_id: &str,
+    client: &Client,
+    jws: &Jws,
+    alg: &str,
+) -> Result<(), Option<Status<'a>>> {
     // A loader failure is an exception out of `getSignatureValidationKey`, caught as any other in `authenticateClient`.
-    let key = client_jws::client_public_key(realm_id, client, jws.kid.as_deref(), Some(alg)).map_err(|message| {
-        Some(Status::Failed(
-            FlowError::InvalidClientCredentials,
-            Some(error_response(
-                400,
-                "invalid_client",
-                &format!("Client authentication with signed JWT failed: {message}"),
-            )),
-        ))
-    })?;
+    let key = client_jws::client_public_key(realm_id, client, jws.kid.as_deref(), Some(alg))
+        .map_err(|message| {
+            Some(Status::Failed(
+                FlowError::InvalidClientCredentials,
+                Some(error_response(
+                    400,
+                    "invalid_client",
+                    &format!("Client authentication with signed JWT failed: {message}"),
+                )),
+            ))
+        })?;
     let Some(key) = key else {
         return Err(Some(Status::Failed(
             FlowError::CredentialsSetupRequired,
-            Some(error_response(400, "invalid_client", "Unable to load public key")),
+            Some(error_response(
+                400,
+                "invalid_client",
+                "Unable to load public key",
+            )),
         )));
     };
     // `DEFAULT_VALIDATOR`, the provider lookup and the asymmetric check throw; a failed verification decodes to null.
@@ -945,12 +1032,22 @@ fn verify_client_jwt<'a>(realm_id: &str, client: &Client, jws: &Jws, alg: &str) 
 }
 
 /// `JWTClientSecretAuthenticator.verifySignature`.
-fn verify_client_secret_jwt<'a>(client: &Client, jws: &Jws, alg: &str) -> Result<(), Option<Status<'a>>> {
+fn verify_client_secret_jwt<'a>(
+    client: &Client,
+    jws: &Jws,
+    alg: &str,
+) -> Result<(), Option<Status<'a>>> {
     let Some(secret) = client.secret.as_deref() else {
-        return Err(Some(Status::Failed(FlowError::InvalidClientCredentials, None)));
+        return Err(Some(Status::Failed(
+            FlowError::InvalidClientCredentials,
+            None,
+        )));
     };
     if secret_expired(client) {
-        return Err(Some(Status::Failed(FlowError::InvalidClientCredentials, None)));
+        return Err(Some(Status::Failed(
+            FlowError::InvalidClientCredentials,
+            None,
+        )));
     }
     let thrown = |message: &str| {
         Err(Some(Status::Failed(
@@ -1045,7 +1142,11 @@ fn query_param(request: &Request, name: &str) -> Option<String> {
 }
 
 fn constant_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 /// `BasicAuthHelper.RFC6749.parseHeader`: `None` when the header is not Basic; `Err` when URL decoding throws.

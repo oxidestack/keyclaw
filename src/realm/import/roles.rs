@@ -22,12 +22,19 @@ pub fn realm_role(st: &Staging, realm_id: &str, name: &str) -> Option<String> {
 pub fn client_role(st: &Staging, client: &str, name: &str) -> Option<String> {
     st.rows("keycloak_role")
         .into_iter()
-        .find(|r| r.value("client").as_str() == Some(client) && r.value("name").as_str() == Some(name))
+        .find(|r| {
+            r.value("client").as_str() == Some(client) && r.value("name").as_str() == Some(name)
+        })
         .map(|r| r.str("id").to_owned())
 }
 
 /// `JpaRealmProvider.addRealmRole`: a duplicate name is a `ModelDuplicateException`.
-pub fn add_realm_role(st: &mut Staging, realm_id: &str, id: Option<String>, name: &str) -> Result<String, Failure> {
+pub fn add_realm_role(
+    st: &mut Staging,
+    realm_id: &str,
+    id: Option<String>,
+    name: &str,
+) -> Result<String, Failure> {
     if realm_role(st, realm_id, name).is_some() {
         return Err(Failure::Conflict(None));
     }
@@ -85,7 +92,12 @@ pub fn realm_role_or_add(st: &mut Staging, realm_id: &str, name: &str) -> Result
 }
 
 /// `ClientModel.getRole(name)`, else `addRole(name)`.
-pub fn client_role_or_add(st: &mut Staging, realm_id: &str, client: &str, name: &str) -> Result<String, Failure> {
+pub fn client_role_or_add(
+    st: &mut Staging,
+    realm_id: &str,
+    client: &str,
+    name: &str,
+) -> Result<String, Failure> {
     match client_role(st, client, name) {
         Some(id) => Ok(id),
         None => add_client_role(st, realm_id, client, None, name),
@@ -95,7 +107,12 @@ pub fn client_role_or_add(st: &mut Staging, realm_id: &str, client: &str, name: 
 /// `RoleAdapter.setDescription`.
 pub fn set_description(st: &mut Staging, role: &str, description: Option<String>) {
     if let Some(i) = st.position("keycloak_role", |r| r.str("id") == role) {
-        st.set("keycloak_role", i, "description", description.map_or(Value::Null, Value::String));
+        st.set(
+            "keycloak_role",
+            i,
+            "description",
+            description.map_or(Value::Null, Value::String),
+        );
     }
 }
 
@@ -116,7 +133,13 @@ pub fn set_attribute(st: &mut Staging, role: &str, name: &str, values: &[String]
 
 /// `RoleAdapter.addCompositeRole`: once per child.
 pub fn add_composite(st: &mut Staging, parent: &str, child: &str) {
-    if st.find("composite_role", &[("composite", parent), ("child_role", child)]).is_none() {
+    if st
+        .find(
+            "composite_role",
+            &[("composite", parent), ("child_role", child)],
+        )
+        .is_none()
+    {
         st.insert(
             "composite_role",
             vec![("composite", json!(parent)), ("child_role", json!(child))],
@@ -126,8 +149,11 @@ pub fn add_composite(st: &mut Staging, parent: &str, child: &str) {
 
 /// A client's internal id by `clientId` (`RealmModel.getClientByClientId`).
 pub fn client_by_client_id(st: &Staging, realm_id: &str, client_id: &str) -> Option<String> {
-    st.find("client", &[("realm_id", realm_id), ("client_id", client_id)])
-        .map(|r| r.str("id").to_owned())
+    st.find(
+        "client",
+        &[("realm_id", realm_id), ("client_id", client_id)],
+    )
+    .map(|r| r.str("id").to_owned())
 }
 
 /// `RepresentationToModel.createRole`: id, name, description and attributes of a realm role.
@@ -144,13 +170,19 @@ pub fn create_realm_role(st: &mut Staging, realm_id: &str, rep: &Value) -> Resul
 }
 
 /// `RepresentationToModel.addComposites`.
-fn add_composites(st: &mut Staging, realm_id: &str, role: &str, rep: &Value) -> Result<(), Failure> {
+fn add_composites(
+    st: &mut Staging,
+    realm_id: &str,
+    role: &str,
+    rep: &Value,
+) -> Result<(), Failure> {
     let Some(composites) = field(rep, "composites") else {
         return Ok(());
     };
     for name in super::strings(field(composites, "realm")) {
-        let child = realm_role(st, realm_id, &name)
-            .ok_or_else(|| Failure::Server(format!("Unable to find composite realm role: {name}")))?;
+        let child = realm_role(st, realm_id, &name).ok_or_else(|| {
+            Failure::Server(format!("Unable to find composite realm role: {name}"))
+        })?;
         add_composite(st, role, &child);
     }
     for (client_id, names) in string_lists(field(composites, "client")) {
@@ -161,8 +193,9 @@ fn add_composites(st: &mut Staging, realm_id: &str, role: &str, rep: &Value) -> 
             ))
         })?;
         for name in names {
-            let child = client_role(st, &client, &name)
-                .ok_or_else(|| Failure::Server(format!("Unable to find composite client role: {name}")))?;
+            let child = client_role(st, &client, &name).ok_or_else(|| {
+                Failure::Server(format!("Unable to find composite client role: {name}"))
+            })?;
             add_composite(st, role, &child);
         }
     }
@@ -170,9 +203,17 @@ fn add_composites(st: &mut Staging, realm_id: &str, role: &str, rep: &Value) -> 
 }
 
 /// `RepresentationToModel.importRoles`: realm roles (the default role excepted), client roles, then composites.
-pub fn import_roles(st: &mut Staging, realm_id: &str, default_role: &str, roles: Option<&Value>) -> Result<(), Failure> {
+pub fn import_roles(
+    st: &mut Staging,
+    realm_id: &str,
+    default_role: &str,
+    roles: Option<&Value>,
+) -> Result<(), Failure> {
     let Some(roles) = roles else { return Ok(()) };
-    let realm_roles: Vec<Value> = field(roles, "realm").and_then(Value::as_array).cloned().unwrap_or_default();
+    let realm_roles: Vec<Value> = field(roles, "realm")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let client_roles: Vec<(String, Vec<Value>)> = field(roles, "client")
         .and_then(Value::as_object)
         .map(|m| {
@@ -187,8 +228,11 @@ pub fn import_roles(st: &mut Staging, realm_id: &str, default_role: &str, roles:
         }
     }
     for (client_id, reps) in &client_roles {
-        let client = client_by_client_id(st, realm_id, client_id)
-            .ok_or_else(|| Failure::Server(format!("App doesn't exist in role definitions: {client_id}")))?;
+        let client = client_by_client_id(st, realm_id, client_id).ok_or_else(|| {
+            Failure::Server(format!(
+                "App doesn't exist in role definitions: {client_id}"
+            ))
+        })?;
         for rep in reps {
             let name = text(field(rep, "name")).unwrap_or_default();
             let id = add_client_role(st, realm_id, &client, text(field(rep, "id")), &name)?;

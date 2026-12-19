@@ -215,7 +215,15 @@ pub async fn is_valid(
     }
     // `TimeBasedOTP.Clock` reads the system clock (`GregorianCalendar`), not `Time` with its offset (
     // LevelOfAssuranceFlowTest.testMaxAgeConditionWithAcr enters a code under a time offset).
-    if !validate_totp(&secret, code, algorithm, digits, period, window, crate::clock::system_millis() / 1000)? {
+    if !validate_totp(
+        &secret,
+        code,
+        algorithm,
+        digits,
+        period,
+        window,
+        crate::clock::system_millis() / 1000,
+    )? {
         return Ok(false);
     }
     let now = crate::clock::current_time_millis() / 1000;

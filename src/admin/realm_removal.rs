@@ -96,8 +96,22 @@ pub async fn writes(backend: &Backend, realm: &Realm) -> Result<Vec<Write>, Stri
 
     // The clients' resource servers (`JPAResourceServerStore.delete` from the client-removed event).
     let resource_servers = ids(backend, "resource_server", "id", &clients, "id").await?;
-    let policies = ids(backend, "resource_server_policy", "resource_server_id", &resource_servers, "id").await?;
-    let resources = ids(backend, "resource_server_resource", "resource_server_id", &resource_servers, "id").await?;
+    let policies = ids(
+        backend,
+        "resource_server_policy",
+        "resource_server_id",
+        &resource_servers,
+        "id",
+    )
+    .await?;
+    let resources = ids(
+        backend,
+        "resource_server_resource",
+        "resource_server_id",
+        &resource_servers,
+        "id",
+    )
+    .await?;
 
     let r = &realm_ids;
     let mut authz = vec![
@@ -106,13 +120,29 @@ pub async fn writes(backend: &Backend, realm: &Realm) -> Result<Vec<Write>, Stri
         delete_in("policy_config", "policy_id", &policies),
         delete_in("resource_policy", "policy_id", &policies),
         delete_in("scope_policy", "policy_id", &policies),
-        delete_in("resource_server_perm_ticket", "resource_server_id", &resource_servers),
-        delete_in("resource_server_policy", "resource_server_id", &resource_servers),
+        delete_in(
+            "resource_server_perm_ticket",
+            "resource_server_id",
+            &resource_servers,
+        ),
+        delete_in(
+            "resource_server_policy",
+            "resource_server_id",
+            &resource_servers,
+        ),
         delete_in("resource_attribute", "resource_id", &resources),
         delete_in("resource_uris", "resource_id", &resources),
         delete_in("resource_scope", "resource_id", &resources),
-        delete_in("resource_server_resource", "resource_server_id", &resource_servers),
-        delete_in("resource_server_scope", "resource_server_id", &resource_servers),
+        delete_in(
+            "resource_server_resource",
+            "resource_server_id",
+            &resource_servers,
+        ),
+        delete_in(
+            "resource_server_scope",
+            "resource_server_id",
+            &resource_servers,
+        ),
         delete_in("resource_server", "id", &resource_servers),
     ];
     authz.retain(|w| !matches!(w, Write::DeleteIn { values, .. } if values.is_empty()));
@@ -130,7 +160,11 @@ pub async fn writes(backend: &Backend, realm: &Realm) -> Result<Vec<Write>, Stri
         delete_in("user_entity", "realm_id", r),
         delete_in("fed_user_attribute", "realm_id", r),
         // `deleteFederatedUserConsentClientScopesByRealm`.
-        delete_in("fed_user_consent_cl_scope", "user_consent_id", &fed_consents),
+        delete_in(
+            "fed_user_consent_cl_scope",
+            "user_consent_id",
+            &fed_consents,
+        ),
         delete_in("fed_user_consent", "realm_id", r),
         delete_in("fed_user_credential", "realm_id", r),
         delete_in("fed_user_group_membership", "realm_id", r),

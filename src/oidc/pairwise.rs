@@ -4,8 +4,8 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::realm::model::{Client, ProtocolMapper};
 use crate::java::uri as java_uri;
+use crate::realm::model::{Client, ProtocolMapper};
 
 /// The provider id of `SHA256PairwiseSubMapper` (`"oidc-" + "sha256" + "-pairwise-sub-mapper"`).
 pub const MAPPER: &str = "oidc-sha256-pairwise-sub-mapper";

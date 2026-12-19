@@ -325,7 +325,10 @@ fn others_in_flight(
 /// Notes that `writes` were committed (a no-op in release builds).
 fn note_commit(writes: &[Write]) {
     #[cfg(debug_assertions)]
-    if writes.iter().any(|w| MODEL_PART_TABLES.contains(&w.table())) {
+    if writes
+        .iter()
+        .any(|w| MODEL_PART_TABLES.contains(&w.table()))
+    {
         *LAST_MODEL_COMMIT.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(std::time::Instant::now());
     }
@@ -522,9 +525,8 @@ impl Postgres {
         let qualifier = &self.qualifier;
         let columns = self.columns(table).await?;
         let select = columns.join(", ");
-        let mut sql = format!(
-            "SELECT json_agg(json_build_array({select}))::text FROM {qualifier}{table}"
-        );
+        let mut sql =
+            format!("SELECT json_agg(json_build_array({select}))::text FROM {qualifier}{table}");
         let params: Vec<Option<String>> = key.iter().map(|(_, v)| text(v)).collect();
         for (i, (c, _)) in key.iter().enumerate() {
             sql.push_str(if i == 0 { " WHERE " } else { " AND " });
@@ -622,7 +624,9 @@ impl Backend {
         match self {
             Backend::Memory(store) => {
                 if let Some(mirror) = crate::storage::mirror::installed() {
-                    return self.write_through(mirror, Some(tables.clone()), writes).await;
+                    return self
+                        .write_through(mirror, Some(tables.clone()), writes)
+                        .await;
                 }
                 let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
                 insert_rows(&mut store, tables);
@@ -953,10 +957,20 @@ async fn apply_postgres<C: tokio_postgres::GenericClient>(
 }
 
 /// Every statement parameter here is text: typed up front, a statement runs in one round trip.
-fn typed(params: &[Option<String>]) -> Vec<(&(dyn tokio_postgres::types::ToSql + Sync), tokio_postgres::types::Type)> {
+fn typed(
+    params: &[Option<String>],
+) -> Vec<(
+    &(dyn tokio_postgres::types::ToSql + Sync),
+    tokio_postgres::types::Type,
+)> {
     params
         .iter()
-        .map(|p| (p as &(dyn tokio_postgres::types::ToSql + Sync), tokio_postgres::types::Type::TEXT))
+        .map(|p| {
+            (
+                p as &(dyn tokio_postgres::types::ToSql + Sync),
+                tokio_postgres::types::Type::TEXT,
+            )
+        })
         .collect()
 }
 
@@ -1221,11 +1235,23 @@ mod tests {
         let now = std::time::Instant::now();
         let entry = |seq, task, at| PendingModelWrite { seq, task, at };
         assert!(!others_in_flight(&[], Some(own), window));
-        assert!(!others_in_flight(&[entry(0, Some(own), now)], Some(own), window));
-        assert!(others_in_flight(&[entry(0, Some(other), now)], Some(own), window));
+        assert!(!others_in_flight(
+            &[entry(0, Some(own), now)],
+            Some(own),
+            window
+        ));
+        assert!(others_in_flight(
+            &[entry(0, Some(other), now)],
+            Some(own),
+            window
+        ));
         assert!(others_in_flight(&[entry(0, None, now)], Some(own), window));
         let old = now - std::time::Duration::from_secs(11);
-        assert!(!others_in_flight(&[entry(0, Some(other), old)], Some(own), window));
+        assert!(!others_in_flight(
+            &[entry(0, Some(other), old)],
+            Some(own),
+            window
+        ));
     }
 
     #[tokio::test]

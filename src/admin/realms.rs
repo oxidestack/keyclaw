@@ -128,7 +128,11 @@ pub async fn create(request: &Request, auth: &AdminAuth) -> Response {
         return error(None, 500, super::SERVER_ERROR);
     }
     // The new realm, and master's `<name>-realm` client.
-    let created: Vec<String> = tables.rows("realm").iter().map(|r| r.str("id").to_owned()).collect();
+    let created: Vec<String> = tables
+        .rows("realm")
+        .iter()
+        .map(|r| r.str("id").to_owned())
+        .collect();
     let created: Vec<&str> = created.iter().map(String::as_str).collect();
     if let Err(e) = realm::reload_realms_and_master(&created).await {
         warn(&e);
@@ -216,7 +220,11 @@ fn stage(body: &[u8]) -> Result<(String, realm::rows::Staging), Response> {
         }
     };
     // `createDefaultClientScopes` when the representation has no `clientScopes`, before the representation's import.
-    if input.0.get("clientScopes").is_none_or(serde_json::Value::is_null) {
+    if input
+        .0
+        .get("clientScopes")
+        .is_none_or(serde_json::Value::is_null)
+    {
         realm::seed::log_default_client_scopes_created(&tables, &name);
     }
     // The template's key providers: `DefaultKeyProviders.createProviders`, if they survive the import.

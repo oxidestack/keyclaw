@@ -48,7 +48,11 @@ pub const IMPORTS_039_3: [(&str, &str, &str); 11] = [
         "/admin/realms",
         r#"{"realm":"imp-scopes","clientScopes":[{"name":"s1","description":"d","protocol":"openid-connect","attributes":{"include.in.token.scope":"true","display.on.consent.screen":"false","empty":"","nul":null},"protocolMappers":[{"name":"m1","protocol":"openid-connect","protocolMapper":"oidc-hardcoded-claim-mapper","config":{"claim.name":"x","claim.value":"y","id.token.claim":"true","e":""}}]},{"id":"3f1e2a6c-5b7d-4c8e-9f01-23456789abcd","name":"s2","protocol":"saml"},{"name":"s3"}],"defaultDefaultClientScopes":["s1","missing","s3"],"defaultOptionalClientScopes":["s2"],"clients":[{"clientId":"c1","publicClient":true},{"clientId":"c2","publicClient":true,"defaultClientScopes":["s3"],"optionalClientScopes":["s1"]}],"roles":{"realm":[{"name":"r"}]},"scopeMappings":[{"clientScope":"s1","roles":["r"]}]}"#,
     ),
-    ("POST", "/admin/realms", r#"{"realm":"imp-scopes-empty","clientScopes":[]}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"imp-scopes-empty","clientScopes":[]}"#,
+    ),
     (
         "POST",
         "/admin/realms",
@@ -106,17 +110,41 @@ pub const PASSWORD_HISTORY_LIFECYCLE: [(&str, &str, &str); 8] = [
         "/admin/realms",
         r#"{"realm":"ph","enabled":true,"passwordPolicy":"passwordHistory(3)","users":[{"username":"pa","enabled":true,"credentials":[{"type":"password","value":"Pass-1"}]}]}"#,
     ),
-    ("PUT", "/admin/realms/ph/users/{{user:ph:pa}}/reset-password", r#"{"type":"password","value":"Pass-2"}"#),
-    ("PUT", "/admin/realms/ph/users/{{user:ph:pa}}/reset-password", r#"{"type":"password","value":"Pass-3"}"#),
-    ("PUT", "/admin/realms/ph/users/{{user:ph:pa}}/reset-password", r#"{"type":"password","value":"Pass-4"}"#),
-    ("PUT", "/admin/realms/ph/users/{{user:ph:pa}}/reset-password", r#"{"type":"password","value":"Pass-5"}"#),
-    ("PUT", "/admin/realms/ph/users/{{user:ph:pa}}", r#"{"credentials":[{"type":"password","value":"Pass-6"}]}"#),
+    (
+        "PUT",
+        "/admin/realms/ph/users/{{user:ph:pa}}/reset-password",
+        r#"{"type":"password","value":"Pass-2"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/ph/users/{{user:ph:pa}}/reset-password",
+        r#"{"type":"password","value":"Pass-3"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/ph/users/{{user:ph:pa}}/reset-password",
+        r#"{"type":"password","value":"Pass-4"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/ph/users/{{user:ph:pa}}/reset-password",
+        r#"{"type":"password","value":"Pass-5"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/ph/users/{{user:ph:pa}}",
+        r#"{"credentials":[{"type":"password","value":"Pass-6"}]}"#,
+    ),
     (
         "POST",
         "/admin/realms",
         r#"{"realm":"pc","enabled":true,"passwordPolicy":"passwordHistory(2) and passwordAge(1)","users":[{"username":"pc","enabled":true,"credentials":[{"type":"password","value":"C-1"}]}]}"#,
     ),
-    ("PUT", "/admin/realms/pc/users/{{user:pc:pc}}/reset-password", r#"{"type":"password","value":"C-2"}"#),
+    (
+        "PUT",
+        "/admin/realms/pc/users/{{user:pc:pc}}/reset-password",
+        r#"{"type":"password","value":"C-2"}"#,
+    ),
 ];
 
 /// Realm imports with sub-collections, one realm per collection, in the shapes upstream's test framework
@@ -211,7 +239,11 @@ pub const IDP_LIFECYCLE: [(&str, &str, &str); 17] = [
         "/admin/realms/idpw/identity-provider/instances",
         r#"{"alias":"bad","providerId":"spiffe","config":{"trustDomain":"bad"}}"#,
     ),
-    ("POST", "/admin/realms/idpw/identity-provider/instances", r#"{"alias":"ext","providerId":"oidc"}"#),
+    (
+        "POST",
+        "/admin/realms/idpw/identity-provider/instances",
+        r#"{"alias":"ext","providerId":"oidc"}"#,
+    ),
     (
         "PUT",
         "/admin/realms/idpw/identity-provider/instances/ext",
@@ -247,8 +279,16 @@ pub const IDP_LIFECYCLE: [(&str, &str, &str); 17] = [
         "/admin/realms/idpw/identity-provider/instances/ext/mappers/0e5b9a35-3c47-4c55-9a4b-6a4f1f6f0e02",
         "",
     ),
-    ("DELETE", "/admin/realms/idpw/identity-provider/instances/ren2", ""),
-    ("DELETE", "/admin/realms/idpw/identity-provider/instances/ext", ""),
+    (
+        "DELETE",
+        "/admin/realms/idpw/identity-provider/instances/ren2",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/idpw/identity-provider/instances/ext",
+        "",
+    ),
 ];
 
 /// User federated identities: links added on create and through `users/{id}/federated-identity/{alias}`
@@ -260,14 +300,46 @@ pub const FEDERATED_IDENTITY_LIFECYCLE: [(&str, &str, &str); 9] = [
         "/admin/realms",
         r#"{"realm":"fiw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true,"identityProviders":[{"alias":"idp1","providerId":"oidc","config":{"clientId":"c","clientSecret":"s"}}],"users":[{"username":"fed1","enabled":true},{"username":"fed2","enabled":true,"federatedIdentities":[{"identityProvider":"idp1","userId":"f2-id","userName":"f2"}]}]}"#,
     ),
-    ("POST", "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/idp1", r#"{"userId":"f1-id","userName":"f1"}"#),
-    ("POST", "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/idp1", r#"{"userId":"again"}"#),
-    ("POST", "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/nope", r#"{"identityProvider":"x","userId":"n-id"}"#),
-    ("DELETE", "/admin/realms/fiw/users/{{user:fiw:fed2}}/federated-identity/idp1", ""),
-    ("DELETE", "/admin/realms/fiw/users/{{user:fiw:fed2}}/federated-identity/idp1", ""),
-    ("POST", "/admin/realms/fiw/users/{{user:fiw:fed2}}/federated-identity/idp1", r#"{"userId":"f2-new"}"#),
-    ("DELETE", "/admin/realms/fiw/identity-provider/instances/idp1", ""),
-    ("DELETE", "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/nope", ""),
+    (
+        "POST",
+        "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/idp1",
+        r#"{"userId":"f1-id","userName":"f1"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/idp1",
+        r#"{"userId":"again"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/nope",
+        r#"{"identityProvider":"x","userId":"n-id"}"#,
+    ),
+    (
+        "DELETE",
+        "/admin/realms/fiw/users/{{user:fiw:fed2}}/federated-identity/idp1",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/fiw/users/{{user:fiw:fed2}}/federated-identity/idp1",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/fiw/users/{{user:fiw:fed2}}/federated-identity/idp1",
+        r#"{"userId":"f2-new"}"#,
+    ),
+    (
+        "DELETE",
+        "/admin/realms/fiw/identity-provider/instances/idp1",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/fiw/users/{{user:fiw:fed1}}/federated-identity/nope",
+        "",
+    ),
 ];
 
 /// Hashed passwords over existing ones (the non-`GET` requests of
@@ -312,8 +384,16 @@ pub const HASHED_PASSWORD_LIFECYCLE: [(&str, &str, &str); 6] = [
 /// removed), clients registered through the `openid-connect` and `default` providers with their registration tokens,
 /// an update with the registration access token, and the admin events of the initial access resource.
 pub const REGISTRATION_LIFECYCLE: [(&str, &str, &str); 9] = [
-    ("POST", "/admin/realms", r#"{"realm":"reg","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
-    ("POST", "/admin/realms/reg/clients-initial-access", r#"{"count":2,"expiration":0,"webOrigins":["https://origin1"]}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"reg","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/reg/clients-initial-access",
+        r#"{"count":2,"expiration":0,"webOrigins":["https://origin1"]}"#,
+    ),
     (
         "POST",
         "/realms/reg/clients-registrations/openid-connect",
@@ -329,10 +409,26 @@ pub const REGISTRATION_LIFECYCLE: [(&str, &str, &str); 9] = [
         "/realms/reg/clients-registrations/default",
         "AS:token\n{\"clientId\":\"dflt\",\"redirectUris\":[\"https://d/*\"],\"attributes\":{\"a\":\"b\"}}",
     ),
-    ("POST", "/realms/reg/clients-registrations/default", "AS:token\n{\"clientId\":\"refused\"}"),
-    ("POST", "/admin/realms/reg/clients-initial-access", r#"{"count":1,"expiration":60}"#),
-    ("DELETE", "/admin/realms/reg/clients-initial-access/{{captured:id}}", ""),
-    ("DELETE", "/realms/reg/clients-registrations/default/dflt", "AS:registrationAccessToken\n"),
+    (
+        "POST",
+        "/realms/reg/clients-registrations/default",
+        "AS:token\n{\"clientId\":\"refused\"}",
+    ),
+    (
+        "POST",
+        "/admin/realms/reg/clients-initial-access",
+        r#"{"count":1,"expiration":60}"#,
+    ),
+    (
+        "DELETE",
+        "/admin/realms/reg/clients-initial-access/{{captured:id}}",
+        "",
+    ),
+    (
+        "DELETE",
+        "/realms/reg/clients-registrations/default/dflt",
+        "AS:registrationAccessToken\n",
+    ),
 ];
 
 /// Client registration with authorization services (the requests of `client_registration_authorization`):
@@ -342,8 +438,16 @@ pub const REGISTRATION_LIFECYCLE: [(&str, &str, &str); 9] = [
 /// `uma-ticket` grant type, updated without it. Each update follows its client's create: the registration access token
 /// is the last answer's.
 pub const AUTHZ_REGISTRATION_LIFECYCLE: [(&str, &str, &str); 16] = [
-    ("POST", "/admin/realms", r#"{"realm":"azr","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
-    ("POST", "/admin/realms/azr/clients-initial-access", r#"{"count":50,"expiration":0}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"azr","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/azr/clients-initial-access",
+        r#"{"count":50,"expiration":0}"#,
+    ),
     (
         "POST",
         "/realms/azr/clients-registrations/default",
@@ -359,26 +463,46 @@ pub const AUTHZ_REGISTRATION_LIFECYCLE: [(&str, &str, &str); 16] = [
         "/realms/azr/clients-registrations/default",
         "AS:token\n{\"clientId\":\"a4\",\"authorizationSettings\":{\"scopes\":[{\"name\":\"read\"}]}}",
     ),
-    ("POST", "/realms/azr/clients-registrations/default", "AS:token\n{\"clientId\":\"a5\",\"authorizationServicesEnabled\":false}"),
-    ("POST", "/realms/azr/clients-registrations/default", "AS:token\n{\"clientId\":\"a1\",\"authorizationServicesEnabled\":true}"),
+    (
+        "POST",
+        "/realms/azr/clients-registrations/default",
+        "AS:token\n{\"clientId\":\"a5\",\"authorizationServicesEnabled\":false}",
+    ),
+    (
+        "POST",
+        "/realms/azr/clients-registrations/default",
+        "AS:token\n{\"clientId\":\"a1\",\"authorizationServicesEnabled\":true}",
+    ),
     (
         "PUT",
         "/realms/azr/clients-registrations/default/a1",
         "AS:registrationAccessToken\n{\"clientId\":\"a1\",\"authorizationSettings\":{\"decisionStrategy\":\"AFFIRMATIVE\",\"scopes\":[{\"name\":\"read\"},{\"name\":\"write\",\"displayName\":\"Write\"}],\"resources\":[{\"name\":\"r1\",\"scopes\":[{\"name\":\"read\"}]},{\"name\":\"r2\",\"uris\":[\"/r2/*\"],\"attributes\":{\"k\":[\"v\"]}}],\"policies\":[{\"name\":\"p1\",\"type\":\"client\",\"config\":{\"clients\":\"[\\\"a1\\\"]\"}},{\"name\":\"perm1\",\"type\":\"scope\",\"config\":{\"scopes\":\"[\\\"read\\\"]\",\"applyPolicies\":\"[\\\"p1\\\"]\"}},{\"name\":\"perm2\",\"type\":\"resource\",\"config\":{\"resources\":\"[\\\"r2\\\"]\",\"applyPolicies\":\"[\\\"p1\\\"]\"}}]}}",
     ),
-    ("PUT", "/realms/azr/clients-registrations/default/a1", "AS:registrationAccessToken\n{\"clientId\":\"a1\"}"),
+    (
+        "PUT",
+        "/realms/azr/clients-registrations/default/a1",
+        "AS:registrationAccessToken\n{\"clientId\":\"a1\"}",
+    ),
     (
         "PUT",
         "/realms/azr/clients-registrations/default/a1",
         "AS:registrationAccessToken\n{\"clientId\":\"a1\",\"publicClient\":true,\"authorizationServicesEnabled\":false}",
     ),
-    ("POST", "/realms/azr/clients-registrations/default", "AS:token\n{\"clientId\":\"c1\"}"),
+    (
+        "POST",
+        "/realms/azr/clients-registrations/default",
+        "AS:token\n{\"clientId\":\"c1\"}",
+    ),
     (
         "PUT",
         "/realms/azr/clients-registrations/default/c1",
         "AS:registrationAccessToken\n{\"clientId\":\"c1\",\"authorizationSettings\":{\"policyEnforcementMode\":\"PERMISSIVE\",\"allowRemoteResourceManagement\":false,\"scopes\":[{\"name\":\"read\"}]}}",
     ),
-    ("POST", "/realms/azr/clients-registrations/default", "AS:token\n{\"clientId\":\"c2\"}"),
+    (
+        "POST",
+        "/realms/azr/clients-registrations/default",
+        "AS:token\n{\"clientId\":\"c2\"}",
+    ),
     (
         "PUT",
         "/realms/azr/clients-registrations/default/c2",
@@ -416,20 +540,56 @@ pub const ORGANIZATION_LIFECYCLE: [(&str, &str, &str); 13] = [
         "/admin/realms/osw/organizations",
         r#"{"name":"beta","alias":"b-alias","domains":[{"name":"beta.org"},{"name":"beta.net"}]}"#,
     ),
-    ("POST", "/admin/realms/osw/organizations", r#"{"name":"Charlie","attributes":{"tier":["gold"]}}"#),
-    ("POST", "/admin/realms/osw/organizations", r#"{"name":"Other2","domains":[{"name":"acme.com"}]}"#),
-    ("POST", "/admin/realms/osw/users", r#"{"username":"alice","email":"alice@acme.com","enabled":true}"#),
-    ("POST", "/admin/realms/osw/users", r#"{"username":"bob","enabled":true}"#),
-    ("POST", "/admin/realms/osw/organizations/{{org:osw:Acme}}/members", "{{user:osw:alice}}"),
-    ("POST", "/admin/realms/osw/organizations/{{org:osw:Acme}}/members", "{{user:osw:bob}}"),
-    ("POST", "/admin/realms/osw/organizations/{{org:osw:beta}}/members", "{{user:osw:alice}}"),
+    (
+        "POST",
+        "/admin/realms/osw/organizations",
+        r#"{"name":"Charlie","attributes":{"tier":["gold"]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/osw/organizations",
+        r#"{"name":"Other2","domains":[{"name":"acme.com"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/osw/users",
+        r#"{"username":"alice","email":"alice@acme.com","enabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/osw/users",
+        r#"{"username":"bob","enabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/osw/organizations/{{org:osw:Acme}}/members",
+        "{{user:osw:alice}}",
+    ),
+    (
+        "POST",
+        "/admin/realms/osw/organizations/{{org:osw:Acme}}/members",
+        "{{user:osw:bob}}",
+    ),
+    (
+        "POST",
+        "/admin/realms/osw/organizations/{{org:osw:beta}}/members",
+        "{{user:osw:alice}}",
+    ),
     (
         "PUT",
         "/admin/realms/osw/organizations/{{org:osw:beta}}",
         r#"{"name":"beta2","alias":"b-alias","description":"new","enabled":false,"domains":[{"name":"beta.org","verified":true}],"attributes":{"x":["1"]}}"#,
     ),
-    ("DELETE", "/admin/realms/osw/organizations/{{org:osw:Acme}}/members/{{user:osw:bob}}", ""),
-    ("DELETE", "/admin/realms/osw/organizations/{{org:osw:Charlie}}", ""),
+    (
+        "DELETE",
+        "/admin/realms/osw/organizations/{{org:osw:Acme}}/members/{{user:osw:bob}}",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/osw/organizations/{{org:osw:Charlie}}",
+        "",
+    ),
 ];
 
 /// Organization identity providers: brokers created with `kc.org.domain`, created already linked through
@@ -443,14 +603,26 @@ pub const ORGANIZATION_IDP_LIFECYCLE: [(&str, &str, &str); 13] = [
         "/admin/realms",
         r#"{"realm":"oiw","enabled":true,"organizationsEnabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
     ),
-    ("POST", "/admin/realms/oiw/organizations", r#"{"name":"Acme","domains":[{"name":"acme.com"}]}"#),
-    ("POST", "/admin/realms/oiw/organizations", r#"{"name":"beta","domains":[{"name":"beta.org"}]}"#),
+    (
+        "POST",
+        "/admin/realms/oiw/organizations",
+        r#"{"name":"Acme","domains":[{"name":"acme.com"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/oiw/organizations",
+        r#"{"name":"beta","domains":[{"name":"beta.org"}]}"#,
+    ),
     (
         "POST",
         "/admin/realms/oiw/identity-provider/instances",
         r#"{"alias":"b1","providerId":"oidc","config":{"clientId":"c","clientSecret":"s","kc.org.domain":"acme.com","kc.org.broker.redirect.mode.email-matches":"true"}}"#,
     ),
-    ("POST", "/admin/realms/oiw/identity-provider/instances", r#"{"alias":"b2","providerId":"oidc","config":{"clientId":"c"}}"#),
+    (
+        "POST",
+        "/admin/realms/oiw/identity-provider/instances",
+        r#"{"alias":"b2","providerId":"oidc","config":{"clientId":"c"}}"#,
+    ),
     (
         "POST",
         "/admin/realms/oiw/identity-provider/instances",
@@ -461,16 +633,36 @@ pub const ORGANIZATION_IDP_LIFECYCLE: [(&str, &str, &str); 13] = [
         "/admin/realms/oiw/identity-provider/instances",
         r#"{"alias":"b4","providerId":"oidc","config":{"clientId":"c","kc.org":"{{org:oiw:beta}}","kc.org.domain":"ANY"}}"#,
     ),
-    ("POST", "/admin/realms/oiw/organizations/{{org:oiw:Acme}}/identity-providers", "b1"),
-    ("POST", "/admin/realms/oiw/organizations/{{org:oiw:Acme}}/identity-providers", "\"b2\""),
+    (
+        "POST",
+        "/admin/realms/oiw/organizations/{{org:oiw:Acme}}/identity-providers",
+        "b1",
+    ),
+    (
+        "POST",
+        "/admin/realms/oiw/organizations/{{org:oiw:Acme}}/identity-providers",
+        "\"b2\"",
+    ),
     (
         "PUT",
         "/admin/realms/oiw/identity-provider/instances/b2",
         r#"{"alias":"b2","providerId":"oidc","organizationId":"{{org:oiw:beta}}","config":{"clientId":"c","kc.org.domain":" "}}"#,
     ),
-    ("DELETE", "/admin/realms/oiw/organizations/{{org:oiw:beta}}/identity-providers/b4", ""),
-    ("PUT", "/admin/realms/oiw/organizations/{{org:oiw:Acme}}", r#"{"name":"Acme","alias":"Acme","domains":[{"name":"acme.org"}]}"#),
-    ("DELETE", "/admin/realms/oiw/organizations/{{org:oiw:beta}}", ""),
+    (
+        "DELETE",
+        "/admin/realms/oiw/organizations/{{org:oiw:beta}}/identity-providers/b4",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/oiw/organizations/{{org:oiw:Acme}}",
+        r#"{"name":"Acme","alias":"Acme","domains":[{"name":"acme.org"}]}"#,
+    ),
+    (
+        "DELETE",
+        "/admin/realms/oiw/organizations/{{org:oiw:beta}}",
+        "",
+    ),
 ];
 
 /// The organization internal group guard (item 107's patch queue §1): an organization's group (type 1)
@@ -483,26 +675,98 @@ pub const ORG_GROUP_LIFECYCLE: [(&str, &str, &str); 21] = [
         "/admin/realms",
         r#"{"realm":"og","enabled":true,"organizationsEnabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
     ),
-    ("POST", "/admin/realms/og/organizations", r#"{"name":"Acme","attributes":{"tier":["gold"]}}"#),
-    ("POST", "/admin/realms/og/users", r#"{"username":"alice","enabled":true}"#),
-    ("POST", "/admin/realms/og/users", r#"{"username":"bob","enabled":true}"#),
-    ("POST", "/admin/realms/og/organizations/{{org:og:Acme}}/members", "{{user:og:alice}}"),
+    (
+        "POST",
+        "/admin/realms/og/organizations",
+        r#"{"name":"Acme","attributes":{"tier":["gold"]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/og/users",
+        r#"{"username":"alice","enabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/og/users",
+        r#"{"username":"bob","enabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/og/organizations/{{org:og:Acme}}/members",
+        "{{user:og:alice}}",
+    ),
     ("POST", "/admin/realms/og/groups", r#"{"name":"reg"}"#),
     ("GET", "/admin/realms/og/groups/{{org-group:og:Acme}}", ""),
-    ("PUT", "/admin/realms/og/groups/{{org-group:og:Acme}}", r#"{"name":"renamed"}"#),
-    ("DELETE", "/admin/realms/og/groups/{{org-group:og:Acme}}", ""),
-    ("GET", "/admin/realms/og/groups/{{org-group:og:Acme}}/children", ""),
-    ("POST", "/admin/realms/og/groups/{{org-group:og:Acme}}/children", r#"{"name":"sub"}"#),
-    ("GET", "/admin/realms/og/groups/{{org-group:og:Acme}}/members", ""),
-    ("GET", "/admin/realms/og/groups/{{org-group:og:Acme}}/role-mappings", ""),
-    ("POST", "/admin/realms/og/groups", r#"{"id":"{{org-group:og:Acme}}","name":"x"}"#),
-    ("POST", "/admin/realms/og/groups/{{group:og:reg}}/children", r#"{"id":"{{org-group:og:Acme}}","name":"x"}"#),
-    ("PUT", "/admin/realms/og/users/{{user:og:bob}}/groups/{{org-group:og:Acme}}", ""),
-    ("DELETE", "/admin/realms/og/users/{{user:og:alice}}/groups/{{org-group:og:Acme}}", ""),
-    ("DELETE", "/admin/realms/og/users/{{user:og:bob}}/groups/{{org-group:og:Acme}}", ""),
-    ("PUT", "/admin/realms/og/users/{{user:og:alice}}/groups/{{org-group:og:Acme}}", ""),
-    ("PUT", "/admin/realms/og/default-groups/{{org-group:og:Acme}}", ""),
-    ("DELETE", "/admin/realms/og/default-groups/{{org-group:og:Acme}}", ""),
+    (
+        "PUT",
+        "/admin/realms/og/groups/{{org-group:og:Acme}}",
+        r#"{"name":"renamed"}"#,
+    ),
+    (
+        "DELETE",
+        "/admin/realms/og/groups/{{org-group:og:Acme}}",
+        "",
+    ),
+    (
+        "GET",
+        "/admin/realms/og/groups/{{org-group:og:Acme}}/children",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/og/groups/{{org-group:og:Acme}}/children",
+        r#"{"name":"sub"}"#,
+    ),
+    (
+        "GET",
+        "/admin/realms/og/groups/{{org-group:og:Acme}}/members",
+        "",
+    ),
+    (
+        "GET",
+        "/admin/realms/og/groups/{{org-group:og:Acme}}/role-mappings",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/og/groups",
+        r#"{"id":"{{org-group:og:Acme}}","name":"x"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/og/groups/{{group:og:reg}}/children",
+        r#"{"id":"{{org-group:og:Acme}}","name":"x"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/og/users/{{user:og:bob}}/groups/{{org-group:og:Acme}}",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/og/users/{{user:og:alice}}/groups/{{org-group:og:Acme}}",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/og/users/{{user:og:bob}}/groups/{{org-group:og:Acme}}",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/og/users/{{user:og:alice}}/groups/{{org-group:og:Acme}}",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/og/default-groups/{{org-group:og:Acme}}",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/og/default-groups/{{org-group:og:Acme}}",
+        "",
+    ),
 ];
 
 /// Identity provider mapper config sync (the requests of `admin_idp_mapper_sync`): role and group
@@ -512,16 +776,36 @@ pub const ORG_GROUP_LIFECYCLE: [(&str, &str, &str); 21] = [
 /// `"clientId":null`, both of which drop the client prefix); the `idp_mapper_config` rows each one rewrites, and the
 /// admin events.
 pub const MAPPER_SYNC_LIFECYCLE: [(&str, &str, &str); 50] = [
-    ("POST", "/admin/realms", r#"{"realm":"msw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"msw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
     ("POST", "/admin/realms/msw/clients", r#"{"clientId":"app"}"#),
     ("POST", "/admin/realms/msw/roles", r#"{"name":"r1"}"#),
     ("POST", "/admin/realms/msw/roles", r#"{"name":"r1x"}"#),
     ("POST", "/admin/realms/msw/roles", r#"{"name":"r2"}"#),
-    ("POST", "/admin/realms/msw/clients/{{client:msw:app}}/roles", r#"{"name":"c1"}"#),
-    ("POST", "/admin/realms/msw/clients/{{client:msw:app}}/roles", r#"{"name":"c.dot"}"#),
+    (
+        "POST",
+        "/admin/realms/msw/clients/{{client:msw:app}}/roles",
+        r#"{"name":"c1"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/clients/{{client:msw:app}}/roles",
+        r#"{"name":"c.dot"}"#,
+    ),
     ("POST", "/admin/realms/msw/groups", r#"{"name":"g"}"#),
-    ("POST", "/admin/realms/msw/groups/{{group:msw:g}}/children", r#"{"name":"sub"}"#),
-    ("POST", "/admin/realms/msw/groups/{{group:msw:sub}}/children", r#"{"name":"leaf"}"#),
+    (
+        "POST",
+        "/admin/realms/msw/groups/{{group:msw:g}}/children",
+        r#"{"name":"sub"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/groups/{{group:msw:sub}}/children",
+        r#"{"name":"leaf"}"#,
+    ),
     ("POST", "/admin/realms/msw/groups", r#"{"name":"h"}"#),
     ("POST", "/admin/realms/msw/groups", r#"{"name":"gx"}"#),
     ("POST", "/admin/realms/msw/groups", r#"{"name":"s*t"}"#),
@@ -537,63 +821,227 @@ pub const MAPPER_SYNC_LIFECYCLE: [(&str, &str, &str); 50] = [
         "/admin/realms/msw/identity-provider/instances",
         r#"{"alias":"ext2","providerId":"oidc","config":{"issuer":"http://127.0.0.1:8500","useJwksUrl":"true","jwksUrl":"http://127.0.0.1:8500/idp/jwks","clientId":"x","clientSecret":"s3cret"}}"#,
     ),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"hardcoded-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"r1","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"client-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app.c1","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"dotted-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app.c.dot","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"near-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"r1x","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext2/mappers", r#"{"name":"other-idp-role","identityProviderAlias":"ext2","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app.c1","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"group","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/g","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"subgroup","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/g/sub","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"leaf","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/g/sub/leaf","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"near-group","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/gx","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"star-wild","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/sXYt/z","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"under-near","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/abc/q","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"attribute-with-role","identityProviderAlias":"ext","identityProviderMapper":"hardcoded-attribute-idp-mapper","config":{"attribute":"a","attribute.value":"v","role":"r1","syncMode":"INHERIT"}}"#),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"k-sub","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/k/q","syncMode":"INHERIT"}}"#),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"hardcoded-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"r1","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"client-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app.c1","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"dotted-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app.c.dot","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"near-role","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"r1x","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext2/mappers",
+        r#"{"name":"other-idp-role","identityProviderAlias":"ext2","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app.c1","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"group","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/g","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"subgroup","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/g/sub","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"leaf","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/g/sub/leaf","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"near-group","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/gx","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"star-wild","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/sXYt/z","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"under-near","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/abc/q","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"attribute-with-role","identityProviderAlias":"ext","identityProviderMapper":"hardcoded-attribute-idp-mapper","config":{"attribute":"a","attribute.value":"v","role":"r1","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"k-sub","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-group-idp-mapper","config":{"group":"/k/q","syncMode":"INHERIT"}}"#,
+    ),
     ("PUT", "/admin/realms/msw/roles/r1", r#"{"name":"r1-new"}"#),
-    ("PUT", "/admin/realms/msw/clients/{{client:msw:app}}/roles/c1", r#"{"name":"c2"}"#),
-    ("PUT", "/admin/realms/msw/clients/{{client:msw:app}}/roles/c.dot", r#"{"name":"c.renamed"}"#),
-    ("PUT", "/admin/realms/msw/roles/r2", r#"{"description":"no name"}"#),
-    ("PUT", "/admin/realms/msw/groups/{{group:msw:g}}", r#"{"name":"g2"}"#),
-    ("POST", "/admin/realms/msw/groups", r#"{"id":"{{group:msw:sub}}","name":"sub"}"#),
-    ("POST", "/admin/realms/msw/groups/{{group:msw:h}}/children", r#"{"id":"{{group:msw:sub}}","name":"sub"}"#),
-    ("PUT", "/admin/realms/msw/groups/{{group:msw:s*t}}", r#"{"name":"st2"}"#),
-    ("PUT", "/admin/realms/msw/groups/{{group:msw:k}}", r#"{"name":"k/z"}"#),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext/mappers", ""),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext2/mappers", ""),
-    ("PUT", "/admin/realms/msw/clients/{{client:msw:app}}", r#"{"clientId":"app2"}"#),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext/mappers", ""),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext2/mappers", ""),
-    ("PUT", "/admin/realms/msw/clients/{{client:msw:app2}}", r#"{"description":"no clientId"}"#),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext/mappers", ""),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext2/mappers", ""),
-    ("POST", "/admin/realms/msw/identity-provider/instances/ext/mappers", r#"{"name":"client-role-2","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app2.c2","syncMode":"INHERIT"}}"#),
-    ("PUT", "/admin/realms/msw/clients/{{client:msw:app2}}", r#"{"clientId":null,"description":"null clientId"}"#),
-    ("GET", "/admin/realms/msw/identity-provider/instances/ext/mappers", ""),
+    (
+        "PUT",
+        "/admin/realms/msw/clients/{{client:msw:app}}/roles/c1",
+        r#"{"name":"c2"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/clients/{{client:msw:app}}/roles/c.dot",
+        r#"{"name":"c.renamed"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/roles/r2",
+        r#"{"description":"no name"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/groups/{{group:msw:g}}",
+        r#"{"name":"g2"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/groups",
+        r#"{"id":"{{group:msw:sub}}","name":"sub"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/groups/{{group:msw:h}}/children",
+        r#"{"id":"{{group:msw:sub}}","name":"sub"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/groups/{{group:msw:s*t}}",
+        r#"{"name":"st2"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/groups/{{group:msw:k}}",
+        r#"{"name":"k/z"}"#,
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        "",
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext2/mappers",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/clients/{{client:msw:app}}",
+        r#"{"clientId":"app2"}"#,
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        "",
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext2/mappers",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/clients/{{client:msw:app2}}",
+        r#"{"description":"no clientId"}"#,
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        "",
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext2/mappers",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        r#"{"name":"client-role-2","identityProviderAlias":"ext","identityProviderMapper":"oidc-hardcoded-role-idp-mapper","config":{"role":"app2.c2","syncMode":"INHERIT"}}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/msw/clients/{{client:msw:app2}}",
+        r#"{"clientId":null,"description":"null clientId"}"#,
+    ),
+    (
+        "GET",
+        "/admin/realms/msw/identity-provider/instances/ext/mappers",
+        "",
+    ),
 ];
 
 /// Registered nodes, the registration access token, pushes and generated client key pairs.
 pub const CLIENT_NODE_LIFECYCLE: [(&str, &str, &str); 12] = [
-    ("POST", "/admin/realms", r#"{"realm":"cn","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
-    ("POST", "/admin/realms/cn/clients", r#"{"clientId":"app","publicClient":true,"registeredNodes":{"n1":11}}"#),
-    ("POST", "/admin/realms/cn/clients/{{client:cn:app}}/nodes", r#"{"node":"n2"}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"cn","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/cn/clients",
+        r#"{"clientId":"app","publicClient":true,"registeredNodes":{"n1":11}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/cn/clients/{{client:cn:app}}/nodes",
+        r#"{"node":"n2"}"#,
+    ),
     (
         "PUT",
         "/admin/realms/cn/clients/{{client:cn:app}}",
         r#"{"clientId":"app","publicClient":true,"frontchannelLogout":false,"registeredNodes":{"n3":5,"n1":12}}"#,
     ),
-    ("DELETE", "/admin/realms/cn/clients/{{client:cn:app}}/nodes/n3", ""),
-    ("POST", "/admin/realms/cn/clients/{{client:cn:app}}/registration-access-token", ""),
-    ("GET", "/admin/realms/cn/clients/{{client:cn:app}}/test-nodes-available", ""),
-    ("POST", "/admin/realms/cn/clients/{{client:cn:app}}/push-revocation", ""),
+    (
+        "DELETE",
+        "/admin/realms/cn/clients/{{client:cn:app}}/nodes/n3",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/cn/clients/{{client:cn:app}}/registration-access-token",
+        "",
+    ),
+    (
+        "GET",
+        "/admin/realms/cn/clients/{{client:cn:app}}/test-nodes-available",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/cn/clients/{{client:cn:app}}/push-revocation",
+        "",
+    ),
     ("POST", "/admin/realms/cn/push-revocation", ""),
-    ("POST", "/admin/realms/cn/clients/{{client:cn:app}}/certificates/jwt.credential/generate", ""),
+    (
+        "POST",
+        "/admin/realms/cn/clients/{{client:cn:app}}/certificates/jwt.credential/generate",
+        "",
+    ),
     (
         "POST",
         "/admin/realms/cn/clients/{{client:cn:app}}/certificates/jwt.credential/generate-and-download",
         r#"{"format":"JKS","keyPassword":"k","storePassword":"s","keySize":1024}"#,
     ),
-    ("POST", "/admin/realms/cn/clients/{{client:cn:app}}/certificates/saml.signing/generate", ""),
+    (
+        "POST",
+        "/admin/realms/cn/clients/{{client:cn:app}}/certificates/saml.signing/generate",
+        "",
+    ),
 ];
 
 /// Fine-grained admin permissions v2: `adminPermissionsEnabled` through `PUT /admin/realms/{realm}`
@@ -601,13 +1049,41 @@ pub const CLIENT_NODE_LIFECYCLE: [(&str, &str, &str); 12] = [
 /// `admin-permissions` client, its resource server, scopes and resource types), and the removal of a realm that has
 /// them.
 pub const ADMIN_PERMISSIONS_LIFECYCLE: [(&str, &str, &str); 8] = [
-    ("POST", "/admin/realms", r#"{"realm":"fgap","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
-    ("PUT", "/admin/realms/fgap", r#"{"adminPermissionsEnabled":true}"#),
-    ("PUT", "/admin/realms/fgap", r#"{"adminPermissionsEnabled":false}"#),
-    ("PUT", "/admin/realms/fgap", r#"{"adminPermissionsEnabled":true}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fgap-imp","enabled":true,"adminPermissionsEnabled":true}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fgap-off","enabled":true,"adminPermissionsEnabled":false}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fgap-del","enabled":true,"adminPermissionsEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fgap","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fgap",
+        r#"{"adminPermissionsEnabled":true}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fgap",
+        r#"{"adminPermissionsEnabled":false}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fgap",
+        r#"{"adminPermissionsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fgap-imp","enabled":true,"adminPermissionsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fgap-off","enabled":true,"adminPermissionsEnabled":false}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fgap-del","enabled":true,"adminPermissionsEnabled":true}"#,
+    ),
     ("DELETE", "/admin/realms/fgap-del", ""),
 ];
 
@@ -617,34 +1093,134 @@ pub const ADMIN_PERMISSIONS_LIFECYCLE: [(&str, &str, &str); 8] = [
 /// resource removed, a group with a subgroup, a realm role, a service account switched off and two clients (one with a
 /// client role and a service account) removed. Each removal touches its own objects, so the end rows show each one.
 pub const FGAP_REMOVAL_LIFECYCLE: [(&str, &str, &str); 30] = [
-    ("POST", "/admin/realms", r#"{"realm":"fgr","enabled":true,"adminPermissionsEnabled":true,"users":[{"username":"alice","enabled":true},{"username":"bob","enabled":true},{"username":"carol","enabled":true}],"groups":[{"name":"g1","subGroups":[{"name":"g1sub"}]},{"name":"g2"}],"roles":{"realm":[{"name":"r1"},{"name":"r2"}],"client":{"c2":[{"name":"cr"}]}},"clients":[{"clientId":"c1"},{"clientId":"c2","secret":"s","serviceAccountsEnabled":true},{"clientId":"rs","secret":"s","serviceAccountsEnabled":true,"authorizationServicesEnabled":true,"authorizationSettings":{"resources":[{"name":"bob-res","owner":{"name":"bob"},"ownerManagedAccess":true},{"name":"shared-res"}],"policies":[{"name":"cp-c2","type":"client","config":{"clients":"[\"c2\"]"}},{"name":"cp-c1c2","type":"client","config":{"clients":"[\"c1\",\"c2\"]"}}]}}]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:rs}}/authz/resource-server/permission/resource", r#"{"name":"bob-perm","resources":["{{resource:fgr:bob-res}}"],"policies":["cp-c1c2"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:rs}}/authz/resource-server/permission/resource", r#"{"name":"both-perm","resources":["{{resource:fgr:bob-res}}","shared-res"],"policies":["cp-c2"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/user", r#"{"name":"pu","users":["{{user:fgr:alice}}","{{user:fgr:bob}}"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/user", r#"{"name":"pu-a","users":["{{user:fgr:alice}}"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/group", r#"{"name":"pg","groups":[{"id":"{{group:fgr:g1sub}}"},{"id":"{{group:fgr:g2}}"}]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/group", r#"{"name":"pg-sub","groups":[{"id":"{{group:fgr:g1sub}}"}]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/role", r#"{"name":"pr","roles":[{"id":"{{role:fgr:r1}}"},{"id":"{{client-role:fgr:c2:cr}}"}]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/role", r#"{"name":"pr-cr","roles":[{"id":"{{client-role:fgr:c2:cr}}"}]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/client", r#"{"name":"pc","clients":["{{client:fgr:c1}}","{{client:fgr:c2}}"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/client", r#"{"name":"pc-2","clients":["{{client:fgr:c2}}"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-users","resourceType":"Users","resources":["alice","bob","carol"],"scopes":["view"],"policies":["pu"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-alice","resourceType":"Users","resources":["alice"],"scopes":["view"],"policies":["pu"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-ab","resourceType":"Users","resources":["alice","bob"],"scopes":["manage"],"policies":["pu"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-sa","resourceType":"Users","resources":["service-account-c2"],"scopes":["view"],"policies":["pu"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-groups","resourceType":"Groups","resources":["{{group:fgr:g1}}","{{group:fgr:g1sub}}","{{group:fgr:g2}}"],"scopes":["view"],"policies":["pg"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-g1","resourceType":"Groups","resources":["{{group:fgr:g1}}","{{group:fgr:g1sub}}"],"scopes":["manage"],"policies":["pg"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-roles","resourceType":"Roles","resources":["{{role:fgr:r1}}","{{client-role:fgr:c2:cr}}","{{role:fgr:r2}}"],"scopes":["map-role"],"policies":["pr"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-cr","resourceType":"Roles","resources":["{{client-role:fgr:c2:cr}}"],"scopes":["map-role-composite"],"policies":["pr"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-clients","resourceType":"Clients","resources":["c1","c2"],"scopes":["view"],"policies":["pc"]}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-c2","resourceType":"Clients","resources":["c2"],"scopes":["manage"],"policies":["pc"]}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fgr","enabled":true,"adminPermissionsEnabled":true,"users":[{"username":"alice","enabled":true},{"username":"bob","enabled":true},{"username":"carol","enabled":true}],"groups":[{"name":"g1","subGroups":[{"name":"g1sub"}]},{"name":"g2"}],"roles":{"realm":[{"name":"r1"},{"name":"r2"}],"client":{"c2":[{"name":"cr"}]}},"clients":[{"clientId":"c1"},{"clientId":"c2","secret":"s","serviceAccountsEnabled":true},{"clientId":"rs","secret":"s","serviceAccountsEnabled":true,"authorizationServicesEnabled":true,"authorizationSettings":{"resources":[{"name":"bob-res","owner":{"name":"bob"},"ownerManagedAccess":true},{"name":"shared-res"}],"policies":[{"name":"cp-c2","type":"client","config":{"clients":"[\"c2\"]"}},{"name":"cp-c1c2","type":"client","config":{"clients":"[\"c1\",\"c2\"]"}}]}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:rs}}/authz/resource-server/permission/resource",
+        r#"{"name":"bob-perm","resources":["{{resource:fgr:bob-res}}"],"policies":["cp-c1c2"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:rs}}/authz/resource-server/permission/resource",
+        r#"{"name":"both-perm","resources":["{{resource:fgr:bob-res}}","shared-res"],"policies":["cp-c2"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/user",
+        r#"{"name":"pu","users":["{{user:fgr:alice}}","{{user:fgr:bob}}"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/user",
+        r#"{"name":"pu-a","users":["{{user:fgr:alice}}"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/group",
+        r#"{"name":"pg","groups":[{"id":"{{group:fgr:g1sub}}"},{"id":"{{group:fgr:g2}}"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/group",
+        r#"{"name":"pg-sub","groups":[{"id":"{{group:fgr:g1sub}}"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/role",
+        r#"{"name":"pr","roles":[{"id":"{{role:fgr:r1}}"},{"id":"{{client-role:fgr:c2:cr}}"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/role",
+        r#"{"name":"pr-cr","roles":[{"id":"{{client-role:fgr:c2:cr}}"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/client",
+        r#"{"name":"pc","clients":["{{client:fgr:c1}}","{{client:fgr:c2}}"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/policy/client",
+        r#"{"name":"pc-2","clients":["{{client:fgr:c2}}"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-users","resourceType":"Users","resources":["alice","bob","carol"],"scopes":["view"],"policies":["pu"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-alice","resourceType":"Users","resources":["alice"],"scopes":["view"],"policies":["pu"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-ab","resourceType":"Users","resources":["alice","bob"],"scopes":["manage"],"policies":["pu"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-sa","resourceType":"Users","resources":["service-account-c2"],"scopes":["view"],"policies":["pu"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-groups","resourceType":"Groups","resources":["{{group:fgr:g1}}","{{group:fgr:g1sub}}","{{group:fgr:g2}}"],"scopes":["view"],"policies":["pg"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-g1","resourceType":"Groups","resources":["{{group:fgr:g1}}","{{group:fgr:g1sub}}"],"scopes":["manage"],"policies":["pg"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-roles","resourceType":"Roles","resources":["{{role:fgr:r1}}","{{client-role:fgr:c2:cr}}","{{role:fgr:r2}}"],"scopes":["map-role"],"policies":["pr"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-cr","resourceType":"Roles","resources":["{{client-role:fgr:c2:cr}}"],"scopes":["map-role-composite"],"policies":["pr"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-clients","resourceType":"Clients","resources":["c1","c2"],"scopes":["view"],"policies":["pc"]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-c2","resourceType":"Clients","resources":["c2"],"scopes":["manage"],"policies":["pc"]}"#,
+    ),
     ("DELETE", "/admin/realms/fgr/users/{{user:fgr:alice}}", ""),
     ("DELETE", "/admin/realms/fgr/users/{{user:fgr:bob}}", ""),
     ("DELETE", "/admin/realms/fgr/groups/{{group:fgr:g1}}", ""),
-    ("DELETE", "/admin/realms/fgr/roles-by-id/{{role:fgr:r1}}", ""),
-    ("POST", "/admin/realms/fgr/clients", r#"{"clientId":"c3","secret":"s","serviceAccountsEnabled":true}"#),
-    ("POST", "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope", r#"{"name":"perm-sa3","resourceType":"Users","resources":["service-account-c3","carol"],"scopes":["view"],"policies":["pu"]}"#),
-    ("PUT", "/admin/realms/fgr/clients/{{client:fgr:c3}}", r#"{"clientId":"c3","serviceAccountsEnabled":false}"#),
+    (
+        "DELETE",
+        "/admin/realms/fgr/roles-by-id/{{role:fgr:r1}}",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients",
+        r#"{"clientId":"c3","secret":"s","serviceAccountsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fgr/clients/{{client:fgr:admin-permissions}}/authz/resource-server/permission/scope",
+        r#"{"name":"perm-sa3","resourceType":"Users","resources":["service-account-c3","carol"],"scopes":["view"],"policies":["pu"]}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fgr/clients/{{client:fgr:c3}}",
+        r#"{"clientId":"c3","serviceAccountsEnabled":false}"#,
+    ),
     ("DELETE", "/admin/realms/fgr/clients/{{client:fgr:c2}}", ""),
     ("DELETE", "/admin/realms/fgr/clients/{{client:fgr:c1}}", ""),
 ];
@@ -654,13 +1230,21 @@ pub const FGAP_REMOVAL_LIFECYCLE: [(&str, &str, &str); 30] = [
 /// removed), a flow with sub-flows and configs copied, a flow renamed and an execution deep-deleted, with their admin
 /// events. Ids the steps address are given in the requests, so no lookup is needed.
 pub const AUTHENTICATION_LIFECYCLE: [(&str, &str, &str); 15] = [
-    ("POST", "/admin/realms", r#"{"realm":"authw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"authw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
     (
         "POST",
         "/admin/realms/authw/authentication/flows",
         r#"{"id":"11111111-1111-4111-8111-111111111111","alias":"swap-flow","description":"d","providerId":"basic-flow","topLevel":true}"#,
     ),
-    ("POST", "/admin/realms/authw/authentication/flows/swap-flow/executions/execution", r#"{"provider":"auth-cookie"}"#),
+    (
+        "POST",
+        "/admin/realms/authw/authentication/flows/swap-flow/executions/execution",
+        r#"{"provider":"auth-cookie"}"#,
+    ),
     (
         "POST",
         "/admin/realms/authw/authentication/flows/swap-flow/executions/flow",
@@ -681,7 +1265,11 @@ pub const AUTHENTICATION_LIFECYCLE: [(&str, &str, &str); 15] = [
         "/admin/realms/authw/authentication/executions/22222222-2222-4222-8222-222222222222/config",
         r#"{"id":"33333333-3333-4333-8333-333333333333","alias":"swap-cfg","config":{"require.password.update.after.registration":"true","blank":""}}"#,
     ),
-    ("POST", "/admin/realms/authw/authentication/executions/22222222-2222-4222-8222-222222222222/raise-priority", ""),
+    (
+        "POST",
+        "/admin/realms/authw/authentication/executions/22222222-2222-4222-8222-222222222222/raise-priority",
+        "",
+    ),
     (
         "PUT",
         "/admin/realms/authw/authentication/flows/swap-flow/executions",
@@ -697,35 +1285,91 @@ pub const AUTHENTICATION_LIFECYCLE: [(&str, &str, &str); 15] = [
         "/admin/realms/authw/authentication/config/44444444-4444-4444-8444-444444444444",
         r#"{"alias":"standalone2","config":{"b":"2"}}"#,
     ),
-    ("POST", "/admin/realms/authw/authentication/flows/swap-flow/copy", r#"{"newName":"swap-copy"}"#),
+    (
+        "POST",
+        "/admin/realms/authw/authentication/flows/swap-flow/copy",
+        r#"{"newName":"swap-copy"}"#,
+    ),
     (
         "PUT",
         "/admin/realms/authw/authentication/flows/11111111-1111-4111-8111-111111111111",
         r#"{"alias":"swap-flow2","description":"renamed","providerId":"basic-flow","topLevel":true}"#,
     ),
-    ("DELETE", "/admin/realms/authw/authentication/config/44444444-4444-4444-8444-444444444444", ""),
-    ("DELETE", "/admin/realms/authw/authentication/executions/22222222-2222-4222-8222-222222222222", ""),
+    (
+        "DELETE",
+        "/admin/realms/authw/authentication/config/44444444-4444-4444-8444-444444444444",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/authw/authentication/executions/22222222-2222-4222-8222-222222222222",
+        "",
+    ),
 ];
 
 /// Required actions under `/authentication`: updates (renamed, a partial PUT nulling the alias), configs
 /// (set, a validation refusal, removed), raise / lower priority, removal and registration (the next priority).
 pub const REQUIRED_ACTIONS_LIFECYCLE: [(&str, &str, &str); 12] = [
-    ("POST", "/admin/realms", r#"{"realm":"raw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"raw","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
     (
         "PUT",
         "/admin/realms/raw/authentication/required-actions/UPDATE_PROFILE",
         r#"{"alias":"UP2","name":"Upd","enabled":true,"priority":5,"defaultAction":true,"config":{"a":"b","c":""}}"#,
     ),
-    ("PUT", "/admin/realms/raw/authentication/required-actions/TERMS_AND_CONDITIONS", r#"{"name":"T&C"}"#),
-    ("PUT", "/admin/realms/raw/authentication/required-actions/UPDATE_PASSWORD/config", r#"{"config":{"max_auth_age":"60","other":"x"}}"#),
-    ("PUT", "/admin/realms/raw/authentication/required-actions/UPDATE_EMAIL/config", r#"{"config":{"verifyEmail":"true","max_auth_age":"-1"}}"#),
-    ("PUT", "/admin/realms/raw/authentication/required-actions/UPDATE_EMAIL/config", r#"{"config":{"verifyEmail":"true","emailResendCooldownSeconds":"45"}}"#),
-    ("DELETE", "/admin/realms/raw/authentication/required-actions/UPDATE_EMAIL/config", ""),
-    ("POST", "/admin/realms/raw/authentication/required-actions/update_user_locale/raise-priority", ""),
-    ("POST", "/admin/realms/raw/authentication/required-actions/CONFIGURE_TOTP/lower-priority", ""),
-    ("DELETE", "/admin/realms/raw/authentication/required-actions/delete_account", ""),
-    ("POST", "/admin/realms/raw/authentication/register-required-action", r#"{"providerId":"delete_account","name":"DA"}"#),
-    ("POST", "/admin/realms/raw/authentication/register-required-action", r#"{"providerId":"TERMS_AND_CONDITIONS","name":"TC"}"#),
+    (
+        "PUT",
+        "/admin/realms/raw/authentication/required-actions/TERMS_AND_CONDITIONS",
+        r#"{"name":"T&C"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/raw/authentication/required-actions/UPDATE_PASSWORD/config",
+        r#"{"config":{"max_auth_age":"60","other":"x"}}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/raw/authentication/required-actions/UPDATE_EMAIL/config",
+        r#"{"config":{"verifyEmail":"true","max_auth_age":"-1"}}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/raw/authentication/required-actions/UPDATE_EMAIL/config",
+        r#"{"config":{"verifyEmail":"true","emailResendCooldownSeconds":"45"}}"#,
+    ),
+    (
+        "DELETE",
+        "/admin/realms/raw/authentication/required-actions/UPDATE_EMAIL/config",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/raw/authentication/required-actions/update_user_locale/raise-priority",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/raw/authentication/required-actions/CONFIGURE_TOTP/lower-priority",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/raw/authentication/required-actions/delete_account",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/raw/authentication/register-required-action",
+        r#"{"providerId":"delete_account","name":"DA"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/raw/authentication/register-required-action",
+        r#"{"providerId":"TERMS_AND_CONDITIONS","name":"TC"}"#,
+    ),
 ];
 
 /// Client authorization services: a realm import with resource servers (none, a service account, full
@@ -744,37 +1388,77 @@ pub const AUTHZ_LIFECYCLE: [(&str, &str, &str); 22] = [
         "/admin/realms",
         r#"{"realm":"az-nousers","enabled":true,"clients":[{"clientId":"rs-plain","secret":"s","authorizationServicesEnabled":true},{"clientId":"rs-sa","secret":"s","serviceAccountsEnabled":true,"authorizationServicesEnabled":true,"authorizationSettings":{"scopes":[{"name":"read"}]}}]}"#,
     ),
-    ("POST", "/admin/realms/az/clients", r#"{"clientId":"c-new","secret":"s","serviceAccountsEnabled":true,"authorizationServicesEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms/az/clients",
+        r#"{"clientId":"c-new","secret":"s","serviceAccountsEnabled":true,"authorizationServicesEnabled":true}"#,
+    ),
     (
         "POST",
         "/admin/realms/az/clients",
         r#"{"clientId":"c-set","secret":"s","serviceAccountsEnabled":true,"authorizationServicesEnabled":true,"authorizationSettings":{"policyEnforcementMode":"DISABLED","scopes":[{"name":"s1"}],"resources":[{"name":"x","uris":["/x"],"attributes":{"a":["1"]},"scopes":[{"name":"s1"}]}],"policies":[{"name":"up","type":"user","config":{"users":"[\"alice\"]"}},{"name":"perm","type":"scope","config":{"resources":"[\"x\"]","scopes":"[\"s1\"]","applyPolicies":"[\"up\"]"}}]}}"#,
     ),
-    ("POST", "/admin/realms/az/clients", r#"{"clientId":"c-plain","secret":"s"}"#),
-    ("PUT", "/admin/realms/az/clients/{{client:az:c-plain}}", r#"{"clientId":"c-plain","authorizationServicesEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms/az/clients",
+        r#"{"clientId":"c-plain","secret":"s"}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/az/clients/{{client:az:c-plain}}",
+        r#"{"clientId":"c-plain","authorizationServicesEnabled":true}"#,
+    ),
     (
         "PUT",
         "/admin/realms/az/clients/{{client:az:c-plain}}",
         r#"{"clientId":"c-plain","serviceAccountsEnabled":true,"authorizationServicesEnabled":true}"#,
     ),
-    ("PUT", "/admin/realms/az/clients/{{client:az:c-plain}}", r#"{"clientId":"c-plain","authorizationServicesEnabled":true}"#),
-    ("PUT", "/admin/realms/az/clients/{{client:az:c-new}}", r#"{"clientId":"c-new","authorizationServicesEnabled":false}"#),
-    ("PUT", "/admin/realms/az/clients/{{client:az:c-new}}", r#"{"clientId":"c-new"}"#),
+    (
+        "PUT",
+        "/admin/realms/az/clients/{{client:az:c-plain}}",
+        r#"{"clientId":"c-plain","authorizationServicesEnabled":true}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/az/clients/{{client:az:c-new}}",
+        r#"{"clientId":"c-new","authorizationServicesEnabled":false}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/az/clients/{{client:az:c-new}}",
+        r#"{"clientId":"c-new"}"#,
+    ),
     (
         "PUT",
         "/admin/realms/az/clients/{{client:az:c-plain}}",
         r#"{"clientId":"c-plain","publicClient":true,"frontchannelLogout":false,"authorizationServicesEnabled":true}"#,
     ),
-    ("POST", "/admin/realms/az/clients", r#"{"clientId":"c-pub","publicClient":true,"serviceAccountsEnabled":true,"authorizationServicesEnabled":true}"#),
-    ("POST", "/admin/realms/az/clients", r#"{"clientId":"c-nosa","secret":"s","authorizationServicesEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms/az/clients",
+        r#"{"clientId":"c-pub","publicClient":true,"serviceAccountsEnabled":true,"authorizationServicesEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/az/clients",
+        r#"{"clientId":"c-nosa","secret":"s","authorizationServicesEnabled":true}"#,
+    ),
     // `authorizationSettings` alone enables authorization services (`getAuthorizationServicesEnabled()`).
     (
         "POST",
         "/admin/realms/az/clients",
         r#"{"clientId":"c-so","secret":"s","serviceAccountsEnabled":true,"authorizationSettings":{"scopes":[{"name":"read"}]}}"#,
     ),
-    ("POST", "/admin/realms/az/clients", r#"{"clientId":"c-so-nosa","secret":"s","authorizationSettings":{"scopes":[{"name":"read"}]}}"#),
-    ("POST", "/admin/realms/az/clients", r#"{"clientId":"c-so-plain","secret":"s"}"#),
+    (
+        "POST",
+        "/admin/realms/az/clients",
+        r#"{"clientId":"c-so-nosa","secret":"s","authorizationSettings":{"scopes":[{"name":"read"}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/az/clients",
+        r#"{"clientId":"c-so-plain","secret":"s"}"#,
+    ),
     (
         "PUT",
         "/admin/realms/az/clients/{{client:az:c-so-plain}}",
@@ -804,7 +1488,11 @@ pub const AUTHZ_LIFECYCLE: [(&str, &str, &str); 22] = [
 /// updated, refused by their validation, given a mapper, partially imported, and deleted (the SAML one kept, so its
 /// rows are compared), with the admin events.
 pub const IDP_TYPES_LIFECYCLE: [(&str, &str, &str); 10] = [
-    ("POST", "/admin/realms", r#"{"realm":"idpt","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"idpt","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
     (
         "POST",
         "/admin/realms/idpt/identity-provider/instances",
@@ -845,7 +1533,11 @@ pub const IDP_TYPES_LIFECYCLE: [(&str, &str, &str); 10] = [
         "/admin/realms/idpt/partialImport",
         r#"{"ifResourceExists":"OVERWRITE","identityProviders":[{"alias":"google","providerId":"google","config":{"clientId":"g2"}},{"alias":"stackoverflow","providerId":"stackoverflow","config":{"key":"k2"}},{"alias":"paypal","providerId":"paypal","config":{"sandbox":"true"}},{"alias":"os","providerId":"openshift-v4","config":{"baseUrl":"https://api.example"}}]}"#,
     ),
-    ("DELETE", "/admin/realms/idpt/identity-provider/instances/ms", ""),
+    (
+        "DELETE",
+        "/admin/realms/idpt/identity-provider/instances/ms",
+        "",
+    ),
 ];
 
 /// Realm imports of item 039-4: what `RepresentationToModel.createClient` applies beyond the client's columns (flow
@@ -855,32 +1547,136 @@ pub const IDP_TYPES_LIFECYCLE: [(&str, &str, &str); 10] = [
 /// organizations (`importOrganizations`, the failures of `admin_realm_import_organizations`, a disabled organization
 /// with an identity provider and a MANAGED member).
 pub const IMPORTS_039_4: [(&str, &str, &str); 26] = [
-    ("POST", "/admin/realms", r#"{"realm":"ix","enabled":true,"authenticationFlows":[{"id":"0f1e2d3c-0000-4000-8000-000000000001","alias":"my-browser","description":"mine","providerId":"basic-flow","topLevel":true,"builtIn":false,"authenticationExecutions":[{"authenticator":"auth-cookie","requirement":"ALTERNATIVE","priority":10,"authenticatorFlow":false},{"authenticator":"auth-otp-form","requirement":"OPTIONAL","priority":20,"authenticatorFlow":false}]}],"clients":[{"clientId":"c1","secret":"s1","authenticationFlowBindingOverrides":{"browser":"0f1e2d3c-0000-4000-8000-000000000001","direct_grant":""},"registeredNodes":{"node-a":1700000000},"clientTemplate":"service_account"},{"clientId":"urn:sp","protocol":"saml","redirectUris":["https://sp.example/*"],"attributes":{"saml.signature.algorithm":"RSA_SHA256"}},{"clientId":"urn:sp2","protocol":"saml","attributes":{"saml.artifact.binding.identifier":"given"}},{"clientId":"c4","secret":"s4","clientTemplate":"service_account","defaultClientScopes":["email"]},{"clientId":"c5","secret":"s5","clientTemplate":"phone"}],"users":[{"username":"alice","enabled":true,"clientConsents":[{"clientId":"c1","grantedClientScopes":["email"],"createdDate":1,"lastUpdatedDate":2},{"clientId":"c5","grantedClientScopes":["profile","profile"]}]},{"username":"bob","clientConsents":[{"clientId":"c1","grantedRealmRoles":["offline_access","x"]}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ixf1","clients":[{"clientId":"c","authenticationFlowBindingOverrides":{"browser":"no-such-flow"}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ixf2","users":[{"username":"u","clientConsents":[{"clientId":"nope"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ixf3","clients":[{"clientId":"c"}],"users":[{"username":"u","clientConsents":[{"clientId":"c","grantedClientScopes":["nope"]}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ixf4","clients":[{"clientId":"c","registeredNodes":{"n":null}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ixf6","clients":[{"clientId":"c","publicClient":true,"consentRequired":true}],"users":[{"username":"u","clientConsents":[{"clientId":"c","grantedRealmRoles":["offline_access"]}]}],"clientScopes":[{"name":"only","protocol":"openid-connect"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ixf5","clients":[{"clientId":"c"}],"users":[{"username":"u","clientConsents":[{"clientId":"c"},{"clientId":"c"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ipk","enabled":true,"privateKey":"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==","certificate":"MIIC/zCCAeegAwIBAgIUdIPUwN1UgBuiqRZHCZqNQE5a5wQwDQYJKoZIhvcNAQELBQAwDjEMMAoGA1UEAwwDaXBrMCAXDTI2MTAxMDAwMTA0NloYDzIxMjYwOTE2MDAxMDQ2WjAOMQwwCgYDVQQDDANpcGswggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC3GPyTi6QCe5IPi0uky1WdRL9FBJfn0U3mA4UGh/iDC/qlCinRrMrhHM2SP923vuU1C43240jRAk2R0XB6I05r6Wga9Db2QVeBsUBx+52Nst5pTw50srGfu+ao57nVeBu04IQ0gKlkgk26AYrgFMjick1Qin4+NxzNDNKltwLTPzSvHHWU5acHTlV9W+eAhqOaBQ2JSWtIvfASThTUw8wUM/lC2xchDj/8UCtCeFN9TiQyadjsSlLuPlcYdvpsC2vI+wsFh1AmjLnZZxrXP85z8+/tAZFE9mWV7y1cA/dstknmbQX6JzRpGgzFb7fMCh+UlXdmxZ+s+291ZdIiDtKjAgMBAAGjUzBRMB0GA1UdDgQWBBQ9FtIzK44y1rcjJ1SrvgNpPZhHxjAfBgNVHSMEGDAWgBQ9FtIzK44y1rcjJ1SrvgNpPZhHxjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBqq/mlrQcICrWAPmwrU59X7LRdNzP61sI2vmGjaIJjUwbW+LPxB+L+yNYocZXzRNQgY28zt1TLCT+D+r6y0QpmZ4q4gu05rFGaW8ZDUuS5IjuQgN5Kxk7VpGUbZGU2KKxIQ3OdCAYkR1U5MP5eE5aaXV5W5MJo75VY/UBZgAmzMesrrdO0KDLyt78+PNUUdG7lJ8r8/hWo80I0/b/u2mAP9f3hTvELDVuEjGDINiv8/JjmStCDt8YO/XGYDJA7ATGWBkjssbZ9ca4ETue2chYanpKergvB2nCjC7ouMEGWo8P89q9kv/v8haQIa2fzV7thok2FeV6Pj0oZDVOWWvEm","publicKey":"ignored"}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ipk2","privateKey":"-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==\n-----END RSA PRIVATE KEY-----"}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ipk3","privateKey":"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==","components":{"org.keycloak.keys.KeyProvider":[{"name":"h","providerId":"hmac-generated","config":{"priority":["5"]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ipk4","privateKey":"nonsense"}"#),
-    ("POST", "/admin/realms", r#"{"realm":"ipk5","privateKey":"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==","certificate":"nonsense"}"#),
-    ("POST", "/admin/realms", r#"{"realm":"io","enabled":true,"organizationsEnabled":true,"identityProviders":[{"alias":"idp1","providerId":"oidc","enabled":true,"config":{"clientId":"x","clientSecret":"y","authorizationUrl":"https://idp.example/auth","tokenUrl":"https://idp.example/token","kc.org.domain":"a.example"}},{"alias":"idp2","providerId":"oidc","enabled":true,"config":{"clientId":"x","clientSecret":"y","authorizationUrl":"https://idp.example/auth","tokenUrl":"https://idp.example/token","kc.org.domain":"a.example"}}],"users":[{"username":"alice","enabled":true},{"username":"bob","enabled":true}],"organizations":[{"name":"Org A","alias":"orga","description":"d","redirectUrl":"https://a.example/x","attributes":{"k":["v1","v2"],"e":[]},"domains":[{"name":"a.example","verified":true},null,{"name":" "},{"name":"a.example"}],"identityProviders":[{"alias":"idp1"}],"members":[{"username":"alice","membershipType":"MANAGED"},{"username":"Bob"}]},{"name":"orgb","redirectUrl":"","enabled":false,"domains":[{"name":"B.example"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof1","organizationsEnabled":true,"organizations":[{"name":" "}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof2","organizationsEnabled":true,"organizations":[{"name":"x"},{"name":"y","alias":"x"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof3","organizationsEnabled":true,"organizations":[{"name":"x"},{"name":"x","alias":"z"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof4","organizationsEnabled":true,"organizations":[{"name":"x","redirectUrl":"ftp://nope"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof5","organizationsEnabled":true,"organizations":[{"name":"x","identityProviders":[{"alias":"nope"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof6","organizationsEnabled":true,"organizations":[{"name":"x","members":[{"username":"nobody"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof7","organizationsEnabled":true,"users":[{"username":"u"}],"organizations":[{"name":"x","members":[{"username":"u"},{"username":"u"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof8","organizationsEnabled":true,"identityProviders":[{"alias":"i","providerId":"oidc","config":{"clientId":"x"}}],"organizations":[{"name":"x","identityProviders":[{"alias":"i"}]},{"name":"y","identityProviders":[{"alias":"i"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof9","organizationsEnabled":true,"organizations":[{"name":"x","domains":[{"name":"not a domain"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof10","organizationsEnabled":true,"organizations":[{"name":"x","domains":[{"name":"d.example"}]},{"name":"y","domains":[{"name":"d.example"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof11","organizationsEnabled":true,"organizations":[{"name":"with space"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"iof12","organizationsEnabled":false,"organizations":[{"name":"x"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"io-off","organizationsEnabled":true,"identityProviders":[{"alias":"i","providerId":"oidc","enabled":true,"config":{"clientId":"x"}}],"users":[{"username":"m"}],"organizations":[{"name":"off","enabled":false,"identityProviders":[{"alias":"i"}],"members":[{"username":"m","membershipType":"MANAGED"}]}]}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ix","enabled":true,"authenticationFlows":[{"id":"0f1e2d3c-0000-4000-8000-000000000001","alias":"my-browser","description":"mine","providerId":"basic-flow","topLevel":true,"builtIn":false,"authenticationExecutions":[{"authenticator":"auth-cookie","requirement":"ALTERNATIVE","priority":10,"authenticatorFlow":false},{"authenticator":"auth-otp-form","requirement":"OPTIONAL","priority":20,"authenticatorFlow":false}]}],"clients":[{"clientId":"c1","secret":"s1","authenticationFlowBindingOverrides":{"browser":"0f1e2d3c-0000-4000-8000-000000000001","direct_grant":""},"registeredNodes":{"node-a":1700000000},"clientTemplate":"service_account"},{"clientId":"urn:sp","protocol":"saml","redirectUris":["https://sp.example/*"],"attributes":{"saml.signature.algorithm":"RSA_SHA256"}},{"clientId":"urn:sp2","protocol":"saml","attributes":{"saml.artifact.binding.identifier":"given"}},{"clientId":"c4","secret":"s4","clientTemplate":"service_account","defaultClientScopes":["email"]},{"clientId":"c5","secret":"s5","clientTemplate":"phone"}],"users":[{"username":"alice","enabled":true,"clientConsents":[{"clientId":"c1","grantedClientScopes":["email"],"createdDate":1,"lastUpdatedDate":2},{"clientId":"c5","grantedClientScopes":["profile","profile"]}]},{"username":"bob","clientConsents":[{"clientId":"c1","grantedRealmRoles":["offline_access","x"]}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ixf1","clients":[{"clientId":"c","authenticationFlowBindingOverrides":{"browser":"no-such-flow"}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ixf2","users":[{"username":"u","clientConsents":[{"clientId":"nope"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ixf3","clients":[{"clientId":"c"}],"users":[{"username":"u","clientConsents":[{"clientId":"c","grantedClientScopes":["nope"]}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ixf4","clients":[{"clientId":"c","registeredNodes":{"n":null}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ixf6","clients":[{"clientId":"c","publicClient":true,"consentRequired":true}],"users":[{"username":"u","clientConsents":[{"clientId":"c","grantedRealmRoles":["offline_access"]}]}],"clientScopes":[{"name":"only","protocol":"openid-connect"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ixf5","clients":[{"clientId":"c"}],"users":[{"username":"u","clientConsents":[{"clientId":"c"},{"clientId":"c"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ipk","enabled":true,"privateKey":"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==","certificate":"MIIC/zCCAeegAwIBAgIUdIPUwN1UgBuiqRZHCZqNQE5a5wQwDQYJKoZIhvcNAQELBQAwDjEMMAoGA1UEAwwDaXBrMCAXDTI2MTAxMDAwMTA0NloYDzIxMjYwOTE2MDAxMDQ2WjAOMQwwCgYDVQQDDANpcGswggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC3GPyTi6QCe5IPi0uky1WdRL9FBJfn0U3mA4UGh/iDC/qlCinRrMrhHM2SP923vuU1C43240jRAk2R0XB6I05r6Wga9Db2QVeBsUBx+52Nst5pTw50srGfu+ao57nVeBu04IQ0gKlkgk26AYrgFMjick1Qin4+NxzNDNKltwLTPzSvHHWU5acHTlV9W+eAhqOaBQ2JSWtIvfASThTUw8wUM/lC2xchDj/8UCtCeFN9TiQyadjsSlLuPlcYdvpsC2vI+wsFh1AmjLnZZxrXP85z8+/tAZFE9mWV7y1cA/dstknmbQX6JzRpGgzFb7fMCh+UlXdmxZ+s+291ZdIiDtKjAgMBAAGjUzBRMB0GA1UdDgQWBBQ9FtIzK44y1rcjJ1SrvgNpPZhHxjAfBgNVHSMEGDAWgBQ9FtIzK44y1rcjJ1SrvgNpPZhHxjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBqq/mlrQcICrWAPmwrU59X7LRdNzP61sI2vmGjaIJjUwbW+LPxB+L+yNYocZXzRNQgY28zt1TLCT+D+r6y0QpmZ4q4gu05rFGaW8ZDUuS5IjuQgN5Kxk7VpGUbZGU2KKxIQ3OdCAYkR1U5MP5eE5aaXV5W5MJo75VY/UBZgAmzMesrrdO0KDLyt78+PNUUdG7lJ8r8/hWo80I0/b/u2mAP9f3hTvELDVuEjGDINiv8/JjmStCDt8YO/XGYDJA7ATGWBkjssbZ9ca4ETue2chYanpKergvB2nCjC7ouMEGWo8P89q9kv/v8haQIa2fzV7thok2FeV6Pj0oZDVOWWvEm","publicKey":"ignored"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ipk2","privateKey":"-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==\n-----END RSA PRIVATE KEY-----"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ipk3","privateKey":"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==","components":{"org.keycloak.keys.KeyProvider":[{"name":"h","providerId":"hmac-generated","config":{"priority":["5"]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ipk4","privateKey":"nonsense"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"ipk5","privateKey":"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==","certificate":"nonsense"}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"io","enabled":true,"organizationsEnabled":true,"identityProviders":[{"alias":"idp1","providerId":"oidc","enabled":true,"config":{"clientId":"x","clientSecret":"y","authorizationUrl":"https://idp.example/auth","tokenUrl":"https://idp.example/token","kc.org.domain":"a.example"}},{"alias":"idp2","providerId":"oidc","enabled":true,"config":{"clientId":"x","clientSecret":"y","authorizationUrl":"https://idp.example/auth","tokenUrl":"https://idp.example/token","kc.org.domain":"a.example"}}],"users":[{"username":"alice","enabled":true},{"username":"bob","enabled":true}],"organizations":[{"name":"Org A","alias":"orga","description":"d","redirectUrl":"https://a.example/x","attributes":{"k":["v1","v2"],"e":[]},"domains":[{"name":"a.example","verified":true},null,{"name":" "},{"name":"a.example"}],"identityProviders":[{"alias":"idp1"}],"members":[{"username":"alice","membershipType":"MANAGED"},{"username":"Bob"}]},{"name":"orgb","redirectUrl":"","enabled":false,"domains":[{"name":"B.example"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof1","organizationsEnabled":true,"organizations":[{"name":" "}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof2","organizationsEnabled":true,"organizations":[{"name":"x"},{"name":"y","alias":"x"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof3","organizationsEnabled":true,"organizations":[{"name":"x"},{"name":"x","alias":"z"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof4","organizationsEnabled":true,"organizations":[{"name":"x","redirectUrl":"ftp://nope"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof5","organizationsEnabled":true,"organizations":[{"name":"x","identityProviders":[{"alias":"nope"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof6","organizationsEnabled":true,"organizations":[{"name":"x","members":[{"username":"nobody"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof7","organizationsEnabled":true,"users":[{"username":"u"}],"organizations":[{"name":"x","members":[{"username":"u"},{"username":"u"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof8","organizationsEnabled":true,"identityProviders":[{"alias":"i","providerId":"oidc","config":{"clientId":"x"}}],"organizations":[{"name":"x","identityProviders":[{"alias":"i"}]},{"name":"y","identityProviders":[{"alias":"i"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof9","organizationsEnabled":true,"organizations":[{"name":"x","domains":[{"name":"not a domain"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof10","organizationsEnabled":true,"organizations":[{"name":"x","domains":[{"name":"d.example"}]},{"name":"y","domains":[{"name":"d.example"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof11","organizationsEnabled":true,"organizations":[{"name":"with space"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"iof12","organizationsEnabled":false,"organizations":[{"name":"x"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"io-off","organizationsEnabled":true,"identityProviders":[{"alias":"i","providerId":"oidc","enabled":true,"config":{"clientId":"x"}}],"users":[{"username":"m"}],"organizations":[{"name":"off","enabled":false,"identityProviders":[{"alias":"i"}],"members":[{"username":"m","membershipType":"MANAGED"}]}]}"#,
+    ),
 ];
 
 /// `RealmLocalizationResource` writes on a realm imported with texts: a text put into an existing and a
@@ -898,14 +1694,30 @@ pub const LOCALIZATION_LIFECYCLE: [(&str, &str, &str); 14] = [
     ),
     ("PUT", "/admin/realms/swl/localization/en/c", ""),
     ("PUT", "/admin/realms/swl/localization/fr/x", ""),
-    ("POST", "/admin/realms/swl/localization/es", r#"{"a":"1","n":1,"t":true,"z":null}"#),
-    ("POST", "/admin/realms/swl/localization/en", r#"{"b":"B2","a":null,"d":"D"}"#),
+    (
+        "POST",
+        "/admin/realms/swl/localization/es",
+        r#"{"a":"1","n":1,"t":true,"z":null}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/swl/localization/en",
+        r#"{"b":"B2","a":null,"d":"D"}"#,
+    ),
     ("POST", "/admin/realms/swl/localization/nl", "null"),
     ("DELETE", "/admin/realms/swl/localization/de/a", ""),
     ("DELETE", "/admin/realms/swl/localization/fr", ""),
     ("DELETE", "/admin/realms/swl/localization/zz", ""),
-    ("PUT", "/admin/realms/swl/localization/en/t", "CT:text/plain\nText en"),
-    ("PUT", "/admin/realms/swl/localization/pt/t", "CT:text/plain; charset=UTF-8\nTexto pt ã"),
+    (
+        "PUT",
+        "/admin/realms/swl/localization/en/t",
+        "CT:text/plain\nText en",
+    ),
+    (
+        "PUT",
+        "/admin/realms/swl/localization/pt/t",
+        "CT:text/plain; charset=UTF-8\nTexto pt ã",
+    ),
     (
         "POST",
         "/admin/realms/swl/localization/it",
@@ -926,15 +1738,31 @@ pub const LOCALIZATION_LIFECYCLE: [(&str, &str, &str); 14] = [
 /// Client `authenticationFlowBindingOverrides` set, cleared and mis-set through the admin API, and a flow bound under
 /// a name `isFlowUsed` ignores deleted.
 pub const FLOW_OVERRIDES_LIFECYCLE: [(&str, &str, &str); 12] = [
-    ("POST", "/admin/realms", r#"{"realm":"fob","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
-    ("POST", "/admin/realms/fob/authentication/flows", r#"{"id":"flow-one","alias":"one","providerId":"basic-flow","topLevel":true,"builtIn":false}"#),
-    ("POST", "/admin/realms/fob/authentication/flows", r#"{"id":"flow-two","alias":"two","providerId":"basic-flow","topLevel":true,"builtIn":false}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fob","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fob/authentication/flows",
+        r#"{"id":"flow-one","alias":"one","providerId":"basic-flow","topLevel":true,"builtIn":false}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fob/authentication/flows",
+        r#"{"id":"flow-two","alias":"two","providerId":"basic-flow","topLevel":true,"builtIn":false}"#,
+    ),
     (
         "POST",
         "/admin/realms/fob/clients",
         r#"{"id":"client-a","clientId":"a","authenticationFlowBindingOverrides":{"browser":"flow-one","direct_grant":"","x":null}}"#,
     ),
-    ("POST", "/admin/realms/fob/clients", r#"{"id":"client-b","clientId":"b","authenticationFlowBindingOverrides":{"browser":"nope"}}"#),
+    (
+        "POST",
+        "/admin/realms/fob/clients",
+        r#"{"id":"client-b","clientId":"b","authenticationFlowBindingOverrides":{"browser":"nope"}}"#,
+    ),
     (
         "PUT",
         "/admin/realms/fob/clients/client-a",
@@ -950,14 +1778,26 @@ pub const FLOW_OVERRIDES_LIFECYCLE: [(&str, &str, &str); 12] = [
         "/admin/realms/fob/clients/client-a",
         r#"{"name":"renamed","authenticationFlowBindingOverrides":{"browser":"nope"}}"#,
     ),
-    ("DELETE", "/admin/realms/fob/authentication/flows/flow-two", ""),
+    (
+        "DELETE",
+        "/admin/realms/fob/authentication/flows/flow-two",
+        "",
+    ),
     (
         "PUT",
         "/admin/realms/fob/clients/client-a",
         r#"{"frontchannelLogout":false,"authenticationFlowBindingOverrides":{"direct_grant":"flow-one","other":"flow-two"}}"#,
     ),
-    ("DELETE", "/admin/realms/fob/authentication/flows/flow-two", ""),
-    ("POST", "/admin/realms/fob/clients", r#"{"id":"client-c","clientId":"c","authenticationFlowBindingOverrides":{"browser":"flow-one"}}"#),
+    (
+        "DELETE",
+        "/admin/realms/fob/authentication/flows/flow-two",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/fob/clients",
+        r#"{"id":"client-c","clientId":"c","authenticationFlowBindingOverrides":{"browser":"flow-one"}}"#,
+    ),
 ];
 
 /// `frontchannelLogout` of admin client updates that leave it out, and of the registration access token's answer, which
@@ -965,18 +1805,66 @@ pub const FLOW_OVERRIDES_LIFECYCLE: [(&str, &str, &str); 12] = [
 // The ids here are `fcl-client-c`, not `client-c`: FLOW_OVERRIDES_LIFECYCLE creates a client with id `client-c` in another realm,
 // and the oracle answers a client id that is already taken (a primary key violation) 409 while keyclaw answers 500 (1380, patch-queue).
 pub const FRONTCHANNEL_LIFECYCLE: [(&str, &str, &str); 12] = [
-    ("POST", "/admin/realms", r#"{"realm":"fcl","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#),
-    ("POST", "/admin/realms/fcl/clients", r#"{"id":"client-p","clientId":"p","publicClient":true}"#),
-    ("PUT", "/admin/realms/fcl/clients/client-p", r#"{"clientId":"p","publicClient":true}"#),
-    ("POST", "/admin/realms/fcl/clients/client-p/registration-access-token", ""),
-    ("PUT", "/admin/realms/fcl/clients/client-p", r#"{"frontchannelLogout":false}"#),
-    ("POST", "/admin/realms/fcl/clients/client-p/registration-access-token", ""),
-    ("POST", "/admin/realms/fcl/clients", r#"{"id":"fcl-client-c","clientId":"c","protocol":"openid-connect","publicClient":false}"#),
-    ("PUT", "/admin/realms/fcl/clients/fcl-client-c", r#"{"frontchannelLogout":true}"#),
-    ("POST", "/admin/realms/fcl/clients/fcl-client-c/registration-access-token", ""),
-    ("PUT", "/admin/realms/fcl/clients/fcl-client-c", r#"{"bearerOnly":true}"#),
-    ("PUT", "/admin/realms/fcl/clients/fcl-client-c", r#"{"publicClient":true}"#),
-    ("PUT", "/admin/realms/fcl/clients/fcl-client-c", r#"{"publicClient":false,"bearerOnly":false}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fcl","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fcl/clients",
+        r#"{"id":"client-p","clientId":"p","publicClient":true}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fcl/clients/client-p",
+        r#"{"clientId":"p","publicClient":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fcl/clients/client-p/registration-access-token",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/fcl/clients/client-p",
+        r#"{"frontchannelLogout":false}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fcl/clients/client-p/registration-access-token",
+        "",
+    ),
+    (
+        "POST",
+        "/admin/realms/fcl/clients",
+        r#"{"id":"fcl-client-c","clientId":"c","protocol":"openid-connect","publicClient":false}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fcl/clients/fcl-client-c",
+        r#"{"frontchannelLogout":true}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms/fcl/clients/fcl-client-c/registration-access-token",
+        "",
+    ),
+    (
+        "PUT",
+        "/admin/realms/fcl/clients/fcl-client-c",
+        r#"{"bearerOnly":true}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fcl/clients/fcl-client-c",
+        r#"{"publicClient":true}"#,
+    ),
+    (
+        "PUT",
+        "/admin/realms/fcl/clients/fcl-client-c",
+        r#"{"publicClient":false,"bearerOnly":false}"#,
+    ),
 ];
 
 /// Removing a user storage provider that has imported users: `UserStorageManager.preRemove` deletes the
@@ -988,8 +1876,16 @@ pub const USER_STORAGE_REMOVAL: [(&str, &str, &str); 3] = [
         "/admin/realms",
         r#"{"realm":"fedr","enabled":true,"adminEventsEnabled":true,"adminEventsDetailsEnabled":true,"roles":{"realm":[{"name":"r1"}],"client":{"app":[{"name":"c1"}]}},"groups":[{"name":"g1"}],"clients":[{"clientId":"app","publicClient":true,"redirectUris":["http://localhost/*"]}],"identityProviders":[{"alias":"idp","providerId":"oidc","enabled":true,"config":{"clientId":"x","clientSecret":"y","authorizationUrl":"http://localhost/auth","tokenUrl":"http://localhost/token"}}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"aaaaaaaa-0000-0000-0000-000000000001","name":"krb1","providerId":"kerberos","config":{"kerberosRealm":["EX.COM"],"serverPrincipal":["HTTP/h@EX.COM"],"keyTab":["/tmp/k"],"editMode":["UNSYNCED"]}},{"id":"aaaaaaaa-0000-0000-0000-000000000002","name":"krb2","providerId":"kerberos","config":{"kerberosRealm":["EX.COM"],"serverPrincipal":["HTTP/h@EX.COM"],"keyTab":["/tmp/k"],"editMode":["UNSYNCED"]}}]},"users":[{"id":"bbbbbbbb-0000-0000-0000-000000000001","username":"fed1","enabled":true,"federationLink":"aaaaaaaa-0000-0000-0000-000000000001","email":"fed1@ex.com","attributes":{"a":["1","2"]},"realmRoles":["r1"],"clientRoles":{"app":["c1"]},"groups":["/g1"],"requiredActions":["UPDATE_PASSWORD"],"credentials":[{"type":"password","value":"pw"}],"federatedIdentities":[{"identityProvider":"idp","userId":"u1","userName":"u1"}]},{"id":"bbbbbbbb-0000-0000-0000-000000000002","username":"fed2","enabled":true,"federationLink":"aaaaaaaa-0000-0000-0000-000000000001"},{"id":"bbbbbbbb-0000-0000-0000-000000000003","username":"fed3","enabled":true,"federationLink":"aaaaaaaa-0000-0000-0000-000000000002","realmRoles":["r1"],"attributes":{"b":["3"]}},{"id":"bbbbbbbb-0000-0000-0000-000000000004","username":"local1","enabled":true,"realmRoles":["r1"],"groups":["/g1"]}]}"#,
     ),
-    ("DELETE", "/admin/realms/fedr/components/aaaaaaaa-0000-0000-0000-000000000001", ""),
-    ("DELETE", "/admin/realms/fedr/components/aaaaaaaa-0000-0000-0000-000000000001", ""),
+    (
+        "DELETE",
+        "/admin/realms/fedr/components/aaaaaaaa-0000-0000-0000-000000000001",
+        "",
+    ),
+    (
+        "DELETE",
+        "/admin/realms/fedr/components/aaaaaaaa-0000-0000-0000-000000000001",
+        "",
+    ),
 ];
 
 /// Realm imports (the bodies of scenarios `admin_realm_import_claims`, `admin_realm_import_ldap_federation`
@@ -997,31 +1893,131 @@ pub const USER_STORAGE_REMOVAL: [(&str, &str, &str); 3] = [
 /// imported realm, the legacy `userFederationProviders` / `userFederationMappers` (default LDAP mappers, spnego
 /// switched), and `federatedUsers` in the `fed_user_*` tables with their failures.
 pub const IMPORTS_0039: [(&str, &str, &str); 25] = [
-    ("POST", "/admin/realms", r#"{"realm":"cl","roles":{},"applications":[{"name":"app1","claims":{"name":true,"email":false}},{"name":"app2","claims":{"name":true},"protocolMappers":[{"name":"m","protocol":"openid-connect","protocolMapper":"oidc-usermodel-property-mapper","config":{"user.attribute":"email","claim.name":"x"}}]}],"oauthClients":[{"name":"oc","claims":{}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"cl2","applications":[{"name":"app1","claims":{"name":true,"email":false}},{"name":"app2","claims":{"name":true},"protocolMappers":[{"name":"m","protocol":"openid-connect","protocolMapper":"oidc-usermodel-property-mapper","config":{"user.attribute":"email","claim.name":"x"}}]}],"oauthClients":[{"name":"oc","claims":{}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"lm","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lm","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"hg","providerId":"hardcoded-ldap-group-mapper","config":{"group":["/g1/g2"]}},{"name":"hg2","providerId":"hardcoded-ldap-group-mapper","config":{"group":["g1"]}},{"name":"hr","providerId":"hardcoded-ldap-role-mapper","config":{"role":["c1.cr"]}},{"name":"hr2","providerId":"hardcoded-ldap-role-mapper","config":{"role":["r1"]}},{"name":"gm","providerId":"group-ldap-mapper","config":{"groups.dn":["ou=g,dc=example"],"mode":["READ_ONLY"],"groups.path":["/g1"]}},{"name":"fn","providerId":"full-name-ldap-mapper","config":{"ldap.full.name.attribute":["cn"],"write.only":["true"]}}]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"lf1","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf1","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"x","providerId":"hardcoded-ldap-group-mapper","config":{"group":["/nope"]}}]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"lf2","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf2","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"x","providerId":"hardcoded-ldap-role-mapper","config":{"role":["c1.nope"]}}]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"lf3","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf3","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"x","providerId":"group-ldap-mapper","config":{"groups.dn":["ou=g"],"mode":["READ_ONLY"],"groups.path":["/g1/zz"]}}]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"lf4","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf4","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["READ_ONLY"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"fn","providerId":"full-name-ldap-mapper","config":{"ldap.full.name.attribute":["cn"],"write.only":["true"]}}]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"lf5","components":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"fn","providerId":"full-name-ldap-mapper","config":{"ldap.full.name.attribute":["cn"]}}]}}"#),
-    ("POST", "/admin/realms", r#"{"realm":"uf","userFederationProviders":[{"id":"fed-ldap-1","displayName":"ldap-one","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"},"priority":3,"fullSyncPeriod":-1,"changedSyncPeriod":86400},{"id":"fed-ldap-2","displayName":"ldap-two","providerName":"ldap","config":{"vendor":"ad","editMode":"WRITABLE","usernameLDAPAttribute":"cn","rdnLDAPAttribute":"cn","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"},"priority":1},{"displayName":"krb","providerName":"kerberos","config":{"serverPrincipal":" HTTP/x@R ","kerberosRealm":"R","keyTab":"/k"}},{"displayName":"other","providerName":"custom"}],"userFederationMappers":[{"id":"fm-1","name":"my-mapper","federationProviderDisplayName":"ldap-one","federationMapperType":"user-attribute-ldap-mapper","config":{"user.model.attribute":"email","ldap.attribute":"mail"}},{"name":"orphan","federationProviderDisplayName":"nope","federationMapperType":"user-attribute-ldap-mapper","config":{}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"uf2","groups":[{"name":"g"}],"userFederationProviders":[{"id":"k-ldap","displayName":"kl","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none","allowKerberosAuthentication":"true","kerberosRealm":"R","serverPrincipal":"HTTP/x@R","keyTab":"/k"}},{"id":"m-ldap","displayName":"ml","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"}}],"userFederationMappers":[{"name":"gm","federationProviderDisplayName":"ml","federationMapperType":"group-ldap-mapper","config":{"groups.dn":"ou=g","mode":"READ_ONLY","groups.path":"/g"}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"uf3","userFederationProviders":[{"displayName":"k","providerName":"kerberos"}],"userFederationMappers":[{"name":"m","federationProviderDisplayName":"k","federationMapperType":"user-attribute-ldap-mapper"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"uf4","userFederationProviders":[{"id":"l4","displayName":"l","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"}}],"userFederationMappers":[{"name":"m","federationProviderDisplayName":"l","federationMapperType":"hardcoded-ldap-group-mapper","config":{"group":"/nope"}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fu","roles":{"realm":[{"name":"r1"}]},"clients":[{"clientId":"c1","consentRequired":true}],"groups":[{"name":"g1"}],"identityProviders":[{"alias":"idp","providerId":"oidc","config":{"clientId":"x"}}],"federatedUsers":[{"id":"f:prov1:alice","username":"alice","attributes":{"a":["1","2"],"b":null},"requiredActions":["UPDATE_PASSWORD","UPDATE_PASSWORD","VERIFY_EMAIL"],"credentials":[{"type":"password","secretData":"{\"value\":\"x\",\"salt\":\"\"}","credentialData":"{\"hashIterations\":1,\"algorithm\":\"pbkdf2-sha256\"}","createdDate":5,"userLabel":"l"},{"id":"cred-2","type":"otp","secretData":"{}","credentialData":"{}"}],"realmRoles":["r1","newrole"],"clientRoles":{"c1":["cr","cr2"]},"groups":["/g1"],"federatedIdentities":[{"identityProvider":"idp","userId":"u1","userName":"un"}],"clientConsents":[{"clientId":"c1","grantedClientScopes":["email"],"grantedRealmRoles":["offline_access"]}],"notBefore":7},{"id":"plain-id","username":"bob","attributes":{"x":["y"]}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf1","federatedUsers":[{"id":"f:p:a","groups":["/nope"]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf2","federatedUsers":[{"id":"f:p:a","clientRoles":{"nope":["x"]}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf3","federatedUsers":[{"id":"f:p:a","clientConsents":[{"clientId":"nope"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf4","federatedUsers":[{"id":"f:p:a","credentials":[{"type":"password","userLabel":"l"},{"type":"otp","userLabel":"l"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf5","federatedUsers":[{"username":"noid","attributes":{"a":["1"]}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf6","federatedUsers":[{"username":"noid"}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf7","clients":[{"clientId":"c"}],"federatedUsers":[{"id":"f:p:a","clientConsents":[{"clientId":"c"},{"clientId":"c"}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf8","federatedUsers":[{"id":"f:p:a"},{"id":"f:p:a","requiredActions":["X"]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf9","federatedUsers":[{"id":"f:p:a","credentials":[{"type":"password","userLabel":"l"}]},{"id":"f:p:a","attributes":{"x":["1"]},"credentials":[{"type":"otp","userLabel":" L "}]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf10","federatedUsers":[{"clientRoles":{"nope":["x"]}}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf11","federatedUsers":[{"realmRoles":["r"]}]}"#),
-    ("POST", "/admin/realms", r#"{"realm":"fuf12","clients":[{"clientId":"c"}],"federatedUsers":[{"clientConsents":[{"clientId":"c"}]}]}"#),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"cl","roles":{},"applications":[{"name":"app1","claims":{"name":true,"email":false}},{"name":"app2","claims":{"name":true},"protocolMappers":[{"name":"m","protocol":"openid-connect","protocolMapper":"oidc-usermodel-property-mapper","config":{"user.attribute":"email","claim.name":"x"}}]}],"oauthClients":[{"name":"oc","claims":{}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"cl2","applications":[{"name":"app1","claims":{"name":true,"email":false}},{"name":"app2","claims":{"name":true},"protocolMappers":[{"name":"m","protocol":"openid-connect","protocolMapper":"oidc-usermodel-property-mapper","config":{"user.attribute":"email","claim.name":"x"}}]}],"oauthClients":[{"name":"oc","claims":{}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"lm","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lm","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"hg","providerId":"hardcoded-ldap-group-mapper","config":{"group":["/g1/g2"]}},{"name":"hg2","providerId":"hardcoded-ldap-group-mapper","config":{"group":["g1"]}},{"name":"hr","providerId":"hardcoded-ldap-role-mapper","config":{"role":["c1.cr"]}},{"name":"hr2","providerId":"hardcoded-ldap-role-mapper","config":{"role":["r1"]}},{"name":"gm","providerId":"group-ldap-mapper","config":{"groups.dn":["ou=g,dc=example"],"mode":["READ_ONLY"],"groups.path":["/g1"]}},{"name":"fn","providerId":"full-name-ldap-mapper","config":{"ldap.full.name.attribute":["cn"],"write.only":["true"]}}]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"lf1","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf1","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"x","providerId":"hardcoded-ldap-group-mapper","config":{"group":["/nope"]}}]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"lf2","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf2","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"x","providerId":"hardcoded-ldap-role-mapper","config":{"role":["c1.nope"]}}]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"lf3","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf3","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["WRITABLE"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"x","providerId":"group-ldap-mapper","config":{"groups.dn":["ou=g"],"mode":["READ_ONLY"],"groups.path":["/g1/zz"]}}]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"lf4","roles":{"realm":[{"name":"r1"}],"client":{"c1":[{"name":"cr"}]}},"clients":[{"clientId":"c1"}],"groups":[{"name":"g1","subGroups":[{"name":"g2"}]}],"components":{"org.keycloak.storage.UserStorageProvider":[{"id":"ldap-lf4","name":"ldap","providerId":"ldap","config":{"enabled":["true"],"vendor":["other"],"editMode":["READ_ONLY"],"usernameLDAPAttribute":["uid"],"rdnLDAPAttribute":["uid"],"uuidLDAPAttribute":["entryUUID"],"userObjectClasses":["inetOrgPerson"],"connectionUrl":["ldap://ldap.example:389"],"usersDn":["ou=users,dc=example"],"authType":["none"],"importEnabled":["true"]},"subComponents":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"fn","providerId":"full-name-ldap-mapper","config":{"ldap.full.name.attribute":["cn"],"write.only":["true"]}}]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"lf5","components":{"org.keycloak.storage.ldap.mappers.LDAPStorageMapper":[{"name":"fn","providerId":"full-name-ldap-mapper","config":{"ldap.full.name.attribute":["cn"]}}]}}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"uf","userFederationProviders":[{"id":"fed-ldap-1","displayName":"ldap-one","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"},"priority":3,"fullSyncPeriod":-1,"changedSyncPeriod":86400},{"id":"fed-ldap-2","displayName":"ldap-two","providerName":"ldap","config":{"vendor":"ad","editMode":"WRITABLE","usernameLDAPAttribute":"cn","rdnLDAPAttribute":"cn","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"},"priority":1},{"displayName":"krb","providerName":"kerberos","config":{"serverPrincipal":" HTTP/x@R ","kerberosRealm":"R","keyTab":"/k"}},{"displayName":"other","providerName":"custom"}],"userFederationMappers":[{"id":"fm-1","name":"my-mapper","federationProviderDisplayName":"ldap-one","federationMapperType":"user-attribute-ldap-mapper","config":{"user.model.attribute":"email","ldap.attribute":"mail"}},{"name":"orphan","federationProviderDisplayName":"nope","federationMapperType":"user-attribute-ldap-mapper","config":{}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"uf2","groups":[{"name":"g"}],"userFederationProviders":[{"id":"k-ldap","displayName":"kl","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none","allowKerberosAuthentication":"true","kerberosRealm":"R","serverPrincipal":"HTTP/x@R","keyTab":"/k"}},{"id":"m-ldap","displayName":"ml","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"}}],"userFederationMappers":[{"name":"gm","federationProviderDisplayName":"ml","federationMapperType":"group-ldap-mapper","config":{"groups.dn":"ou=g","mode":"READ_ONLY","groups.path":"/g"}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"uf3","userFederationProviders":[{"displayName":"k","providerName":"kerberos"}],"userFederationMappers":[{"name":"m","federationProviderDisplayName":"k","federationMapperType":"user-attribute-ldap-mapper"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"uf4","userFederationProviders":[{"id":"l4","displayName":"l","providerName":"ldap","config":{"vendor":"other","editMode":"WRITABLE","usernameLDAPAttribute":"uid","rdnLDAPAttribute":"uid","uuidLDAPAttribute":"entryUUID","userObjectClasses":"inetOrgPerson","connectionUrl":"ldap://ldap.example:389","usersDn":"ou=users,dc=example","authType":"none"}}],"userFederationMappers":[{"name":"m","federationProviderDisplayName":"l","federationMapperType":"hardcoded-ldap-group-mapper","config":{"group":"/nope"}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fu","roles":{"realm":[{"name":"r1"}]},"clients":[{"clientId":"c1","consentRequired":true}],"groups":[{"name":"g1"}],"identityProviders":[{"alias":"idp","providerId":"oidc","config":{"clientId":"x"}}],"federatedUsers":[{"id":"f:prov1:alice","username":"alice","attributes":{"a":["1","2"],"b":null},"requiredActions":["UPDATE_PASSWORD","UPDATE_PASSWORD","VERIFY_EMAIL"],"credentials":[{"type":"password","secretData":"{\"value\":\"x\",\"salt\":\"\"}","credentialData":"{\"hashIterations\":1,\"algorithm\":\"pbkdf2-sha256\"}","createdDate":5,"userLabel":"l"},{"id":"cred-2","type":"otp","secretData":"{}","credentialData":"{}"}],"realmRoles":["r1","newrole"],"clientRoles":{"c1":["cr","cr2"]},"groups":["/g1"],"federatedIdentities":[{"identityProvider":"idp","userId":"u1","userName":"un"}],"clientConsents":[{"clientId":"c1","grantedClientScopes":["email"],"grantedRealmRoles":["offline_access"]}],"notBefore":7},{"id":"plain-id","username":"bob","attributes":{"x":["y"]}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf1","federatedUsers":[{"id":"f:p:a","groups":["/nope"]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf2","federatedUsers":[{"id":"f:p:a","clientRoles":{"nope":["x"]}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf3","federatedUsers":[{"id":"f:p:a","clientConsents":[{"clientId":"nope"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf4","federatedUsers":[{"id":"f:p:a","credentials":[{"type":"password","userLabel":"l"},{"type":"otp","userLabel":"l"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf5","federatedUsers":[{"username":"noid","attributes":{"a":["1"]}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf6","federatedUsers":[{"username":"noid"}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf7","clients":[{"clientId":"c"}],"federatedUsers":[{"id":"f:p:a","clientConsents":[{"clientId":"c"},{"clientId":"c"}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf8","federatedUsers":[{"id":"f:p:a"},{"id":"f:p:a","requiredActions":["X"]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf9","federatedUsers":[{"id":"f:p:a","credentials":[{"type":"password","userLabel":"l"}]},{"id":"f:p:a","attributes":{"x":["1"]},"credentials":[{"type":"otp","userLabel":" L "}]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf10","federatedUsers":[{"clientRoles":{"nope":["x"]}}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf11","federatedUsers":[{"realmRoles":["r"]}]}"#,
+    ),
+    (
+        "POST",
+        "/admin/realms",
+        r#"{"realm":"fuf12","clients":[{"clientId":"c"}],"federatedUsers":[{"clientConsents":[{"clientId":"c"}]}]}"#,
+    ),
 ];
 
 /// The authentication part of upstream's full export `testrealm-user-null-attr.json` (`UserAttributesTest`): flows with
@@ -1029,8 +2025,11 @@ pub const IMPORTS_0039: [(&str, &str, &str); 25] = [
 /// (`RealmCreateTest`'s `testrealm-keycloak-6146.json`); one custom flow, so `migrateFlows` adds the defaults back;
 /// required actions without `delete_account`, with a duplicate alias.
 pub fn flow_imports() -> Vec<String> {
-    let resources = manifest_dir().join("upstream/keycloak/tests/base/src/test/resources/org/keycloak/tests/admin");
-    let read = |p: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(resources.join(p)).unwrap()).unwrap() };
+    let resources = manifest_dir()
+        .join("upstream/keycloak/tests/base/src/test/resources/org/keycloak/tests/admin");
+    let read = |p: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(resources.join(p)).unwrap()).unwrap()
+    };
     let export = read("user/testrealm-user-null-attr.json");
     let mut flows = json!({"realm": "imp-flows", "enabled": true});
     for k in [
@@ -1072,7 +2071,8 @@ pub fn flow_imports() -> Vec<String> {
 /// components, flows) and `RealmCreateTest`'s `testrealm.json` (deprecated `applications`, `oauthClients`,
 /// `applicationScopeMappings`).
 pub fn upstream_exports() -> Vec<String> {
-    let resources = manifest_dir().join("upstream/keycloak/tests/base/src/test/resources/org/keycloak/tests/admin");
+    let resources = manifest_dir()
+        .join("upstream/keycloak/tests/base/src/test/resources/org/keycloak/tests/admin");
     ["user/testrealm-user-null-attr.json", "realm/testrealm.json"]
         .iter()
         .map(|p| std::fs::read_to_string(resources.join(p)).unwrap())
@@ -1235,10 +2235,14 @@ pub fn import_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, V
     for (table, rows) in rows.iter_mut() {
         for r in rows.iter_mut() {
             match table.as_str() {
-                "client" if GENERATED_SECRETS.contains(&r["client_id"].as_str().unwrap_or_default()) => {
+                "client"
+                    if GENERATED_SECRETS.contains(&r["client_id"].as_str().unwrap_or_default()) =>
+                {
                     r["secret"] = json!("<generated>")
                 }
-                "client_attributes" if r["name"] == "client.secret.creation.time" => r["value"] = json!("<time>"),
+                "client_attributes" if r["name"] == "client.secret.creation.time" => {
+                    r["value"] = json!("<time>")
+                }
                 _ => {}
             }
         }
@@ -1252,7 +2256,8 @@ pub fn component_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String
     for (table, rows) in rows.iter_mut() {
         for r in rows.iter_mut() {
             if table == "component_config"
-                && ["kid", "ecdsaPrivateKey", "ecdsaPublicKey"].contains(&r["name"].as_str().unwrap_or_default())
+                && ["kid", "ecdsaPrivateKey", "ecdsaPublicKey"]
+                    .contains(&r["name"].as_str().unwrap_or_default())
             {
                 r["value"] = json!("<generated>");
             }
@@ -1263,7 +2268,9 @@ pub fn component_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String
 
 /// [`user_volatile`], with the stored hashes and creation dates the requests carried kept: only `value` passwords
 /// (random salt) and credentials created without a `createdDate` are masked.
-pub fn hashed_password_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Vec<Value>> {
+pub fn hashed_password_volatile(
+    rows: BTreeMap<String, Vec<Value>>,
+) -> BTreeMap<String, Vec<Value>> {
     let kept: Vec<(Value, Value)> = rows
         .get("credential")
         .into_iter()
@@ -1292,7 +2299,9 @@ pub fn registration_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<Str
         for r in rows.iter_mut() {
             match table.as_str() {
                 "client_initial_access" => r["timestamp"] = json!(0),
-                "client" if !r["registration_token"].is_null() => r["registration_token"] = json!("<generated>"),
+                "client" if !r["registration_token"].is_null() => {
+                    r["registration_token"] = json!("<generated>")
+                }
                 // The service account of a client registered without a client id is named after its random id.
                 "user_entity" => {
                     if let Some(name) = r["username"].as_str() {
@@ -1320,7 +2329,9 @@ pub fn organization_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<Str
 /// [`organization_volatile`], with `identity_provider` rows ordered by alias: `canonical_ids` names an organization
 /// after the first broker row that links it, and an `UPDATE` moves a row to the end of PostgreSQL's physical order,
 /// which is not compared.
-pub fn organization_idp_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Vec<Value>> {
+pub fn organization_idp_volatile(
+    rows: BTreeMap<String, Vec<Value>>,
+) -> BTreeMap<String, Vec<Value>> {
     let mut rows = organization_volatile(rows);
     if let Some(idps) = rows.get_mut("identity_provider") {
         idps.sort_by_cached_key(|r| r["provider_alias"].to_string());
@@ -1333,20 +2344,21 @@ pub fn organization_idp_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap
 /// representations.
 pub fn client_node_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Vec<Value>> {
     let mut rows = client_volatile(rows);
-    let generated = regex::Regex::new(
-        r#"("(registrationAccessToken|privateKey|certificate)":)"[^"]*""#,
-    )
-    .unwrap();
+    let generated =
+        regex::Regex::new(r#"("(registrationAccessToken|privateKey|certificate)":)"[^"]*""#)
+            .unwrap();
     let node_time = regex::Regex::new(r#""n2":[0-9]+"#).unwrap();
     for (table, rows) in rows.iter_mut() {
         for r in rows.iter_mut() {
             match table.as_str() {
-                "client" if !r["registration_token"].is_null() => r["registration_token"] = json!("<generated>"),
+                "client" if !r["registration_token"].is_null() => {
+                    r["registration_token"] = json!("<generated>")
+                }
                 "client_node_registrations" if r["name"] == "n2" => r["value"] = json!(0),
                 "client_attributes"
-                    if r["name"]
-                        .as_str()
-                        .is_some_and(|n| n.ends_with(".private.key") || n.ends_with(".certificate")) =>
+                    if r["name"].as_str().is_some_and(|n| {
+                        n.ends_with(".private.key") || n.ends_with(".certificate")
+                    }) =>
                 {
                     r["value"] = json!("<generated>")
                 }
@@ -1366,7 +2378,9 @@ pub fn client_node_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<Stri
 
 /// [`authz_volatile`], with ids inside a policy's JSON config that name no row left (objects removed in the flow, kept
 /// in user, group and role policies' stored config) replaced by `<removed>` first.
-pub fn fgap_removal_volatile(mut rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Vec<Value>> {
+pub fn fgap_removal_volatile(
+    mut rows: BTreeMap<String, Vec<Value>>,
+) -> BTreeMap<String, Vec<Value>> {
     let ids: std::collections::BTreeSet<String> = rows
         .values()
         .flatten()
@@ -1389,7 +2403,10 @@ pub fn fgap_removal_volatile(mut rows: BTreeMap<String, Vec<Value>>) -> BTreeMap
         }
     };
     for r in rows.get_mut("policy_config").into_iter().flatten() {
-        if let Some(Value::Array(items)) = r["value"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+        if let Some(Value::Array(items)) = r["value"]
+            .as_str()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        {
             let items: Vec<Value> = items.iter().map(gone).collect();
             r["value"] = json!(Value::Array(items).to_string());
         }
@@ -1403,7 +2420,12 @@ pub fn fgap_removal_volatile(mut rows: BTreeMap<String, Vec<Value>>) -> BTreeMap
 pub fn authz_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Vec<Value>> {
     let mut rows = client_volatile(rows);
     let mut names: BTreeMap<String, String> = BTreeMap::new();
-    for (table, column) in [("user_entity", "username"), ("client", "client_id"), ("keycloak_group", "name"), ("keycloak_role", "name")] {
+    for (table, column) in [
+        ("user_entity", "username"),
+        ("client", "client_id"),
+        ("keycloak_group", "name"),
+        ("keycloak_role", "name"),
+    ] {
         for r in rows.get(table).into_iter().flatten() {
             if let (Some(id), Some(name)) = (r["id"].as_str(), r[column].as_str()) {
                 names.insert(id.to_owned(), format!("<{table}:{name}>"));
@@ -1434,7 +2456,10 @@ pub fn authz_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Ve
         attributes.sort_by_key(|r| (r["name"].to_string(), r["value"].to_string()));
     }
     for r in rows.get_mut("policy_config").into_iter().flatten() {
-        if let Some(Value::Array(items)) = r["value"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+        if let Some(Value::Array(items)) = r["value"]
+            .as_str()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        {
             let mut items: Vec<String> = items.iter().map(|i| rename(i).to_string()).collect();
             items.sort();
             r["value"] = json!(format!("[{}]", items.join(",")));
@@ -1447,14 +2472,20 @@ pub fn authz_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Ve
 /// ACTION events.
 pub fn frontchannel_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<String, Vec<Value>> {
     let mut rows = client_volatile(rows);
-    let token = regex::Regex::new(r#"("(registrationAccessToken|client\.secret\.creation\.time)":)"[^"]*""#).unwrap();
+    let token = regex::Regex::new(
+        r#"("(registrationAccessToken|client\.secret\.creation\.time)":)"[^"]*""#,
+    )
+    .unwrap();
     for (table, rows) in rows.iter_mut() {
         for r in rows.iter_mut() {
             match table.as_str() {
-                "client" if !r["registration_token"].is_null() => r["registration_token"] = json!("<generated>"),
+                "client" if !r["registration_token"].is_null() => {
+                    r["registration_token"] = json!("<generated>")
+                }
                 "admin_event_entity" => {
                     if let Some(rep) = r["representation"].as_str() {
-                        r["representation"] = json!(token.replace_all(rep, "$1\"<generated>\"").into_owned());
+                        r["representation"] =
+                            json!(token.replace_all(rep, "$1\"<generated>\"").into_owned());
                     }
                 }
                 _ => {}
@@ -1498,7 +2529,9 @@ pub fn import_0039_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<Stri
     let mut rows = import_volatile(rows);
     if let Some(clients) = rows.get_mut("client") {
         for r in clients.iter_mut() {
-            if ["app1", "app2", "oc", "c1", "c"].contains(&r["client_id"].as_str().unwrap_or_default()) {
+            if ["app1", "app2", "oc", "c1", "c"]
+                .contains(&r["client_id"].as_str().unwrap_or_default())
+            {
                 r["secret"] = json!("<generated>");
             }
         }
@@ -1511,4 +2544,3 @@ pub fn import_0039_volatile(rows: BTreeMap<String, Vec<Value>>) -> BTreeMap<Stri
     }
     rows
 }
-

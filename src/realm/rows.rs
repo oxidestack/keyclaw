@@ -165,7 +165,8 @@ impl Staging {
         {
             *rows -= 1;
         }
-        self.staged.retain(|(n, r, _)| !(*n == table && *r == index));
+        self.staged
+            .retain(|(n, r, _)| !(*n == table && *r == index));
         for (n, r, _) in &mut self.staged {
             if *n == table && *r > index {
                 *r -= 1;
@@ -246,15 +247,22 @@ mod tests {
     #[test]
     fn stored_staging_writes_changes_to_base_rows_ahead_of_inserts() {
         let mut st = Staging::stored(table(&[("c", "a"), ("c", "b")]));
-        st.insert("web_origins", vec![("client_id", json!("c")), ("value", json!("n"))]);
+        st.insert(
+            "web_origins",
+            vec![("client_id", json!("c")), ("value", json!("n"))],
+        );
         st.set("web_origins", 1, "value", json!("b2"));
         st.remove("web_origins", 0);
         let (_, writes) = st.finish();
         assert_eq!(writes.len(), 3);
         assert!(matches!(&writes[0], Write::Update { key, set, .. }
             if key.contains(&("value", json!("b"))) && set == &vec![("value", json!("b2"))]));
-        assert!(matches!(&writes[1], Write::Delete { key, .. } if key.contains(&("value", json!("a")))));
-        assert!(matches!(&writes[2], Write::Insert { values, .. } if values.contains(&("value", json!("n")))));
+        assert!(
+            matches!(&writes[1], Write::Delete { key, .. } if key.contains(&("value", json!("a"))))
+        );
+        assert!(
+            matches!(&writes[2], Write::Insert { values, .. } if values.contains(&("value", json!("n"))))
+        );
     }
 
     #[test]

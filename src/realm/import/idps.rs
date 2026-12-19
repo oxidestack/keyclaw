@@ -14,8 +14,11 @@ pub fn known_provider(provider_id: &str) -> bool {
 
 /// A flow's id by alias (`RealmModel.getFlowByAlias`).
 fn flow_by_alias(st: &Staging, realm_id: &str, alias: &str) -> Option<String> {
-    st.find("authentication_flow", &[("realm_id", realm_id), ("alias", alias)])
-        .map(|r| r.str("id").to_owned())
+    st.find(
+        "authentication_flow",
+        &[("realm_id", realm_id), ("alias", alias)],
+    )
+    .map(|r| r.str("id").to_owned())
 }
 
 /// `toModel` (the factory's `validate` included) + `create`: the provider row (unset `Boolean`s stay null) and its
@@ -33,7 +36,11 @@ pub fn create(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<String, F
         })?
     };
     if model.alias.as_deref().is_some_and(|a| {
-        st.find("identity_provider", &[("realm_id", realm_id), ("provider_alias", a)]).is_some()
+        st.find(
+            "identity_provider",
+            &[("realm_id", realm_id), ("provider_alias", a)],
+        )
+        .is_some()
     }) {
         return Err(Failure::Conflict(Some(super::DUPLICATE_RESOURCE.into())));
     }
@@ -54,7 +61,10 @@ pub fn create_mapper(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<St
     let alias = text(field(rep, "identityProviderAlias"));
     if let (Some(n), Some(a)) = (&name, &alias)
         && st
-            .find("identity_provider_mapper", &[("realm_id", realm_id), ("idp_alias", a), ("name", n)])
+            .find(
+                "identity_provider_mapper",
+                &[("realm_id", realm_id), ("idp_alias", a), ("name", n)],
+            )
             .is_some()
     {
         return Err(Failure::BadRequest(format!(
@@ -69,7 +79,10 @@ pub fn create_mapper(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<St
             ("id", json!(id)),
             ("name", s(name)),
             ("idp_alias", s(alias)),
-            ("idp_mapper_name", s(text(field(rep, "identityProviderMapper")))),
+            (
+                "idp_mapper_name",
+                s(text(field(rep, "identityProviderMapper"))),
+            ),
             ("realm_id", json!(realm_id)),
         ],
     );
@@ -79,7 +92,11 @@ pub fn create_mapper(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<St
         };
         st.insert(
             "idp_mapper_config",
-            vec![("idp_mapper_id", json!(id)), ("value", json!(v)), ("name", json!(k))],
+            vec![
+                ("idp_mapper_id", json!(id)),
+                ("value", json!(v)),
+                ("name", json!(k)),
+            ],
         );
     }
     Ok(id)

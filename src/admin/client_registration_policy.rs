@@ -13,9 +13,9 @@
 use std::sync::OnceLock;
 
 use super::auth::AdminAuth;
-use crate::json::{self, Json};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, entity, error};
 use crate::http1::{Request, Response};
+use crate::json::{self, Json};
 use crate::realm::Realm;
 
 const REGISTRATION_POLICY: &str =
@@ -124,7 +124,8 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
             if request.method == "HEAD" {
                 // The entity is not written, so neither its length nor a chunked encoding is announced.
                 r.headers.retain(|(n, _)| {
-                    !n.eq_ignore_ascii_case("content-length") && !n.eq_ignore_ascii_case("transfer-encoding")
+                    !n.eq_ignore_ascii_case("content-length")
+                        && !n.eq_ignore_ascii_case("transfer-encoding")
                 });
             }
             r

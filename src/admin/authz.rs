@@ -14,7 +14,6 @@ use super::clients::{
     serialize,
 };
 use super::events::Operation;
-use crate::json::{Json, Shape};
 use super::realms::query_param;
 use super::users::server_error;
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error};
@@ -23,6 +22,7 @@ use crate::authz::resource_server::{
 };
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{Json, Shape};
 use crate::realm::import::{boolean, field, strings, text};
 use crate::realm::model::Client;
 use crate::realm::rows::Staging;
@@ -61,7 +61,12 @@ fn policy_providers<'a>(
     testsuite: bool,
 ) -> String {
     let item = |t: &str, n: &str, g: &str| {
-        format!(r#"{{"type":{},"name":{},"group":{}}}"#, json_string(t), json_string(n), json_string(g))
+        format!(
+            r#"{{"type":{},"name":{},"group":{}}}"#,
+            json_string(t),
+            json_string(n),
+            json_string(g)
+        )
     };
     let items: Vec<String> = PROVIDERS
         .iter()
@@ -116,7 +121,11 @@ fn model_error(target: &Realm, e: &ModelError) -> Response {
         ModelError::Server(m) => server_error(m),
         ModelError::Validation(_) => validation(target),
         // `PolicyValidationException` (`ErrorResponse.error(message, BAD_REQUEST)`): the message is the `error`.
-        ModelError::BadRequest(m) => error(Some(target), 400, format!(r#"{{"error":{}}}"#, json_string(m))),
+        ModelError::BadRequest(m) => error(
+            Some(target),
+            400,
+            format!(r#"{{"error":{}}}"#, json_string(m)),
+        ),
     }
 }
 
@@ -143,14 +152,16 @@ impl Ctx<'_> {
     /// `RealmPermissions.requireViewAuthorization`; with v2, `RealmPermissionsV2` also lets `clients().canView(client)`.
     fn view(&self) -> Result<(), Response> {
         let p = self.auth.on(self.target);
-        let v2 = crate::authz::admin_permissions::v2_enabled() && p.can_view_client(&self.client.id);
+        let v2 =
+            crate::authz::admin_permissions::v2_enabled() && p.can_view_client(&self.client.id);
         p.require(p.can_view_authorization() || p.can_manage_authorization() || v2)
     }
 
     /// `RealmPermissions.requireManageAuthorization`; with v2, also `clients().canManage(client)`.
     fn manage(&self) -> Result<(), Response> {
         let p = self.auth.on(self.target);
-        let v2 = crate::authz::admin_permissions::v2_enabled() && p.can_manage_client(&self.client.id);
+        let v2 =
+            crate::authz::admin_permissions::v2_enabled() && p.can_manage_client(&self.client.id);
         p.require(p.can_manage_authorization() || v2)
     }
 
@@ -203,7 +214,9 @@ impl Ctx<'_> {
         if std::ptr::eq(class, &RESOURCE_REP)
             && let Ok(text) = std::str::from_utf8(&self.request.body)
             && let Some(Json::Object(mut members)) = crate::json::parse(text)
-            && members.iter().any(|(k, v)| k == "owner" && matches!(v, Json::String(_)))
+            && members
+                .iter()
+                .any(|(k, v)| k == "owner" && matches!(v, Json::String(_)))
         {
             for (k, v) in members.iter_mut() {
                 if k == "owner"
@@ -268,7 +281,12 @@ pub async fn handle(
     if !model::exists(&st, &client.id) {
         return error(Some(target), 404, NOT_FOUND);
     }
-    if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::ResourceServer, tail) {
+    if let Some(r) = super::consumes::refused(
+        request,
+        Some(target),
+        super::consumes::Scope::ResourceServer,
+        tail,
+    ) {
         return r;
     }
     let mut cx = Ctx {
@@ -290,7 +308,12 @@ pub async fn handle(
             if let Err(r) = cx.view() {
                 return r;
             }
-            if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::Permission, rest) {
+            if let Some(r) = super::consumes::refused(
+                request,
+                Some(target),
+                super::consumes::Scope::Permission,
+                rest,
+            ) {
                 return r;
             }
             policies(cx, rest, method, true).await
@@ -470,9 +493,12 @@ fn settings(cx: &Ctx) -> Response {
 /// without its checks (the endpoint refuses the admin permissions client, an export writes it).
 pub async fn export_settings(target: &Realm, client: &str) -> Result<String, String> {
     let st = Staging::stored(rows(target, client).await?);
-    let schema = target.attribute(crate::authz::admin_permissions::ENABLED_ATTRIBUTE) == Some("true")
+    let schema = target.attribute(crate::authz::admin_permissions::ENABLED_ATTRIBUTE)
+        == Some("true")
         && target.attribute(crate::authz::admin_permissions::CLIENT_ATTRIBUTE) == Some(client);
-    export(&st, client, schema).map(|j| write(&j)).map_err(|e| format!("{e:?}"))
+    export(&st, client, schema)
+        .map(|j| write(&j))
+        .map_err(|e| format!("{e:?}"))
 }
 
 /// `ModelToRepresentation.toResourceServerRepresentation`; `schema`: `AdminPermissionsSchema.getAuthorizationSchema`
@@ -1445,9 +1471,11 @@ async fn resources(mut cx: Ctx<'_>, rest: &[&str], method: &str) -> Response {
                                     .any(|(k, v)| k == "defaultResourceType" && *v == ty)
                             })
                             .collect();
-                        for r in st.rows("resource_server_resource").iter().filter(|r| {
-                            r.s("owner") == rs && r.s("type") == ty && r.s("id") != id
-                        }) {
+                        for r in st
+                            .rows("resource_server_resource")
+                            .iter()
+                            .filter(|r| r.s("owner") == rs && r.s("type") == ty && r.s("id") != id)
+                        {
                             more.extend(
                                 st.rows("resource_policy")
                                     .iter()
@@ -1874,7 +1902,15 @@ fn create_policy(cx: &mut Ctx, rep: &Value, kind: &str) -> Result<(String, Resol
         }
     }
     let schema = cx.schema();
-    if let Err(e) = model::policy_to_model_in(&mut cx.st, &realm, &rs, &id, &model_rep, Mode::Create, schema) {
+    if let Err(e) = model::policy_to_model_in(
+        &mut cx.st,
+        &realm,
+        &rs,
+        &id,
+        &model_rep,
+        Mode::Create,
+        schema,
+    ) {
         return Err(model_error(target, &e));
     }
     if cx.schema() {
@@ -1898,7 +1934,8 @@ async fn policies(mut cx: Ctx<'_>, rest: &[&str], method: &str, permission: bool
             if let Err(r) = cx.view() {
                 return r;
             }
-            let deployed = crate::providers::scripts::deployed(crate::providers::scripts::Kind::Policy);
+            let deployed =
+                crate::providers::scripts::deployed(crate::providers::scripts::Kind::Policy);
             let testsuite = crate::providers::enabled(crate::providers::Known::TestsuiteProviders);
             entity(Some(target), policy_providers(deployed, testsuite))
         }
@@ -2045,8 +2082,12 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
         subject.id = u.id.clone();
         subject.groups = u.groups.iter().map(|g| g.id.clone()).collect();
         // The claims `KeycloakIdentity.attributes` reads from the user's token that a script can ask for.
-        script_request.claims.push(("sub".into(), vec![u.id.clone()]));
-        script_request.claims.push(("preferred_username".into(), vec![u.username.clone()]));
+        script_request
+            .claims
+            .push(("sub".into(), vec![u.id.clone()]));
+        script_request
+            .claims
+            .push(("preferred_username".into(), vec![u.username.clone()]));
         for (name, value) in [
             ("email", &u.email),
             ("given_name", &u.first_name),
@@ -2057,7 +2098,9 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
             }
         }
         for id in &u.role_ids {
-            let Some(role) = target.roles.get(id) else { continue };
+            let Some(role) = target.roles.get(id) else {
+                continue;
+            };
             match role.client.as_deref().and_then(|c| target.client_by_id(c)) {
                 Some(c) => {
                     subject
@@ -2273,7 +2316,11 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
     };
     let permit = decision.granted.is_some();
     let scopes: Vec<String> = match &decision.granted {
-        Some(g) => requested.iter().filter(|s| g.contains(*s)).cloned().collect(),
+        Some(g) => requested
+            .iter()
+            .filter(|s| g.contains(*s))
+            .cloned()
+            .collect(),
         None => requested.clone(),
     };
     let status = if permit { "PERMIT" } else { "DENY" };
@@ -2308,7 +2355,11 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
             policy.insert(3, format!(r#""description":{}"#, json_string(&d)));
         }
         let deny = effect == Effect::Deny;
-        let result_scopes = if top || deny { scope_names.join(",") } else { String::new() };
+        let result_scopes = if top || deny {
+            scope_names.join(",")
+        } else {
+            String::new()
+        };
         let mut out = format!(
             r#"{{"policy":{{{}}},"status":"{}","associatedPolicies":[{}],"scopes":[{}]"#,
             policy.join(","),
@@ -2333,12 +2384,24 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
         let declared = snapshot.policy(&r.policy).map_or(0, |p| p.associated.len());
         let strategy = snapshot.policy(&r.policy).map_or(1, |p| p.strategy);
         let granted = crate::authz::evaluation::granted_by(strategy, &effects, declared);
-        let effect = if granted { Effect::Permit } else { Effect::Deny };
+        let effect = if granted {
+            Effect::Permit
+        } else {
+            Effect::Deny
+        };
         policies.push(policy_json(&r.policy, effect, associated.join(","), true));
     }
     let scope_reps: Vec<String> = scopes.iter().map(|s| scope_rep(s)).collect();
-    let allowed: Vec<String> = if permit { scope_reps.clone() } else { Vec::new() };
-    let mut denied: Vec<String> = if permit { Vec::new() } else { scope_reps.clone() };
+    let allowed: Vec<String> = if permit {
+        scope_reps.clone()
+    } else {
+        Vec::new()
+    };
+    let mut denied: Vec<String> = if permit {
+        Vec::new()
+    } else {
+        scope_reps.clone()
+    };
     // `deniedScopes.addAll(request scopes)` (by name, as given), less the allowed ones.
     for g in &given {
         let in_allowed = permit && scopes.contains(g);
@@ -2347,7 +2410,12 @@ async fn admin_permissions_evaluate(cx: &Ctx<'_>) -> Response {
             denied.push(format!(r#"{{"name":{}}}"#, json_string(g)));
         }
     }
-    let display = match crate::authz::admin_permissions::resource_name(&cx.st, target, &resource_type, &resource.name) {
+    let display = match crate::authz::admin_permissions::resource_name(
+        &cx.st,
+        target,
+        &resource_type,
+        &resource.name,
+    ) {
         Some(n) => n,
         None => resource_type.clone(),
     };
@@ -2440,15 +2508,27 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
         ..Default::default()
     };
     // The identity's roles: the token's, then (without `roleIds`) the user's direct role mappings, else `roleIds`.
-    for role in claims_json["realm_access"]["roles"].as_array().into_iter().flatten() {
+    for role in claims_json["realm_access"]["roles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
         if let Some(r) = role.as_str() {
             subject.realm_roles.insert(r.to_owned());
         }
     }
-    for (c, access) in claims_json["resource_access"].as_object().into_iter().flatten() {
+    for (c, access) in claims_json["resource_access"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
         for role in access["roles"].as_array().into_iter().flatten() {
             if let Some(r) = role.as_str() {
-                subject.client_roles.entry(c.clone()).or_default().insert(r.to_owned());
+                subject
+                    .client_roles
+                    .entry(c.clone())
+                    .or_default()
+                    .insert(r.to_owned());
             }
         }
     }
@@ -2460,7 +2540,9 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
         .collect();
     if role_ids.is_empty() {
         for id in &user.role_ids {
-            let Some(role) = target.roles.get(id) else { continue };
+            let Some(role) = target.roles.get(id) else {
+                continue;
+            };
             match role.client.as_deref().and_then(|c| target.client_by_id(c)) {
                 Some(c) => {
                     subject
@@ -2504,16 +2586,28 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
             .filter_map(|r| r.as_str().map(str::to_owned))
             .collect()
     };
-    script_request.claims.push(("kc.realm.roles".into(), roles_of(&claims_json["realm_access"])));
-    for (c, access) in claims_json["resource_access"].as_object().into_iter().flatten() {
-        script_request.claims.push((format!("kc.client.{c}.roles"), roles_of(access)));
+    script_request.claims.push((
+        "kc.realm.roles".into(),
+        roles_of(&claims_json["realm_access"]),
+    ));
+    for (c, access) in claims_json["resource_access"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
+        script_request
+            .claims
+            .push((format!("kc.client.{c}.roles"), roles_of(access)));
     }
     for (name, value) in claims_json.as_object().into_iter().flatten() {
         let values: Vec<String> = match value {
             Value::String(s) => vec![s.clone()],
             Value::Bool(b) => vec![b.to_string()],
             Value::Number(n) => vec![n.to_string()],
-            Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+            Value::Array(a) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
             // A JSON object claim is kept as its JSON text, for the regex policy's claim paths.
             Value::Object(_) => vec![value.to_string()],
             _ => continue,
@@ -2540,7 +2634,11 @@ async fn generic_evaluate(cx: &Ctx<'_>) -> Response {
         if given.is_empty() {
             r.scopes.clone()
         } else {
-            r.scopes.iter().filter(|s| given.contains(s)).cloned().collect()
+            r.scopes
+                .iter()
+                .filter(|s| given.contains(s))
+                .cloned()
+                .collect()
         }
     };
     for rep in &requested {
@@ -2716,7 +2814,10 @@ fn rpt_json(token: &str, audience: &str, authorization: &str, extra_roles: &[Str
         json.insert_str(at, r#","realm_access":{}"#);
     }
     let member = format!(r#""authorization":{authorization}"#);
-    match json.find(r#","cnf":"#).or_else(|| json.find(r#","scope":"#)) {
+    match json
+        .find(r#","cnf":"#)
+        .or_else(|| json.find(r#","scope":"#))
+    {
         Some(at) => json.insert_str(at, &format!(",{member}")),
         None => {
             let end = json.len() - 1;
@@ -2946,7 +3047,9 @@ async fn create_generic(mut cx: Ctx<'_>) -> Response {
     // `PolicyRepresentation` has no property `code` (that is `JSPolicyRepresentation`'s) and Jackson refuses what it does
     // not know: `JsonProcessingException`, answered as a JSON that cannot be parsed (oracle).
     if let Some(members) = rep.as_object()
-        && members.keys().any(|k| !POLICY_REP.properties.iter().any(|(n, _)| n == k))
+        && members
+            .keys()
+            .any(|k| !POLICY_REP.properties.iter().any(|(n, _)| n == k))
     {
         return error(
             Some(target),
@@ -3047,10 +3150,16 @@ async fn create_typed(mut cx: Ctx<'_>, kind: &str) -> Response {
     };
     // `doCreateRepresentation` of a JSON `null`: `representation.getType()` for `js`, else `setType(type)`.
     if rep.is_null() {
-        let method = if kind == "js" { "getType()" } else { "setType(String)" };
+        let method = if kind == "js" {
+            "getType()"
+        } else {
+            "setType(String)"
+        };
         return super::uncaught_null(
             None,
-            &format!("org.keycloak.representations.idm.authorization.AbstractPolicyRepresentation.{method}"),
+            &format!(
+                "org.keycloak.representations.idm.authorization.AbstractPolicyRepresentation.{method}"
+            ),
             "representation",
         );
     }
@@ -3123,10 +3232,16 @@ async fn policy_resource(
             };
             // A JSON `null`: `representation.setType(type)` (`PolicyTypeResourceService`) or `setId(...)`.
             if rep.is_null() {
-                let method = if typed { "setType(String)" } else { "setId(String)" };
+                let method = if typed {
+                    "setType(String)"
+                } else {
+                    "setId(String)"
+                };
                 return super::uncaught_null(
                     None,
-                    &format!("org.keycloak.representations.idm.authorization.AbstractPolicyRepresentation.{method}"),
+                    &format!(
+                        "org.keycloak.representations.idm.authorization.AbstractPolicyRepresentation.{method}"
+                    ),
                     "representation",
                 );
             }
@@ -3142,7 +3257,9 @@ async fn policy_resource(
             let realm = cx.target.id.clone();
             let mode = if typed { Mode::Update } else { Mode::Import };
             let schema = cx.schema();
-            if let Err(e) = model::policy_to_model_in(&mut cx.st, &realm, &rs, id, &rep, mode, schema) {
+            if let Err(e) =
+                model::policy_to_model_in(&mut cx.st, &realm, &rs, id, &rep, mode, schema)
+            {
                 return model_error(target, &e);
             }
             let text = if typed {
@@ -3312,7 +3429,12 @@ mod tests {
         ] {
             assert!(body.contains(oracle), "{oracle}");
         }
-        assert_eq!(policy_providers(std::iter::empty(), false).matches("\"type\"").count(), 10);
+        assert_eq!(
+            policy_providers(std::iter::empty(), false)
+                .matches("\"type\"")
+                .count(),
+            10
+        );
         let with_testsuite = policy_providers(std::iter::empty(), true);
         assert_eq!(with_testsuite.matches("\"type\"").count(), 11);
         assert!(with_testsuite.contains(r#"{"type":"test","name":"Test","group":"Test Suite"}"#));

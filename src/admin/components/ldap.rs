@@ -91,7 +91,11 @@ fn rdn_attribute(config: &Config) -> String {
         Some(v) => v.to_owned(),
         None => {
             let username = username_attribute(config);
-            if username.eq_ignore_ascii_case("sAMAccountName") { "cn".into() } else { username }
+            if username.eq_ignore_ascii_case("sAMAccountName") {
+                "cn".into()
+            } else {
+                username
+            }
         }
     }
 }
@@ -103,7 +107,9 @@ pub fn validate(config: &Config) -> Result<(), Refusal> {
         && !filter.is_empty()
         && !(filter.starts_with('(') && filter.ends_with(')'))
     {
-        return Err(message(r#"Custom configured LDAP filter does not start with "(" or does not end with ")"."#));
+        return Err(message(
+            r#"Custom configured LDAP filter does not start with "(" or does not end with ")"."#,
+        ));
     }
     // `getConnectionTimeout` falls back to a number (`DEFAULT_CONNECTION_TIMEOUT`, or the JVM property).
     if let Some(v) = first(config, "connectionTimeout")
@@ -119,19 +125,26 @@ pub fn validate(config: &Config) -> Result<(), Refusal> {
         return Err(message("Read Timeout must be a number"));
     }
     if boolean(config, "startTls") && boolean(config, "connectionPooling") {
-        return Err(message("Can not enable both StartTLS and connection pooling."));
+        return Err(message(
+            "Can not enable both StartTLS and connection pooling.",
+        ));
     }
     if first(config, EDIT_MODE).is_none() {
         return Err(message("Edit Mode is mandatory"));
     }
     let mode = edit_mode(config)?;
     if mode != EditMode::Writable && boolean(config, "validatePasswordPolicy") {
-        return Err(message("Validate Password Policy is applicable only with WRITABLE edit mode"));
+        return Err(message(
+            "Validate Password Policy is applicable only with WRITABLE edit mode",
+        ));
     }
     // `UserStorageProviderModel.isImportEnabled`: `true` unless configured.
-    let import_enabled = first(config, "importEnabled").is_none_or(|v| v.eq_ignore_ascii_case("true"));
+    let import_enabled =
+        first(config, "importEnabled").is_none_or(|v| v.eq_ignore_ascii_case("true"));
     if !import_enabled && mode == EditMode::Unsynced {
-        return Err(message("Can not disable Importing users when LDAP provider mode is UNSYNCED"));
+        return Err(message(
+            "Can not disable Importing users when LDAP provider mode is UNSYNCED",
+        ));
     }
     Ok(())
 }
@@ -152,13 +165,19 @@ pub struct MapperRealm<'a> {
 impl MapperRealm<'static> {
     /// A caller that can look nothing up: only the mappers that read their own configuration validate.
     pub fn unknown() -> Self {
-        MapperRealm { parent: None, role_exists: &|_| None, group_exists: &|_| None }
+        MapperRealm {
+            parent: None,
+            role_exists: &|_| None,
+            group_exists: &|_| None,
+        }
     }
 }
 
 fn known<T>(value: Option<T>, what: &str) -> Result<T, Refusal> {
     value.ok_or_else(|| {
-        Refusal::Invalid(Invalid::Unsupported(format!("keyclaw cannot look up the LDAP mapper's {what} here yet")))
+        Refusal::Invalid(Invalid::Unsupported(format!(
+            "keyclaw cannot look up the LDAP mapper's {what} here yet"
+        )))
     })
 }
 
@@ -185,7 +204,9 @@ fn custom_filter(config: &Config, key: &str) -> Result<(), Refusal> {
         && !filter.is_empty()
         && !(filter.starts_with('(') && filter.ends_with(')'))
     {
-        return Err(message(r#"Custom configured LDAP filter does not start with "(" or does not end with ")"."#));
+        return Err(message(
+            r#"Custom configured LDAP filter does not start with "(" or does not end with ")"."#,
+        ));
     }
     Ok(())
 }
@@ -194,7 +215,11 @@ fn custom_filter(config: &Config, key: &str) -> Result<(), Refusal> {
 /// (`federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/**/*Factory.java`), messages as
 /// `ComponentResource.localizedErrorResponse` formats them; `None` for a provider id that is no LDAP mapper factory.
 /// The MSAD and Kerberos principal mappers inherit the no-op default.
-pub fn validate_mapper(provider_id: &str, config: &Config, realm: &MapperRealm) -> Option<Result<(), Refusal>> {
+pub fn validate_mapper(
+    provider_id: &str,
+    config: &Config,
+    realm: &MapperRealm,
+) -> Option<Result<(), Refusal>> {
     Some(match provider_id {
         USER_ATTRIBUTE_MAPPER => user_attribute_valid(config),
         "certificate-ldap-mapper" => user_attribute_valid(config).and_then(|()| {
@@ -247,14 +272,20 @@ fn user_attribute_valid(config: &Config) -> Result<(), Refusal> {
     mandatory(config, "user.model.attribute", "User Model Attribute")?;
     mandatory(config, "ldap.attribute", "LDAP Attribute")?;
     if boolean(config, "is.binary.attribute") && !boolean(config, "always.read.value.from.ldap") {
-        return Err(message("With Binary attribute enabled, the 'Always read value from LDAP' must be enabled too"));
+        return Err(message(
+            "With Binary attribute enabled, the 'Always read value from LDAP' must be enabled too",
+        ));
     }
     Ok(())
 }
 
 /// `FullNameLDAPStorageMapperFactory.validateConfiguration`.
 fn full_name_valid(config: &Config, realm: &MapperRealm) -> Result<(), Refusal> {
-    mandatory(config, "ldap.full.name.attribute", "LDAP Full Name Attribute")?;
+    mandatory(
+        config,
+        "ldap.full.name.attribute",
+        "LDAP Full Name Attribute",
+    )?;
     let read_only = boolean(config, "read.only");
     let write_only = boolean(config, "write.only");
     let Some(parent) = known(realm.parent, "parent provider")? else {
@@ -262,7 +293,9 @@ fn full_name_valid(config: &Config, realm: &MapperRealm) -> Result<(), Refusal> 
     };
     let mode = edit_mode(parent)?;
     if write_only && mode != EditMode::Writable {
-        return Err(message("Can not set write only when LDAP provider mode is not WRITABLE"));
+        return Err(message(
+            "Can not set write only when LDAP provider mode is not WRITABLE",
+        ));
     }
     if write_only && read_only {
         return Err(message("Can not set write-only and read-only together"));
@@ -274,8 +307,12 @@ fn full_name_valid(config: &Config, realm: &MapperRealm) -> Result<(), Refusal> 
 fn role_mapper_valid(config: &Config) -> Result<(), Refusal> {
     mandatory(config, "roles.dn", "LDAP Roles DN")?;
     mandatory(config, "mode", "Mode")?;
-    if !boolean(config, "use.realm.roles.mapping") && first(config, "client.id").is_none_or(|c| c.trim().is_empty()) {
-        return Err(message("Client ID needs to be provided in config when Realm Roles Mapping is not used."));
+    if !boolean(config, "use.realm.roles.mapping")
+        && first(config, "client.id").is_none_or(|c| c.trim().is_empty())
+    {
+        return Err(message(
+            "Client ID needs to be provided in config when Realm Roles Mapping is not used.",
+        ));
     }
     custom_filter(config, "roles.ldap.filter")
 }
@@ -291,13 +328,20 @@ fn group_mapper_valid(config: &Config, realm: &MapperRealm) -> Result<(), Refusa
         Some(_) => return Err(Refusal::IllegalArgument),
     };
     if boolean(config, "preserve.group.inheritance") && !dn_membership {
-        return Err(message("Not possible to preserve group inheritance and use UID membership type together."));
+        return Err(message(
+            "Not possible to preserve group inheritance and use UID membership type together.",
+        ));
     }
     custom_filter(config, "groups.ldap.filter")?;
     // `GroupMapperConfig.getGroupsPath`: blank is the root.
-    let path = first(config, "groups.path").map(str::trim).filter(|p| !p.is_empty()).unwrap_or("/");
+    let path = first(config, "groups.path")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or("/");
     if path != "/" && !known((realm.group_exists)(path), "groups path")? {
-        return Err(message("Groups path group does not exist - please create the group on specified path first"));
+        return Err(message(
+            "Groups path group does not exist - please create the group on specified path first",
+        ));
     }
     Ok(())
 }
@@ -306,17 +350,26 @@ fn group_mapper_valid(config: &Config, realm: &MapperRealm) -> Result<(), Refusa
 /// importing disabled on the parent, an `IMPORT` mode becomes `READ_ONLY`; `getMode` refuses an unknown mode with an
 /// `IllegalArgumentException`) and `setDefaultGroupsPath` (a missing groups path becomes `/`). The other mapper
 /// factories inherit the no-op `onCreate` and `onUpdate`.
-pub fn mapper_on_save(provider_id: &str, config: &mut Config, parent: &Config) -> Result<(), Refusal> {
+pub fn mapper_on_save(
+    provider_id: &str,
+    config: &mut Config,
+    parent: &Config,
+) -> Result<(), Refusal> {
     if provider_id != "group-ldap-mapper" {
         return Ok(());
     }
     // `UserStorageProviderModel.isImportEnabled`: `Boolean.parseBoolean`, `true` when unset.
-    let import_enabled = first(parent, "importEnabled").is_none_or(|v| v.eq_ignore_ascii_case("true"));
+    let import_enabled =
+        first(parent, "importEnabled").is_none_or(|v| v.eq_ignore_ascii_case("true"));
     if !import_enabled {
         let mode = match first(config, "mode") {
             Some(m) if !m.is_empty() => m.to_uppercase(),
             // `ModelException("Mode is missing! ...")`: validation already requires a mode.
-            _ => return Err(Refusal::Invalid(Invalid::Unsupported("LDAP group mapper without a mode".into()))),
+            _ => {
+                return Err(Refusal::Invalid(Invalid::Unsupported(
+                    "LDAP group mapper without a mode".into(),
+                )));
+            }
         };
         match mode.as_str() {
             "IMPORT" => keys::put(config, "mode", "READ_ONLY".into()),
@@ -339,7 +392,9 @@ pub fn kerberos(config: &Config) -> bool {
 pub fn short_id() -> String {
     use base64::Engine;
     let uuid = crate::crypto::uuid_v4().replace('-', "");
-    let bytes: Vec<u8> = (0..16).map(|i| u8::from_str_radix(&uuid[2 * i..2 * i + 2], 16).unwrap_or(0)).collect();
+    let bytes: Vec<u8> = (0..16)
+        .map(|i| u8::from_str_radix(&uuid[2 * i..2 * i + 2], 16).unwrap_or(0))
+        .collect();
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
@@ -355,7 +410,10 @@ fn mapper(name: &'static str, provider_id: &'static str, pairs: &[(&str, &str)])
     Mapper {
         name,
         provider_id,
-        config: pairs.iter().map(|(k, v)| ((*k).to_owned(), vec![(*v).to_owned()])).collect(),
+        config: pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), vec![(*v).to_owned()]))
+            .collect(),
     }
 }
 
@@ -385,34 +443,102 @@ fn user_attribute(
 pub fn on_create(config: &mut Config) -> Vec<Mapper> {
     let active_directory = is_active_directory(config);
     let mode = edit_mode(config).unwrap_or(EditMode::ReadOnly);
-    let read_only = if matches!(mode, EditMode::ReadOnly | EditMode::Unsynced) { "true" } else { "false" };
+    let read_only = if matches!(mode, EditMode::ReadOnly | EditMode::Unsynced) {
+        "true"
+    } else {
+        "false"
+    };
     let username = username_attribute(config);
     let sync_registrations = boolean(config, "syncRegistrations");
-    let always_read = if matches!(mode, EditMode::ReadOnly | EditMode::Writable) { "true" } else { "false" };
+    let always_read = if matches!(mode, EditMode::ReadOnly | EditMode::Writable) {
+        "true"
+    } else {
+        "false"
+    };
 
-    let mut mappers = vec![user_attribute("username", "username", &username, read_only, "false", "true")];
+    let mut mappers = vec![user_attribute(
+        "username", "username", &username, read_only, "false", "true",
+    )];
     if rdn_attribute(config).eq_ignore_ascii_case("cn") {
         if username.eq_ignore_ascii_case("cn") {
-            mappers.push(user_attribute("first name", "firstName", "givenName", read_only, always_read, "true"));
+            mappers.push(user_attribute(
+                "first name",
+                "firstName",
+                "givenName",
+                read_only,
+                always_read,
+                "true",
+            ));
         } else if mode == EditMode::Writable {
-            mappers.push(user_attribute("first name", "firstName", "givenName", read_only, always_read, "true"));
-            mappers.push(user_attribute("username-cn", "username", "cn", read_only, "false", "true"));
+            mappers.push(user_attribute(
+                "first name",
+                "firstName",
+                "givenName",
+                read_only,
+                always_read,
+                "true",
+            ));
+            mappers.push(user_attribute(
+                "username-cn",
+                "username",
+                "cn",
+                read_only,
+                "false",
+                "true",
+            ));
         } else {
             mappers.push(mapper(
                 "full name",
                 FULL_NAME_MAPPER,
-                &[("ldap.full.name.attribute", "cn"), ("read.only", read_only), ("write.only", "false")],
+                &[
+                    ("ldap.full.name.attribute", "cn"),
+                    ("read.only", read_only),
+                    ("write.only", "false"),
+                ],
             ));
         }
     } else {
-        mappers.push(user_attribute("first name", "firstName", "cn", read_only, always_read, "true"));
+        mappers.push(user_attribute(
+            "first name",
+            "firstName",
+            "cn",
+            read_only,
+            always_read,
+            "true",
+        ));
     }
-    mappers.push(user_attribute("last name", "lastName", "sn", read_only, always_read, "true"));
-    mappers.push(user_attribute("email", "email", "mail", read_only, "false", "false"));
-    let (created, modified) =
-        if active_directory { ("whenCreated", "whenChanged") } else { ("createTimestamp", "modifyTimestamp") };
-    mappers.push(user_attribute("creation date", "createTimestamp", created, "true", always_read, "false"));
-    mappers.push(user_attribute("modify date", "modifyTimestamp", modified, "true", always_read, "false"));
+    mappers.push(user_attribute(
+        "last name",
+        "lastName",
+        "sn",
+        read_only,
+        always_read,
+        "true",
+    ));
+    mappers.push(user_attribute(
+        "email", "email", "mail", read_only, "false", "false",
+    ));
+    let (created, modified) = if active_directory {
+        ("whenCreated", "whenChanged")
+    } else {
+        ("createTimestamp", "modifyTimestamp")
+    };
+    mappers.push(user_attribute(
+        "creation date",
+        "createTimestamp",
+        created,
+        "true",
+        always_read,
+        "false",
+    ));
+    mappers.push(user_attribute(
+        "modify date",
+        "modifyTimestamp",
+        modified,
+        "true",
+        always_read,
+        "false",
+    ));
     if active_directory {
         mappers.push(mapper(
             "MSAD account controls",
@@ -429,12 +555,19 @@ pub fn on_create(config: &mut Config) -> Vec<Mapper> {
         };
         keys::put(config, KERBEROS_PRINCIPAL_ATTRIBUTE, default.to_owned());
     }
-    mappers.push(mapper("Kerberos principal attribute mapper", KERBEROS_PRINCIPAL_MAPPER, &[]));
+    mappers.push(mapper(
+        "Kerberos principal attribute mapper",
+        KERBEROS_PRINCIPAL_MAPPER,
+        &[],
+    ));
     if !active_directory && sync_registrations && boolean(config, "usePasswordModifyExtendedOp") {
         mappers.push(mapper(
             "random initial password",
             HARDCODED_LDAP_ATTRIBUTE_MAPPER,
-            &[("ldap.attribute.name", "userpassword"), ("ldap.attribute.value", "${RANDOM}")],
+            &[
+                ("ldap.attribute.name", "userpassword"),
+                ("ldap.attribute.value", "${RANDOM}"),
+            ],
         ));
     }
     mappers
@@ -455,12 +588,19 @@ pub fn mapper_type(rep: &Json, parent: &Config) -> Result<Json, ()> {
     let Json::Object(members) = rep else {
         return Ok(rep.clone());
     };
-    let id = members.iter().find(|(k, _)| k == "id").and_then(|(_, v)| match v {
-        Json::String(s) => Some(s.as_str()),
-        _ => None,
-    });
+    let id = members
+        .iter()
+        .find(|(k, _)| k == "id")
+        .and_then(|(_, v)| match v {
+            Json::String(s) => Some(s.as_str()),
+            _ => None,
+        });
     let mut out = rep.clone();
-    let writable = || edit_mode(parent).map(|m| m == EditMode::Writable).map_err(|_| ());
+    let writable = || {
+        edit_mode(parent)
+            .map(|m| m == EditMode::Writable)
+            .map_err(|_| ())
+    };
     // `UserStorageProviderModel.isImportEnabled`.
     let import = first(parent, "importEnabled").is_none_or(|v| v.eq_ignore_ascii_case("true"));
     let ad = is_active_directory(parent);
@@ -477,7 +617,9 @@ pub fn mapper_type(rep: &Json, parent: &Config) -> Result<Json, ()> {
             set_default(&mut out, "read.only", if w { "false" } else { "true" });
             set_default(&mut out, "write.only", if w { "true" } else { "false" });
         }
-        Some(MSAD_ACCOUNT_CONTROL_MAPPER) if !import => drop_property(&mut out, "always.read.enabled.value.from.ldap"),
+        Some(MSAD_ACCOUNT_CONTROL_MAPPER) if !import => {
+            drop_property(&mut out, "always.read.enabled.value.from.ldap")
+        }
         Some("msad-lds-user-account-control-mapper") if !import => {
             drop_property(&mut out, "always.read.enabled.value.from.ldap")
         }
@@ -498,12 +640,27 @@ pub fn mapper_type(rep: &Json, parent: &Config) -> Result<Json, ()> {
             };
             let classes = if ad { "group" } else { "groupOfNames" };
             set_default(&mut out, &format!("{things}.object.classes"), classes);
-            let mode = if writable()? { "LDAP_ONLY" } else { "READ_ONLY" };
+            let mode = if writable()? {
+                "LDAP_ONLY"
+            } else {
+                "READ_ONLY"
+            };
             set_default(&mut out, "mode", mode);
-            set_default(&mut out, "membership.user.ldap.attribute", &username_attribute(parent));
+            set_default(
+                &mut out,
+                "membership.user.ldap.attribute",
+                &username_attribute(parent),
+            );
             if !import {
-                set_member(&mut out, "mode", "helpText", Json::String(no_import_help.into()));
-                let options = ["LDAP_ONLY", "READ_ONLY"].map(|o| Json::String(o.into())).to_vec();
+                set_member(
+                    &mut out,
+                    "mode",
+                    "helpText",
+                    Json::String(no_import_help.into()),
+                );
+                let options = ["LDAP_ONLY", "READ_ONLY"]
+                    .map(|o| Json::String(o.into()))
+                    .to_vec();
                 set_member(&mut out, "mode", "options", Json::Array(options));
             }
             if ad {
@@ -516,7 +673,9 @@ pub fn mapper_type(rep: &Json, parent: &Config) -> Result<Json, ()> {
                 );
                 set_member(&mut out, strategy, "helpText", Json::String(help));
                 if let Some(Json::Array(mut options)) = member_of(&out, strategy, "options") {
-                    options.push(Json::String(format!("LOAD_{upper}_BY_MEMBER_ATTRIBUTE_RECURSIVELY")));
+                    options.push(Json::String(format!(
+                        "LOAD_{upper}_BY_MEMBER_ATTRIBUTE_RECURSIVELY"
+                    )));
                     set_member(&mut out, strategy, "options", Json::Array(options));
                 }
             }
@@ -538,7 +697,10 @@ fn properties_mut(rep: &mut Json) -> Option<&mut Vec<Json>> {
 }
 
 fn named(p: &Json, name: &str) -> bool {
-    p.members().is_some_and(|m| m.iter().any(|(k, v)| k == "name" && *v == Json::String(name.to_owned())))
+    p.members().is_some_and(|m| {
+        m.iter()
+            .any(|(k, v)| k == "name" && *v == Json::String(name.to_owned()))
+    })
 }
 
 fn member_of(rep: &Json, property: &str, member: &str) -> Option<Json> {
@@ -549,7 +711,10 @@ fn member_of(rep: &Json, property: &str, member: &str) -> Option<Json> {
         return None;
     };
     let p = items.iter().find(|p| named(p, property))?;
-    p.members()?.iter().find(|(k, _)| k == member).map(|(_, v)| v.clone())
+    p.members()?
+        .iter()
+        .find(|(k, _)| k == member)
+        .map(|(_, v)| v.clone())
 }
 
 fn member_text(rep: &Json, property: &str, member: &str) -> Option<String> {
@@ -571,14 +736,22 @@ fn set_member(rep: &mut Json, property: &str, member: &str, value: Json) {
     match members.iter_mut().find(|(k, _)| k == member) {
         Some((_, v)) => *v = value,
         None => {
-            let at = members.iter().position(|(k, _)| k == "secret").unwrap_or(members.len());
+            let at = members
+                .iter()
+                .position(|(k, _)| k == "secret")
+                .unwrap_or(members.len());
             members.insert(at, (member.to_owned(), value));
         }
     }
 }
 
 fn set_default(rep: &mut Json, property: &str, value: &str) {
-    set_member(rep, property, "defaultValue", Json::String(value.to_owned()));
+    set_member(
+        rep,
+        property,
+        "defaultValue",
+        Json::String(value.to_owned()),
+    );
 }
 
 fn drop_property(rep: &mut Json, property: &str) {
@@ -592,7 +765,10 @@ mod tests {
     use super::*;
 
     fn config(pairs: &[(&str, &str)]) -> Config {
-        pairs.iter().map(|(k, v)| ((*k).to_owned(), vec![(*v).to_owned()])).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), vec![(*v).to_owned()]))
+            .collect()
     }
 
     fn refusal(c: &Config) -> String {
@@ -605,27 +781,63 @@ mod tests {
     #[test]
     fn validation_follows_the_factory_order() {
         assert_eq!(
-            refusal(&config(&[("editMode", "WRITABLE"), ("customUserSearchFilter", "dc=something)")])),
+            refusal(&config(&[
+                ("editMode", "WRITABLE"),
+                ("customUserSearchFilter", "dc=something)")
+            ])),
             r#"Custom configured LDAP filter does not start with "(" or does not end with ")"."#
         );
-        assert!(validate(&config(&[("editMode", "WRITABLE"), ("customUserSearchFilter", " (dc=x) ")])).is_ok());
-        assert_eq!(refusal(&config(&[("connectionTimeout", "x")])), "Connection Timeout must be a number");
-        assert_eq!(refusal(&config(&[("readTimeout", "1.5")])), "Read Timeout must be a number");
+        assert!(
+            validate(&config(&[
+                ("editMode", "WRITABLE"),
+                ("customUserSearchFilter", " (dc=x) ")
+            ]))
+            .is_ok()
+        );
         assert_eq!(
-            refusal(&config(&[("startTls", "TRUE"), ("connectionPooling", "true")])),
+            refusal(&config(&[("connectionTimeout", "x")])),
+            "Connection Timeout must be a number"
+        );
+        assert_eq!(
+            refusal(&config(&[("readTimeout", "1.5")])),
+            "Read Timeout must be a number"
+        );
+        assert_eq!(
+            refusal(&config(&[
+                ("startTls", "TRUE"),
+                ("connectionPooling", "true")
+            ])),
             "Can not enable both StartTLS and connection pooling."
         );
-        assert_eq!(refusal(&config(&[("priority", "2")])), "Edit Mode is mandatory");
-        assert_eq!(validate(&config(&[("editMode", "writable")])), Err(Refusal::IllegalArgument));
         assert_eq!(
-            refusal(&config(&[("editMode", "UNSYNCED"), ("validatePasswordPolicy", "true")])),
+            refusal(&config(&[("priority", "2")])),
+            "Edit Mode is mandatory"
+        );
+        assert_eq!(
+            validate(&config(&[("editMode", "writable")])),
+            Err(Refusal::IllegalArgument)
+        );
+        assert_eq!(
+            refusal(&config(&[
+                ("editMode", "UNSYNCED"),
+                ("validatePasswordPolicy", "true")
+            ])),
             "Validate Password Policy is applicable only with WRITABLE edit mode"
         );
         assert_eq!(
-            refusal(&config(&[("editMode", "UNSYNCED"), ("importEnabled", "false")])),
+            refusal(&config(&[
+                ("editMode", "UNSYNCED"),
+                ("importEnabled", "false")
+            ])),
             "Can not disable Importing users when LDAP provider mode is UNSYNCED"
         );
-        assert!(validate(&config(&[("editMode", "WRITABLE"), ("validatePasswordPolicy", "true")])).is_ok());
+        assert!(
+            validate(&config(&[
+                ("editMode", "WRITABLE"),
+                ("validatePasswordPolicy", "true")
+            ]))
+            .is_ok()
+        );
     }
 
     #[test]
@@ -636,19 +848,37 @@ mod tests {
         let names: Vec<&str> = mappers.iter().map(|m| m.name).collect();
         assert_eq!(
             names,
-            ["username", "first name", "last name", "email", "creation date", "modify date", "Kerberos principal attribute mapper"]
+            [
+                "username",
+                "first name",
+                "last name",
+                "email",
+                "creation date",
+                "modify date",
+                "Kerberos principal attribute mapper"
+            ]
         );
-        assert_eq!(keys::get(&c, "krbPrincipalAttribute"), Some("krb5PrincipalName"));
+        assert_eq!(
+            keys::get(&c, "krbPrincipalAttribute"),
+            Some("krb5PrincipalName")
+        );
         let first_name = &mappers[1];
         assert_eq!(keys::get(&first_name.config, "ldap.attribute"), Some("cn"));
-        assert_eq!(keys::get(&first_name.config, "always.read.value.from.ldap"), Some("true"));
+        assert_eq!(
+            keys::get(&first_name.config, "always.read.value.from.ldap"),
+            Some("true")
+        );
         assert_eq!(keys::get(&mappers[0].config, "read.only"), Some("false"));
         assert!(mappers[6].config.is_empty());
     }
 
     #[test]
     fn active_directory_and_registrations_add_their_mappers() {
-        let mut ad = config(&[("editMode", "READ_ONLY"), ("vendor", "ad"), ("usernameLDAPAttribute", "sAMAccountName")]);
+        let mut ad = config(&[
+            ("editMode", "READ_ONLY"),
+            ("vendor", "ad"),
+            ("usernameLDAPAttribute", "sAMAccountName"),
+        ]);
         let names: Vec<&str> = on_create(&mut ad).iter().map(|m| m.name).collect();
         assert_eq!(
             names,
@@ -663,7 +893,10 @@ mod tests {
                 "Kerberos principal attribute mapper"
             ]
         );
-        assert_eq!(keys::get(&ad, "krbPrincipalAttribute"), Some("userPrincipalName"));
+        assert_eq!(
+            keys::get(&ad, "krbPrincipalAttribute"),
+            Some("userPrincipalName")
+        );
         let mut sync = config(&[
             ("editMode", "WRITABLE"),
             ("syncRegistrations", "true"),
@@ -671,13 +904,19 @@ mod tests {
             ("krbPrincipalAttribute", "x"),
         ]);
         let mappers = on_create(&mut sync);
-        assert_eq!(mappers.last().map(|m| m.name), Some("random initial password"));
+        assert_eq!(
+            mappers.last().map(|m| m.name),
+            Some("random initial password")
+        );
         assert_eq!(keys::get(&sync, "krbPrincipalAttribute"), Some("x"));
     }
 
     fn mapper_refusal(provider_id: &str, c: &Config, parent: Option<&Config>) -> String {
-        let realm =
-            MapperRealm { parent: Some(parent), role_exists: &|r| Some(r == "admin"), group_exists: &|g| Some(g == "/top") };
+        let realm = MapperRealm {
+            parent: Some(parent),
+            role_exists: &|r| Some(r == "admin"),
+            group_exists: &|g| Some(g == "/top"),
+        };
         match validate_mapper(provider_id, c, &realm) {
             Some(Err(Refusal::Invalid(Invalid::Message(m)))) => m,
             other => format!("{other:?}"),
@@ -695,7 +934,10 @@ mod tests {
             ("always.read.value.from.ldap", "false"),
             ("user.model.attribute", "username"),
         ]);
-        assert_eq!(mapper_refusal("user-attribute-ldap-mapper", &username, None), ok);
+        assert_eq!(
+            mapper_refusal("user-attribute-ldap-mapper", &username, None),
+            ok
+        );
         let roles = config(&[
             ("roles.dn", "ou=RealmRoles,dc=keycloak,dc=org"),
             ("mode", "LDAP_ONLY"),
@@ -704,13 +946,21 @@ mod tests {
         assert_eq!(mapper_refusal("role-ldap-mapper", &roles, None), ok);
 
         assert_eq!(
-            mapper_refusal("user-attribute-ldap-mapper", &config(&[("user.model.attribute", " ")]), None),
+            mapper_refusal(
+                "user-attribute-ldap-mapper",
+                &config(&[("user.model.attribute", " ")]),
+                None
+            ),
             "Missing configuration for User Model Attribute"
         );
         assert_eq!(
             mapper_refusal(
                 "user-attribute-ldap-mapper",
-                &config(&[("user.model.attribute", "a"), ("ldap.attribute", "b"), ("is.binary.attribute", "true")]),
+                &config(&[
+                    ("user.model.attribute", "a"),
+                    ("ldap.attribute", "b"),
+                    ("is.binary.attribute", "true")
+                ]),
                 None
             ),
             "With Binary attribute enabled, the 'Always read value from LDAP' must be enabled too"
@@ -718,36 +968,68 @@ mod tests {
         assert_eq!(
             mapper_refusal(
                 "certificate-ldap-mapper",
-                &config(&[("user.model.attribute", "a"), ("ldap.attribute", "b"), ("is.der.formatted", "true")]),
+                &config(&[
+                    ("user.model.attribute", "a"),
+                    ("ldap.attribute", "b"),
+                    ("is.der.formatted", "true")
+                ]),
                 None
             ),
             "With DER formatted certificate enabled, the 'Is Binary Attribute' option must be enabled too"
         );
         assert_eq!(
-            mapper_refusal("role-ldap-mapper", &config(&[("roles.dn", "x"), ("mode", "READ_ONLY")]), None),
+            mapper_refusal(
+                "role-ldap-mapper",
+                &config(&[("roles.dn", "x"), ("mode", "READ_ONLY")]),
+                None
+            ),
             "Client ID needs to be provided in config when Realm Roles Mapping is not used."
         );
         assert_eq!(
             mapper_refusal(
                 "role-ldap-mapper",
-                &config(&[("roles.dn", "x"), ("mode", "m"), ("client.id", "c"), ("roles.ldap.filter", "x")]),
+                &config(&[
+                    ("roles.dn", "x"),
+                    ("mode", "m"),
+                    ("client.id", "c"),
+                    ("roles.ldap.filter", "x")
+                ]),
                 None
             ),
             r#"Custom configured LDAP filter does not start with "(" or does not end with ")"."#
         );
         let full_name = config(&[("ldap.full.name.attribute", "cn"), ("write.only", "true")]);
-        assert_eq!(mapper_refusal("full-name-ldap-mapper", &full_name, None), "cant find parent component model");
         assert_eq!(
-            mapper_refusal("full-name-ldap-mapper", &full_name, Some(&config(&[("editMode", "READ_ONLY")]))),
+            mapper_refusal("full-name-ldap-mapper", &full_name, None),
+            "cant find parent component model"
+        );
+        assert_eq!(
+            mapper_refusal(
+                "full-name-ldap-mapper",
+                &full_name,
+                Some(&config(&[("editMode", "READ_ONLY")]))
+            ),
             "Can not set write only when LDAP provider mode is not WRITABLE"
         );
-        let both = config(&[("ldap.full.name.attribute", "cn"), ("write.only", "true"), ("read.only", "true")]);
+        let both = config(&[
+            ("ldap.full.name.attribute", "cn"),
+            ("write.only", "true"),
+            ("read.only", "true"),
+        ]);
         assert_eq!(
-            mapper_refusal("full-name-ldap-mapper", &both, Some(&config(&[("editMode", "WRITABLE")]))),
+            mapper_refusal(
+                "full-name-ldap-mapper",
+                &both,
+                Some(&config(&[("editMode", "WRITABLE")]))
+            ),
             "Can not set write-only and read-only together"
         );
         assert_eq!(
-            mapper_refusal("hardcoded-attribute-mapper", &config(&[("attribute.value", "x")]), None),
+            mapper_refusal(
+                "hardcoded-attribute-mapper",
+                &config(&[("attribute.value", "x")]),
+                None
+            ),
             "'Attribute Name' is required"
         );
         assert_eq!(
@@ -759,17 +1041,39 @@ mod tests {
             "Attribute Name cannot be set to username or email"
         );
         assert_eq!(
-            mapper_refusal("hardcoded-ldap-attribute-mapper", &config(&[("ldap.attribute.name", "a")]), None),
+            mapper_refusal(
+                "hardcoded-ldap-attribute-mapper",
+                &config(&[("ldap.attribute.name", "a")]),
+                None
+            ),
             "'LDAP Attribute Value' is required"
         );
-        assert_eq!(mapper_refusal("hardcoded-ldap-role-mapper", &config(&[]), None), "Role cant be null");
         assert_eq!(
-            mapper_refusal("hardcoded-ldap-role-mapper", &config(&[("role", "nope")]), None),
+            mapper_refusal("hardcoded-ldap-role-mapper", &config(&[]), None),
+            "Role cant be null"
+        );
+        assert_eq!(
+            mapper_refusal(
+                "hardcoded-ldap-role-mapper",
+                &config(&[("role", "nope")]),
+                None
+            ),
             "There is no role corresponding to configured value"
         );
-        assert_eq!(mapper_refusal("hardcoded-ldap-role-mapper", &config(&[("role", "admin")]), None), ok);
         assert_eq!(
-            mapper_refusal("hardcoded-ldap-group-mapper", &config(&[("group", "/x")]), None),
+            mapper_refusal(
+                "hardcoded-ldap-role-mapper",
+                &config(&[("role", "admin")]),
+                None
+            ),
+            ok
+        );
+        assert_eq!(
+            mapper_refusal(
+                "hardcoded-ldap-group-mapper",
+                &config(&[("group", "/x")]),
+                None
+            ),
             "There is no group corresponding to configured value"
         );
         let group = |extra: &[(&str, &str)]| {
@@ -780,27 +1084,55 @@ mod tests {
         assert_eq!(
             mapper_refusal(
                 "group-ldap-mapper",
-                &group(&[("membership.attribute.type", "UID"), ("preserve.group.inheritance", "true")]),
+                &group(&[
+                    ("membership.attribute.type", "UID"),
+                    ("preserve.group.inheritance", "true")
+                ]),
                 None
             ),
             "Not possible to preserve group inheritance and use UID membership type together."
         );
         assert_eq!(
-            mapper_refusal("group-ldap-mapper", &group(&[("membership.attribute.type", "uid")]), None),
+            mapper_refusal(
+                "group-ldap-mapper",
+                &group(&[("membership.attribute.type", "uid")]),
+                None
+            ),
             "Some(Err(IllegalArgument))"
         );
         assert_eq!(
-            mapper_refusal("group-ldap-mapper", &group(&[("groups.path", "/missing")]), None),
+            mapper_refusal(
+                "group-ldap-mapper",
+                &group(&[("groups.path", "/missing")]),
+                None
+            ),
             "Groups path group does not exist - please create the group on specified path first"
         );
-        assert_eq!(mapper_refusal("group-ldap-mapper", &group(&[("groups.path", " /top ")]), None), ok);
-        assert_eq!(mapper_refusal("kerberos-principal-attribute-mapper", &config(&[]), None), ok);
+        assert_eq!(
+            mapper_refusal(
+                "group-ldap-mapper",
+                &group(&[("groups.path", " /top ")]),
+                None
+            ),
+            ok
+        );
+        assert_eq!(
+            mapper_refusal("kerberos-principal-attribute-mapper", &config(&[]), None),
+            ok
+        );
         assert_eq!(mapper_refusal("no-such-mapper", &config(&[]), None), "None");
         // A caller without lookups validates the mappers that need none and refuses the others as unsupported.
         let unknown = MapperRealm::unknown();
-        assert_eq!(validate_mapper("role-ldap-mapper", &roles, &unknown), Some(Ok(())));
+        assert_eq!(
+            validate_mapper("role-ldap-mapper", &roles, &unknown),
+            Some(Ok(()))
+        );
         assert!(matches!(
-            validate_mapper("hardcoded-ldap-role-mapper", &config(&[("role", "admin")]), &unknown),
+            validate_mapper(
+                "hardcoded-ldap-role-mapper",
+                &config(&[("role", "admin")]),
+                &unknown
+            ),
             Some(Err(Refusal::Invalid(Invalid::Unsupported(_))))
         ));
         assert!(matches!(
@@ -813,6 +1145,9 @@ mod tests {
     fn short_ids_are_22_base64url_characters() {
         let id = short_id();
         assert_eq!(id.len(), 22);
-        assert!(id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        );
     }
 }

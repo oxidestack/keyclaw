@@ -724,7 +724,11 @@ pub fn invoke_browser_authenticator(
     compile(code)?;
     let runtime = Runtime::new().map_err(|e| ScriptError(e.to_string()))?;
     let context = Context::full(&runtime).map_err(|e| ScriptError(e.to_string()))?;
-    let pairs = |p: &[(String, String)]| p.iter().map(|(k, v)| serde_json::json!([k, v])).collect::<Vec<_>>();
+    let pairs = |p: &[(String, String)]| {
+        p.iter()
+            .map(|(k, v)| serde_json::json!([k, v]))
+            .collect::<Vec<_>>()
+    };
     let input = serde_json::json!({
         "method": request.method, "path": request.path, "query": pairs(&request.query),
         "form": pairs(&request.form), "headers": pairs(&request.headers),
@@ -812,7 +816,10 @@ pub fn invoke_browser_authenticator(
 fn directory_lookup(realm_id: &str, op: &str, arg: &str) -> String {
     let user = block_on(async {
         match op {
-            "username" => crate::users::by_username(realm_id, arg).await.ok().flatten(),
+            "username" => crate::users::by_username(realm_id, arg)
+                .await
+                .ok()
+                .flatten(),
             _ => match crate::users::by_email(realm_id, arg).await {
                 Ok(Ok(found)) => found,
                 _ => None,
@@ -1114,7 +1121,10 @@ fn realm_call(realm: &PolicyRealm, op: &str, args: &str) -> String {
                     .filter_map(|id| realm.roles.get(id))
                     .filter(|r| {
                         r.client.as_ref().is_some_and(|c| {
-                            realm.clients.iter().any(|(id, cid)| id == c && *cid == client_id)
+                            realm
+                                .clients
+                                .iter()
+                                .any(|(id, cid)| id == c && *cid == client_id)
                         })
                     })
                     .collect();
@@ -1126,7 +1136,9 @@ fn realm_call(realm: &PolicyRealm, op: &str, args: &str) -> String {
                 });
                 match wanted {
                     None => json!({ "value": false }),
-                    Some(w) => json!({ "value": has_role(realm, mappings.iter().map(|r| r.id.clone()), &w.id) }),
+                    Some(w) => {
+                        json!({ "value": has_role(realm, mappings.iter().map(|r| r.id.clone()), &w.id) })
+                    }
                 }
             }
         },
@@ -1319,23 +1331,44 @@ function action(context) { context.success(); }"#;
             action_placeholder: "PH".into(),
             ..BrowserRequest::default()
         };
-        let Ok(BrowserOutcome::Challenge(r)) = invoke_browser_authenticator(code, "authenticate", &[], &request) else {
+        let Ok(BrowserOutcome::Challenge(r)) =
+            invoke_browser_authenticator(code, "authenticate", &[], &request)
+        else {
             panic!("a challenge");
         };
-        assert_eq!((r.status, r.body.as_str(), r.content_type), (200, "http://h/x?session_code=C0DE&execution=e", None));
+        assert_eq!(
+            (r.status, r.body.as_str(), r.content_type),
+            (200, "http://h/x?session_code=C0DE&execution=e", None)
+        );
         assert!(r.code_generated);
-        let other = BrowserRequest { method: "GET".into(), ..request.clone() };
+        let other = BrowserRequest {
+            method: "GET".into(),
+            ..request.clone()
+        };
         assert_eq!(
             invoke_browser_authenticator(code, "authenticate", &[], &other),
             Ok(BrowserOutcome::Failure("INVALID_USER".into()))
         );
-        assert_eq!(invoke_browser_authenticator(code, "action", &[], &request), Ok(BrowserOutcome::Success));
         assert_eq!(
-            invoke_browser_authenticator("function authenticate(c) { c.attempted(); }", "authenticate", &[], &request),
+            invoke_browser_authenticator(code, "action", &[], &request),
+            Ok(BrowserOutcome::Success)
+        );
+        assert_eq!(
+            invoke_browser_authenticator(
+                "function authenticate(c) { c.attempted(); }",
+                "authenticate",
+                &[],
+                &request
+            ),
             Ok(BrowserOutcome::Attempted)
         );
         assert_eq!(
-            invoke_browser_authenticator("function authenticate(c) {}", "authenticate", &[], &request),
+            invoke_browser_authenticator(
+                "function authenticate(c) {}",
+                "authenticate",
+                &[],
+                &request
+            ),
             Ok(BrowserOutcome::Undecided)
         );
         // `forkWithErrorMessage(new FormMessage(field, message))`.
@@ -1343,7 +1376,11 @@ function action(context) { context.success(); }"#;
             function authenticate(c) { c.forkWithErrorMessage(new FormMessage('username', 'invalidUserMessage')); }";
         assert_eq!(
             invoke_browser_authenticator(fork, "authenticate", &[], &request),
-            Ok(BrowserOutcome::Fork { field: "username".into(), message: "invalidUserMessage".into(), success: false })
+            Ok(BrowserOutcome::Fork {
+                field: "username".into(),
+                message: "invalidUserMessage".into(),
+                success: false
+            })
         );
     }
 
@@ -1392,7 +1429,10 @@ function action(context) { context.success(); }"#;
         assert_eq!(effect, PolicyEffect::Deny);
         assert_eq!(
             claims,
-            vec![("a".to_owned(), "x".to_owned()), ("a".to_owned(), "y".to_owned())]
+            vec![
+                ("a".to_owned(), "x".to_owned()),
+                ("a".to_owned(), "y".to_owned())
+            ]
         );
     }
 
@@ -1456,7 +1496,10 @@ function action(context) { context.success(); }"#;
             read_only: false,
         };
         let rename = "$evaluation.getPermission().getResource().setName('test');";
-        assert_eq!(policy(rename, false, Some(&resource)), Ok(PolicyEffect::None));
+        assert_eq!(
+            policy(rename, false, Some(&resource)),
+            Ok(PolicyEffect::None)
+        );
         resource.read_only = true;
         assert!(policy(rename, false, Some(&resource)).is_err());
     }
@@ -1466,11 +1509,20 @@ function action(context) { context.success(); }"#;
         let realm = PolicyRealm {
             id: "r".into(),
             roles: Default::default(),
-            group_paths: vec![("/Group A".into(), "a".into()), ("/Group A/Group B".into(), "b".into())],
+            group_paths: vec![
+                ("/Group A".into(), "a".into()),
+                ("/Group A/Group B".into(), "b".into()),
+            ],
             clients: Vec::new(),
         };
-        assert_eq!(group_by_path(&realm, "Group A").as_deref(), Some("/Group A"));
-        assert_eq!(group_by_path(&realm, "/Group A/Group B/").as_deref(), Some("/Group A/Group B"));
+        assert_eq!(
+            group_by_path(&realm, "Group A").as_deref(),
+            Some("/Group A")
+        );
+        assert_eq!(
+            group_by_path(&realm, "/Group A/Group B/").as_deref(),
+            Some("/Group A/Group B")
+        );
         assert_eq!(group_by_path(&realm, "Group B"), None);
         assert_eq!(group_by_path(&realm, "/"), None);
     }
@@ -1488,7 +1540,10 @@ function action(context) { context.success(); }"#;
             read_only: false,
         };
         let attributes = "var a = $evaluation.getPermission().getResource(); if (a.getAttributes().size() == 2 && a.getAttribute('a1').size() == 2 && a.getSingleAttribute('a2').equals('3') && a.getAttribute('zz') === null) { $evaluation.grant(); }";
-        assert_eq!(policy(attributes, false, Some(&resource)), Ok(PolicyEffect::Permit));
+        assert_eq!(
+            policy(attributes, false, Some(&resource)),
+            Ok(PolicyEffect::Permit)
+        );
         let identity = "var i = $evaluation.getContext().getIdentity(); if (i.hasRealmRole('admin') && i.getAttributes().getValue('email').asString(0).endsWith('@keycloak.org') && !i.hasRealmRole('other')) { $evaluation.grant(); }";
         assert_eq!(policy(identity, false, None), Ok(PolicyEffect::Permit));
     }

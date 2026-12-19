@@ -15,9 +15,9 @@ use super::authorize;
 use super::conditional_otp;
 use super::cookies::Cookies;
 use super::event::{EventBuilder, details};
-use crate::json::{JMap, JValue};
 use super::session::{self, NewSession, StoredSession};
 use crate::http1::{Request, Response};
+use crate::json::{JMap, JValue};
 use crate::realm::Realm;
 use crate::realm::http::{html_security_headers, security_headers};
 use crate::realm::model::{Client, Execution};
@@ -202,11 +202,18 @@ pub async fn browser_flow(realm: &Realm) -> Result<Vec<Execution>, String> {
 /// (`getAuthenticationFlowBindingOverride(BROWSER_BINDING)`) when it names an existing flow, else (with a WARN for an
 /// override whose flow is gone) the realm's browser flow.
 pub async fn browser_flow_for(realm: &Realm, client: &Client) -> Result<Vec<Execution>, String> {
-    let Some((_, flow_id)) = client.flow_bindings.iter().find(|(binding, _)| binding == "browser") else {
+    let Some((_, flow_id)) = client
+        .flow_bindings
+        .iter()
+        .find(|(binding, _)| binding == "browser")
+    else {
         return browser_flow(realm).await;
     };
     let exists = !store::backend()
-        .select("authentication_flow", &[("id", json!(flow_id)), ("realm_id", json!(realm.id))])
+        .select(
+            "authentication_flow",
+            &[("id", json!(flow_id)), ("realm_id", json!(realm.id))],
+        )
         .await?
         .is_empty();
     if exists {
@@ -490,7 +497,11 @@ impl UserFacts {
     }
 
     /// [`UserFacts::of`] with [`UserFacts::linked_brokers`] read from the store.
-    pub async fn of_linked(realm: &Realm, user: &User, credentials: &[&str]) -> Result<UserFacts, String> {
+    pub async fn of_linked(
+        realm: &Realm,
+        user: &User,
+        credentials: &[&str],
+    ) -> Result<UserFacts, String> {
         let mut facts = UserFacts::of(realm, user, credentials);
         facts.linked_brokers = linked_brokers(realm, &user.id).await?;
         Ok(facts)
@@ -1128,8 +1139,13 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
             Some(u) if u.otp => {
                 let empty = HashMap::new();
                 let config = ctx.configs.get(&e.id).unwrap_or(&empty);
-                let headers = if conditional_otp::reads_headers(config) { ctx.headers? } else { &[] };
-                let votes = conditional_otp::votes(u.user.as_deref()?, |r| u.has_role(r), headers, config);
+                let headers = if conditional_otp::reads_headers(config) {
+                    ctx.headers?
+                } else {
+                    &[]
+                };
+                let votes =
+                    conditional_otp::votes(u.user.as_deref()?, |r| u.has_role(r), headers, config);
                 Some(if conditional_otp::show(votes, config) {
                     Walked::Challenge(e, Form::Otp)
                 } else {
@@ -1173,7 +1189,9 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
         // `CREDENTIAL_SETUP_REQUIRED` (the factory allows no user setup), attempted when the execution is an
         // alternative.
         Some("webauthn-authenticator-passwordless") => match ctx.user() {
-            Some(u) if !u.webauthn_passwordless => (e.requirement == 2).then_some(Walked::NotSuccessful),
+            Some(u) if !u.webauthn_passwordless => {
+                (e.requirement == 2).then_some(Walked::NotSuccessful)
+            }
             _ => Some(Walked::Challenge(e, Form::WebAuthnPasswordless)),
         },
         a if crate::providers::click_through::is(a) => {
@@ -1248,7 +1266,8 @@ pub fn setup_required_from<'a>(
         {
             match e.authenticator.as_deref() {
                 Some("auth-otp-form" | conditional_otp::PROVIDER_ID)
-                    if e.requirement == 0 && ctx.user().is_some_and(|u| !u.otp && !u.otp_setup_disabled) =>
+                    if e.requirement == 0
+                        && ctx.user().is_some_and(|u| !u.otp && !u.otp_setup_disabled) =>
                 {
                     out.push(e)
                 }
@@ -1259,7 +1278,9 @@ pub fn setup_required_from<'a>(
                 }
                 Some("webauthn-authenticator")
                     if e.requirement == 0
-                        && ctx.user().is_some_and(|u| !u.webauthn && !u.webauthn_setup_disabled) =>
+                        && ctx
+                            .user()
+                            .is_some_and(|u| !u.webauthn && !u.webauthn_setup_disabled) =>
                 {
                     out.push(e)
                 }
@@ -1426,8 +1447,15 @@ fn matches_condition(
         "conditional-user-attribute" => {
             let config = ctx.configs.get(&condition.id)?;
             let user = ctx.user()?.user.as_deref()?;
-            let flag = |name: &str| config.get(name).is_some_and(|v| v.eq_ignore_ascii_case("true"));
-            let name = config.get("attribute_name").map(String::as_str).unwrap_or_default();
+            let flag = |name: &str| {
+                config
+                    .get(name)
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            };
+            let name = config
+                .get("attribute_name")
+                .map(String::as_str)
+                .unwrap_or_default();
             let expected = config
                 .get("attribute_expected_value")
                 .map(String::as_str)
@@ -1441,9 +1469,17 @@ fn matches_condition(
                 Some(r) => r.is_match(v),
                 None => v == expected,
             };
-            let mut result = user.attribute_values(name).iter().flatten().any(|v| matches(v));
+            let mut result = user
+                .attribute_values(name)
+                .iter()
+                .flatten()
+                .any(|v| matches(v));
             if !result && flag("include_group_attributes") {
-                result = user.resolve_attribute(name, true).iter().flatten().any(|v| matches(v));
+                result = user
+                    .resolve_attribute(name, true)
+                    .iter()
+                    .flatten()
+                    .any(|v| matches(v));
             }
             Some(flag("not") != result)
         }
@@ -1471,7 +1507,9 @@ fn configured_for(e: &Execution, ctx: &Ctx<'_>) -> Option<bool> {
         "auth-otp-form" | conditional_otp::PROVIDER_ID => Some(user.is_some_and(|u| u.otp)),
         "auth-recovery-authn-code-form" => Some(user.is_some_and(|u| u.recovery)),
         "webauthn-authenticator" => Some(user.is_some_and(|u| u.webauthn)),
-        "webauthn-authenticator-passwordless" => Some(user.is_some_and(|u| u.webauthn_passwordless)),
+        "webauthn-authenticator-passwordless" => {
+            Some(user.is_some_and(|u| u.webauthn_passwordless))
+        }
         "auth-username-password-form" | "auth-password-form" => {
             Some(user.is_some_and(|u| u.password))
         }
@@ -1672,7 +1710,9 @@ pub fn expected_param_outcomes(
                 if config.is_some_and(|c| c.contains_key("logged_user")) {
                     continue;
                 }
-                let expected = config.and_then(|c| c.get("expected_value")).map(String::as_str);
+                let expected = config
+                    .and_then(|c| c.get("expected_value"))
+                    .map(String::as_str);
                 if foo.is_some() && foo == expected {
                     out.push(e.id.clone());
                 } else {
@@ -1686,7 +1726,10 @@ pub fn expected_param_outcomes(
     if !crate::providers::enabled(crate::providers::Known::TestsuiteProviders) {
         return out;
     }
-    let foo = tab.note(&format!("{}foo", super::authorize::ADDITIONAL_REQ_PARAMS_PREFIX));
+    let foo = tab.note(&format!(
+        "{}foo",
+        super::authorize::ADDITIONAL_REQ_PARAMS_PREFIX
+    ));
     visit(flow, foo, configs, &mut out);
     out
 }
@@ -2206,8 +2249,15 @@ pub async fn form_page(
     // .showUsername`): the attempted username shown instead of the username field.
     let tab_state = super::login_actions::required_actions::state(root_id, &tab.tab_id);
     if form == Form::PushButton {
-        return push_button_page(request, realm, tab, tab_state.user_id.as_deref(), state.replace_history, headers)
-            .await;
+        return push_button_page(
+            request,
+            realm,
+            tab,
+            tab_state.user_id.as_deref(),
+            state.replace_history,
+            headers,
+        )
+        .await;
     }
     let username_hidden_note = tab_state.note(super::organization::USERNAME_HIDDEN) == Some("true");
     if username_hidden_note && form == Form::UsernamePassword {
@@ -2256,7 +2306,8 @@ pub async fn form_page(
                 },
                 None => None,
             };
-            let mut challenged = super::login_actions::required_actions::state(root_id, &tab.tab_id);
+            let mut challenged =
+                super::login_actions::required_actions::state(root_id, &tab.tab_id);
             passkeys = super::login_actions::passkeys::conditional_ui(
                 request,
                 realm,
@@ -2282,9 +2333,11 @@ pub async fn form_page(
             None => None,
         };
         if state.webauthn_error.is_some() {
-            webauthn = super::login_actions::passkeys::error_attributes(user.as_ref(), passwordless);
+            webauthn =
+                super::login_actions::passkeys::error_attributes(user.as_ref(), passwordless);
         } else {
-            let mut challenged = super::login_actions::required_actions::state(root_id, &tab.tab_id);
+            let mut challenged =
+                super::login_actions::required_actions::state(root_id, &tab.tab_id);
             webauthn = super::login_actions::passkeys::authenticate_attributes(
                 request,
                 realm,
@@ -2334,7 +2387,17 @@ pub async fn form_page(
         &state.select_organizations,
         form == Form::IdpRedirect,
     ) {
-        match flow_selections(request, realm, client, root_id, &tab.tab_id, &id, &tab_state).await {
+        match flow_selections(
+            request,
+            realm,
+            client,
+            root_id,
+            &tab.tab_id,
+            &id,
+            &tab_state,
+        )
+        .await
+        {
             Ok((options, flow, stored)) => {
                 if tab_state.note(selection::SELECTOR_SCREEN).is_some() {
                     selector = Some(options.iter().map(|e| selection::view(e)).collect());
@@ -2369,7 +2432,9 @@ pub async fn form_page(
         Form::Organization | Form::Username => Page::LoginUsername,
         Form::Password => Page::LoginPassword,
         // Never rendered: the authorization endpoint redirects instead; the flow's error page.
-        Form::IdpRedirect | Form::CredentialSetupRequired | Form::DenyAccess | Form::PushButton => Page::Login,
+        Form::IdpRedirect | Form::CredentialSetupRequired | Form::DenyAccess | Form::PushButton => {
+            Page::Login
+        }
     };
     // `ClientSessionCode.getOrGenerateCode`: the tab's active code until an action request uses it up.
     let code = tab
@@ -2530,9 +2595,15 @@ async fn push_button_page(
         .unwrap_or_else(auth_session::new_code);
     tab.active_code = Some(code.clone());
     let action = action_url(request, realm, tab, Some(&code), AUTHENTICATE_PATH);
-    let mut html = crate::providers::testsuite::push_button_page(user.as_ref().map(|u| u.username.as_str()), &action);
+    let mut html = crate::providers::testsuite::push_button_page(
+        user.as_ref().map(|u| u.username.as_str()),
+        &action,
+    );
     if replace_history {
-        html = with_history_replace(&html, &action_url(request, realm, tab, None, AUTHENTICATE_PATH));
+        html = with_history_replace(
+            &html,
+            &action_url(request, realm, tab, None, AUTHENTICATE_PATH),
+        );
     }
     let mut response = headers.page(realm, 200, "en", html);
     response.headers.retain(|(k, _)| *k != "Content-Language");
@@ -3024,8 +3095,9 @@ pub async fn finish_with(
                     // merges the previous user session's note, with the cookie execution; `prompt=login`/`max_age`
                     // is `attempted` before that merge and keeps only this flow's executions.
                     let forced = tab_state.note(acr::FORCED_REAUTHENTICATION) == Some("true");
-                    let cookie = find_execution(&browser_flow_for(realm, client).await?, "auth-cookie")
-                        .map(|cookie| cookie.id.clone());
+                    let cookie =
+                        find_execution(&browser_flow_for(realm, client).await?, "auth-cookie")
+                            .map(|cookie| cookie.id.clone());
                     let previous = stored
                         .notes
                         .get("authenticators-completed")
@@ -3115,9 +3187,14 @@ pub async fn finish_with(
                     .await?;
             // `CookieAuthenticator` succeeds through `setSuccessful`, `AuthenticatorUtils.updateCompletedExecutions`:
             // the cookie execution joins the user session's `authenticators-completed` (the previous entries kept).
-            if let Some(cookie) = find_execution(&browser_flow_for(realm, client).await?, "auth-cookie") {
+            if let Some(cookie) =
+                find_execution(&browser_flow_for(realm, client).await?, "auth-cookie")
+            {
                 let merged = session::authenticators_completed_merged(
-                    stored.notes.get("authenticators-completed").and_then(Value::as_str),
+                    stored
+                        .notes
+                        .get("authenticators-completed")
+                        .and_then(Value::as_str),
                     &cookie.id,
                     now,
                 );

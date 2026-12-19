@@ -25,14 +25,14 @@ use serde_json::{Value, json};
 use super::auth::AdminAuth;
 use super::clients::{commit, event, relative_path};
 use super::events::Operation;
-use crate::json::{BindError, Class, Json, Shape};
 use super::users::server_error;
 use super::{NOT_FOUND, SERVER_ERROR, entity, error, error_message_in};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{BindError, Class, Json, Shape};
 use crate::realm::Realm;
-use crate::realm::model::Component;
 use crate::realm::keys::{self, Config, Invalid, Property};
+use crate::realm::model::Component;
 use crate::store::Write;
 use crate::user_storage_sync;
 
@@ -53,7 +53,8 @@ static COMPONENT_REP: Class = Class {
 };
 
 const USER_PROFILE: &str = "org.keycloak.userprofile.UserProfileProvider";
-const REGISTRATION_POLICY: &str = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
+const REGISTRATION_POLICY: &str =
+    "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
 const USER_STORAGE: &str = "org.keycloak.storage.UserStorageProvider";
 const CLIENT_STORAGE: &str = "org.keycloak.storage.client.ClientStorageProvider";
 const LDAP_MAPPER: &str = "org.keycloak.storage.ldap.mappers.LDAPStorageMapper";
@@ -273,7 +274,16 @@ const HARDCODED_CLIENT_TYPE: &str = concat!(
 
 /// `ClientStorageProviderSpi.commonConfig`, which `ComponentUtil.getComponentConfigProperties` adds to a client
 /// storage factory's own properties.
-const CLIENT_STORAGE_COMMON: &[&str] = &["enabled", "priority", "cachePolicy", "maxLifespan", "evictionHour", "evictionMinute", "evictionDay", "cacheInvalidBefore"];
+const CLIENT_STORAGE_COMMON: &[&str] = &[
+    "enabled",
+    "priority",
+    "cachePolicy",
+    "maxLifespan",
+    "evictionHour",
+    "evictionMinute",
+    "evictionDay",
+    "cacheInvalidBefore",
+];
 
 /// `KerberosFederationProviderFactory`'s id.
 const KERBEROS: &str = "kerberos";
@@ -313,7 +323,12 @@ fn leak(s: &str) -> &'static str {
 
 /// A factory from its `ComponentTypeRepresentation`.
 fn factory(provider_type: &'static str, rep: Json) -> Option<Factory> {
-    let member = |j: &Json, name: &str| j.members()?.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    let member = |j: &Json, name: &str| {
+        j.members()?
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
     let Some(Json::String(id)) = member(&rep, "id") else {
         return None;
     };
@@ -378,7 +393,11 @@ fn built_in() -> &'static [Factory] {
         for (provider_type, list) in types {
             let provider_type = leak(&provider_type);
             if let Json::Array(items) = list {
-                out.extend(items.into_iter().filter_map(|rep| factory(provider_type, rep)));
+                out.extend(
+                    items
+                        .into_iter()
+                        .filter_map(|rep| factory(provider_type, rep)),
+                );
             }
         }
         out
@@ -392,7 +411,9 @@ fn test_component() -> Option<&'static Factory> {
         return None;
     }
     FACTORY
-        .get_or_init(|| crate::json::parse(TEST_COMPONENT_TYPE).and_then(|rep| factory(TEST_COMPONENT, rep)))
+        .get_or_init(|| {
+            crate::json::parse(TEST_COMPONENT_TYPE).and_then(|rep| factory(TEST_COMPONENT, rep))
+        })
         .as_ref()
 }
 
@@ -444,7 +465,10 @@ fn factories_of(provider_type: &str) -> Option<Vec<&'static Factory>> {
     if !COMPONENT_TYPES.contains(&provider_type) {
         return Some(Vec::new());
     }
-    let mut found: Vec<&'static Factory> = built_in().iter().filter(|f| f.provider_type == provider_type).collect();
+    let mut found: Vec<&'static Factory> = built_in()
+        .iter()
+        .filter(|f| f.provider_type == provider_type)
+        .collect();
     if provider_type == USER_STORAGE {
         found.extend(custom_user_storage());
     }
@@ -455,11 +479,15 @@ fn factories_of(provider_type: &str) -> Option<Vec<&'static Factory>> {
 /// fails (`ClassCastException`, a server error).
 fn not_a_component_factory(provider_type: &str, provider_id: &str) -> bool {
     !COMPONENT_TYPES.contains(&provider_type)
-        && built_in().iter().any(|f| f.provider_type == provider_type && f.id == provider_id)
+        && built_in()
+            .iter()
+            .any(|f| f.provider_type == provider_type && f.id == provider_id)
 }
 
 fn find_factory(provider_type: &str, provider_id: &str) -> Option<&'static Factory> {
-    factories_of(provider_type)?.into_iter().find(|f| f.id == provider_id)
+    factories_of(provider_type)?
+        .into_iter()
+        .find(|f| f.id == provider_id)
 }
 
 const fn plain(name: &'static str) -> Property {
@@ -479,7 +507,10 @@ const TRUSTED_HOSTS_POLICY: &[Property] = &[
 ];
 const MAX_CLIENTS_POLICY: &[Property] = &[plain("max-clients")];
 const WEB_ORIGINS_POLICY: &[Property] = &[plain("web-origins")];
-const CLIENT_SCOPES_POLICY: &[Property] = &[plain("allowed-client-scopes"), plain("allow-default-scopes")];
+const CLIENT_SCOPES_POLICY: &[Property] = &[
+    plain("allowed-client-scopes"),
+    plain("allow-default-scopes"),
+];
 
 /// `ComponentUtil.getComponentConfigProperties` of the factories keyclaw knows; `None` for other components.
 fn config_properties(provider_type: &str, provider_id: &str) -> Option<&'static [Property]> {
@@ -500,21 +531,30 @@ fn config_properties(provider_type: &str, provider_id: &str) -> Option<&'static 
 
 /// `validateConfiguration` of the factories whose components keyclaw creates and updates, on the configuration as
 /// the component will store it (key providers store the material they generate into it); `None` for the others.
-fn validate(provider_type: &str, provider_id: &str, target: &Realm, config: &mut Config) -> Option<Result<(), Refused>> {
+fn validate(
+    provider_type: &str,
+    provider_id: &str,
+    target: &Realm,
+    config: &mut Config,
+) -> Option<Result<(), Refused>> {
     let invalid = |r: Result<(), Invalid>| r.map_err(Refused::Invalid);
     // The old suite's testing providers JAR's other user storage factories.
     if provider_type == USER_STORAGE
-        && let Some(r) = crate::providers::custom_storage::validate_old_suite_user_storage(provider_id, config)
+        && let Some(r) =
+            crate::providers::custom_storage::validate_old_suite_user_storage(provider_id, config)
     {
         return Some(invalid(r));
     }
     match provider_type {
-        keys::KEY_PROVIDER => {
-            Some(invalid(keys::validate(provider_id, &target.name, config, crate::realm::seed::now_millis())))
-        }
-        REGISTRATION_POLICY => {
-            Some(invalid(crate::oidc::client_registration::policies::validate(provider_id, target, config)))
-        }
+        keys::KEY_PROVIDER => Some(invalid(keys::validate(
+            provider_id,
+            &target.name,
+            config,
+            crate::realm::seed::now_millis(),
+        ))),
+        REGISTRATION_POLICY => Some(invalid(
+            crate::oidc::client_registration::policies::validate(provider_id, target, config),
+        )),
         TEST_COMPONENT if provider_id == "test-component" && test_component().is_some() => {
             Some(invalid(validate_test_component(config)))
         }
@@ -529,14 +569,20 @@ fn validate(provider_type: &str, provider_id: &str, target: &Realm, config: &mut
             }
             Some(Ok(()))
         }
-        USER_PROFILE if provider_id == "declarative-user-profile" => Some(invalid(validate_user_profile(target, config))),
+        USER_PROFILE if provider_id == "declarative-user-profile" => {
+            Some(invalid(validate_user_profile(target, config)))
+        }
         // The custom providers' user storage factories inherit the no-op default.
         USER_STORAGE if custom_user_storage().iter().any(|f| f.id == provider_id) => Some(Ok(())),
-        CLIENT_STORAGE if custom_client_storage().iter().any(|f| f.id == provider_id) => Some(Ok(())),
-        USER_STORAGE if provider_id == ldap::PROVIDER_ID => Some(ldap::validate(config).map_err(|e| match e {
-            ldap::Refusal::Invalid(i) => Refused::Invalid(i),
-            ldap::Refusal::IllegalArgument => Refused::BadProvider,
-        })),
+        CLIENT_STORAGE if custom_client_storage().iter().any(|f| f.id == provider_id) => {
+            Some(Ok(()))
+        }
+        USER_STORAGE if provider_id == ldap::PROVIDER_ID => {
+            Some(ldap::validate(config).map_err(|e| match e {
+                ldap::Refusal::Invalid(i) => Refused::Invalid(i),
+                ldap::Refusal::IllegalArgument => Refused::BadProvider,
+            }))
+        }
         _ => None,
     }
 }
@@ -552,7 +598,9 @@ pub(crate) fn validate_import(
     config: &mut Config,
     lookups: &ldap::MapperRealm,
 ) -> Result<(), String> {
-    if config_properties(provider_type, provider_id).is_none() || not_a_component_factory(provider_type, provider_id) {
+    if config_properties(provider_type, provider_id).is_none()
+        || not_a_component_factory(provider_type, provider_id)
+    {
         return Err("java.lang.IllegalArgumentException: Invalid component type".into());
     }
     // The LDAP mapper factories (`ldap::validate_mapper`), with the lookups the import gives.
@@ -564,8 +612,13 @@ pub(crate) fn validate_import(
             })
         })
     });
-    match mapper.flatten().or_else(|| validate(provider_type, provider_id, target, config)) {
-        None => Err(format!("keyclaw does not import {provider_type} components ({provider_id}) yet")),
+    match mapper
+        .flatten()
+        .or_else(|| validate(provider_type, provider_id, target, config))
+    {
+        None => Err(format!(
+            "keyclaw does not import {provider_type} components ({provider_id}) yet"
+        )),
         Some(Ok(())) => Ok(()),
         Some(Err(Refused::Invalid(Invalid::Message(m) | Invalid::Unsupported(m)))) => Err(m),
         Some(Err(Refused::BadProvider)) => Err("java.lang.IllegalArgumentException".into()),
@@ -592,7 +645,9 @@ async fn validate_ldap_mapper(
     provider_id: &str,
     config: &mut Config,
 ) -> Result<Option<Result<(), Refused>>, Response> {
-    let parent = component(target, parent_id).await.map_err(|e| server_error(&e))?;
+    let parent = component(target, parent_id)
+        .await
+        .map_err(|e| server_error(&e))?;
     let parent = parent.as_ref().map(|c| &c.config);
     let groups = crate::store::backend()
         .select("keycloak_group", &[("realm_id", json!(target.id))])
@@ -604,7 +659,9 @@ async fn validate_ldap_mapper(
             (
                 g.str("id").to_owned(),
                 g.str("name").to_owned(),
-                g.opt("parent_group").filter(|p| !p.trim().is_empty()).map(str::to_owned),
+                g.opt("parent_group")
+                    .filter(|p| !p.trim().is_empty())
+                    .map(str::to_owned),
                 g.value("type").as_i64().unwrap_or(0),
             )
         })
@@ -643,7 +700,9 @@ async fn validate_ldap_mapper(
                     "java.lang.NullPointerException: no parent component {parent_id}"
                 )));
             };
-            Ok(Some(ldap::mapper_on_save(provider_id, config, parent).map_err(refusal)))
+            Ok(Some(
+                ldap::mapper_on_save(provider_id, config, parent).map_err(refusal),
+            ))
         }
     }
 }
@@ -670,14 +729,19 @@ pub(crate) fn role_from_string(realm: &Realm, name: &str) -> bool {
         }
         end = i;
     }
-    realm.roles.values().any(|r| r.client.is_none() && r.name == name)
+    realm
+        .roles
+        .values()
+        .any(|r| r.client.is_none() && r.name == name)
 }
 
 /// `DeclarativeUserProfileProviderFactory.validateConfiguration`: a non-blank `kc.user.profile.config` is parsed
 /// (`UPConfigUtils.parseConfig`) and validated (`UPConfigUtils.validate`); the errors' list text is the message
 /// `localizedErrorResponse` formats.
 fn validate_user_profile(target: &Realm, config: &Config) -> Result<(), Invalid> {
-    let Some(text) = keys::get(config, crate::user_profile::CONFIG_KEY).filter(|t| !t.trim().is_empty()) else {
+    let Some(text) =
+        keys::get(config, crate::user_profile::CONFIG_KEY).filter(|t| !t.trim().is_empty())
+    else {
         return Ok(());
     };
     // `UPConfigUtils.parseConfig`: Jackson's message, through `localizedErrorResponse`'s `MessageFormat`.
@@ -767,10 +831,10 @@ fn message_format(pattern: &str) -> Formatted {
                     part = 0;
                     let index = &segments[0];
                     let digits = index.strip_prefix(['+', '-']).unwrap_or(index);
-                    let Some(n) = (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-                        .then(|| index.parse::<i32>().ok())
-                        .flatten()
-                    else {
+                    let Some(n) = (!digits.is_empty()
+                        && digits.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| index.parse::<i32>().ok())
+                    .flatten() else {
                         return Formatted::Refused(format!("can't parse argument number: {index}"));
                     };
                     if n < 0 {
@@ -888,7 +952,11 @@ fn matching(all: &[Component], key: &[(&str, Value)]) -> Vec<Component> {
 /// difference from the request's realm is checked again against the realm's current model, for up to a second; a
 /// write that never refreshes the model still differs at the end.
 #[cfg(debug_assertions)]
-async fn check_against_store(target: &Realm, key: &[(&str, Value)], found: &[Component]) -> Result<(), String> {
+async fn check_against_store(
+    target: &Realm,
+    key: &[(&str, Value)],
+    found: &[Component],
+) -> Result<(), String> {
     let mut expected = found.to_vec();
     let mut stored = stored_components(target, key).await?;
     for _ in 0..20 {
@@ -913,7 +981,10 @@ async fn check_against_store(target: &Realm, key: &[(&str, Value)], found: &[Com
 /// The realm's stored components whose columns equal `key`, with their configuration, as [`check_against_store`]
 /// compares them.
 #[cfg(debug_assertions)]
-async fn stored_components(target: &Realm, key: &[(&str, Value)]) -> Result<Vec<Component>, String> {
+async fn stored_components(
+    target: &Realm,
+    key: &[(&str, Value)],
+) -> Result<Vec<Component>, String> {
     let backend = crate::store::backend();
     let mut full = vec![("realm_id", json!(target.id))];
     full.extend(key.iter().map(|(c, v)| (*c, v.clone())));
@@ -922,7 +993,11 @@ async fn stored_components(target: &Realm, key: &[(&str, Value)]) -> Result<Vec<
     for r in rows.iter() {
         let id = r.str("id").to_owned();
         let mut config = Config::new();
-        for c in backend.select("component_config", &[("component_id", json!(id))]).await?.iter() {
+        for c in backend
+            .select("component_config", &[("component_id", json!(id))])
+            .await?
+            .iter()
+        {
             let (name, value) = (c.str("name").to_owned(), c.str("value").to_owned());
             match config.iter_mut().find(|(k, _)| *k == name) {
                 Some((_, values)) => values.push(value),
@@ -950,7 +1025,10 @@ async fn user_storage(target: &Realm) -> Result<Vec<Component>, String> {
 
 /// The realm's component with this id, with its configuration.
 async fn component(target: &Realm, id: &str) -> Result<Option<Component>, String> {
-    Ok(components(target, &[("id", json!(id))]).await?.into_iter().next())
+    Ok(components(target, &[("id", json!(id))])
+        .await?
+        .into_iter()
+        .next())
 }
 
 /// The realm's enabled user storage providers as (component id, factory id): what
@@ -983,17 +1061,23 @@ pub(crate) async fn enabled_kerberos(target: &Realm) -> Result<Vec<KerberosProvi
             .find(|(k, _)| k == key)
             .and_then(|(_, v)| v.first().cloned())
     };
-    Ok(components(target, &[("provider_type", json!(USER_STORAGE)), ("provider_id", json!(KERBEROS))])
-        .await?
-        .into_iter()
-        .filter(storage_enabled)
-        .map(|c| KerberosProvider {
-            read_only: first(&c, "editMode").as_deref() == Some("READ_ONLY"),
-            allow_password_authentication: first(&c, "allowPasswordAuthentication")
-                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
-            id: c.id,
-        })
-        .collect())
+    Ok(components(
+        target,
+        &[
+            ("provider_type", json!(USER_STORAGE)),
+            ("provider_id", json!(KERBEROS)),
+        ],
+    )
+    .await?
+    .into_iter()
+    .filter(storage_enabled)
+    .map(|c| KerberosProvider {
+        read_only: first(&c, "editMode").as_deref() == Some("READ_ONLY"),
+        allow_password_authentication: first(&c, "allowPasswordAuthentication")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+        id: c.id,
+    })
+    .collect())
 }
 
 /// What `KerberosUsernamePasswordAuthenticator.isUserAvailable(username)` (a lookup) or `validUser(principal, ..)`
@@ -1012,7 +1096,9 @@ pub(crate) fn kerberos_failure(username: Option<&str>) -> String {
             parts.pop();
         }
         if parts.len() != 2 {
-            return format!("java.lang.IllegalArgumentException: Kerberos principal '{username}' not valid");
+            return format!(
+                "java.lang.IllegalArgumentException: Kerberos principal '{username}' not valid"
+            );
         }
         parts[0]
     } else {
@@ -1051,7 +1137,10 @@ fn optional(name: &str, v: &Option<String>) -> Option<String> {
 
 /// `StripSecretsUtils.stripComponentConfigMap`: properties the factory does not declare are dropped, secret ones
 /// masked unless they are vault references.
-fn strip(config: &[(String, Vec<Option<String>>)], properties: &[Property]) -> Vec<(String, Vec<Option<String>>)> {
+fn strip(
+    config: &[(String, Vec<Option<String>>)],
+    properties: &[Property],
+) -> Vec<(String, Vec<Option<String>>)> {
     config
         .iter()
         .filter_map(|(k, values)| {
@@ -1064,7 +1153,15 @@ fn strip(config: &[(String, Vec<Option<String>>)], properties: &[Property]) -> V
             } else {
                 values
                     .iter()
-                    .map(|v| v.as_ref().map(|v| if is_vault(v) { v.clone() } else { SECRET_VALUE.to_owned() }))
+                    .map(|v| {
+                        v.as_ref().map(|v| {
+                            if is_vault(v) {
+                                v.clone()
+                            } else {
+                                SECRET_VALUE.to_owned()
+                            }
+                        })
+                    })
                     .collect()
             };
             Some((k.clone(), masked))
@@ -1142,7 +1239,10 @@ pub async fn internal_representation(target: &Realm, id: &str) -> Result<Option<
         optional("providerType", &c.provider_type),
         optional("parentId", &c.parent_id),
         optional("subType", &c.sub_type),
-        Some(format!("\"config\":{}", optional_config_json(&some_values(&c.config)))),
+        Some(format!(
+            "\"config\":{}",
+            optional_config_json(&some_values(&c.config))
+        )),
     ]
     .into_iter()
     .flatten()
@@ -1164,7 +1264,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     let segments: Vec<String> = if rest.is_empty() {
         Vec::new()
     } else {
-        rest.split('/').map(crate::realm::http::percent_decode).collect()
+        rest.split('/')
+            .map(crate::realm::http::percent_decode)
+            .collect()
     };
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let method = match request.method.as_str() {
@@ -1203,7 +1305,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                 Err(r) => return r,
             };
             // An empty `type=` binds as null too (oracle).
-            let Some(subtype) = super::realms::query_param(request, "type").filter(|t| !t.is_empty()) else {
+            let Some(subtype) =
+                super::realms::query_param(request, "type").filter(|t| !t.is_empty())
+            else {
                 return error(Some(target), 400, r#"{"error":"must specify a subtype"}"#);
             };
             sub_component_types(target, &parent, &subtype)
@@ -1272,10 +1376,14 @@ async fn list(request: &Request, target: &Realm) -> Response {
         (None, Some(_)) => Some(target.id.clone()),
         (Some(p), _) => Some(p.clone()),
     };
-    let key: Vec<(&str, Value)> = [("parent_id", parent), ("provider_type", kind), ("name", name)]
-        .into_iter()
-        .filter_map(|(c, v)| Some((c, json!(v?))))
-        .collect();
+    let key: Vec<(&str, Value)> = [
+        ("parent_id", parent),
+        ("provider_type", kind),
+        ("name", name),
+    ]
+    .into_iter()
+    .filter_map(|(c, v)| Some((c, json!(v?))))
+    .collect();
     let all = match components(target, &key).await {
         Ok(c) => c,
         Err(e) => return server_error(&e),
@@ -1300,7 +1408,11 @@ fn bind(request: &Request) -> Result<Option<Json>, Response> {
 }
 
 fn member<'a>(rep: &'a Json, name: &str) -> Option<&'a Json> {
-    rep.members()?.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v)
+    rep.members()?
+        .iter()
+        .rev()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v)
 }
 
 fn text(rep: &Json, name: &str) -> Option<String> {
@@ -1358,7 +1470,11 @@ fn event_representation(rep: &Json, properties: &[Property]) -> String {
 /// The admin event's representation of an update: as `RepresentationToModel.updateComponent` left the request's
 /// lists (for the keys the stored component's factory declares, a list whose first value is not blank loses its blank
 /// and masked values in place; the others stay as sent), then stripped with the factory the representation names.
-fn update_event_representation(rep: &Json, model_properties: &[Property], properties: &[Property]) -> String {
+fn update_event_representation(
+    rep: &Json,
+    model_properties: &[Property],
+    properties: &[Property],
+) -> String {
     let config = rep_config(rep)
         .into_iter()
         .map(|(k, v)| {
@@ -1382,7 +1498,11 @@ fn update_event_representation(rep: &Json, model_properties: &[Property], proper
 /// A request representation with its `config` (a `null` list as `None`) stripped as `StripSecretsUtils.stripComponent`
 /// does: undeclared keys dropped, secret lists masked. A `null` list does not appear in the stored event (oracle-checked
 /// in `tests/postgres_admin.rs`).
-fn stripped_event(rep: &Json, config: Vec<(String, Option<Vec<Option<String>>>)>, properties: &[Property]) -> String {
+fn stripped_event(
+    rep: &Json,
+    config: Vec<(String, Option<Vec<Option<String>>>)>,
+    properties: &[Property],
+) -> String {
     let has_config = matches!(member(rep, "config"), Some(Json::Object(_)));
     let config: String = {
         let items: Vec<String> = config
@@ -1424,12 +1544,16 @@ fn refused(target: &Realm, e: Refused) -> Response {
     match e {
         // A lone surrogate (a user profile attribute's name) is written as Jackson's escape.
         Refused::Invalid(Invalid::Message(m))
-            if m.chars().any(|c| crate::user_profile::lone_surrogate(c).is_some()) =>
+            if m.chars()
+                .any(|c| crate::user_profile::lone_surrogate(c).is_some()) =>
         {
             error(
                 Some(target),
                 400,
-                format!(r#"{{"errorMessage":{}}}"#, crate::user_profile::json_string(&m)),
+                format!(
+                    r#"{{"errorMessage":{}}}"#,
+                    crate::user_profile::json_string(&m)
+                ),
             )
         }
         Refused::Invalid(Invalid::Message(m)) => error_message_in(Some(target), 400, &m),
@@ -1450,15 +1574,30 @@ const DISABLED: i64 = 3;
 /// whose requirement is `from` (any when `None`) switched to `to`.
 async fn kerberos_switch(target: &Realm, to: i64, from: Option<i64>) -> Result<Vec<Write>, String> {
     let rows = crate::store::backend()
-        .select("authentication_execution", &[("realm_id", json!(target.id))])
+        .select(
+            "authentication_execution",
+            &[("realm_id", json!(target.id))],
+        )
         .await?
         .0;
-    let column = |r: &[Value], c: &str| rows.columns.iter().position(|n| n == c).map(|i| r[i].clone());
+    let column = |r: &[Value], c: &str| {
+        rows.columns
+            .iter()
+            .position(|n| n == c)
+            .map(|i| r[i].clone())
+    };
     Ok(rows
         .rows
         .iter()
-        .filter(|r| column(r, "authenticator").and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("auth-spnego"))
-        .filter(|r| from.is_none_or(|f| column(r, "requirement").and_then(|v| v.as_i64()) == Some(f)))
+        .filter(|r| {
+            column(r, "authenticator")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .as_deref()
+                == Some("auth-spnego")
+        })
+        .filter(|r| {
+            from.is_none_or(|f| column(r, "requirement").and_then(|v| v.as_i64()) == Some(f))
+        })
         .filter_map(|r| column(r, "id"))
         .map(|id| Write::Update {
             table: "authentication_execution",
@@ -1522,7 +1661,11 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     let rep = match bind(request) {
         Ok(Some(r)) => r,
         Ok(None) => {
-            return super::uncaught_null(None, "org.keycloak.representations.idm.ComponentRepresentation.getId()", "rep");
+            return super::uncaught_null(
+                None,
+                "org.keycloak.representations.idm.ComponentRepresentation.getId()",
+                "rep",
+            );
         }
         Err(r) => return r,
     };
@@ -1578,9 +1721,19 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     }
     let ldap = is_ldap(&provider_type, &provider_id);
     // `LDAPStorageProviderFactory.validateConfiguration` gives a new LDAP provider a short id.
-    let id = text(&rep, "id").unwrap_or_else(|| if ldap { ldap::short_id() } else { crate::crypto::uuid_v4() });
+    let id = text(&rep, "id").unwrap_or_else(|| {
+        if ldap {
+            ldap::short_id()
+        } else {
+            crate::crypto::uuid_v4()
+        }
+    });
     // `onCreate`: an LDAP provider's default mappers, and its configuration completed.
-    let mappers = if ldap { ldap::on_create(&mut config) } else { Vec::new() };
+    let mappers = if ldap {
+        ldap::on_create(&mut config)
+    } else {
+        Vec::new()
+    };
     let mut writes = vec![Write::Insert {
         table: "component",
         values: vec![
@@ -1636,7 +1789,11 @@ pub(crate) type NullableConfig = Vec<(String, Vec<Option<String>>)>;
 /// configuration as given (a null value is a `COMPONENT_CONFIG` row with a null `VALUE`, as `RealmAdapter.setConfig`
 /// persists it), then `onCreate` (the default mappers, the default `krbPrincipalAttribute`, the realm's kerberos
 /// executions). No admin event: no admin resource is involved. `Err` is the uncaught exception's text.
-pub(crate) async fn add_ldap_provider(target: &Realm, name: &str, mut config: NullableConfig) -> Result<String, String> {
+pub(crate) async fn add_ldap_provider(
+    target: &Realm,
+    name: &str,
+    mut config: NullableConfig,
+) -> Result<String, String> {
     // What `getFirst` reads: a key whose values are all null reads as absent.
     let readable = |config: &NullableConfig| -> Config {
         config
@@ -1706,7 +1863,9 @@ pub(crate) async fn add_ldap_provider(target: &Realm, name: &str, mut config: Nu
         writes.extend(kerberos_switch(target, ALTERNATIVE, Some(DISABLED)).await?);
     }
     if commit(target, writes, None).await.is_err() {
-        return Err("org.keycloak.models.ModelException: the component could not be stored".to_owned());
+        return Err(
+            "org.keycloak.models.ModelException: the component could not be stored".to_owned(),
+        );
     }
     Ok(id)
 }
@@ -1717,7 +1876,11 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
     let rep = match bind(request) {
         Ok(Some(r)) => r,
         Ok(None) => {
-            return super::uncaught_null(None, "org.keycloak.representations.idm.ComponentRepresentation.getName()", "rep");
+            return super::uncaught_null(
+                None,
+                "org.keycloak.representations.idm.ComponentRepresentation.getName()",
+                "rep",
+            );
         }
         Err(r) => return r,
     };
@@ -1742,7 +1905,8 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
             *slot = Some(v);
         }
     }
-    let (Some(provider_type), Some(provider_id)) = (c.provider_type.clone(), c.provider_id.clone()) else {
+    let (Some(provider_type), Some(provider_id)) = (c.provider_type.clone(), c.provider_id.clone())
+    else {
         return unknown_component(&c);
     };
     let Some(properties) = config_properties(&provider_type, &provider_id) else {
@@ -1826,13 +1990,10 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
             Ok(all) => all,
             Err(e) => return server_error(&e),
         };
-        username_mapper = all
-            .into_iter()
-            .next()
-            .map(|mut m| {
-                keys::put(&mut m.config, "ldap.attribute", attribute);
-                m
-            });
+        username_mapper = all.into_iter().next().map(|mut m| {
+            keys::put(&mut m.config, "ldap.attribute", attribute);
+            m
+        });
     }
     let mut writes = vec![
         Write::Delete {
@@ -1860,8 +2021,19 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
         });
         writes.extend(config_rows(&m.id, &m.config));
     }
-    let ev = event(request, auth, target, "COMPONENT", Operation::Update, &relative_path(request, target))
-        .representation(update_event_representation(&rep, properties, event_properties));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "COMPONENT",
+        Operation::Update,
+        &relative_path(request, target),
+    )
+    .representation(update_event_representation(
+        &rep,
+        properties,
+        event_properties,
+    ));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1883,7 +2055,10 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
 async fn user_storage_pre_remove(target: &Realm, provider: &str) -> Result<Vec<Write>, String> {
     let backend = crate::store::backend();
     let fed_consents: Vec<String> = backend
-        .select("fed_user_consent", &[("storage_provider_id", json!(provider))])
+        .select(
+            "fed_user_consent",
+            &[("storage_provider_id", json!(provider))],
+        )
         .await?
         .iter()
         .map(|r| r.str("id").to_owned())
@@ -1939,7 +2114,9 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
         // `LDAPStorageProviderFactory.preRemove` (with Kerberos authentication) and
         // `KerberosFederationProviderFactory.preRemove`: the realm's kerberos executions disabled.
         let provider_id = c.provider_id.as_deref().unwrap_or_default();
-        if (is_ldap(USER_STORAGE, provider_id) && ldap::kerberos(&c.config)) || is_kerberos(USER_STORAGE, provider_id) {
+        if (is_ldap(USER_STORAGE, provider_id) && ldap::kerberos(&c.config))
+            || is_kerberos(USER_STORAGE, provider_id)
+        {
             match kerberos_switch(target, DISABLED, None).await {
                 Ok(w) => pre_remove = w,
                 Err(e) => return server_error(&e),
@@ -1971,7 +2148,14 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
             values: removed,
         },
     ]);
-    let ev = event(request, auth, target, "COMPONENT", Operation::Delete, &relative_path(request, target));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "COMPONENT",
+        Operation::Delete,
+        &relative_path(request, target),
+    );
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1994,7 +2178,10 @@ mod tests {
             optional_config_json(&strip(&config, props)),
             r#"{"privateKey":["**********"],"priority":["5"]}"#
         );
-        let vault = vec![("keystorePassword".to_owned(), vec![Some("${vault.pw}".to_owned())])];
+        let vault = vec![(
+            "keystorePassword".to_owned(),
+            vec![Some("${vault.pw}".to_owned())],
+        )];
         assert_eq!(
             optional_config_json(&strip(&vault, keys::properties("java-keystore").unwrap())),
             r#"{"keystorePassword":["${vault.pw}"]}"#
@@ -2004,7 +2191,11 @@ mod tests {
     #[test]
     fn built_in_factories_come_from_the_server_info() {
         let ldap = find_factory(USER_STORAGE, "ldap").expect("ldap");
-        assert!(ldap.properties.iter().any(|p| p.name == "bindCredential" && p.secret));
+        assert!(
+            ldap.properties
+                .iter()
+                .any(|p| p.name == "bindCredential" && p.secret)
+        );
         // `UserStorageProviderSpi.commonConfig()` joins the factory's own properties.
         assert!(ldap.properties.iter().any(|p| p.name == "cachePolicy"));
         let profile = config_properties(
@@ -2023,24 +2214,48 @@ mod tests {
         assert!(factories_of("org.keycloak.testsuite.components.TestComponentProvider").is_none());
         assert!(factories_of("nope").is_none());
         // Configured providers that are no component factories, and component SPIs without built-in factories.
-        assert_eq!(factories_of("org.keycloak.validate.Validator").map(|f| f.len()), Some(0));
-        assert_eq!(factories_of("org.keycloak.storage.role.RoleStorageProvider").map(|f| f.len()), Some(0));
-        assert_eq!(factories_of("org.keycloak.events.EventListenerProvider").map(|f| f.len()), Some(0));
-        assert!(not_a_component_factory("org.keycloak.validate.Validator", "email"));
-        assert!(!not_a_component_factory("org.keycloak.validate.Validator", "nope"));
+        assert_eq!(
+            factories_of("org.keycloak.validate.Validator").map(|f| f.len()),
+            Some(0)
+        );
+        assert_eq!(
+            factories_of("org.keycloak.storage.role.RoleStorageProvider").map(|f| f.len()),
+            Some(0)
+        );
+        assert_eq!(
+            factories_of("org.keycloak.events.EventListenerProvider").map(|f| f.len()),
+            Some(0)
+        );
+        assert!(not_a_component_factory(
+            "org.keycloak.validate.Validator",
+            "email"
+        ));
+        assert!(!not_a_component_factory(
+            "org.keycloak.validate.Validator",
+            "nope"
+        ));
         assert_eq!(factories_of(USER_STORAGE).map(|f| f.len()), Some(2));
     }
 
     #[test]
     fn message_format_is_the_jdks_without_arguments() {
         let text = |s: &str| Formatted::Text(s.to_owned());
-        assert_eq!(message_format("[The attribute 'email' can not be removed]"), text("[The attribute email can not be removed]"));
+        assert_eq!(
+            message_format("[The attribute 'email' can not be removed]"),
+            text("[The attribute email can not be removed]")
+        );
         assert_eq!(message_format("it''s 'a {b}' x'"), text("it's a {b} x"));
         // Oracle-checked (JDK 21): arguments print as themselves without arguments; a nested open brace truncates.
         assert_eq!(message_format("{0} here x}y"), text("{0} here x}y"));
         assert_eq!(message_format("a{0,number} c"), Formatted::Unknown);
-        assert_eq!(message_format(r#"field "a{b" (class X, y: "u"]) X["a{b"]"#), text(r#"field "a"#));
-        assert!(matches!(message_format(r#"String "x{y": not one"#), Formatted::Refused(_)));
+        assert_eq!(
+            message_format(r#"field "a{b" (class X, y: "u"]) X["a{b"]"#),
+            text(r#"field "a"#)
+        );
+        assert!(matches!(
+            message_format(r#"String "x{y": not one"#),
+            Formatted::Refused(_)
+        ));
         assert!(matches!(message_format("a{b} c"), Formatted::Refused(_)));
         assert!(matches!(message_format("a{ 0 } c"), Formatted::Refused(_)));
         assert!(matches!(message_format("a{b'}'c"), Formatted::Refused(_)));
@@ -2060,7 +2275,10 @@ mod tests {
         };
         assert_eq!(message(&config(&[])), "'Required' is required");
         assert_eq!(
-            message(&config(&[("required", &["Required"]), ("number", &["invalid"])])),
+            message(&config(&[
+                ("required", &["Required"]),
+                ("number", &["invalid"])
+            ])),
             "'Number' should be a number"
         );
         assert_eq!(
@@ -2068,10 +2286,15 @@ mod tests {
             "'Number' should be a single entry"
         );
         assert_eq!(
-            message(&config(&[("required", &["x"]), ("number", &["2147483648"])])),
+            message(&config(&[
+                ("required", &["x"]),
+                ("number", &["2147483648"])
+            ])),
             "'Number' should be a number"
         );
-        assert!(validate_test_component(&config(&[("required", &["x"]), ("number", &["-42"])])).is_ok());
+        assert!(
+            validate_test_component(&config(&[("required", &["x"]), ("number", &["-42"])])).is_ok()
+        );
         let parsed = crate::json::parse(TEST_COMPONENT_TYPE).expect("test component type");
         assert_eq!(parsed.to_text(), TEST_COMPONENT_TYPE);
     }

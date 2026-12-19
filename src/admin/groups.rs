@@ -10,12 +10,12 @@ use serde_json::{Value, json};
 use super::auth::{AdminAuth, Permissions};
 use super::clients::{commit, event, relative_path};
 use super::events::Operation;
-use crate::json::{Class, Json, Shape};
 use super::roles::{java_cmp, paginate, text_of};
 use super::users::{bool_param, int_param, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, entity, error, error_message_in};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{Class, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::index::GroupScope;
 use crate::store::{self, Write};
@@ -193,14 +193,19 @@ fn row_to_group(g: crate::realm::Row<'_>) -> Option<GroupData> {
     (g.value("type").as_i64().unwrap_or(0) == 0).then(|| GroupData {
         id: g.str("id").to_owned(),
         name: g.str("name").to_owned(),
-        parent: g.opt("parent_group").filter(|p| !p.trim().is_empty()).map(str::to_owned),
+        parent: g
+            .opt("parent_group")
+            .filter(|p| !p.trim().is_empty())
+            .map(str::to_owned),
         description: g.opt("description").map(str::to_owned),
     })
 }
 
 /// The realm's groups, ordered by name.
 pub async fn load_all(target: &Realm) -> Result<Vec<GroupData>, String> {
-    let rows = store::backend().select("keycloak_group", &[("realm_id", json!(target.id))]).await?;
+    let rows = store::backend()
+        .select("keycloak_group", &[("realm_id", json!(target.id))])
+        .await?;
     let mut groups: Vec<GroupData> = rows.iter().filter_map(row_to_group).collect();
     groups.sort_by(|a, b| java_cmp(&a.name, &b.name));
     Ok(groups)
@@ -209,17 +214,29 @@ pub async fn load_all(target: &Realm) -> Result<Vec<GroupData>, String> {
 /// The realm's groups under `parent` (`None`: top level), named `name` when given: a sibling check, a path step or a
 /// subtree reads only these rather than every group of the realm. The dev stores read them from
 /// the group index (in name order), PostgreSQL by `(realm_id, parent_group, name)` (`SIBLING_NAMES`).
-async fn load_children(target: &Realm, parent: Option<&str>, name: Option<&str>) -> Result<Vec<GroupData>, String> {
+async fn load_children(
+    target: &Realm,
+    parent: Option<&str>,
+    name: Option<&str>,
+) -> Result<Vec<GroupData>, String> {
     if let store::Backend::Memory(tables) = store::backend() {
         let tables = tables.lock().unwrap_or_else(|e| e.into_inner());
         let Some((t, c)) = group_table(&tables) else {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        memory_walk(&tables, t, &c, &target.id, GroupScope::Under(parent), name, &mut |p| {
-            found.push(c.data(&t.rows[p]));
-            true
-        });
+        memory_walk(
+            &tables,
+            t,
+            &c,
+            &target.id,
+            GroupScope::Under(parent),
+            name,
+            &mut |p| {
+                found.push(c.data(&t.rows[p]));
+                true
+            },
+        );
         return Ok(found);
     }
     let mut key = vec![
@@ -240,13 +257,21 @@ async fn load_children(target: &Realm, parent: Option<&str>, name: Option<&str>)
 /// A realm group (`TYPE = 0`) of the realm by id: `load_all`'s reading of one group.
 async fn load_realm_group(target: &Realm, id: &str) -> Result<Option<GroupData>, String> {
     let rows = store::backend()
-        .select("keycloak_group", &[("id", json!(id)), ("realm_id", json!(target.id))])
+        .select(
+            "keycloak_group",
+            &[("id", json!(id)), ("realm_id", json!(target.id))],
+        )
         .await?;
     Ok(rows.iter().find_map(row_to_group))
 }
 
 /// Whether a realm group other than `except` named `name` sits under `parent` (`None`: top level).
-async fn sibling_exists(target: &Realm, parent: Option<&str>, name: &str, except: Option<&str>) -> Result<bool, String> {
+async fn sibling_exists(
+    target: &Realm,
+    parent: Option<&str>,
+    name: &str,
+    except: Option<&str>,
+) -> Result<bool, String> {
     Ok(load_children(target, parent, Some(name))
         .await?
         .iter()
@@ -256,7 +281,8 @@ async fn sibling_exists(target: &Realm, parent: Option<&str>, name: &str, except
 /// The group and every group below it, the group first, each level read by key.
 async fn load_subtree(target: &Realm, group: &GroupData) -> Result<Vec<GroupData>, String> {
     let mut all = vec![group.clone()];
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::from([group.id.clone()]);
+    let mut seen: std::collections::HashSet<String> =
+        std::collections::HashSet::from([group.id.clone()]);
     let mut i = 0;
     while i < all.len() {
         let id = all[i].id.clone();
@@ -276,7 +302,10 @@ async fn load_subtree(target: &Realm, group: &GroupData) -> Result<Vec<GroupData
 /// `TYPE = 0`).
 pub async fn load_group(target: &Realm, id: &str) -> Result<Option<GroupData>, String> {
     let rows = store::backend()
-        .select("keycloak_group", &[("id", json!(id)), ("realm_id", json!(target.id))])
+        .select(
+            "keycloak_group",
+            &[("id", json!(id)), ("realm_id", json!(target.id))],
+        )
         .await?;
     let organization_off = !crate::realm::features::enabled("organization");
     Ok(rows.first().and_then(|g| {
@@ -288,7 +317,10 @@ pub async fn load_group(target: &Realm, id: &str) -> Result<Option<GroupData>, S
         served.then(|| GroupData {
             id: g.str("id").to_owned(),
             name: g.str("name").to_owned(),
-            parent: g.opt("parent_group").filter(|p| !p.trim().is_empty()).map(str::to_owned),
+            parent: g
+                .opt("parent_group")
+                .filter(|p| !p.trim().is_empty())
+                .map(str::to_owned),
             description: g.opt("description").map(str::to_owned),
         })
     }))
@@ -301,12 +333,18 @@ const ORGANIZATION_TYPE: i64 = 1;
 /// organization's own operations: an organization's internal group while the `organization` feature is enabled (an
 /// admin request never resolves an organization). Such a group is invisible to [`load_group`], so callers ask this
 /// only where that answered `None`.
-pub async fn load_organization_group(target: &Realm, id: &str) -> Result<Option<GroupData>, String> {
+pub async fn load_organization_group(
+    target: &Realm,
+    id: &str,
+) -> Result<Option<GroupData>, String> {
     if !crate::realm::features::enabled("organization") {
         return Ok(None);
     }
     let rows = store::backend()
-        .select("keycloak_group", &[("id", json!(id)), ("realm_id", json!(target.id))])
+        .select(
+            "keycloak_group",
+            &[("id", json!(id)), ("realm_id", json!(target.id))],
+        )
         .await?;
     Ok(rows
         .first()
@@ -314,14 +352,21 @@ pub async fn load_organization_group(target: &Realm, id: &str) -> Result<Option<
         .map(|g| GroupData {
             id: g.str("id").to_owned(),
             name: g.str("name").to_owned(),
-            parent: g.opt("parent_group").filter(|p| !p.trim().is_empty()).map(str::to_owned),
+            parent: g
+                .opt("parent_group")
+                .filter(|p| !p.trim().is_empty())
+                .map(str::to_owned),
             description: g.opt("description").map(str::to_owned),
         }))
 }
 
 /// `GroupsResource.getGroupById`: the locator refuses an organization's group before any sub-resource or permission.
 fn organization_group_refused(target: &Realm) -> Response {
-    error_message_in(Some(target), 400, "Cannot manage organization related group via non Organization API.")
+    error_message_in(
+        Some(target),
+        400,
+        "Cannot manage organization related group via non Organization API.",
+    )
 }
 
 /// `KeycloakErrorHandler` for the `ModelValidationException` ("Can not update organization group") that
@@ -336,7 +381,9 @@ pub async fn path_of(target: &Realm, g: &GroupData) -> Result<String, String> {
     let mut names = vec![g.name.clone()];
     let mut next = g.parent.clone();
     while let Some(pid) = next.take() {
-        let Some(p) = load_group(target, &pid).await? else { break };
+        let Some(p) = load_group(target, &pid).await? else {
+            break;
+        };
         names.push(p.name);
         next = p.parent;
         if names.len() > 100 {
@@ -349,14 +396,26 @@ pub async fn path_of(target: &Realm, g: &GroupData) -> Result<String, String> {
 
 /// The identity-provider mapper config updates for a group whose name or parent changes from `before` to `after`
 /// (`GroupPathChangeEvent`).
-async fn path_change_writes(target: &Realm, before: &GroupData, after: &GroupData) -> Result<Vec<Write>, String> {
+async fn path_change_writes(
+    target: &Realm,
+    before: &GroupData,
+    after: &GroupData,
+) -> Result<Vec<Write>, String> {
     let previous = path_of(target, before).await?;
     let new = path_of(target, after).await?;
-    Ok(crate::mappersync::group_path_changed(crate::mappersync::Vendor::current(), &target.name, &target.idp_mappers, &previous, &new))
+    Ok(crate::mappersync::group_path_changed(
+        crate::mappersync::Vendor::current(),
+        &target.name,
+        &target.idp_mappers,
+        &previous,
+        &new,
+    ))
 }
 
 fn children_of<'a>(all: &'a [GroupData], id: &str) -> Vec<&'a GroupData> {
-    all.iter().filter(|g| g.parent.as_deref() == Some(id)).collect()
+    all.iter()
+        .filter(|g| g.parent.as_deref() == Some(id))
+        .collect()
 }
 
 /// `GroupPermissions.getAccess(group)`: five flags in the order the oracle writes the `HashMap`.
@@ -416,8 +475,14 @@ impl GroupCols {
         GroupData {
             id: Self::text(r, self.id).to_owned(),
             name: Self::text(r, self.name).to_owned(),
-            parent: r[self.parent].as_str().filter(|p| !p.trim().is_empty()).map(str::to_owned),
-            description: self.description.and_then(|d| r[d].as_str()).map(str::to_owned),
+            parent: r[self.parent]
+                .as_str()
+                .filter(|p| !p.trim().is_empty())
+                .map(str::to_owned),
+            description: self
+                .description
+                .and_then(|d| r[d].as_str())
+                .map(str::to_owned),
         }
     }
 
@@ -465,7 +530,9 @@ fn memory_walk(
     visit: &mut dyn FnMut(usize) -> bool,
 ) {
     let scanned = || {
-        let mut found: Vec<usize> = (0..t.rows.len()).filter(|&p| c.holds(&t.rows[p], realm_id, scope, name)).collect();
+        let mut found: Vec<usize> = (0..t.rows.len())
+            .filter(|&p| c.holds(&t.rows[p], realm_id, scope, name))
+            .collect();
         found.sort_by(|&a, &b| c.order(t, a, b));
         found
     };
@@ -532,7 +599,11 @@ impl NameMatch {
     fn matcher(&self) -> Matcher {
         match self {
             NameMatch::Like { pattern, lower } => {
-                let pattern = if *lower { pattern.to_lowercase() } else { pattern.clone() };
+                let pattern = if *lower {
+                    pattern.to_lowercase()
+                } else {
+                    pattern.clone()
+                };
                 let mut tokens = Vec::new();
                 for ch in pattern.chars() {
                     tokens.push(match ch {
@@ -543,8 +614,15 @@ impl NameMatch {
                 }
                 // `%literal%`, the common search: a substring test.
                 let contains = match tokens.as_slice() {
-                    [Token::Any, middle @ .., Token::Any] if middle.iter().all(|t| matches!(t, Token::Char(_))) => {
-                        Some(middle.iter().map(|t| if let Token::Char(c) = t { *c } else { ' ' }).collect())
+                    [Token::Any, middle @ .., Token::Any]
+                        if middle.iter().all(|t| matches!(t, Token::Char(_))) =>
+                    {
+                        Some(
+                            middle
+                                .iter()
+                                .map(|t| if let Token::Char(c) = t { *c } else { ' ' })
+                                .collect(),
+                        )
                     }
                     _ => None,
                 };
@@ -564,8 +642,17 @@ impl NameMatch {
         match self {
             NameMatch::Any => None,
             NameMatch::Equal(v) => Some((format!(" AND name = ${n}"), v)),
-            NameMatch::Like { pattern, lower: true } => Some((format!(" AND lower(name) LIKE lower(${n}) ESCAPE ''"), pattern)),
-            NameMatch::Like { pattern, lower: false } => Some((format!(" AND name LIKE ${n} ESCAPE ''"), pattern)),
+            NameMatch::Like {
+                pattern,
+                lower: true,
+            } => Some((
+                format!(" AND lower(name) LIKE lower(${n}) ESCAPE ''"),
+                pattern,
+            )),
+            NameMatch::Like {
+                pattern,
+                lower: false,
+            } => Some((format!(" AND name LIKE ${n} ESCAPE ''"), pattern)),
         }
     }
 }
@@ -593,7 +680,11 @@ impl Matcher {
         match self {
             Matcher::Any => true,
             Matcher::Equal(n) => name == n,
-            Matcher::Like { tokens, lower, contains } => {
+            Matcher::Like {
+                tokens,
+                lower,
+                contains,
+            } => {
                 // An ASCII name and literal: a case-blind byte search, without lowercasing a copy of the name.
                 if let Some(c) = contains
                     && *lower
@@ -691,7 +782,11 @@ async fn group_query(
             });
             Ok(page)
         }
-        store::Backend::Database(store::Database::Postgres(store::Postgres { client, qualifier, .. })) => {
+        store::Backend::Database(store::Database::Postgres(store::Postgres {
+            client,
+            qualifier,
+            ..
+        })) => {
             use tokio_postgres::types::{ToSql, Type};
             let mut sql = format!(
                 "SELECT id::text, name::text, description::text, parent_group::text FROM {qualifier}keycloak_group \
@@ -713,9 +808,16 @@ async fn group_query(
             let paged = filter.is_none();
             let offset = skip as i64;
             let limit = take.map(|t| t.min(i64::MAX as usize) as i64);
-            let mut params: Vec<(&(dyn ToSql + Sync), Type)> = texts.iter().map(|t| (t as &(dyn ToSql + Sync), Type::TEXT)).collect();
+            let mut params: Vec<(&(dyn ToSql + Sync), Type)> = texts
+                .iter()
+                .map(|t| (t as &(dyn ToSql + Sync), Type::TEXT))
+                .collect();
             if paged {
-                sql.push_str(&format!(" OFFSET ${} LIMIT ${}", params.len() + 1, params.len() + 2));
+                sql.push_str(&format!(
+                    " OFFSET ${} LIMIT ${}",
+                    params.len() + 1,
+                    params.len() + 2
+                ));
                 params.push((&offset, Type::INT8));
                 params.push((&limit, Type::INT8));
             }
@@ -729,7 +831,9 @@ async fn group_query(
                 id: r.get(0),
                 name: r.get(1),
                 description: r.get(2),
-                parent: r.get::<_, Option<String>>(3).filter(|p| !p.trim().is_empty()),
+                parent: r
+                    .get::<_, Option<String>>(3)
+                    .filter(|p| !p.trim().is_empty()),
             });
             Ok(if paged {
                 groups.collect()
@@ -741,7 +845,9 @@ async fn group_query(
                     .collect()
             })
         }
-        store::Backend::Database(store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_)) => {
+        store::Backend::Database(
+            store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_),
+        ) => {
             let matcher = m.matcher();
             let mut groups = selected_groups(target, scope, m.equal()).await?;
             groups.retain(|g| matcher.matches(&g.name));
@@ -773,16 +879,24 @@ async fn group_query_count(
             let mut n = 0;
             memory_walk(&tables, t, &c, &target.id, scope, m.equal(), &mut |p| {
                 let r = &t.rows[p];
-                if matcher.matches(GroupCols::text(r, c.name)) && filter.is_none_or(|f| f.allows(GroupCols::text(r, c.id))) {
+                if matcher.matches(GroupCols::text(r, c.name))
+                    && filter.is_none_or(|f| f.allows(GroupCols::text(r, c.id)))
+                {
                     n += 1;
                 }
                 true
             });
             Ok(n)
         }
-        store::Backend::Database(store::Database::Postgres(store::Postgres { client, qualifier, .. })) if filter.is_none() => {
+        store::Backend::Database(store::Database::Postgres(store::Postgres {
+            client,
+            qualifier,
+            ..
+        })) if filter.is_none() => {
             use tokio_postgres::types::{ToSql, Type};
-            let mut sql = format!("SELECT count(id) FROM {qualifier}keycloak_group WHERE realm_id = $1 AND type = 0");
+            let mut sql = format!(
+                "SELECT count(id) FROM {qualifier}keycloak_group WHERE realm_id = $1 AND type = 0"
+            );
             let mut texts: Vec<&str> = vec![&target.id];
             if let GroupScope::Under(p) = scope {
                 texts.push(p.unwrap_or(TOP_PARENT));
@@ -792,7 +906,10 @@ async fn group_query_count(
                 texts.push(value);
                 sql.push_str(&condition);
             }
-            let params: Vec<(&(dyn ToSql + Sync), Type)> = texts.iter().map(|t| (t as &(dyn ToSql + Sync), Type::TEXT)).collect();
+            let params: Vec<(&(dyn ToSql + Sync), Type)> = texts
+                .iter()
+                .map(|t| (t as &(dyn ToSql + Sync), Type::TEXT))
+                .collect();
             let rows = client
                 .lock()
                 .await
@@ -801,7 +918,9 @@ async fn group_query_count(
                 .map_err(|e| e.to_string())?;
             Ok(rows.first().map_or(0, |r| r.get::<_, i64>(0) as usize))
         }
-        store::Backend::Database(_) => Ok(group_query(target, scope, m, filter, 0, None).await?.len()),
+        store::Backend::Database(_) => {
+            Ok(group_query(target, scope, m, filter, 0, None).await?.len())
+        }
     }
 }
 
@@ -814,12 +933,19 @@ async fn child_count(p: &Permissions<'_>, target: &Realm, id: &str) -> Result<us
     {
         let tables = tables.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((t, _)) = group_table(&tables)
-            && let Some(n) = crate::realm::index::group_children_count(&tables, t, &target.id, Some(id), 0)
+            && let Some(n) =
+                crate::realm::index::group_children_count(&tables, t, &target.id, Some(id), 0)
         {
             return Ok(n);
         }
     }
-    group_query_count(target, GroupScope::Under(Some(id)), &NameMatch::Any, filter.as_ref()).await
+    group_query_count(
+        target,
+        GroupScope::Under(Some(id)),
+        &NameMatch::Any,
+        filter.as_ref(),
+    )
+    .await
 }
 
 /// [`child_count`] of each of `ids`.
@@ -859,7 +985,15 @@ async fn attribute_query(
     }
     wanted.retain(|(k, _)| !k.is_empty() && (searchable.is_empty() || searchable.contains(k)));
     if wanted.is_empty() {
-        return group_query(target, GroupScope::Realm, &NameMatch::Any, filter, skip, take).await;
+        return group_query(
+            target,
+            GroupScope::Realm,
+            &NameMatch::Any,
+            filter,
+            skip,
+            take,
+        )
+        .await;
     }
     if take == Some(0) {
         return Ok(Vec::new());
@@ -867,19 +1001,30 @@ async fn attribute_query(
     match store::backend() {
         store::Backend::Memory(tables) => {
             let tables = tables.lock().unwrap_or_else(|e| e.into_inner());
-            let (Some((t, c)), Some(attrs)) = (group_table(&tables), tables.table("group_attribute")) else {
+            let (Some((t, c)), Some(attrs)) =
+                (group_table(&tables), tables.table("group_attribute"))
+            else {
                 return Ok(Vec::new());
             };
             let col = |n: &str| attrs.columns.iter().position(|x| x == n);
-            let (Some(a_group), Some(a_name), Some(a_value)) = (col("group_id"), col("name"), col("value")) else {
+            let (Some(a_group), Some(a_name), Some(a_value)) =
+                (col("group_id"), col("name"), col("value"))
+            else {
                 return Ok(Vec::new());
             };
             // Rows where `column` holds `value`: through the column index on the live tables, else a scan.
-            let rows_where = |table: &crate::realm::Table, column: usize, value: &str| -> Vec<usize> {
-                match crate::realm::index::positions(&tables, table, &table.columns[column], value) {
+            let rows_where = |table: &crate::realm::Table,
+                              column: usize,
+                              value: &str|
+             -> Vec<usize> {
+                match crate::realm::index::positions(&tables, table, &table.columns[column], value)
+                {
                     Some(found) => found.into_iter().map(|p| p as usize).collect(),
                     None => (0..table.rows.len())
-                        .filter(|&p| crate::realm::index::key(&table.rows[p][column]).as_deref() == Some(value))
+                        .filter(|&p| {
+                            crate::realm::index::key(&table.rows[p][column]).as_deref()
+                                == Some(value)
+                        })
                         .collect(),
                 }
             };
@@ -888,8 +1033,13 @@ async fn attribute_query(
             for (k, v) in &wanted {
                 let by_value = rows_where(attrs, a_value, v);
                 let by_name = rows_where(attrs, a_name, k);
-                let rows = if by_value.len() <= by_name.len() { by_value } else { by_name };
-                let mut these: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                let rows = if by_value.len() <= by_name.len() {
+                    by_value
+                } else {
+                    by_name
+                };
+                let mut these: std::collections::HashMap<&str, usize> =
+                    std::collections::HashMap::new();
                 for p in rows {
                     let r = &attrs.rows[p];
                     if GroupCols::text(r, a_name) == k && r[a_value].as_str() == Some(v.as_str()) {
@@ -907,7 +1057,9 @@ async fn attribute_query(
             let mut found: Vec<(usize, usize)> = Vec::new();
             for (gid, n) in joined.unwrap_or_default() {
                 for p in rows_where(t, c.id, gid) {
-                    if c.holds(&t.rows[p], &target.id, GroupScope::Realm, None) && filter.is_none_or(|f| f.allows(gid)) {
+                    if c.holds(&t.rows[p], &target.id, GroupScope::Realm, None)
+                        && filter.is_none_or(|f| f.allows(gid))
+                    {
                         found.push((p, n));
                     }
                 }
@@ -921,16 +1073,26 @@ async fn attribute_query(
                 .map(|p| c.data(&t.rows[p]))
                 .collect())
         }
-        store::Backend::Database(store::Database::Postgres(store::Postgres { client, qualifier, .. })) => {
+        store::Backend::Database(store::Database::Postgres(store::Postgres {
+            client,
+            qualifier,
+            ..
+        })) => {
             use tokio_postgres::types::{ToSql, Type};
             let mut joins = String::new();
             let mut conditions = String::new();
             let mut texts: Vec<&str> = vec![&target.id];
             for (i, (k, v)) in wanted.iter().enumerate() {
-                joins.push_str(&format!(" JOIN {qualifier}group_attribute a{i} ON a{i}.group_id = g.id"));
+                joins.push_str(&format!(
+                    " JOIN {qualifier}group_attribute a{i} ON a{i}.group_id = g.id"
+                ));
                 texts.push(k);
                 texts.push(v);
-                conditions.push_str(&format!(" AND a{i}.name = ${} AND a{i}.value = ${}", texts.len() - 1, texts.len()));
+                conditions.push_str(&format!(
+                    " AND a{i}.name = ${} AND a{i}.value = ${}",
+                    texts.len() - 1,
+                    texts.len()
+                ));
             }
             let mut sql = format!(
                 "SELECT g.id::text, g.name::text, g.description::text, g.parent_group::text FROM {qualifier}keycloak_group g\
@@ -938,10 +1100,17 @@ async fn attribute_query(
             );
             let offset = skip as i64;
             let limit = take.map(|t| t.min(i64::MAX as usize) as i64);
-            let mut params: Vec<(&(dyn ToSql + Sync), Type)> = texts.iter().map(|t| (t as &(dyn ToSql + Sync), Type::TEXT)).collect();
+            let mut params: Vec<(&(dyn ToSql + Sync), Type)> = texts
+                .iter()
+                .map(|t| (t as &(dyn ToSql + Sync), Type::TEXT))
+                .collect();
             let paged = filter.is_none();
             if paged {
-                sql.push_str(&format!(" OFFSET ${} LIMIT ${}", params.len() + 1, params.len() + 2));
+                sql.push_str(&format!(
+                    " OFFSET ${} LIMIT ${}",
+                    params.len() + 1,
+                    params.len() + 2
+                ));
                 params.push((&offset, Type::INT8));
                 params.push((&limit, Type::INT8));
             }
@@ -955,7 +1124,9 @@ async fn attribute_query(
                 id: r.get(0),
                 name: r.get(1),
                 description: r.get(2),
-                parent: r.get::<_, Option<String>>(3).filter(|p| !p.trim().is_empty()),
+                parent: r
+                    .get::<_, Option<String>>(3)
+                    .filter(|p| !p.trim().is_empty()),
             });
             Ok(if paged {
                 groups.collect()
@@ -967,7 +1138,9 @@ async fn attribute_query(
                     .collect()
             })
         }
-        store::Backend::Database(store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_)) => selected_attribute_query(target, &wanted, filter, skip, take).await,
+        store::Backend::Database(
+            store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_),
+        ) => selected_attribute_query(target, &wanted, filter, skip, take).await,
     }
 }
 
@@ -993,11 +1166,19 @@ async fn group_count(target: &Realm, top: bool) -> Result<usize, String> {
             let indexed = crate::realm::index::group_count(&tables, t, &target.id, 0, top);
             #[cfg(debug_assertions)]
             if let Some(n) = indexed {
-                assert_eq!(n, t.rows.iter().filter(|r| counted(r)).count(), "group count differs from a scan");
+                assert_eq!(
+                    n,
+                    t.rows.iter().filter(|r| counted(r)).count(),
+                    "group count differs from a scan"
+                );
             }
             Ok(indexed.unwrap_or_else(|| t.rows.iter().filter(|r| counted(r)).count()))
         }
-        store::Backend::Database(store::Database::Postgres(store::Postgres { client, qualifier, .. })) => {
+        store::Backend::Database(store::Database::Postgres(store::Postgres {
+            client,
+            qualifier,
+            ..
+        })) => {
             use tokio_postgres::types::{ToSql, Type};
             let top_only = if top { " AND parent_group = ' '" } else { "" };
             let sql = format!(
@@ -1012,8 +1193,14 @@ async fn group_count(target: &Realm, top: bool) -> Result<usize, String> {
                 .map_err(|e| e.to_string())?;
             Ok(rows.first().map_or(0, |r| r.get::<_, i64>(0) as usize))
         }
-        store::Backend::Database(store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_)) => {
-            let scope = if top { GroupScope::Under(None) } else { GroupScope::Realm };
+        store::Backend::Database(
+            store::Database::MySql(_) | store::Database::MsSql(_) | store::Database::Oracle(_),
+        ) => {
+            let scope = if top {
+                GroupScope::Under(None)
+            } else {
+                GroupScope::Realm
+            };
             Ok(selected_groups(target, scope, None).await?.len())
         }
     }
@@ -1021,7 +1208,11 @@ async fn group_count(target: &Realm, top: bool) -> Result<usize, String> {
 
 /// The realm groups of `target` in `scope`, named `name` when given, read through the store's `select` (MariaDB/MySQL,
 /// the vendors without statements of their own here), in the table's order.
-async fn selected_groups(target: &Realm, scope: GroupScope<'_>, name: Option<&str>) -> Result<Vec<GroupData>, String> {
+async fn selected_groups(
+    target: &Realm,
+    scope: GroupScope<'_>,
+    name: Option<&str>,
+) -> Result<Vec<GroupData>, String> {
     let mut key = vec![("realm_id", json!(target.id))];
     if let GroupScope::Under(p) = scope {
         key.push(("parent_group", json!(p.unwrap_or(TOP_PARENT))));
@@ -1045,7 +1236,12 @@ async fn selected_attribute_query(
     let backend = store::backend();
     let mut joined: Option<std::collections::HashMap<String, usize>> = None;
     for (k, v) in wanted {
-        let rows = backend.select("group_attribute", &[("name", json!(k)), ("value", json!(v))]).await?;
+        let rows = backend
+            .select(
+                "group_attribute",
+                &[("name", json!(k)), ("value", json!(v))],
+            )
+            .await?;
         let mut these: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         for r in rows.iter() {
             *these.entry(r.str("group_id").to_owned()).or_default() += 1;
@@ -1063,7 +1259,12 @@ async fn selected_attribute_query(
         if !filter.is_none_or(|f| f.allows(&gid)) {
             continue;
         }
-        let rows = backend.select("keycloak_group", &[("id", json!(gid)), ("realm_id", json!(target.id))]).await?;
+        let rows = backend
+            .select(
+                "keycloak_group",
+                &[("id", json!(gid)), ("realm_id", json!(target.id))],
+            )
+            .await?;
         found.extend(rows.iter().filter_map(row_to_group).map(|g| (g, n)));
     }
     crate::storage::collation::sort_by_key(&mut found, |(g, _)| &g.name).await?;
@@ -1085,11 +1286,17 @@ async fn rep_with(
     sub_count: Option<usize>,
     sub_groups: &[String],
 ) -> Result<String, String> {
-    let mut parts = vec![format!("\"id\":{}", json_string(&g.id)), format!("\"name\":{}", json_string(&g.name))];
+    let mut parts = vec![
+        format!("\"id\":{}", json_string(&g.id)),
+        format!("\"name\":{}", json_string(&g.name)),
+    ];
     if let Some(d) = &g.description {
         parts.push(format!("\"description\":{}", json_string(d)));
     }
-    parts.push(format!("\"path\":{}", json_string(&path_of(target, g).await?)));
+    parts.push(format!(
+        "\"path\":{}",
+        json_string(&path_of(target, g).await?)
+    ));
     if let Some(pid) = &g.parent {
         parts.push(format!("\"parentId\":{}", json_string(pid)));
     }
@@ -1132,10 +1339,15 @@ pub async fn representation(target: &Realm, g: &GroupData, full: bool) -> Result
 
 /// `GroupAdapter.getAttributes`: name to values, in stored order.
 async fn attributes(group: &str) -> Result<Vec<(String, Vec<String>)>, String> {
-    let rows = store::backend().select("group_attribute", &[("group_id", json!(group))]).await?;
+    let rows = store::backend()
+        .select("group_attribute", &[("group_id", json!(group))])
+        .await?;
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     for a in rows.iter() {
-        let (n, v) = (a.str("name").to_owned(), a.opt("value").unwrap_or_default().to_owned());
+        let (n, v) = (
+            a.str("name").to_owned(),
+            a.opt("value").unwrap_or_default().to_owned(),
+        );
         match out.iter_mut().find(|(k, _)| *k == n) {
             Some((_, vs)) => vs.push(v),
             None => out.push((n, vec![v])),
@@ -1146,16 +1358,26 @@ async fn attributes(group: &str) -> Result<Vec<(String, Vec<String>)>, String> {
 
 /// The group's directly mapped roles: realm role names, and client role names by `clientId` (a `HashSet` of roles
 /// iterated: no order).
-async fn role_names(target: &Realm, group: &str) -> Result<(Vec<String>, Vec<(String, Vec<String>)>), String> {
-    let rows = store::backend().select("group_role_mapping", &[("group_id", json!(group))]).await?;
+async fn role_names(
+    target: &Realm,
+    group: &str,
+) -> Result<(Vec<String>, Vec<(String, Vec<String>)>), String> {
+    let rows = store::backend()
+        .select("group_role_mapping", &[("group_id", json!(group))])
+        .await?;
     let mut realm_roles = Vec::new();
     let mut client_roles: Vec<(String, Vec<String>)> = Vec::new();
     for m in rows.iter() {
-        let Some(role) = target.roles.get(m.str("role_id")) else { continue };
+        let Some(role) = target.roles.get(m.str("role_id")) else {
+            continue;
+        };
         match &role.client {
             None => realm_roles.push(role.name.clone()),
             Some(c) => {
-                let client_id = target.client_by_id(c).map(|c| c.client_id.clone()).unwrap_or_default();
+                let client_id = target
+                    .client_by_id(c)
+                    .map(|c| c.client_id.clone())
+                    .unwrap_or_default();
                 match client_roles.iter_mut().find(|(k, _)| *k == client_id) {
                     Some((_, v)) => v.push(role.name.clone()),
                     None => client_roles.push((client_id, vec![role.name.clone()])),
@@ -1167,7 +1389,11 @@ async fn role_names(target: &Realm, group: &str) -> Result<(Vec<String>, Vec<(St
 }
 
 fn not_found(target: &Realm, message: &str) -> Response {
-    error(Some(target), 404, format!(r#"{{"error":{}}}"#, json_string(message)))
+    error(
+        Some(target),
+        404,
+        format!(r#"{{"error":{}}}"#, json_string(message)),
+    )
 }
 
 fn mismatch(target: &Realm, method: &str) -> Response {
@@ -1183,7 +1409,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
     let segments: Vec<String> = if rest.is_empty() {
         Vec::new()
     } else {
-        rest.split('/').map(crate::realm::http::percent_decode).collect()
+        rest.split('/')
+            .map(crate::realm::http::percent_decode)
+            .collect()
     };
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
     let method = match request.method.as_str() {
@@ -1209,7 +1437,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                 }
                 Err(e) => return server_error(&e),
             };
-            if let Some(r) = super::consumes::refused(request, Some(target), super::consumes::Scope::Group, tail) {
+            if let Some(r) =
+                super::consumes::refused(request, Some(target), super::consumes::Scope::Group, tail)
+            {
                 return r;
             }
             match (tail, method) {
@@ -1239,7 +1469,10 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                     super::role_mappings::handle(request, auth, target, owner, rest, method).await
                 }
                 (["management", "permissions"], "GET" | "PUT") => {
-                    use super::roles::{ManagementRequest, bind_management, management_answer, require_management_feature};
+                    use super::roles::{
+                        ManagementRequest, bind_management, management_answer,
+                        require_management_feature,
+                    };
                     let req = match bind_management(request, method) {
                         Ok(r) => r,
                         Err(r) => return r,
@@ -1254,7 +1487,12 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, rest: &
                     if let Err(r) = p.require(allowed) {
                         return r;
                     }
-                    management_answer(target, crate::authz::admin_permissions_v1::Object::Group(&group.id), req).await
+                    management_answer(
+                        target,
+                        crate::authz::admin_permissions_v1::Object::Group(&group.id),
+                        req,
+                    )
+                    .await
                 }
                 (["management", "permissions"], _) => mismatch(target, method),
                 _ => error(Some(target), 404, NOT_FOUND),
@@ -1301,7 +1539,11 @@ async fn find_by_path(target: &Realm, path: &str) -> Result<Option<GroupData>, S
         let mut name = String::new();
         for i in index..split.len() {
             name.push_str(&split[i]);
-            if let Some(g) = load_children(target, parent.as_deref(), Some(&name)).await?.into_iter().next() {
+            if let Some(g) = load_children(target, parent.as_deref(), Some(&name))
+                .await?
+                .into_iter()
+                .next()
+            {
                 if i < split.len() - 1 {
                     parent = Some(g.id);
                     index = i + 1;
@@ -1316,16 +1558,28 @@ async fn find_by_path(target: &Realm, path: &str) -> Result<Option<GroupData>, S
 }
 
 /// `RealmAdminResource` `default-groups` (list) and `default-groups/{groupId}` (add, remove).
-pub async fn default_groups(request: &Request, auth: &AdminAuth, target: &Realm, rest: &str) -> Response {
+pub async fn default_groups(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    rest: &str,
+) -> Response {
     let p = auth.on(target);
-    let method = if request.method == "HEAD" { "GET" } else { request.method.as_str() };
+    let method = if request.method == "HEAD" {
+        "GET"
+    } else {
+        request.method.as_str()
+    };
     let id = crate::realm::http::percent_decode(rest);
     match (id.as_str(), method) {
         ("", "GET") => {
             if let Err(r) = p.require(p.can_view_realm()) {
                 return r;
             }
-            let rows = match store::backend().select("realm_default_groups", &[("realm_id", json!(target.id))]).await {
+            let rows = match store::backend()
+                .select("realm_default_groups", &[("realm_id", json!(target.id))])
+                .await
+            {
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             };
@@ -1352,26 +1606,52 @@ pub async fn default_groups(request: &Request, auth: &AdminAuth, target: &Realm,
                 Ok(None) => match load_organization_group(target, gid).await {
                     // `RealmAdapter.addDefaultGroup` fires `GroupUpdatedEvent` (refused); an organization's group is
                     // never a default group, so `removeDefaultGroup` finds nothing to remove and fires nothing.
-                    Ok(Some(_)) if method == "PUT" => return organization_group_event_refused(target),
+                    Ok(Some(_)) if method == "PUT" => {
+                        return organization_group_event_refused(target);
+                    }
                     Ok(Some(g)) => g,
                     Ok(None) => return not_found(target, "Group not found"),
                     Err(e) => return server_error(&e),
                 },
                 Err(e) => return server_error(&e),
             };
-            let key = vec![("realm_id", json!(target.id)), ("group_id", json!(group.id))];
+            let key = vec![
+                ("realm_id", json!(target.id)),
+                ("group_id", json!(group.id)),
+            ];
             let present = match store::backend().select("realm_default_groups", &key).await {
                 Ok(r) => !r.is_empty(),
                 Err(e) => return server_error(&e),
             };
             let (writes, op) = if method == "PUT" {
-                let w = if present { Vec::new() } else { vec![Write::Insert { table: "realm_default_groups", values: key }] };
+                let w = if present {
+                    Vec::new()
+                } else {
+                    vec![Write::Insert {
+                        table: "realm_default_groups",
+                        values: key,
+                    }]
+                };
                 (w, Operation::Create)
             } else {
-                let w = if present { vec![Write::Delete { table: "realm_default_groups", key }] } else { Vec::new() };
+                let w = if present {
+                    vec![Write::Delete {
+                        table: "realm_default_groups",
+                        key,
+                    }]
+                } else {
+                    Vec::new()
+                };
                 (w, Operation::Delete)
             };
-            let ev = event(request, auth, target, "GROUP", op, &relative_path(request, target));
+            let ev = event(
+                request,
+                auth,
+                target,
+                "GROUP",
+                op,
+                &relative_path(request, target),
+            );
             if let Err(r) = commit(target, writes, Some(&ev)).await {
                 return r;
             }
@@ -1427,12 +1707,25 @@ async fn list(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respons
         attribute_query(target, &q, filter.as_ref(), skip, take).await
     } else if let Some(s) = search {
         let s = s.trim();
-        let m = if exact { NameMatch::Equal(s.to_owned()) } else { NameMatch::containing(s) };
-        group_query(target, GroupScope::Realm, &m, filter.as_ref(), skip, take).await.map(java_sorted)
-    } else {
-        group_query(target, GroupScope::Under(None), &NameMatch::Any, filter.as_ref(), skip, take)
+        let m = if exact {
+            NameMatch::Equal(s.to_owned())
+        } else {
+            NameMatch::containing(s)
+        };
+        group_query(target, GroupScope::Realm, &m, filter.as_ref(), skip, take)
             .await
             .map(java_sorted)
+    } else {
+        group_query(
+            target,
+            GroupScope::Under(None),
+            &NameMatch::Any,
+            filter.as_ref(),
+            skip,
+            take,
+        )
+        .await
+        .map(java_sorted)
     };
     let selected = match selected {
         Ok(s) => s,
@@ -1514,7 +1807,16 @@ async fn top_level_list(
     sub_count: bool,
 ) -> Response {
     let (skip, take) = page_bounds(first, max);
-    let mut page = match group_query(target, GroupScope::Under(None), &NameMatch::Any, None, skip, take).await {
+    let mut page = match group_query(
+        target,
+        GroupScope::Under(None),
+        &NameMatch::Any,
+        None,
+        skip,
+        take,
+    )
+    .await
+    {
         Ok(g) => g,
         Err(e) => return server_error(&e),
     };
@@ -1545,7 +1847,9 @@ struct Node {
 }
 
 fn insert_chain(nodes: &mut Vec<Node>, chain: &[GroupData]) {
-    let Some((head, rest)) = chain.split_first() else { return };
+    let Some((head, rest)) = chain.split_first() else {
+        return;
+    };
     let i = match nodes.iter().position(|n| n.group.id == head.id) {
         Some(i) => i,
         None => {
@@ -1592,7 +1896,15 @@ async fn count(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respon
     // evaluated: counted over the entries in scope, without loading the groups.
     let filter = p.id_filter(crate::authz::evaluation::GROUPS);
     let counted = match search {
-        Some(s) => group_query_count(target, GroupScope::Realm, &NameMatch::containing(&s), filter.as_ref()).await,
+        Some(s) => {
+            group_query_count(
+                target,
+                GroupScope::Realm,
+                &NameMatch::containing(&s),
+                filter.as_ref(),
+            )
+            .await
+        }
         None => {
             let scope = if bool_param(request, "top").unwrap_or(false) {
                 GroupScope::Under(None)
@@ -1609,7 +1921,12 @@ async fn count(request: &Request, p: &Permissions<'_>, target: &Realm) -> Respon
 }
 
 /// `GET groups/{id}/children`.
-async fn children(request: &Request, p: &Permissions<'_>, target: &Realm, group: &GroupData) -> Response {
+async fn children(
+    request: &Request,
+    p: &Permissions<'_>,
+    target: &Realm,
+    group: &GroupData,
+) -> Response {
     let first = match int_param(request, "first") {
         Ok(f) => f.unwrap_or(0),
         Err(()) => return error(Some(target), 404, NOT_FOUND),
@@ -1639,7 +1956,16 @@ async fn children(request: &Request, p: &Permissions<'_>, target: &Realm, group:
     };
     let skip = first.max(0) as usize;
     let take = (max >= 0).then_some(max as usize);
-    let subs = match group_query(target, GroupScope::Under(Some(&group.id)), &m, filter.as_ref(), skip, take).await {
+    let subs = match group_query(
+        target,
+        GroupScope::Under(Some(&group.id)),
+        &m,
+        filter.as_ref(),
+        skip,
+        take,
+    )
+    .await
+    {
         Ok(s) => s,
         Err(e) => return server_error(&e),
     };
@@ -1663,7 +1989,12 @@ async fn children(request: &Request, p: &Permissions<'_>, target: &Realm, group:
 }
 
 /// `GET groups/{id}/members`: direct members ordered by username.
-async fn members(request: &Request, p: &Permissions<'_>, target: &Realm, group: &GroupData) -> Response {
+async fn members(
+    request: &Request,
+    p: &Permissions<'_>,
+    target: &Realm,
+    group: &GroupData,
+) -> Response {
     let Ok((first, max)) = paging(request) else {
         return error(Some(target), 404, NOT_FOUND);
     };
@@ -1671,7 +2002,10 @@ async fn members(request: &Request, p: &Permissions<'_>, target: &Realm, group: 
         return r;
     }
     let brief = bool_param(request, "briefRepresentation").unwrap_or(false);
-    let rows = match store::backend().select("user_group_membership", &[("group_id", json!(group.id))]).await {
+    let rows = match store::backend()
+        .select("user_group_membership", &[("group_id", json!(group.id))])
+        .await
+    {
         Ok(r) => r,
         Err(e) => return server_error(&e),
     };
@@ -1685,7 +2019,9 @@ async fn members(request: &Request, p: &Permissions<'_>, target: &Realm, group: 
         }
     }
     // `ORDER BY username` (`JpaUserProvider.java:713`), in the store's collation.
-    if let Err(e) = crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str()).await {
+    if let Err(e) =
+        crate::storage::collation::sort_by_key(&mut users, |u| u.username.as_str()).await
+    {
         return server_error(&e);
     }
     // `UserStorageManager.getGroupMembersStream`: the local members, then the `user-password-map-arq` providers'
@@ -1705,7 +2041,11 @@ async fn members(request: &Request, p: &Permissions<'_>, target: &Realm, group: 
             f.allows(&u.id, &groups)
         });
     }
-    let users = paginate(users, Some(first.unwrap_or(0)), Some(max.unwrap_or(super::roles::DEFAULT_MAX_RESULTS)));
+    let users = paginate(
+        users,
+        Some(first.unwrap_or(0)),
+        Some(max.unwrap_or(super::roles::DEFAULT_MAX_RESULTS)),
+    );
     let items = match super::users::members_json(target, p, &users, brief).await {
         Ok(items) => items,
         Err(e) => return super::users::server_error(&e),
@@ -1770,7 +2110,10 @@ fn attribute_insert(group: &str, name: &str, value: &str) -> Write {
 }
 
 /// `GroupResource.updateGroup(rep, model)` for an existing group: name, attributes (when given), description.
-async fn update_writes(group: &GroupData, members: &[(String, Json)]) -> Result<Vec<Write>, String> {
+async fn update_writes(
+    group: &GroupData,
+    members: &[(String, Json)],
+) -> Result<Vec<Write>, String> {
     let mut writes = Vec::new();
     let mut set: Vec<(&'static str, Value)> = Vec::new();
     if let Some(n) = text_of(members, "name")
@@ -1781,7 +2124,11 @@ async fn update_writes(group: &GroupData, members: &[(String, Json)]) -> Result<
     if let Some(attrs) = string_lists(members, "attributes") {
         let current = attributes(&group.id).await?;
         for (k, vs) in &attrs {
-            let now: Vec<String> = current.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
+            let now: Vec<String> = current
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
             // `collectionEquals`: unchanged values are left as stored.
             let mut a = now.clone();
             let mut b = vs.clone();
@@ -1798,14 +2145,20 @@ async fn update_writes(group: &GroupData, members: &[(String, Json)]) -> Result<
                 writes.push(attribute_insert(&group.id, k, v));
             }
         }
-        for (k, _) in current.iter().filter(|(k, _)| !attrs.iter().any(|(a, _)| a == k)) {
+        for (k, _) in current
+            .iter()
+            .filter(|(k, _)| !attrs.iter().any(|(a, _)| a == k))
+        {
             writes.push(Write::Delete {
                 table: "group_attribute",
                 key: vec![("group_id", json!(group.id)), ("name", json!(k))],
             });
         }
     }
-    set.push(("description", text_of(members, "description").map_or(Value::Null, Value::String)));
+    set.push((
+        "description",
+        text_of(members, "description").map_or(Value::Null, Value::String),
+    ));
     writes.insert(
         0,
         Write::Update {
@@ -1819,12 +2172,21 @@ async fn update_writes(group: &GroupData, members: &[(String, Json)]) -> Result<
 
 /// `rep.getName()` of a JSON `null` group (`addTopLevelGroup`, `addChild`, `updateGroup`).
 fn null_group() -> Response {
-    super::uncaught_null(None, "org.keycloak.representations.idm.GroupRepresentation.getName()", "rep")
+    super::uncaught_null(
+        None,
+        "org.keycloak.representations.idm.GroupRepresentation.getName()",
+        "rep",
+    )
 }
 
 /// `POST groups` (`addTopLevelGroup`) and `POST groups/{id}/children` (`addChild`): a new group, or an existing one
 /// (by `id`) moved under the parent.
-async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Option<&GroupData>) -> Response {
+async fn create(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    parent: Option<&GroupData>,
+) -> Response {
     let body = match bind_group(request) {
         Ok(Some(b)) => b,
         Ok(None) => return null_group(),
@@ -1847,8 +2209,16 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
     // A move reads the moved group by id, and a create or a move the namesakes among the new siblings.
     let parent_id = parent.map(|g| g.id.clone());
     let duplicate = || match parent {
-        None => error_message_in(Some(target), 409, &format!("Top level group named '{name}' already exists.")),
-        Some(_) => error_message_in(Some(target), 409, &format!("Sibling group named '{name}' already exists.")),
+        None => error_message_in(
+            Some(target),
+            409,
+            &format!("Top level group named '{name}' already exists."),
+        ),
+        Some(_) => error_message_in(
+            Some(target),
+            409,
+            &format!("Sibling group named '{name}' already exists."),
+        ),
     };
     let path = relative_path(request, target);
     if let Some(id) = text_of(members, "id") {
@@ -1875,7 +2245,14 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
                 }
                 return super::no_content(request, Some(target));
             }
-            match sibling_exists(target, parent_id.as_deref(), &org_group.name, Some(&org_group.id)).await {
+            match sibling_exists(
+                target,
+                parent_id.as_deref(),
+                &org_group.name,
+                Some(&org_group.id),
+            )
+            .await
+            {
                 Ok(true) => return duplicate(),
                 Ok(false) => {}
                 Err(e) => return server_error(&e),
@@ -1893,7 +2270,10 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
             writes.push(Write::Update {
                 table: "keycloak_group",
                 key: vec![("id", json!(child.id))],
-                set: vec![("parent_group", json!(parent_id.as_deref().unwrap_or(TOP_PARENT)))],
+                set: vec![(
+                    "parent_group",
+                    json!(parent_id.as_deref().unwrap_or(TOP_PARENT)),
+                )],
             });
             // `JpaRealmProvider.moveGroup` fires `GroupPathChangeEvent`.
             let moved = GroupData {
@@ -1905,7 +2285,8 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
                 Err(e) => return server_error(&e),
             }
         }
-        let ev = event(request, auth, target, "GROUP", Operation::Update, &path).representation(group_event_json(&body, None));
+        let ev = event(request, auth, target, "GROUP", Operation::Update, &path)
+            .representation(group_event_json(&body, None));
         if let Err(r) = commit(target, writes, Some(&ev)).await {
             return r;
         }
@@ -1933,7 +2314,10 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
             crate::storage::h2::statements::GROUP_INSERT,
             vec![
                 ("realm_id", json!(target.id)),
-                ("parent_group", json!(parent_id.as_deref().unwrap_or(TOP_PARENT))),
+                (
+                    "parent_group",
+                    json!(parent_id.as_deref().unwrap_or(TOP_PARENT)),
+                ),
                 ("name", json!(name)),
             ],
             Vec::new(),
@@ -1948,10 +2332,16 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
         values: vec![
             ("id", json!(id)),
             ("name", json!(name)),
-            ("parent_group", json!(parent_id.as_deref().unwrap_or(TOP_PARENT))),
+            (
+                "parent_group",
+                json!(parent_id.as_deref().unwrap_or(TOP_PARENT)),
+            ),
             ("realm_id", json!(target.id)),
             ("type", json!(0)),
-            ("description", description.clone().map_or(Value::Null, Value::String)),
+            (
+                "description",
+                description.clone().map_or(Value::Null, Value::String),
+            ),
         ],
     }];
     if let Some(attrs) = string_lists(members, "attributes") {
@@ -1965,7 +2355,8 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
         None => format!("{path}/{id}"),
         Some(_) => path.clone(),
     };
-    let ev = event(request, auth, target, "GROUP", Operation::Create, &ev_path).representation(group_event_json(&body, Some(&id)));
+    let ev = event(request, auth, target, "GROUP", Operation::Create, &ev_path)
+        .representation(group_event_json(&body, Some(&id)));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -1976,11 +2367,16 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm, parent: Opt
         Some(_) => super::location::frontend(
             request,
             Some(target),
-            &format!("/admin/realms/{}/groups/{id}", crate::realm::http::path_segment(&target.name)),
+            &format!(
+                "/admin/realms/{}/groups/{id}",
+                crate::realm::http::path_segment(&target.name)
+            ),
         ),
     };
     match parent {
-        None => super::security_headers_only(Response::new(201).header("Location", location), request),
+        None => {
+            super::security_headers_only(Response::new(201).header("Location", location), request)
+        }
         Some(_) => {
             let created = GroupData {
                 id: id.clone(),
@@ -2003,7 +2399,9 @@ fn json_answer(target: &Realm, status: u16, body: String, location: Option<Strin
     if status != 204 {
         r = r.header("content-length", body.len().to_string());
     }
-    r = r.header("Cache-Control", "no-cache").header("Content-Type", "application/json");
+    r = r
+        .header("Cache-Control", "no-cache")
+        .header("Content-Type", "application/json");
     if let Some(l) = location {
         r = r.header("Location", l);
     }
@@ -2012,7 +2410,12 @@ fn json_answer(target: &Realm, status: u16, body: String, location: Option<Strin
 }
 
 /// `PUT groups/{id}`.
-async fn update(request: &Request, auth: &AdminAuth, target: &Realm, group: &GroupData) -> Response {
+async fn update(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    group: &GroupData,
+) -> Response {
     let body = match bind_group(request) {
         Ok(Some(b)) => b,
         Ok(None) => return null_group(),
@@ -2034,12 +2437,17 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, group: &Gro
     }
     if name != group.name {
         // The group's namesakes among its siblings, read by key.
-        let taken = match sibling_exists(target, group.parent.as_deref(), &name, Some(&group.id)).await {
-            Ok(t) => t,
-            Err(e) => return server_error(&e),
-        };
+        let taken =
+            match sibling_exists(target, group.parent.as_deref(), &name, Some(&group.id)).await {
+                Ok(t) => t,
+                Err(e) => return server_error(&e),
+            };
         if taken {
-            return error_message_in(Some(target), 409, &format!("Sibling group named '{name}' already exists."));
+            return error_message_in(
+                Some(target),
+                409,
+                &format!("Sibling group named '{name}' already exists."),
+            );
         }
     }
     let mut writes = match update_writes(group, members).await {
@@ -2057,8 +2465,15 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, group: &Gro
             Err(e) => return server_error(&e),
         }
     }
-    let ev = event(request, auth, target, "GROUP", Operation::Update, &relative_path(request, target))
-        .representation(group_event_json(&body, None));
+    let ev = event(
+        request,
+        auth,
+        target,
+        "GROUP",
+        Operation::Update,
+        &relative_path(request, target),
+    )
+    .representation(group_event_json(&body, None));
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2084,7 +2499,12 @@ pub(crate) fn removal_writes(all: &[GroupData], group: &GroupData, writes: &mut 
 }
 
 /// `DELETE groups/{id}`.
-async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, group: &GroupData) -> Response {
+async fn delete(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    group: &GroupData,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_manage_group(&group.id)) {
         return r;
@@ -2098,7 +2518,10 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, group: &Gro
     crate::users::pre_remove(&target.id, crate::users::Removal::Group);
     let mut writes = Vec::new();
     // `GroupRemovedEvent` -> `GroupSynchronizer`, for the group and each group below it.
-    let removed: Vec<_> = all.iter().map(|g| crate::authz::stored::Removed::Group(&g.id)).collect();
+    let removed: Vec<_> = all
+        .iter()
+        .map(|g| crate::authz::stored::Removed::Group(&g.id))
+        .collect();
     match crate::authz::stored::object_removal_writes(target, &removed).await {
         Ok(w) => writes.extend(w),
         Err(e) => return server_error(&e),
@@ -2109,7 +2532,15 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, group: &Gro
         json_string(&group.id),
         json_string(&group.name)
     );
-    let ev = event(request, auth, target, "GROUP", Operation::Delete, &relative_path(request, target)).representation(rep);
+    let ev = event(
+        request,
+        auth,
+        target,
+        "GROUP",
+        Operation::Delete,
+        &relative_path(request, target),
+    )
+    .representation(rep);
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -2124,13 +2555,31 @@ mod tests {
     #[test]
     fn split_path_follows_keycloak_model_utils() {
         assert_eq!(split_path_with(true, "/parent/child"), ["parent", "child"]);
-        assert_eq!(split_path_with(true, "/parent~/slash/child"), ["parent/slash", "child"]);
-        assert_eq!(split_path_with(true, "/parent~/slash/child~/slash"), ["parent/slash", "child/slash"]);
-        assert_eq!(split_path_with(true, "/parent~~/slash/child~/slash"), ["parent~/slash", "child/slash"]);
+        assert_eq!(
+            split_path_with(true, "/parent~/slash/child"),
+            ["parent/slash", "child"]
+        );
+        assert_eq!(
+            split_path_with(true, "/parent~/slash/child~/slash"),
+            ["parent/slash", "child/slash"]
+        );
+        assert_eq!(
+            split_path_with(true, "/parent~~/slash/child~/slash"),
+            ["parent~/slash", "child/slash"]
+        );
         assert_eq!(split_path_with(false, "/parent/child"), ["parent", "child"]);
-        assert_eq!(split_path_with(false, "/parent~/slash/child"), ["parent~", "slash", "child"]);
-        assert_eq!(split_path_with(false, "/parent~/slash/child~/slash"), ["parent~", "slash", "child~", "slash"]);
-        assert_eq!(split_path_with(false, "/parent~~/slash/child~/slash"), ["parent~~", "slash", "child~", "slash"]);
+        assert_eq!(
+            split_path_with(false, "/parent~/slash/child"),
+            ["parent~", "slash", "child"]
+        );
+        assert_eq!(
+            split_path_with(false, "/parent~/slash/child~/slash"),
+            ["parent~", "slash", "child~", "slash"]
+        );
+        assert_eq!(
+            split_path_with(false, "/parent~~/slash/child~/slash"),
+            ["parent~~", "slash", "child~", "slash"]
+        );
         // `String.split`: no match keeps the input, a match drops trailing empty segments.
         assert_eq!(split_path_with(true, ""), [""]);
         assert_eq!(split_path_with(false, "/"), [""]);
@@ -2142,10 +2591,25 @@ mod tests {
     #[test]
     fn build_path_follows_keycloak_model_utils() {
         assert_eq!(build_path_with(true, &["parent", "child"]), "/parent/child");
-        assert_eq!(build_path_with(true, &["parent/slash", "child/slash"]), "/parent~/slash/child~/slash");
-        assert_eq!(build_path_with(true, &["parent~/slash", "child/slash"]), "/parent~~/slash/child~/slash");
-        assert_eq!(build_path_with(false, &["parent", "child"]), "/parent/child");
-        assert_eq!(build_path_with(false, &["parent/slash", "child/slash"]), "/parent/slash/child/slash");
-        assert_eq!(build_path_with(false, &["parent~/slash", "child/slash"]), "/parent~/slash/child/slash");
+        assert_eq!(
+            build_path_with(true, &["parent/slash", "child/slash"]),
+            "/parent~/slash/child~/slash"
+        );
+        assert_eq!(
+            build_path_with(true, &["parent~/slash", "child/slash"]),
+            "/parent~~/slash/child~/slash"
+        );
+        assert_eq!(
+            build_path_with(false, &["parent", "child"]),
+            "/parent/child"
+        );
+        assert_eq!(
+            build_path_with(false, &["parent/slash", "child/slash"]),
+            "/parent/slash/child/slash"
+        );
+        assert_eq!(
+            build_path_with(false, &["parent~/slash", "child/slash"]),
+            "/parent~/slash/child/slash"
+        );
     }
 }

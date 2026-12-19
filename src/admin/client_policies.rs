@@ -12,12 +12,12 @@
 //!   `KeycloakErrorHandler`'s 500. No admin event.
 
 use super::auth::AdminAuth;
-use crate::json::{self, BindError, Class, Shape};
 use super::realm_update::{State, writes};
 use super::{
     METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity, error, error_message_in, no_content, warn,
 };
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Class, Shape};
 use crate::realm::client_policies as cp;
 use crate::realm::http::percent_decode;
 use crate::realm::{self, Realm};

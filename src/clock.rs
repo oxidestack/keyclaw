@@ -15,7 +15,10 @@ static CACHE_FOLLOWS_TIME: AtomicBool = AtomicBool::new(false);
 
 /// `System.currentTimeMillis()`.
 pub fn system_millis() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// `Time.currentTimeMillis()`: `System.currentTimeMillis() + offset * 1000L`.

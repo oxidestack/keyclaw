@@ -6,8 +6,8 @@ pub mod client_policies;
 pub mod features;
 pub mod http;
 pub mod idps;
-pub mod index;
 pub mod import;
+pub mod index;
 pub mod keys;
 pub mod model;
 mod patch;
@@ -506,7 +506,11 @@ impl Realm {
 
     /// [`Realm::from_tables`] with the parts of the realm's previous build a write left as they were (`kept`) instead
     /// of building them again.
-    fn from_tables_keeping(tables: &Tables, name: &str, kept: Option<patch::Kept>) -> Option<Realm> {
+    fn from_tables_keeping(
+        tables: &Tables,
+        name: &str,
+        kept: Option<patch::Kept>,
+    ) -> Option<Realm> {
         let outer = MODEL_READS.with(|reads| reads.borrow_mut().replace(Default::default()));
         let built = Realm::build(tables, name, kept);
         let read = MODEL_READS.with(|reads| std::mem::replace(&mut *reads.borrow_mut(), outer));
@@ -531,7 +535,10 @@ impl Realm {
         let kept = kept.unwrap_or_default();
         #[cfg(debug_assertions)]
         let kept_parts = (kept.clients.is_some(), kept.client_scopes.is_some());
-        let realm = tables.rows_where("realm", "name", name).into_iter().next()?;
+        let realm = tables
+            .rows_where("realm", "name", name)
+            .into_iter()
+            .next()?;
         let id = realm.str("id").to_owned();
         let attributes: HashMap<String, String> = tables
             .rows_where("realm_attribute", "realm_id", &id)
@@ -551,7 +558,8 @@ impl Realm {
         } else {
             tables.rows_where("client", "realm_id", &id)
         };
-        let mut owners: std::collections::HashSet<&str> = client_rows.iter().map(|c| c.str("id")).collect();
+        let mut owners: std::collections::HashSet<&str> =
+            client_rows.iter().map(|c| c.str("id")).collect();
         owners.extend(scopes.iter().map(|s| s.str("id")));
         let mut config: HashMap<String, keys::Config> = HashMap::new();
         for component in &components {
@@ -572,7 +580,8 @@ impl Realm {
             let mut providers: Vec<(i64, String, String)> = components
                 .iter()
                 .filter(|c| {
-                    c.opt("parent_id") == Some(id.as_str()) && c.str("provider_type") == keys::KEY_PROVIDER
+                    c.opt("parent_id") == Some(id.as_str())
+                        && c.str("provider_type") == keys::KEY_PROVIDER
                 })
                 .map(|c| {
                     let cfg = config.get(c.str("id")).unwrap_or(&empty);
@@ -645,7 +654,9 @@ impl Realm {
         let (clients, client_slots) = match kept.clients {
             Some(kept) => kept,
             None => {
-                let clients: Clients = model::clients(tables, &client_rows, &mut mappers).into_iter().collect();
+                let clients: Clients = model::clients(tables, &client_rows, &mut mappers)
+                    .into_iter()
+                    .collect();
                 let slots = Arc::new(ClientSlots::of(&clients));
                 (clients, slots)
             }
@@ -756,7 +767,8 @@ thread_local! {
 /// Every table a realm's model was ever built from (`None` before the first build). A write to none of them leaves
 /// every built realm as it is, so it needs no rebuild ([`model_reads`]). A table read only under a condition gets
 /// here once a build meets the condition, and the write that makes it true touches a table already here.
-static BUILT_FROM: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+static BUILT_FROM: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+    std::sync::Mutex::new(None);
 
 /// Whether any of `writes` touches a table the realm models are built from, so the touched realms need a rebuild.
 /// Group and user writes do not, unless a realm's model came to read their tables (default groups).
@@ -897,12 +909,14 @@ async fn reload_all() -> Result<(), String> {
             let tables = tables.lock().unwrap_or_else(|e| e.into_inner()).clone();
             install(&tables, RealmOrder::ById);
         }
-        crate::store::Backend::Database(crate::store::Database::Postgres(crate::store::Postgres {
-            client,
-            qualifier,
-            schema,
-            ..
-        })) => {
+        crate::store::Backend::Database(crate::store::Database::Postgres(
+            crate::store::Postgres {
+                client,
+                qualifier,
+                schema,
+                ..
+            },
+        )) => {
             let tables = {
                 let client = client.lock().await;
                 load(client.client()?, qualifier, schema)
@@ -1011,7 +1025,11 @@ async fn patch_dev(realm_id: &str, touched: &patch::Touched) -> Result<(), Strin
                 };
                 placed.map(|realm| {
                     // The roles of the clients read again: theirs now (`KEYCLOAK_ROLE` by client) and theirs before.
-                    role_ids.extend(rows.rows("keycloak_role").iter().map(|r| r.str("id").to_owned()));
+                    role_ids.extend(
+                        rows.rows("keycloak_role")
+                            .iter()
+                            .map(|r| r.str("id").to_owned()),
+                    );
                     role_ids.extend(
                         old.roles
                             .values()
@@ -1059,15 +1077,17 @@ async fn patch_role_rows(realm_id: &str, touched: &patch::Roles) -> Result<(), S
         crate::store::Backend::Memory(_) => {
             return reload_some_rows(&[realm_id], false, patch::Keep::NOTHING).await;
         }
-        crate::store::Backend::Database(crate::store::Database::Postgres(crate::store::Postgres {
-            #[cfg(debug_assertions)]
-            client,
-            #[cfg(debug_assertions)]
-            qualifier,
-            #[cfg(debug_assertions)]
-            schema,
-            ..
-        })) => {
+        crate::store::Backend::Database(crate::store::Database::Postgres(
+            crate::store::Postgres {
+                #[cfg(debug_assertions)]
+                client,
+                #[cfg(debug_assertions)]
+                qualifier,
+                #[cfg(debug_assertions)]
+                schema,
+                ..
+            },
+        )) => {
             let model = MODEL_LOCK.lock().await;
             let Some(old) = realm_by_id(realm_id) else {
                 drop(model);
@@ -1164,22 +1184,25 @@ async fn reload_some_rows(ids: &[&str], master: bool, keep: patch::Keep) -> Resu
             let tables = tables.lock().unwrap_or_else(|e| e.into_inner());
             install_some(&tables, ids, master, keep, RealmOrder::ById);
         }
-        crate::store::Backend::Database(crate::store::Database::Postgres(crate::store::Postgres {
-            client,
-            qualifier,
-            schema,
-            ..
-        })) => {
+        crate::store::Backend::Database(crate::store::Database::Postgres(
+            crate::store::Postgres {
+                client,
+                qualifier,
+                schema,
+                ..
+            },
+        )) => {
             // Only the touched realms' rows. The connection stays locked until the model is installed,
             // so a concurrent write cannot install an older one.
             let _model = MODEL_LOCK.lock().await;
             let guard = client.lock().await;
             let client = guard.client()?;
             #[cfg(not(debug_assertions))]
-            let (order, tables) =
-                crate::storage::postgres::model::load_realms(client, qualifier, schema, ids, master)
-                    .await
-                    .map_err(|e| e.to_string())?;
+            let (order, tables) = crate::storage::postgres::model::load_realms(
+                client, qualifier, schema, ids, master,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
             // Debug builds read the whole tables in the same statement, for `check_scoped_build`.
             #[cfg(debug_assertions)]
             let (order, tables, full) = crate::storage::postgres::model::load_realms_and_all(
@@ -1192,7 +1215,13 @@ async fn reload_some_rows(ids: &[&str], master: bool, keep: patch::Keep) -> Resu
                 let tables = load(client, qualifier, schema)
                     .await
                     .map_err(|e| e.to_string())?;
-                install_some(&tables, ids, master, patch::Keep::NOTHING, RealmOrder::Physical);
+                install_some(
+                    &tables,
+                    ids,
+                    master,
+                    patch::Keep::NOTHING,
+                    RealmOrder::Physical,
+                );
             }
             #[cfg(debug_assertions)]
             check_scoped_build(&tables, &full);
@@ -1219,7 +1248,13 @@ async fn reload_some_rows(ids: &[&str], master: bool, keep: patch::Keep) -> Resu
             if !install_physical(&tables, &order, ids, keep) {
                 // A realm in the table that the model does not serve yet (created without a reload): build them all.
                 let tables = store.load(&MODEL_TABLES).await?;
-                install_some(&tables, ids, master, patch::Keep::NOTHING, RealmOrder::Physical);
+                install_some(
+                    &tables,
+                    ids,
+                    master,
+                    patch::Keep::NOTHING,
+                    RealmOrder::Physical,
+                );
             }
             #[cfg(debug_assertions)]
             if let Some(full) = full {
@@ -1239,7 +1274,13 @@ async fn reload_some_rows(ids: &[&str], master: bool, keep: patch::Keep) -> Resu
             if !install_physical(&tables, &order, ids, keep) {
                 // A realm in the table that the model does not serve yet (created without a reload): build them all.
                 let tables = store.load(&MODEL_TABLES).await?;
-                install_some(&tables, ids, master, patch::Keep::NOTHING, RealmOrder::Physical);
+                install_some(
+                    &tables,
+                    ids,
+                    master,
+                    patch::Keep::NOTHING,
+                    RealmOrder::Physical,
+                );
             }
             #[cfg(debug_assertions)]
             if let Some(full) = full {
@@ -1258,7 +1299,9 @@ fn install_physical(tables: &Tables, order: &[String], ids: &[&str], keep: patch
     let mut built: HashMap<String, Arc<Realm>> = tables
         .rows("realm")
         .iter()
-        .filter_map(|r| Realm::from_tables_keeping(tables, r.str("name"), kept_parts(r.str("id"), ids, keep)))
+        .filter_map(|r| {
+            Realm::from_tables_keeping(tables, r.str("name"), kept_parts(r.str("id"), ids, keep))
+        })
         .map(|r| (r.id.clone(), Arc::new(r)))
         .collect();
     let mut store = STORE.write().unwrap();
@@ -1346,10 +1389,8 @@ fn install_some(tables: &Tables, ids: &[&str], master: bool, keep: patch::Keep, 
         return;
     }
     // Built before the write lock is taken: building may read the model (`realm`, `realms`).
-    let mut old: HashMap<String, Arc<Realm>> = realms()
-        .into_iter()
-        .map(|r| (r.id.clone(), r))
-        .collect();
+    let mut old: HashMap<String, Arc<Realm>> =
+        realms().into_iter().map(|r| (r.id.clone(), r)).collect();
     let mut realms: Vec<Arc<Realm>> = tables
         .rows("realm")
         .iter()
@@ -1521,9 +1562,18 @@ pub async fn end_new_install(ok: bool) -> Result<(), String> {
     }
     let backend = crate::store::backend();
     let lock = BOOT_LOCK.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let lock_mysql = BOOT_LOCK_MYSQL.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let lock_mssql = BOOT_LOCK_MSSQL.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let lock_oracle = BOOT_LOCK_ORACLE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let lock_mysql = BOOT_LOCK_MYSQL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let lock_mssql = BOOT_LOCK_MSSQL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let lock_oracle = BOOT_LOCK_ORACLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
     let ended = if ok {
         backend.commit_boot().await
     } else {
@@ -1772,7 +1822,9 @@ pub(crate) async fn bootstrap_mysql(
     if import_master {
         admin_after_the_import();
     }
-    crate::store::install(crate::store::Backend::Database(crate::store::Database::MySql(store)));
+    crate::store::install(crate::store::Backend::Database(
+        crate::store::Database::MySql(store),
+    ));
     let backend = crate::store::backend();
     // As on PostgreSQL: with a startup import, `end_new_install` ends the boot transaction once the import ran.
     let boot = !exists && crate::exportimport::startup_import_pending();
@@ -1833,7 +1885,9 @@ pub(crate) async fn bootstrap_mssql(
     if import_master {
         admin_after_the_import();
     }
-    crate::store::install(crate::store::Backend::Database(crate::store::Database::MsSql(store)));
+    crate::store::install(crate::store::Backend::Database(
+        crate::store::Database::MsSql(store),
+    ));
     let backend = crate::store::backend();
     let boot = !exists && crate::exportimport::startup_import_pending();
     if boot {
@@ -1893,7 +1947,9 @@ pub(crate) async fn bootstrap_oracle(
     if import_master {
         admin_after_the_import();
     }
-    crate::store::install(crate::store::Backend::Database(crate::store::Database::Oracle(store)));
+    crate::store::install(crate::store::Backend::Database(
+        crate::store::Database::Oracle(store),
+    ));
     let backend = crate::store::backend();
     let boot = !exists && crate::exportimport::startup_import_pending();
     if boot {
@@ -1976,9 +2032,11 @@ pub async fn bootstrap_postgres(
     let sql = |e: tokio_postgres::Error| Failure::sql(&e);
     let q = &ds.qualifier();
     // On a database that needed no `migrateModel` the startup job's session is the first to start the cache container.
-    crate::storage::postgres::pool::cache_container_start(crate::storage::postgres::clustered(config))
-        .await
-        .map_err(|e| crate::storage::postgres::acquisition_failure(&e))?;
+    crate::storage::postgres::pool::cache_container_start(crate::storage::postgres::clustered(
+        config,
+    ))
+    .await
+    .map_err(|e| crate::storage::postgres::acquisition_failure(&e))?;
     let lock = DbLock::acquire(ds, KEYCLOAK_BOOT_LOCK).await?;
     // The session's connection, from the pool as every other: the master realm's lookup, then the store's.
     let client = crate::storage::postgres::connect(ds).await?;
@@ -2014,9 +2072,12 @@ pub async fn bootstrap_postgres(
     // The store serves the bootstrap's writes from here on, on the session's connection given back to the pool (a boot
     // transaction, below, holds one until it ends).
     drop(client);
-    crate::store::install(crate::store::Backend::Database(crate::store::Database::Postgres(
-        crate::store::Postgres::new(q.clone(), ds.schema.clone().unwrap_or_default()),
-    )));
+    crate::store::install(crate::store::Backend::Database(
+        crate::store::Database::Postgres(crate::store::Postgres::new(
+            q.clone(),
+            ds.schema.clone().unwrap_or_default(),
+        )),
+    ));
     let store = crate::store::backend();
     let failure = |e: String| Failure(vec!["Failed to update database.".into(), e]);
     // A new install with a startup import: `createMasterRealm`, the import and `createTemporaryAdmin` share one

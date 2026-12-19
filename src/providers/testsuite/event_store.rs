@@ -17,10 +17,10 @@ use serde_json::{Value, json};
 use super::{
     Params, REALM_NOT_FOUND_ERROR_MESSAGE, consumes_json, json_answer, no_content, uncaught,
 };
-use crate::json::{self as rest_json, BindError, Class, Json, Shape};
 use crate::http1::{Request, Response};
-use crate::oidc::event::EVENT_TYPES;
 use crate::json::json_string;
+use crate::json::{self as rest_json, BindError, Class, Json, Shape};
+use crate::oidc::event::EVENT_TYPES;
 use crate::realm::Realm;
 use crate::store::{self, Write};
 

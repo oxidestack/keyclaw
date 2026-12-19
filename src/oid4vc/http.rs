@@ -87,11 +87,20 @@ fn jwt_vc_issuer(request: &Request, name: &str, old_route: bool) -> Option<Respo
     let mut r = Response::new(200);
     if old_route {
         // `addDeprecationHeadersIfOldRoute`.
-        let successor = crate::hostname::try_base(request, Some(realm), crate::hostname::UrlType::Frontend)
-            .map(|b| b.join(&format!("/.well-known/{JWT_VC_ISSUER}/realms/{}", path_segment(&realm.name))))
-            .unwrap_or_default();
+        let successor =
+            crate::hostname::try_base(request, Some(realm), crate::hostname::UrlType::Frontend)
+                .map(|b| {
+                    b.join(&format!(
+                        "/.well-known/{JWT_VC_ISSUER}/realms/{}",
+                        path_segment(&realm.name)
+                    ))
+                })
+                .unwrap_or_default();
         r = r
-            .header("Warning", format!("299 - \"Deprecated endpoint; use {successor}\""))
+            .header(
+                "Warning",
+                format!("299 - \"Deprecated endpoint; use {successor}\""),
+            )
             .header("Deprecation", "true")
             .header("Link", format!("<{successor}>; rel=\"successor-version\""));
     }
@@ -99,7 +108,10 @@ fn jwt_vc_issuer(request: &Request, name: &str, old_route: bool) -> Option<Respo
         r = r.header("content-length", body.len().to_string());
     }
     r = r
-        .header("Cache-Control", "no-cache, must-revalidate, no-transform, no-store")
+        .header(
+            "Cache-Control",
+            "no-cache, must-revalidate, no-transform, no-store",
+        )
         .header("Content-Type", "application/json");
     // `Cors.builder().allowAllOrigins().auth()`.
     if let Some(origin) = request.header("Origin") {
@@ -111,13 +123,19 @@ fn jwt_vc_issuer(request: &Request, name: &str, old_route: bool) -> Option<Respo
 }
 
 /// `JwtCNonceHandler.buildCNonce`: an `ES256` (else `RS256`) JWS over `{exp, iss, aud, salt, source_endpoint}`.
-async fn build_c_nonce(realm: &Realm, issuer: &str, audience: &str, source: &str) -> Result<String, String> {
+async fn build_c_nonce(
+    realm: &Realm,
+    issuer: &str,
+    audience: &str,
+    source: &str,
+) -> Result<String, String> {
     let lifetime = realm
         .attribute(C_NONCE_LIFETIME)
         .and_then(|v| v.trim().parse::<i64>().ok())
         .unwrap_or(60);
     let expires_at = current_time() + lifetime;
-    let length = NONCE_DEFAULT_LENGTH + (crate::crypto::random_bytes(1)[0] as usize % NONCE_LENGTH_RANDOM_OFFSET);
+    let length = NONCE_DEFAULT_LENGTH
+        + (crate::crypto::random_bytes(1)[0] as usize % NONCE_LENGTH_RANDOM_OFFSET);
     let salt = crate::crypto::b64(&crate::crypto::random_bytes(length));
     // `selectSigningKey`: the active ES256 key (added as a fallback when the realm has none), RS256 on failure.
     let (key, alg) = match crate::realm::keys::active_or_fallback(realm, "SIG", "ES256").await {
@@ -127,7 +145,11 @@ async fn build_c_nonce(realm: &Realm, issuer: &str, audience: &str, source: &str
             "RS256",
         ),
     };
-    let signer = signing::Signer { kid: key.kid.clone(), key, algorithm: alg.to_owned() };
+    let signer = signing::Signer {
+        kid: key.kid.clone(),
+        key,
+        algorithm: alg.to_owned(),
+    };
     let claims = Json::Object(vec![
         ("exp".into(), Json::Number(expires_at.to_string())),
         ("iss".into(), Json::String(issuer.to_owned())),

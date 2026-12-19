@@ -76,7 +76,9 @@ async fn logout_all(request: &Request, auth: &super::auth::AdminAuth, target: &R
     }
     // A realm `frontendUrl` that does not build throws in `getAllManagementUrls` or, at the latest, in the event's
     // `resourcePath(session.getContext().getUri())`: always a 500, nothing pushed, everything rolled back (oracle).
-    if let Err(e) = crate::hostname::try_base_uri(request, Some(target), crate::hostname::UrlType::Frontend) {
+    if let Err(e) =
+        crate::hostname::try_base_uri(request, Some(target), crate::hostname::UrlType::Frontend)
+    {
         return server_error(&e.exception());
     }
     let mut writes = match session::remove_realm_sessions_writes(&target.id).await {
@@ -95,12 +97,20 @@ async fn logout_all(request: &Request, auth: &super::auth::AdminAuth, target: &R
     for client in clients {
         // The client's own registrations, not the whole table.
         let client_nodes: Vec<(String, i64)> = match store::backend()
-            .select("client_node_registrations", &[("client_id", json!(client.id))])
+            .select(
+                "client_node_registrations",
+                &[("client_id", json!(client.id))],
+            )
             .await
         {
             Ok(rows) => rows
                 .iter()
-                .map(|r| (r.str("name").to_owned(), r.value("value").as_i64().unwrap_or(0)))
+                .map(|r| {
+                    (
+                        r.str("name").to_owned(),
+                        r.value("value").as_i64().unwrap_or(0),
+                    )
+                })
                 .collect(),
             Err(e) => return server_error(&e),
         };
@@ -177,7 +187,9 @@ async fn delete_session(
         return r;
     }
     join_logout_session(auth, &stored.id);
-    match crate::oidc::logout::backchannel_logout_requests(request, target, &stored, now_ms / 1000).await {
+    match crate::oidc::logout::backchannel_logout_requests(request, target, &stored, now_ms / 1000)
+        .await
+    {
         Ok(requests) => {
             for r in requests {
                 r.send();
@@ -292,5 +304,7 @@ async fn session_client(target: &Realm, id: &str) -> Result<Option<(String, Stri
     if let Some(c) = target.client_by_id(id) {
         return Ok(Some((c.id.clone(), c.client_id.clone())));
     }
-    Ok(super::users::user_sessions::client_id_of(target, id).await?.map(|client_id| (id.to_owned(), client_id)))
+    Ok(super::users::user_sessions::client_id_of(target, id)
+        .await?
+        .map(|client_id| (id.to_owned(), client_id)))
 }

@@ -6,14 +6,15 @@
 use serde_json::{Value, json};
 
 use crate::http1::Request;
+use crate::java::uri as java_uri;
 use crate::realm::Realm;
 use crate::realm::import::{boolean, field, strings, text};
 use crate::realm::keys::{Config, Invalid};
 use crate::realm::model::Client;
 use crate::realm::rows::Staging;
-use crate::java::uri as java_uri;
 
-pub const PROVIDER_TYPE: &str = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
+pub const PROVIDER_TYPE: &str =
+    "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
 
 /// `RegistrationAuth`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +87,9 @@ pub async fn load(realm: &Realm) -> Result<Vec<Policy>, String> {
     let mut out = Vec::new();
     for r in rows.iter() {
         let id = r.str("id").to_owned();
-        let config_rows = backend.select("component_config", &[("component_id", json!(id))]).await?;
+        let config_rows = backend
+            .select("component_config", &[("component_id", json!(id))])
+            .await?;
         let mut config: Config = Vec::new();
         for c in config_rows.iter() {
             let name = c.str("name").to_owned();
@@ -153,7 +156,10 @@ pub async fn before(
     request: &Request,
 ) -> Result<Vec<String>, Refusal> {
     let mut origins = Vec::new();
-    for p in policies.iter().filter(|p| p.sub_type.as_deref() == Some(auth.key())) {
+    for p in policies
+        .iter()
+        .filter(|p| p.sub_type.as_deref() == Some(auth.key()))
+    {
         let result = match p.provider_id.as_str() {
             "trusted-hosts" => trusted_hosts(p, op, request).await,
             "consent-required" => flag_kept(op, "consentRequired", |c| c.consent_required, true)
@@ -213,14 +219,23 @@ fn server_error(message: impl Into<String>) -> String {
 
 /// `ConsentRequired` / `Scope` / `ClientDisabled` `beforeUpdate`: refuses turning `property` away from `kept` once the
 /// client has it.
-fn flag_kept(op: &Before<'_>, property: &str, current: fn(&Client) -> bool, kept: bool) -> Result<(), ()> {
+fn flag_kept(
+    op: &Before<'_>,
+    property: &str,
+    current: fn(&Client) -> bool,
+    kept: bool,
+) -> Result<(), ()> {
     let Before::Update(rep, client) = op else {
         return Ok(());
     };
     let Some(new) = boolean(field(rep, property)) else {
         return Ok(());
     };
-    if current(client) == kept && new != kept { Err(()) } else { Ok(()) }
+    if current(client) == kept && new != kept {
+        Err(())
+    } else {
+        Ok(())
+    }
 }
 
 /// `MaxClientsClientRegistrationPolicy.beforeRegister`.
@@ -283,7 +298,10 @@ fn protocol_mappers(p: &Policy, op: &Before<'_>) -> Result<(), String> {
             Some(Value::Object(config)) => {
                 config.len() == model.config.len()
                     && config.iter().all(|(k, v)| {
-                        model.config.get(k).is_some_and(|mv| v.as_str() == Some(mv.as_str()))
+                        model
+                            .config
+                            .get(k)
+                            .is_some_and(|mv| v.as_str() == Some(mv.as_str()))
                     })
             }
             _ => false,
@@ -303,7 +321,11 @@ async fn realm_default_scopes(realm: &Realm, default: bool) -> Result<Vec<String
     Ok(rows
         .iter()
         .filter(|r| r.value("default_scope").as_bool() == Some(default))
-        .filter_map(|r| realm.client_scope(r.str("scope_id")).map(|s| s.name.clone()))
+        .filter_map(|r| {
+            realm
+                .client_scope(r.str("scope_id"))
+                .map(|s| s.name.clone())
+        })
         .collect())
 }
 
@@ -314,12 +336,18 @@ async fn client_scopes(p: &Policy, op: &Before<'_>, realm: &Realm) -> Result<(),
         Before::Update(rep, client) => (*rep, Some(*client)),
         _ => return Ok(()),
     };
-    let allow_defaults = p.first("allow-default-scopes").is_none_or(|v| v.eq_ignore_ascii_case("true"));
+    let allow_defaults = p
+        .first("allow-default-scopes")
+        .is_none_or(|v| v.eq_ignore_ascii_case("true"));
     let mut allowed: Vec<String> = Vec::new();
     for default in [true, false] {
         allowed.extend(p.list("allowed-client-scopes"));
         if allow_defaults {
-            allowed.extend(realm_default_scopes(realm, default).await.map_err(server_error)?);
+            allowed.extend(
+                realm_default_scopes(realm, default)
+                    .await
+                    .map_err(server_error)?,
+            );
         }
     }
     let mut requested_default = strings(field(rep, "defaultClientScopes"));
@@ -344,7 +372,10 @@ async fn client_scopes(p: &Policy, op: &Before<'_>, realm: &Realm) -> Result<(),
                 logger_class: "org.jboss.logging.Logger",
                 thread: "executor-thread-1",
                 thread_id: 1,
-                message: &format!("Requested scope '{requested}' not trusted in the list: [{}]", allowed.join(", ")),
+                message: &format!(
+                    "Requested scope '{requested}' not trusted in the list: [{}]",
+                    allowed.join(", ")
+                ),
             });
             return Err("Not permitted to use specified clientScope".into());
         }
@@ -362,13 +393,20 @@ async fn trusted_hosts(p: &Policy, op: &Before<'_>, request: &Request) -> Result
     // True unless configured otherwise (`Boolean.parseBoolean`).
     let flag = |key: &str| p.first(key).is_none_or(|v| v.eq_ignore_ascii_case("true"));
     let configured = p.list("trusted-hosts");
-    let hosts: Vec<String> = configured.iter().filter(|h| !h.starts_with("*.")).cloned().collect();
+    let hosts: Vec<String> = configured
+        .iter()
+        .filter(|h| !h.starts_with("*."))
+        .cloned()
+        .collect();
     let domains = configured;
     if flag("host-sending-registration-request-must-match") {
         let address = request.peer.map(crate::java::ip::java_ip);
         let verified = match &address {
             None => false,
-            Some(a) => in_trusted_hosts(a, &hosts).await || in_trusted_domains(request.peer, &domains).await,
+            Some(a) => {
+                in_trusted_hosts(a, &hosts).await
+                    || in_trusted_domains(request.peer, &domains).await
+            }
         };
         if !verified {
             // `failedToVerifyRemoteHost(getRemoteHost())`: the forwarded text, where the check used the address.
@@ -419,7 +457,9 @@ async fn trusted_hosts(p: &Policy, op: &Before<'_>, request: &Request) -> Result
     for url in [&root, &base, &admin].into_iter().flatten() {
         let host = url_host(url).ok_or_else(|| "URL is malformed".to_owned())?;
         if !host_trusted(&host, &hosts, &domains) {
-            crate::admin::warn(&format!("KC-SERVICES0102: URL '{url}' doesn't match any trustedHost or trustedDomain"));
+            crate::admin::warn(&format!(
+                "KC-SERVICES0102: URL '{url}' doesn't match any trustedHost or trustedDomain"
+            ));
             return Err("URL doesn't match any trusted host or trusted domain".into());
         }
     }
@@ -427,11 +467,17 @@ async fn trusted_hosts(p: &Policy, op: &Before<'_>, request: &Request) -> Result
         let host = match uri_host(uri) {
             Err(()) => return Err("URI is malformed".into()),
             // `host.equals(...)` on a URI without host.
-            Ok(None) => return Err(server_error("Cannot invoke \"String.equals(Object)\" because \"host\" is null")),
+            Ok(None) => {
+                return Err(server_error(
+                    "Cannot invoke \"String.equals(Object)\" because \"host\" is null",
+                ));
+            }
             Ok(Some(h)) => h,
         };
         if !host_trusted(&host, &hosts, &domains) {
-            crate::admin::warn(&format!("KC-SERVICES0108: URI '{uri}' doesn't match any trustedHost or trustedDomain"));
+            crate::admin::warn(&format!(
+                "KC-SERVICES0108: URI '{uri}' doesn't match any trustedHost or trustedDomain"
+            ));
             return Err("URI doesn't match any trusted host or trusted domain".into());
         }
     }
@@ -455,7 +501,11 @@ async fn host_address(name: &str) -> Option<String> {
     if let Ok(ip) = name.parse::<std::net::IpAddr>() {
         return Some(crate::java::ip::java_ip(ip));
     }
-    let resolved: Vec<std::net::IpAddr> = tokio::net::lookup_host((name, 0)).await.ok()?.map(|a| a.ip()).collect();
+    let resolved: Vec<std::net::IpAddr> = tokio::net::lookup_host((name, 0))
+        .await
+        .ok()?
+        .map(|a| a.ip())
+        .collect();
     resolved
         .iter()
         .find(|a| a.is_ipv4())
@@ -488,7 +538,9 @@ fn host_name(peer: std::net::IpAddr) -> Option<String> {
         let line = line.split('#').next().unwrap_or("");
         let mut words = line.split_whitespace();
         let ip: std::net::IpAddr = words.next()?.parse().ok()?;
-        (ip == peer).then(|| words.next().map(str::to_owned)).flatten()
+        (ip == peer)
+            .then(|| words.next().map(str::to_owned))
+            .flatten()
     })
 }
 
@@ -502,7 +554,9 @@ async fn in_trusted_domains(peer: Option<std::net::IpAddr>, domains: &[String]) 
     };
     if !peer.to_canonical().is_loopback() {
         let confirmed = match tokio::net::lookup_host((hostname.as_str(), 0)).await {
-            Ok(addrs) => addrs.map(|a| a.ip().to_canonical()).any(|a| a == peer.to_canonical()),
+            Ok(addrs) => addrs
+                .map(|a| a.ip().to_canonical())
+                .any(|a| a == peer.to_canonical()),
             Err(_) => false,
         };
         if !confirmed {
@@ -515,15 +569,25 @@ async fn in_trusted_domains(peer: Option<std::net::IpAddr>, domains: &[String]) 
 /// `ClientUpdaterSourceHostsCondition.isHostMatched`: the request's address equals the address of a trusted host
 /// (`verifyHostInTrustedHosts`), or the address's host name ends with a trusted domain, a `*.`-prefixed entry
 /// without its prefix (`verifyHostInTrustedDomains`; `getHostName()` is the address itself when it has no name).
-pub(crate) async fn source_host_matched(peer: Option<std::net::IpAddr>, trusted: &[String]) -> bool {
+pub(crate) async fn source_host_matched(
+    peer: Option<std::net::IpAddr>,
+    trusted: &[String],
+) -> bool {
     let Some(peer) = peer else {
         return false;
     };
-    let hosts: Vec<String> = trusted.iter().filter(|h| !h.starts_with("*.")).cloned().collect();
+    let hosts: Vec<String> = trusted
+        .iter()
+        .filter(|h| !h.starts_with("*."))
+        .cloned()
+        .collect();
     if in_trusted_hosts(&crate::java::ip::java_ip(peer), &hosts).await {
         return true;
     }
-    let domains: Vec<&str> = trusted.iter().filter_map(|h| h.strip_prefix("*.")).collect();
+    let domains: Vec<&str> = trusted
+        .iter()
+        .filter_map(|h| h.strip_prefix("*."))
+        .collect();
     if domains.is_empty() {
         return false;
     }
@@ -531,10 +595,16 @@ pub(crate) async fn source_host_matched(peer: Option<std::net::IpAddr>, trusted:
         Some(name) if peer.to_canonical().is_loopback() => name,
         Some(name) => {
             let confirmed = match tokio::net::lookup_host((name.as_str(), 0)).await {
-                Ok(addrs) => addrs.map(|a| a.ip().to_canonical()).any(|a| a == peer.to_canonical()),
+                Ok(addrs) => addrs
+                    .map(|a| a.ip().to_canonical())
+                    .any(|a| a == peer.to_canonical()),
                 Err(_) => false,
             };
-            if confirmed { name } else { crate::java::ip::java_ip(peer) }
+            if confirmed {
+                name
+            } else {
+                crate::java::ip::java_ip(peer)
+            }
         }
         None => crate::java::ip::java_ip(peer),
     };
@@ -558,7 +628,10 @@ pub(super) fn uri_host(uri: &str) -> Result<Option<String>, ()> {
 /// `afterRegister` of the policies of `auth` on the staged new client: consent required, full scope off, client
 /// disabled, mappers of types not allowed removed.
 pub fn after_register(policies: &[Policy], auth: RegistrationAuth, st: &mut Staging, client: &str) {
-    for p in policies.iter().filter(|p| p.sub_type.as_deref() == Some(auth.key())) {
+    for p in policies
+        .iter()
+        .filter(|p| p.sub_type.as_deref() == Some(auth.key()))
+    {
         let set = |st: &mut Staging, column: &'static str, value: bool| {
             if let Some(i) = st.position("client", |r| r.str("id") == client) {
                 st.set("client", i, column, json!(value));
@@ -571,11 +644,14 @@ pub fn after_register(policies: &[Policy], auth: RegistrationAuth, st: &mut Stag
             "allowed-protocol-mappers" => {
                 let allowed = p.list("allowed-protocol-mapper-types");
                 while let Some(i) = st.position("protocol_mapper", |r| {
-                    r.str("client_id") == client && !allowed.iter().any(|a| a == r.str("protocol_mapper_name"))
+                    r.str("client_id") == client
+                        && !allowed.iter().any(|a| a == r.str("protocol_mapper_name"))
                 }) {
                     let id = st.rows("protocol_mapper")[i].str("id").to_owned();
                     st.remove("protocol_mapper", i);
-                    while let Some(j) = st.position("protocol_mapper_config", |r| r.str("protocol_mapper_id") == id) {
+                    while let Some(j) = st.position("protocol_mapper_config", |r| {
+                        r.str("protocol_mapper_id") == id
+                    }) {
                         st.remove("protocol_mapper_config", j);
                     }
                 }
@@ -590,14 +666,19 @@ pub fn after_register(policies: &[Policy], auth: RegistrationAuth, st: &mut Stag
 // ---------------------------------------------------------------------------------------------------------------
 
 fn values<'a>(config: &'a Config, key: &str) -> &'a [String] {
-    config.iter().find(|(k, _)| k == key).map_or(&[], |(_, v)| v.as_slice())
+    config
+        .iter()
+        .find(|(k, _)| k == key)
+        .map_or(&[], |(_, v)| v.as_slice())
 }
 
 /// `ConfigurationValidationHelper.checkSingle(key, label, required)`.
 fn check_single(config: &Config, key: &str, label: &str, required: bool) -> Result<(), Invalid> {
     let v = values(config, key);
     if v.len() > 1 {
-        return Err(Invalid::Message(format!("'{label}' should be a single entry")));
+        return Err(Invalid::Message(format!(
+            "'{label}' should be a single entry"
+        )));
     }
     if required && v.first().is_none_or(|s| s.is_empty()) {
         return Err(Invalid::Message(format!("'{label}' is required")));
@@ -617,9 +698,14 @@ pub fn validate(provider_id: &str, realm: &Realm, config: &Config) -> Result<(),
                 ("client-uris-must-match", "Client URIs Must Match"),
             ] {
                 check_single(config, key, label, true)?;
-                let v = values(config, key).first().map(String::as_str).unwrap_or_default();
+                let v = values(config, key)
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or_default();
                 if !(v == "true" || v == "false") {
-                    return Err(Invalid::Message(format!("'{label}' should be 'true' or 'false'")));
+                    return Err(Invalid::Message(format!(
+                        "'{label}' should be 'true' or 'false'"
+                    )));
                 }
             }
             let on = |key: &str| {
@@ -627,29 +713,40 @@ pub fn validate(provider_id: &str, realm: &Realm, config: &Config) -> Result<(),
                     .first()
                     .is_none_or(|v| v.eq_ignore_ascii_case("true"))
             };
-            if !on("host-sending-registration-request-must-match") && !on("client-uris-must-match") {
+            if !on("host-sending-registration-request-must-match") && !on("client-uris-must-match")
+            {
                 return Err(Invalid::Message(
-                    "At least one of hosts verification or client URIs validation must be enabled".into(),
+                    "At least one of hosts verification or client URIs validation must be enabled"
+                        .into(),
                 ));
             }
             Ok(())
         }
         "max-clients" => {
             check_single(config, "max-clients", "Max Clients Per Realm", true)?;
-            let v = values(config, "max-clients").first().map(String::as_str).unwrap_or_default();
+            let v = values(config, "max-clients")
+                .first()
+                .map(String::as_str)
+                .unwrap_or_default();
             if v.parse::<i32>().is_err() {
-                return Err(Invalid::Message("'Max Clients Per Realm' should be a number".into()));
+                return Err(Invalid::Message(
+                    "'Max Clients Per Realm' should be a number".into(),
+                ));
             }
             Ok(())
         }
         "allowed-client-templates" => {
-            let mut scopes: Vec<String> = realm.client_scopes.iter().map(|s| s.name.clone()).collect();
+            let mut scopes: Vec<String> =
+                realm.client_scopes.iter().map(|s| s.name.clone()).collect();
             if !scopes.iter().any(|s| s == "openid") {
                 scopes.push("openid".into());
             }
             let wanted = values(config, "allowed-client-scopes");
             if !wanted.iter().all(|w| scopes.contains(w)) {
-                return Err(Invalid::Message(format!("Client scopes not allowed: [{}]", wanted.join(", "))));
+                return Err(Invalid::Message(format!(
+                    "Client scopes not allowed: [{}]",
+                    wanted.join(", ")
+                )));
             }
             Ok(())
         }
@@ -671,7 +768,10 @@ mod tests {
 
     #[test]
     fn hosts_of_urls_and_uris() {
-        assert_eq!(url_host("https://user@Host.example:8443/x?y").as_deref(), Some("Host.example"));
+        assert_eq!(
+            url_host("https://user@Host.example:8443/x?y").as_deref(),
+            Some("Host.example")
+        );
         assert_eq!(url_host("http://[::1]:80/").as_deref(), Some("[::1]"));
         assert_eq!(url_host("foo://x"), None);
         assert_eq!(url_host("no-scheme"), None);
@@ -686,7 +786,10 @@ mod tests {
 
     #[test]
     fn registration_auth_names() {
-        assert_eq!(RegistrationAuth::parse("anonymous"), Some(RegistrationAuth::Anonymous));
+        assert_eq!(
+            RegistrationAuth::parse("anonymous"),
+            Some(RegistrationAuth::Anonymous)
+        );
         assert_eq!(RegistrationAuth::Authenticated.key(), "authenticated");
         assert_eq!(RegistrationAuth::parse("x"), None);
     }

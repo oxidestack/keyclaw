@@ -9,7 +9,11 @@ use crate::realm::saml_metadata::{self, SpDescriptionError};
 
 /// The oracle's matching under the provider: `POST` on the root creates; `OPTIONS` anywhere is RESTEasy's automatic
 /// answer; a `POST` below the root is 404 and every other method anywhere 405 (deeper paths seen for `GET` only).
-pub(super) async fn route(cx: &mut Cx<'_>, segments: &[String], method: &str) -> Result<Response, Fail> {
+pub(super) async fn route(
+    cx: &mut Cx<'_>,
+    segments: &[String],
+    method: &str,
+) -> Result<Response, Fail> {
     match (segments, method) {
         // No `@OPTIONS` method: RESTEasy's automatic answer.
         (_, "OPTIONS") => Ok(crate::admin::automatic_options(
@@ -28,7 +32,12 @@ pub(super) async fn route(cx: &mut Cx<'_>, segments: &[String], method: &str) ->
 async fn create(cx: &mut Cx<'_>) -> Result<Response, Fail> {
     // `@Consumes(APPLICATION_XML)`; a request without a media type matches.
     if let Some(media) = cx.request.header("Content-Type") {
-        let media = media.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let media = media
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if media != "application/xml" {
             let refused = plain(
                 415,
@@ -55,15 +64,26 @@ async fn create(cx: &mut Cx<'_>) -> Result<Response, Fail> {
     super::commit(registered.writes).await?;
     cx.event.client(Some(&registered.client_id)).success();
     let (realm, client) = super::reloaded(cx.realm, &registered.client_id)?;
-    let body =
-        super::default::representation(&realm, &client, Some(&registered.registration_access_token), None).await?;
+    let body = super::default::representation(
+        &realm,
+        &client,
+        Some(&registered.registration_access_token),
+        None,
+    )
+    .await?;
     let location = format!(
         "{}{}/{}",
         crate::realm::http::base_url(cx.request),
         cx.request.path().trim_end_matches('/'),
         path(&client.client_id)
     );
-    Ok(super::json_answer(cx.realm, 201, None, body, &[("Location", location)]))
+    Ok(super::json_answer(
+        cx.realm,
+        201,
+        None,
+        body,
+        &[("Location", location)],
+    ))
 }
 
 /// A `WebApplicationException` with a message, as `KeycloakErrorHandler` answers it: `{"error": message}`.

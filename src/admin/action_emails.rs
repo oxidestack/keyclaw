@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use super::{REQUIRED_ACTION_IDS, event, relative_path, server_error};
 use crate::admin::auth::AdminAuth;
 use crate::admin::events::Operation;
-use crate::json::{self, BindError, Shape};
 use crate::admin::users::int_param;
 use crate::admin::{NOT_FOUND, error, error_message_in};
 use crate::email::templates::{
@@ -16,6 +15,7 @@ use crate::email::templates::{
 };
 use crate::email::{RealmContext, SmtpConfig};
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Shape};
 use crate::realm::Realm;
 use crate::realm::http::path_segment;
 use crate::store::Write;

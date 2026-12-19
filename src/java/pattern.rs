@@ -89,7 +89,9 @@ pub fn check(pattern: &str) -> Result<(), Error> {
             .stack_size(PARSE_STACK)
             .spawn_scoped(scope, || check_on_this_stack(pattern))
         {
-            Ok(handle) => handle.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            Ok(handle) => handle
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e)),
             Err(_) => check_on_this_stack(pattern),
         }
     })
@@ -1729,16 +1731,35 @@ mod tests {
             format!("{}a{}", open.repeat(depth), close.repeat(depth))
         };
         for (open, close, last_ok) in [("(", ")", 3636), ("(?:", ")", 3636), ("[", "]", 8830)] {
-            assert_eq!(check(&nest(open, close, last_ok)), Ok(()), "{open} {last_ok}");
+            assert_eq!(
+                check(&nest(open, close, last_ok)),
+                Ok(()),
+                "{open} {last_ok}"
+            );
             let over = nest(open, close, last_ok + 1);
             let e = check(&over).expect_err("overflow");
-            assert_eq!(e.description, "Stack overflow during pattern compilation", "{open}");
+            assert_eq!(
+                e.description, "Stack overflow during pattern compilation",
+                "{open}"
+            );
             assert!(e.index > 0, "{open}");
         }
         // Mixed nesting spends both: 2000 groups leave room for fewer than 8830 classes.
-        let mixed = format!("{}{}a{}{}", "(".repeat(2000), "[".repeat(3900), "]".repeat(3900), ")".repeat(2000));
+        let mixed = format!(
+            "{}{}a{}{}",
+            "(".repeat(2000),
+            "[".repeat(3900),
+            "]".repeat(3900),
+            ")".repeat(2000)
+        );
         assert_eq!(check(&mixed), Ok(()));
-        let mixed = format!("{}{}a{}{}", "(".repeat(2000), "[".repeat(4000), "]".repeat(4000), ")".repeat(2000));
+        let mixed = format!(
+            "{}{}a{}{}",
+            "(".repeat(2000),
+            "[".repeat(4000),
+            "]".repeat(4000),
+            ")".repeat(2000)
+        );
         assert!(check(&mixed).is_err());
     }
 }

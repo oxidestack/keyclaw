@@ -21,27 +21,54 @@ pub async fn handle(request: &Request, realm: &Realm) -> Result<Response, String
 }
 
 /// `TokenRevocationEndpoint.revoke`.
-async fn revoke(request: &Request, realm: &Realm, event: &mut EventBuilder) -> Result<Response, String> {
+async fn revoke(
+    request: &Request,
+    realm: &Realm,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
     let error = |status: u16, error: &str, description: &str, mode: CorsMode<'_>| {
         reply::json_error(request, realm, status, error, description, mode, EXPOSED)
     };
     let params = Params(super::form(request));
     if super::ssl_required(realm, request) {
-        return Ok(error(403, "invalid_request", "HTTPS required", CorsMode::All));
+        return Ok(error(
+            403,
+            "invalid_request",
+            "HTTPS required",
+            CorsMode::All,
+        ));
     }
     if !realm.column_bool("enabled") {
-        return Ok(error(403, "access_denied", "Realm not enabled", CorsMode::All));
+        return Ok(error(
+            403,
+            "access_denied",
+            "Realm not enabled",
+            CorsMode::All,
+        ));
     }
     let client = match client_auth::authenticate_client(request, realm, &params, event) {
         Ok(c) => c,
         Err(a) => {
-            return Ok(reply::json(request, realm, a.status, a.body, a.cors, EXPOSED, &[]));
+            return Ok(reply::json(
+                request,
+                realm,
+                a.status,
+                a.body,
+                a.cors,
+                EXPOSED,
+                &[],
+            ));
         }
     };
     event.client(Some(&client.client_id));
     let cors = CorsMode::Client(client);
     if client.bearer_only {
-        return Ok(error(400, "invalid_client", "Bearer-only not allowed", cors));
+        return Ok(error(
+            400,
+            "invalid_client",
+            "Bearer-only not allowed",
+            cors,
+        ));
     }
     if params.duplicated() {
         return Ok(error(400, "invalid_request", "duplicated parameter", cors));
@@ -54,7 +81,9 @@ async fn revoke(request: &Request, realm: &Realm, event: &mut EventBuilder) -> R
     // `triggerOnEvent(new TokenRevokeContext(formParams))`.
     {
         let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
-        let mut trigger = crate::realm::client_policies::Trigger::new(crate::realm::client_policies::Event::TokenRevoke);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::TokenRevoke,
+        );
         trigger.client = Some(&facts);
         trigger.request = Some(request);
         trigger.realm = Some(realm);
@@ -66,13 +95,21 @@ async fn revoke(request: &Request, realm: &Realm, event: &mut EventBuilder) -> R
         match crate::realm::client_policies::run(realm, &mut trigger) {
             Ok(_) => {}
             Err(crate::realm::client_policies::Refusal::Runtime(m)) => return Err(m),
-            Err(crate::realm::client_policies::Refusal::Policy { error: code, detail }) => {
+            Err(crate::realm::client_policies::Refusal::Policy {
+                error: code,
+                detail,
+            }) => {
                 event
                     .detail(details::REASON, Some(details::CLIENT_POLICY_ERROR))
                     .detail(details::CLIENT_POLICY_ERROR, Some(&code))
                     .detail(details::CLIENT_POLICY_ERROR_DETAIL, Some(&detail));
                 event.error(&code);
-                return Ok(error(super::mtls::policy_status(&code, &detail), &code, &detail, cors));
+                return Ok(error(
+                    super::mtls::policy_status(&code, &detail),
+                    &code,
+                    &detail,
+                    cors,
+                ));
             }
         }
     }
@@ -88,7 +125,12 @@ async fn revoke(request: &Request, realm: &Realm, event: &mut EventBuilder) -> R
     let typ = token.typ().unwrap_or("").to_owned();
     if !matches!(typ.as_str(), "Refresh" | "Offline" | "Bearer" | "DPoP") {
         refuse(event, Some("Unsupported token type"), "invalid_token_type");
-        return Ok(error(400, "unsupported_token_type", "Unsupported token type", cors));
+        return Ok(error(
+            400,
+            "unsupported_token_type",
+            "Unsupported token type",
+            cors,
+        ));
     }
     let Some(azp) = token.text("azp") else {
         refuse(event, Some("Issued for not set"), "invalid_token");

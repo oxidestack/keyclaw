@@ -415,7 +415,8 @@ impl Pg {
     /// and the host's load. Every docker call is bounded, so a wedged daemon cannot hide the report.
     pub fn state_report(&self) -> String {
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_else(|_| "(no /proc/loadavg)".to_owned());
+        let load = std::fs::read_to_string("/proc/loadavg")
+            .unwrap_or_else(|_| "(no /proc/loadavg)".to_owned());
         if self.suffix.is_some() {
             let began = Instant::now();
             let out = self.psql_raw(
@@ -986,18 +987,17 @@ pub fn run_rs_ports(
     // The last lines of each stream, for [`rs_state_report`].
     let out_tail = server_dump::StderrTail::default();
     let err_tail = server_dump::StderrTail::default();
-    let drain = |stream: Box<dyn Read + Send>,
-                 sink: Arc<Mutex<String>>,
-                 tail: server_dump::StderrTail| {
-        std::thread::spawn(move || {
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                tail.push(line.clone());
-                let mut s = sink.lock().unwrap();
-                s.push_str(&line);
-                s.push('\n');
-            }
-        })
-    };
+    let drain =
+        |stream: Box<dyn Read + Send>, sink: Arc<Mutex<String>>, tail: server_dump::StderrTail| {
+            std::thread::spawn(move || {
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    tail.push(line.clone());
+                    let mut s = sink.lock().unwrap();
+                    s.push_str(&line);
+                    s.push('\n');
+                }
+            })
+        };
     let out_thread = drain(
         Box::new(child.stdout.take().unwrap()),
         stdout.clone(),
@@ -1025,13 +1025,15 @@ pub fn run_rs_ports(
             }
             let http = bound_http_port(&ports_file);
             let management = bound_port(&ports_file, "management").unwrap_or(0);
-            LIVE_RS.with(|live| *live.borrow_mut() = Some(LiveRs {
-                pid: child.id(),
-                http,
-                management: (management != 0).then_some(management),
-                stdout: out_tail.clone(),
-                stderr: err_tail.clone(),
-            }));
+            LIVE_RS.with(|live| {
+                *live.borrow_mut() = Some(LiveRs {
+                    pid: child.id(),
+                    http,
+                    management: (management != 0).then_some(management),
+                    stdout: out_tail.clone(),
+                    stderr: err_tail.clone(),
+                })
+            });
             during(http, management);
             LIVE_RS.with(|live| *live.borrow_mut() = None);
             let _ = Command::new("kill")
@@ -1303,17 +1305,24 @@ mod state_report_tests {
     /// only, and in `postgres_admin` alone (every test binary that includes this module would run it).
     #[test]
     fn state_report_names_a_paused_database() {
-        if std::env::var_os("KEYCLOAK_RS_SWAP").is_none() || env!("CARGO_CRATE_NAME") != "postgres_admin" {
+        if std::env::var_os("KEYCLOAK_RS_SWAP").is_none()
+            || env!("CARGO_CRATE_NAME") != "postgres_admin"
+        {
             return;
         }
         let pg = Pg::start("state-report");
         let took = pg.wait_connectable();
         let healthy = pg.state_report();
-        assert!(healthy.contains("paused=false") && healthy.contains("max_connections 100"), "{healthy}");
+        assert!(
+            healthy.contains("paused=false") && healthy.contains("max_connections 100"),
+            "{healthy}"
+        );
         docker_ok(&["pause", &pg.name]);
         let paused = pg.state_report();
         let _ = docker(&["unpause", &pg.name]);
-        println!("a session opened in {took:.1?}\n--- healthy ---\n{healthy}\n--- paused ---\n{paused}");
+        println!(
+            "a session opened in {took:.1?}\n--- healthy ---\n{healthy}\n--- paused ---\n{paused}"
+        );
         assert!(paused.contains("paused=true"), "{paused}");
     }
 
@@ -1327,7 +1336,11 @@ mod state_report_tests {
         let mut child = Command::new("sleep").arg("30").spawn().expect("sleep");
         let tail = server_dump::StderrTail::default();
         tail.push("KC-SERVICES0009: last line".into());
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let report = report_of(&LiveRs {
             pid: child.id(),
             http: closed,
@@ -1338,7 +1351,10 @@ mod state_report_tests {
         .expect("a report");
         let _ = child.kill();
         let _ = child.wait();
-        assert!(report.contains("keyclaw process:") && report.contains("alive"), "{report}");
+        assert!(
+            report.contains("keyclaw process:") && report.contains("alive"),
+            "{report}"
+        );
         assert!(report.contains("KC-SERVICES0009: last line"), "{report}");
         assert!(report.contains("liveness probe"), "{report}");
     }

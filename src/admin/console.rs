@@ -83,7 +83,13 @@ pub async fn handle(request: &Request) -> Option<Response> {
         // `getIndexHtmlRedirect`: the request URI with `../` appended to its path.
         ("console/index.html", "GET" | "HEAD") => {
             let location = request_uri_with_path(request, "../");
-            bare(request, 302, Some(&target), vec![("Location", location)], head)
+            bare(
+                request,
+                302,
+                Some(&target),
+                vec![("Location", location)],
+                head,
+            )
         }
         _ => error(Some(&target), 405, METHOD_NOT_ALLOWED),
     })
@@ -160,7 +166,8 @@ fn bare(
     extra: Vec<(&'static str, String)>,
     head: bool,
 ) -> Response {
-    let mut headers = super::security_headers_by_media_type(Response::new(status), request, realm).headers;
+    let mut headers =
+        super::security_headers_by_media_type(Response::new(status), request, realm).headers;
     headers.extend(extra);
     headers.sort_by(|a, b| a.0.cmp(b.0));
     let mut r = Response::new(status);

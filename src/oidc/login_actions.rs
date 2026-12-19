@@ -31,9 +31,9 @@ pub mod passkeys;
 pub mod recovery_codes;
 pub mod required_actions;
 pub mod reset_credentials;
+pub(crate) mod script_authenticator;
 pub mod session_checks;
 pub mod session_limits;
-pub(crate) mod script_authenticator;
 
 use session_checks::Lookup;
 
@@ -789,7 +789,8 @@ async fn process(
         Some(form @ (Form::ClickThrough | Form::PushButton)) => {
             return boxed(|| {
                 click_through(
-                    request, realm, client, root, tab, &flow, form, &posted, cookies, headers, event,
+                    request, realm, client, root, tab, &flow, form, &posted, cookies, headers,
+                    event,
                 )
             })
             .await;
@@ -873,9 +874,11 @@ async fn process(
                 // The oracle answers the conflict of two users, and any failure of a typed user that holds no
                 // passkey, with a bare 500 (its error response is built on a user the conditional UI cannot fill
                 // the form for).
-                let no_passkey = typed
-                    .as_ref()
-                    .is_some_and(|u| !u.credentials.iter().any(|c| c.kind == passkeys::PASSWORDLESS));
+                let no_passkey = typed.as_ref().is_some_and(|u| {
+                    !u.credentials
+                        .iter()
+                        .any(|c| c.kind == passkeys::PASSWORDLESS)
+                });
                 if message == "webauthn-error-different-user" || no_passkey {
                     save(&mut root, tab);
                     let body = r#"{"error":"HTTP 500 Internal Server Error","error_description":"For more on this error consult the server log."}"#;
@@ -894,7 +897,11 @@ async fn process(
                     state.user_id = Some(user.id.clone());
                     required_actions::put_state(&root.id, &tab.tab_id, state);
                     typed_user = true;
-                    if let Some(name) = posted.first("username").map(str::trim).filter(|u| !u.is_empty()) {
+                    if let Some(name) = posted
+                        .first("username")
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
+                    {
                         tab.attempted_username = Some(name.to_owned());
                     }
                 }
@@ -943,7 +950,11 @@ async fn process(
             let field = if hidden { Some("password") } else { field };
             let state = FormState {
                 error: Some((field.unwrap_or("global").to_owned(), message.to_owned())),
-                error_parameters: if passkey_error { vec![String::new()] } else { Vec::new() },
+                error_parameters: if passkey_error {
+                    vec![String::new()]
+                } else {
+                    Vec::new()
+                },
                 form_data,
                 attempted_username: tab.attempted_username.clone(),
                 // `AuthenticationContextBean.showUsername`: the flow has a user (the typed one).
@@ -963,8 +974,8 @@ async fn process(
             executions.extend(tab.execution.iter().cloned());
             boxed(|| {
                 continue_flow(
-                    request, realm, client, root, tab, &flow, user, credential, &posted, executions, cookies,
-                    headers, event,
+                    request, realm, client, root, tab, &flow, user, credential, &posted,
+                    executions, cookies, headers, event,
                 )
             })
             .await
@@ -994,31 +1005,66 @@ async fn continue_flow(
     unmark_challenged(&root.id, &tab);
     // `processFlow` on with the user: the next challenge (the OTP form) or the flow's end.
     let configs = boxed(|| browser::execution_configs(realm)).await?;
-    let used: &[&str] = if credential.is_empty() { &[] } else { std::slice::from_ref(&credential) };
+    let used: &[&str] = if credential.is_empty() {
+        &[]
+    } else {
+        std::slice::from_ref(&credential)
+    };
     let facts = browser::UserFacts::of(realm, &user, used);
     // `UserSessionLimitsAuthenticator` of the flow: in the flow's order, so here only
     // when no challenge of the user precedes it, else after that challenge's answer.
     if !browser::limits_after_challenge(&flow, &facts) {
-        if let Some((status, message)) =
-            session_limits_gate(request, realm, client, &flow, &configs, &user, &mut cookies, event)
-                .await?
+        if let Some((status, message)) = session_limits_gate(
+            request,
+            realm,
+            client,
+            &flow,
+            &configs,
+            &user,
+            &mut cookies,
+            event,
+        )
+        .await?
         {
             headers.cookies(cookies);
-            let response =
-                limits_page(request, realm, client, &mut root, tab, headers, status, &message).await;
+            let response = limits_page(
+                request, realm, client, &mut root, tab, headers, status, &message,
+            )
+            .await;
             return Ok(response);
         }
     }
     // Deployed script authenticators after the form: `authenticate` in the flow's order, up
     // to the next challenge of the user (an OTP form), which the walk below shows.
     let gated = script_authenticator::gate(
-        flow, request, realm, client, &tab, Some(&user), posted, &executions, Some(&root.id),
+        flow,
+        request,
+        realm,
+        client,
+        &tab,
+        Some(&user),
+        posted,
+        &executions,
+        Some(&root.id),
     )
     .await;
     executions.extend(gated.done);
     if let Some(stop) = gated.stop {
         return Ok(script_authenticator::stop_page(
-            request, realm, client, flow, root, tab, headers, cookies, event, Some(&user), &executions, stop, false, false,
+            request,
+            realm,
+            client,
+            flow,
+            root,
+            tab,
+            headers,
+            cookies,
+            event,
+            Some(&user),
+            &executions,
+            stop,
+            false,
+            false,
         )
         .await);
     }
@@ -1096,8 +1142,7 @@ async fn continue_flow(
             set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
             boxed(|| {
                 authenticated(
-                    request, realm, client, root, tab, user, executions, cookies, headers,
-                    event,
+                    request, realm, client, root, tab, user, executions, cookies, headers, event,
                 )
             })
             .await
@@ -1114,7 +1159,16 @@ async fn continue_flow(
             headers.cookies(cookies);
             let response = boxed(|| {
                 browser::tab_error_page(
-                    request, realm, client, &root.id, &tab, headers, true, 401, &message, &[],
+                    request,
+                    realm,
+                    client,
+                    &root.id,
+                    &tab,
+                    headers,
+                    true,
+                    401,
+                    &message,
+                    &[],
                 )
             })
             .await;
@@ -1123,7 +1177,10 @@ async fn continue_flow(
         }
         Some(Walked::NotSuccessful) if !pass.attempted.is_empty() => {
             // The pass-through's `failure(UNKNOWN_USER)` or `USER_CONFLICT`: `handleBrowserException`.
-            boxed(|| pass_through_failed(request, realm, client, root, tab, cookies, headers, event)).await
+            boxed(|| {
+                pass_through_failed(request, realm, client, root, tab, cookies, headers, event)
+            })
+            .await
         }
         Some(Walked::Challenge(_, Form::CredentialSetupRequired)) => {
             // `handleBrowserException` of `CREDENTIAL_SETUP_REQUIRED`; the flow has no current execution.
@@ -1164,15 +1221,12 @@ async fn continue_flow(
             Ok(response)
         }
         _ => {
-            if user.otp().is_some()
-                && browser::find_execution(flow, "auth-otp-form").is_some()
-            {
+            if user.otp().is_some() && browser::find_execution(flow, "auth-otp-form").is_some() {
                 return Err("the OTP form of the browser flow is not supported".into());
             }
             boxed(|| {
                 authenticated(
-                    request, realm, client, root, tab, user, executions, cookies, headers,
-                    event,
+                    request, realm, client, root, tab, user, executions, cookies, headers, event,
                 )
             })
             .await
@@ -1405,7 +1459,10 @@ async fn session_limits_gate(
         }
         Err(e) if e == session_limits::RUNTIME_EXCEPTION => {
             event.error("invalid_user_credentials");
-            Ok(Some((400, "unexpectedErrorHandlingRequestMessage".to_owned())))
+            Ok(Some((
+                400,
+                "unexpectedErrorHandlingRequestMessage".to_owned(),
+            )))
         }
         Err(e) => Err(e),
     }
@@ -1430,7 +1487,16 @@ async fn limits_page(
         shown.execution = None;
     }
     let response = browser::tab_error_page(
-        request, realm, client, &root.id, &shown, headers, true, status, message, &[],
+        request,
+        realm,
+        client,
+        &root.id,
+        &shown,
+        headers,
+        true,
+        status,
+        message,
+        &[],
     )
     .await;
     save(root, tab);
@@ -1630,13 +1696,34 @@ async fn second_factor(
             executions.extend(tab.execution.iter().cloned());
             // Deployed script authenticators after this challenge in the flow's order.
             let gated = script_authenticator::gate(
-                flow, request, realm, client, &tab, Some(&user), posted, &executions, Some(&root.id),
+                flow,
+                request,
+                realm,
+                client,
+                &tab,
+                Some(&user),
+                posted,
+                &executions,
+                Some(&root.id),
             )
             .await;
             executions.extend(gated.done);
             if let Some(stop) = gated.stop {
                 return Ok(script_authenticator::stop_page(
-                    request, realm, client, flow, root, tab, headers, cookies, event, Some(&user), &executions, stop, false, false,
+                    request,
+                    realm,
+                    client,
+                    flow,
+                    root,
+                    tab,
+                    headers,
+                    cookies,
+                    event,
+                    Some(&user),
+                    &executions,
+                    stop,
+                    false,
+                    false,
                 )
                 .await);
             }
@@ -1671,11 +1758,23 @@ async fn second_factor(
                     set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
                     // `user-session-limits` after this challenge in the flow's order.
                     if browser::limits_after_challenge(flow, &facts) {
-                        if let Some((status, message)) =
-                            session_limits_gate(request, realm, client, flow, &configs, &user, &mut cookies, event).await?
+                        if let Some((status, message)) = session_limits_gate(
+                            request,
+                            realm,
+                            client,
+                            flow,
+                            &configs,
+                            &user,
+                            &mut cookies,
+                            event,
+                        )
+                        .await?
                         {
                             headers.cookies(cookies);
-                            return Ok(limits_page(request, realm, client, &mut root, tab, headers, status, &message).await);
+                            return Ok(limits_page(
+                                request, realm, client, &mut root, tab, headers, status, &message,
+                            )
+                            .await);
                         }
                     }
                     let _ = &mut cookies;
@@ -1688,7 +1787,8 @@ async fn second_factor(
                 // The next challenge after the second factor (the LoA flow's level 3 push button).
                 Some(Walked::Challenge(
                     e,
-                    next @ (Form::Otp | Form::RecoveryCodes | Form::ClickThrough | Form::PushButton),
+                    next
+                    @ (Form::Otp | Form::RecoveryCodes | Form::ClickThrough | Form::PushButton),
                 )) => {
                     let mut state = required_actions::state(&root.id, &tab.tab_id);
                     state.set_note(COMPLETED_EXECUTIONS, &executions.join(","));
@@ -1767,7 +1867,11 @@ async fn webauthn(
                 let mut state = required_actions::state(&root.id, &tab.tab_id);
                 state.user_id = Some(user.id.clone());
                 required_actions::put_state(&root.id, &tab.tab_id, state);
-                if let Some(typed) = posted.first("username").map(str::trim).filter(|u| !u.is_empty()) {
+                if let Some(typed) = posted
+                    .first("username")
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                {
                     tab.attempted_username = Some(typed.to_owned());
                 }
             }
@@ -1828,7 +1932,11 @@ async fn webauthn(
                     )
                     .await
                 }
-                _ => return Err("the browser flow after an attempted WebAuthn form is not supported".into()),
+                _ => {
+                    return Err(
+                        "the browser flow after an attempted WebAuthn form is not supported".into(),
+                    );
+                }
             };
             save(&mut root, tab);
             return Ok(response);
@@ -1842,13 +1950,34 @@ async fn webauthn(
     unmark_challenged(&root.id, &tab);
     // Deployed script authenticators after this challenge in the flow's order.
     let gated = script_authenticator::gate(
-        flow, request, realm, client, &tab, Some(&user), posted, &executions, Some(&root.id),
+        flow,
+        request,
+        realm,
+        client,
+        &tab,
+        Some(&user),
+        posted,
+        &executions,
+        Some(&root.id),
     )
     .await;
     executions.extend(gated.done);
     if let Some(stop) = gated.stop {
         return Ok(script_authenticator::stop_page(
-            request, realm, client, flow, root, tab, headers, cookies, event, Some(&user), &executions, stop, false, false,
+            request,
+            realm,
+            client,
+            flow,
+            root,
+            tab,
+            headers,
+            cookies,
+            event,
+            Some(&user),
+            &executions,
+            stop,
+            false,
+            false,
         )
         .await);
     }
@@ -1883,11 +2012,23 @@ async fn webauthn(
             set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
             // `user-session-limits` after this challenge in the flow's order.
             if browser::limits_after_challenge(flow, &facts) {
-                if let Some((status, message)) =
-                    session_limits_gate(request, realm, client, flow, &configs, &user, &mut cookies, event).await?
+                if let Some((status, message)) = session_limits_gate(
+                    request,
+                    realm,
+                    client,
+                    flow,
+                    &configs,
+                    &user,
+                    &mut cookies,
+                    event,
+                )
+                .await?
                 {
                     headers.cookies(cookies);
-                    return Ok(limits_page(request, realm, client, &mut root, tab, headers, status, &message).await);
+                    return Ok(limits_page(
+                        request, realm, client, &mut root, tab, headers, status, &message,
+                    )
+                    .await);
                 }
             }
             let _ = &mut cookies;
@@ -2324,13 +2465,34 @@ async fn click_through(
         executions.extend(tab.execution.iter().cloned());
         // Deployed script authenticators after this challenge in the flow's order.
         let gated = script_authenticator::gate(
-            flow, request, realm, client, &tab, Some(&user), posted, &executions, Some(&root.id),
+            flow,
+            request,
+            realm,
+            client,
+            &tab,
+            Some(&user),
+            posted,
+            &executions,
+            Some(&root.id),
         )
         .await;
         executions.extend(gated.done);
         if let Some(stop) = gated.stop {
             return Ok(script_authenticator::stop_page(
-                request, realm, client, flow, root, tab, headers, cookies, event, Some(&user), &executions, stop, false, false,
+                request,
+                realm,
+                client,
+                flow,
+                root,
+                tab,
+                headers,
+                cookies,
+                event,
+                Some(&user),
+                &executions,
+                stop,
+                false,
+                false,
             )
             .await);
         }
@@ -2388,11 +2550,23 @@ async fn click_through(
                 set_up_required(&root.id, &tab.tab_id, &setup, &ctx);
                 // `user-session-limits` after this challenge in the flow's order.
                 if browser::limits_after_challenge(flow, &facts) {
-                    if let Some((status, message)) =
-                        session_limits_gate(request, realm, client, flow, &configs, &user, &mut cookies, event).await?
+                    if let Some((status, message)) = session_limits_gate(
+                        request,
+                        realm,
+                        client,
+                        flow,
+                        &configs,
+                        &user,
+                        &mut cookies,
+                        event,
+                    )
+                    .await?
                     {
                         headers.cookies(cookies);
-                        return Ok(limits_page(request, realm, client, &mut root, tab, headers, status, &message).await);
+                        return Ok(limits_page(
+                            request, realm, client, &mut root, tab, headers, status, &message,
+                        )
+                        .await);
                     }
                 }
                 let _ = &mut cookies;
@@ -2502,8 +2676,16 @@ async fn select_authenticator(
         required_actions::put_state(&root.id, &tab.tab_id, state);
     } else {
         let chosen = posted.first("authenticationExecution").unwrap_or_default();
-        let (options, _, _) =
-            browser::flow_selections(request, realm, client, &root.id, &tab.tab_id, &current, &state).await?;
+        let (options, _, _) = browser::flow_selections(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab.tab_id,
+            &current,
+            &state,
+        )
+        .await?;
         let offered = options.iter().find(|e| e.id == chosen);
         let known = browser::form_of(flow, chosen);
         let (Some(_), Some(form)) = (offered, known) else {

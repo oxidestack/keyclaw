@@ -438,7 +438,8 @@ impl IdentityProviderView {
             provider_id: idp.provider_id.clone(),
             display_name: idp.display_name.clone(),
             gui_order: idp.config("guiOrder").map(str::to_owned),
-            display_icon_classes: crate::realm::idps::display_icon_classes(&idp.provider_id).map(str::to_owned),
+            display_icon_classes: crate::realm::idps::display_icon_classes(&idp.provider_id)
+                .map(str::to_owned),
             config: idp.config.iter().cloned().collect(),
         }
     }

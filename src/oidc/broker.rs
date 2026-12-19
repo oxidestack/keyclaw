@@ -456,9 +456,10 @@ async fn saml_perform_login(
     tab.active_code = Some(code.clone());
     let state = encoded_state(&code, &tab);
     let state = state.splitn(4, '.').take(3).collect::<Vec<_>>().join(".");
-    let answer =
-        crate::saml::broker::perform_login(request, realm, idp, &mut tab, &state, &root.id, headers)
-            .await;
+    let answer = crate::saml::broker::perform_login(
+        request, realm, idp, &mut tab, &state, &root.id, headers,
+    )
+    .await;
     save(root, tab);
     answer
 }
@@ -1137,7 +1138,9 @@ fn authenticate_token_request(
 ) -> Result<(), Failure> {
     let client_id = idp.config("clientId").unwrap_or_default().to_owned();
     let secret = idp.config("clientSecret").unwrap_or_default().to_owned();
-    let method = idp.config("clientAuthMethod").unwrap_or("client_secret_post");
+    let method = idp
+        .config("clientAuthMethod")
+        .unwrap_or("client_secret_post");
     match method {
         "client_secret_jwt" | "private_key_jwt" => {
             let assertion = client_assertion(realm, idp, token_url, method, &client_id, &secret)?;
@@ -1188,7 +1191,9 @@ fn client_assertion(
 ) -> Result<String, Failure> {
     use crate::oidc::jose;
     use crate::realm::Material;
-    let configured = idp.config("clientAssertionSigningAlg").filter(|a| !a.is_empty());
+    let configured = idp
+        .config("clientAssertionSigningAlg")
+        .filter(|a| !a.is_empty());
     let audience = idp
         .config("clientAssertionAudience")
         .filter(|a| !a.trim().is_empty())
@@ -1204,42 +1209,51 @@ fn client_assertion(
         json(audience),
         json(client_id),
     );
-    let (alg, kid, x5t, sign): (String, Option<String>, Option<String>, Box<dyn Fn(&[u8]) -> Option<Vec<u8>>>) =
-        if method == "client_secret_jwt" {
-            let alg = configured.unwrap_or("HS256").to_owned();
-            let secret = secret.as_bytes().to_vec();
-            let mac_alg = alg.clone();
-            let sign = move |data: &[u8]| match mac_alg.as_str() {
-                "HS256" => Some(jose::hmac_sha256(&secret, data)),
-                "HS384" => Some(jose::hmac_sha384(&secret, data)),
-                "HS512" => Some(jose::hmac_sha512(&secret, data)),
-                _ => None,
-            };
-            (alg, None, None, Box::new(sign))
-        } else {
-            let alg = configured.unwrap_or("RS256").to_owned();
-            let key = realm
-                .active_key("SIG", &alg)
-                .ok_or_else(|| exception(format!("No active key for {alg} to sign the client assertion")))?
-                .clone();
-            let x5t = match &key.material {
-                Material::Rsa { certificate: Some(cert), .. } if config_true(idp, "jwtX509HeadersEnabled") => {
-                    Some(cert.x5t())
-                }
-                _ => None,
-            };
-            let kid = key.kid.clone();
-            let sign_alg = alg.clone();
-            let sign = move |data: &[u8]| match &key.material {
-                Material::Rsa { key, .. } => key.sign_jws(&sign_alg, data),
-                Material::Ec { key, .. } => {
-                    Some(key.sign_jws(&crate::crypto::jws_digest(&sign_alg, data)?))
-                }
-                Material::Okp { key, .. } if sign_alg == "EdDSA" => key.sign(data),
-                Material::Okp { .. } | Material::Secret(_) => None,
-            };
-            (alg, Some(kid), x5t, Box::new(sign))
+    let (alg, kid, x5t, sign): (
+        String,
+        Option<String>,
+        Option<String>,
+        Box<dyn Fn(&[u8]) -> Option<Vec<u8>>>,
+    ) = if method == "client_secret_jwt" {
+        let alg = configured.unwrap_or("HS256").to_owned();
+        let secret = secret.as_bytes().to_vec();
+        let mac_alg = alg.clone();
+        let sign = move |data: &[u8]| match mac_alg.as_str() {
+            "HS256" => Some(jose::hmac_sha256(&secret, data)),
+            "HS384" => Some(jose::hmac_sha384(&secret, data)),
+            "HS512" => Some(jose::hmac_sha512(&secret, data)),
+            _ => None,
         };
+        (alg, None, None, Box::new(sign))
+    } else {
+        let alg = configured.unwrap_or("RS256").to_owned();
+        let key = realm
+            .active_key("SIG", &alg)
+            .ok_or_else(|| {
+                exception(format!(
+                    "No active key for {alg} to sign the client assertion"
+                ))
+            })?
+            .clone();
+        let x5t = match &key.material {
+            Material::Rsa {
+                certificate: Some(cert),
+                ..
+            } if config_true(idp, "jwtX509HeadersEnabled") => Some(cert.x5t()),
+            _ => None,
+        };
+        let kid = key.kid.clone();
+        let sign_alg = alg.clone();
+        let sign = move |data: &[u8]| match &key.material {
+            Material::Rsa { key, .. } => key.sign_jws(&sign_alg, data),
+            Material::Ec { key, .. } => {
+                Some(key.sign_jws(&crate::crypto::jws_digest(&sign_alg, data)?))
+            }
+            Material::Okp { key, .. } if sign_alg == "EdDSA" => key.sign(data),
+            Material::Okp { .. } | Material::Secret(_) => None,
+        };
+        (alg, Some(kid), x5t, Box::new(sign))
+    };
     let mut header = format!(r#"{{"alg":{},"typ" : "JWT""#, json(&alg));
     if let Some(kid) = &kid {
         header.push_str(&format!(r#","kid" : {}"#, json(kid)));
@@ -1411,7 +1425,9 @@ fn extract_identity(
         user_info: user_info_node,
         // `processAccessTokenResponse`: a JWT access token's claims (`isAccessTokenJWT`).
         // `KeycloakOIDCIdentityProvider` forces it (`config.setAccessTokenJwt(true)`).
-        access_token: if crate::realm::idps::is_keycloak_oidc(&idp.provider_id) || config_true(idp, "isAccessTokenJWT") {
+        access_token: if crate::realm::idps::is_keycloak_oidc(&idp.provider_id)
+            || config_true(idp, "isAccessTokenJWT")
+        {
             Jws::parse(access_token)
                 .ok()
                 .and_then(|jws| serde_json::from_slice(&jws.content).ok())
@@ -1468,9 +1484,7 @@ fn oauth2_identity(idp: &IdentityProvider, response: &str) -> Result<Identity, F
     };
     let user_info_url = idp.config("userInfoUrl").unwrap_or_default();
     let auth = format!("Bearer {access_token}");
-    let profile = |why: String| {
-        exception(format!("Error while fetching user profile: {why}"))
-    };
+    let profile = |why: String| exception(format!("Error while fetching user profile: {why}"));
     let answer = crate::outgoing::blocking(|| {
         crate::outgoing::get(
             user_info_url,
@@ -1479,10 +1493,17 @@ fn oauth2_identity(idp: &IdentityProvider, response: &str) -> Result<Identity, F
     })
     .map_err(profile)?;
     if !(200..300).contains(&answer.status) {
-        return Err(profile("Unexpected response from user profile endpoint".to_owned()));
+        return Err(profile(
+            "Unexpected response from user profile endpoint".to_owned(),
+        ));
     }
     let content_type = answer.header("content-type").unwrap_or_default().to_owned();
-    let media = content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    let media = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
     if media != "application/json" {
         return Err(profile(format!(
             "Unsupported content-type [{content_type}] in response from [{user_info_url}]."
@@ -1528,7 +1549,8 @@ fn oauth2_identity(idp: &IdentityProvider, response: &str) -> Result<Identity, F
 /// brokered username, and with `use-single-refresh-token` only a username's first login keeps its refresh token (the
 /// usernames seen live in a `static` set of the Java class: the server's lifetime, every provider).
 fn test_keycloak_oidc_identity(idp: &IdentityProvider, identity: &mut Identity) {
-    static USERNAMES: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+    static USERNAMES: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+        std::sync::Mutex::new(None);
     if let Some(preferred) = idp.config("preferred-username") {
         identity.username = preferred.to_owned();
     }
@@ -1582,7 +1604,11 @@ async fn authenticated(
 ) -> Result<Response, String> {
     let mut identity = identity;
     // `preprocessFederatedIdentity` of the provider's mappers.
-    super::broker_mappers::preprocess(realm, idp.alias.as_deref().unwrap_or_default(), &mut identity);
+    super::broker_mappers::preprocess(
+        realm,
+        idp.alias.as_deref().unwrap_or_default(),
+        &mut identity,
+    );
     // `BrokeredIdentityContext.getUsername`: lower case unless the provider keeps the original case.
     if !idp
         .config("caseSensitiveOriginalUsername")
@@ -1663,7 +1689,8 @@ async fn authenticated(
         )
         .await
         .map_err(|e| match e {
-            super::broker_mappers::Failure::Store(e) | super::broker_mappers::Failure::Mapper(e) => e,
+            super::broker_mappers::Failure::Store(e)
+            | super::broker_mappers::Failure::Mapper(e) => e,
         })?;
         if writes.is_empty() {
             user
@@ -1708,7 +1735,9 @@ async fn authenticated(
     }
     state.set_note("BROKER_USER_ID", &identity.broker_user_id);
     match &identity.saml {
-        Some(saml) => finish_saml_broker_authentication(&mut state, &alias, &identity.username, saml),
+        Some(saml) => {
+            finish_saml_broker_authentication(&mut state, &alias, &identity.username, saml)
+        }
         None => match &identity.oauth2_access_token {
             Some(token) => {
                 finish_oauth2_broker_authentication(&mut state, &alias, &identity.username, token)
@@ -1987,7 +2016,17 @@ pub(crate) async fn saml_error(
     event: &mut EventBuilder,
 ) -> Result<Response, String> {
     event.detail("identity_provider", idp.alias.as_deref());
-    browser_authentication(request, realm, client, root, tab, message, Vec::new(), event).await
+    browser_authentication(
+        request,
+        realm,
+        client,
+        root,
+        tab,
+        message,
+        Vec::new(),
+        event,
+    )
+    .await
 }
 
 /// `IdentityBrokerService.retryLogin`: the provider's login again for the tab (`AUTHENTICATE`), the event a success

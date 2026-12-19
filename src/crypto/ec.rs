@@ -107,7 +107,11 @@ impl Curve {
         lhs == rhs
     }
 
-    fn add(&self, a: &Option<(BigUint, BigUint)>, b: &Option<(BigUint, BigUint)>) -> Option<(BigUint, BigUint)> {
+    fn add(
+        &self,
+        a: &Option<(BigUint, BigUint)>,
+        b: &Option<(BigUint, BigUint)>,
+    ) -> Option<(BigUint, BigUint)> {
         let (Some((x1, y1)), Some((x2, y2))) = (a, b) else {
             return a.clone().or_else(|| b.clone());
         };
@@ -141,7 +145,10 @@ impl Curve {
                 let delta = m(z, z);
                 let gamma = m(y, y);
                 let beta = m(x, &gamma);
-                let alpha = m(&(self.sub(x, &delta) * BigUint::from(3u8)), &((x + &delta) % p));
+                let alpha = m(
+                    &(self.sub(x, &delta) * BigUint::from(3u8)),
+                    &((x + &delta) % p),
+                );
                 let x3 = self.sub(&m(&alpha, &alpha), &((&beta * BigUint::from(8u8)) % p));
                 let yz = (y + z) % p;
                 let z3 = self.sub(&self.sub(&m(&yz, &yz), &gamma), &delta);
@@ -181,7 +188,10 @@ impl Curve {
                 let j = m(&h, &ii);
                 let v = m(x1, &ii);
                 let x3 = self.sub(&self.sub(&m(&r, &r), &j), &((&v * BigUint::from(2u8)) % p));
-                let y3 = self.sub(&m(&r, &self.sub(&v, &x3)), &((m(y1, &j) * BigUint::from(2u8)) % p));
+                let y3 = self.sub(
+                    &m(&r, &self.sub(&v, &x3)),
+                    &((m(y1, &j) * BigUint::from(2u8)) % p),
+                );
                 let zh = (z1 + &h) % p;
                 let z3 = self.sub(&self.sub(&m(&zh, &zh), &z1z1), &hh);
                 acc = (x3, y3, z3);
@@ -218,7 +228,10 @@ impl Curve {
         let w = self.inv(&s, &self.n);
         let u1 = self.hash_int(digest) * &w % &self.n;
         let u2 = &r * &w % &self.n;
-        let point = self.add(&self.mul(&u1, &self.g), &self.mul(&u2, &(x.clone(), y.clone())));
+        let point = self.add(
+            &self.mul(&u1, &self.g),
+            &self.mul(&u2, &(x.clone(), y.clone())),
+        );
         match point {
             Some((px, _)) => px % &self.n == r,
             None => false,
@@ -295,7 +308,9 @@ pub struct EcKey {
 
 impl std::fmt::Debug for EcKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EcKey").field("curve", &self.curve.name).finish_non_exhaustive()
+        f.debug_struct("EcKey")
+            .field("curve", &self.curve.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -305,7 +320,10 @@ pub fn spki(curve: &Curve, x: &BigUint, y: &BigUint) -> Vec<u8> {
     let mut point = vec![0x04];
     point.extend(fixed(x, curve.size));
     point.extend(fixed(y, curve.size));
-    sequence(&[sequence(&[oid(OID_EC_PUBLIC_KEY), oid(curve.oid)]), bit_string(&point)])
+    sequence(&[
+        sequence(&[oid(OID_EC_PUBLIC_KEY), oid(curve.oid)]),
+        bit_string(&point),
+    ])
 }
 
 /// The curve and point of an EC `SubjectPublicKeyInfo` (uncompressed point, named curve).
@@ -336,7 +354,9 @@ impl EcKey {
     pub fn generate(curve: &'static Curve) -> EcKey {
         loop {
             let one = BigUint::from(1u8);
-            let d = BigUint::from_bytes_be(&super::random_bytes(curve.size + 8)) % (&curve.n - &one) + &one;
+            let d = BigUint::from_bytes_be(&super::random_bytes(curve.size + 8))
+                % (&curve.n - &one)
+                + &one;
             if let Some((x, y)) = curve.public_key(&d) {
                 return EcKey { curve, d, x, y };
             }
@@ -472,7 +492,11 @@ mod tests {
             assert!(curve.contains(&curve.g.0, &curve.g.1), "{crv} base point");
             assert_eq!(curve.mul(&curve.n, &curve.g), None, "{crv} order");
             let d = BigUint::from_bytes_be(&b(d));
-            assert_eq!(curve.public_key(&d), Some((x.clone(), y.clone())), "{crv} public key");
+            assert_eq!(
+                curve.public_key(&d),
+                Some((x.clone(), y.clone())),
+                "{crv} public key"
+            );
             let sig = b(sig);
             assert!(curve.verify(&x, &y, &digest, &sig), "{crv}");
             let mut bad = sig.clone();

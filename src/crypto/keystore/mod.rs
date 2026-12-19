@@ -23,8 +23,8 @@
 //! storepass, key password keypass), a store whose key password differs from its store password.
 
 mod bc_asn1;
-pub mod ber;
 mod bcfks;
+pub mod ber;
 mod jks;
 mod pkcs12;
 
@@ -89,7 +89,10 @@ pub enum Error {
     UnrecoverableKey(String),
     /// An unchecked exception a loader lets through (`java.lang.ArrayIndexOutOfBoundsException`, ...): its class and
     /// message.
-    Runtime { class: &'static str, message: String },
+    Runtime {
+        class: &'static str,
+        message: String,
+    },
 }
 
 impl Error {
@@ -132,7 +135,10 @@ pub struct PrivateKey {
 #[derive(Debug, Clone)]
 pub enum Entry {
     /// `PrivateKeyEntry`: the key and its certificate chain (DER, end entity first).
-    PrivateKey { key: PrivateKey, chain: Vec<Vec<u8>> },
+    PrivateKey {
+        key: PrivateKey,
+        chain: Vec<Vec<u8>>,
+    },
     /// `SecretKeyEntry`: `getAlgorithm()` and `getEncoded()`.
     SecretKey { algorithm: String, key: Vec<u8> },
     /// `TrustedCertificateEntry`.
@@ -163,7 +169,8 @@ enum Inner {
 
 /// `KeyStore.getInstance(type_name)` then `load(bytes, password)`.
 pub fn load(type_name: &str, bytes: &[u8], password: &str) -> Result<KeyStore, Error> {
-    let format = Format::named(type_name).ok_or_else(|| Error::KeyStore(format!("{type_name} not found")))?;
+    let format = Format::named(type_name)
+        .ok_or_else(|| Error::KeyStore(format!("{type_name} not found")))?;
     let jks = || jks::load(bytes, password).map(Inner::Jks);
     let pkcs12 = || pkcs12::load(bytes, password).map(Inner::Pkcs12);
     let inner = match format {
@@ -180,7 +187,8 @@ pub fn load(type_name: &str, bytes: &[u8], password: &str) -> Result<KeyStore, E
 /// and PKCS12 `encryptedData` safes are skipped. BCFKS is not dual-format and takes the empty password
 /// here (not asked of the oracle).
 pub fn load_unprotected(type_name: &str, bytes: &[u8]) -> Result<KeyStore, Error> {
-    let format = Format::named(type_name).ok_or_else(|| Error::KeyStore(format!("{type_name} not found")))?;
+    let format = Format::named(type_name)
+        .ok_or_else(|| Error::KeyStore(format!("{type_name} not found")))?;
     let jks = || jks::load_unprotected(bytes).map(Inner::Jks);
     let pkcs12 = || pkcs12::load_unprotected(bytes).map(Inner::Pkcs12);
     let inner = match format {
@@ -302,8 +310,14 @@ pub(crate) fn private_key(pkcs8: Vec<u8>, bouncy: bool) -> Option<PrivateKey> {
     let (kind, name) = match oid {
         OID_RSA => (KeyKind::Rsa, "RSA".to_owned()),
         OID_EC => (KeyKind::Ec, "EC".to_owned()),
-        OID_ED25519 => (KeyKind::EdEc("Ed25519"), if bouncy { "Ed25519" } else { "EdDSA" }.to_owned()),
-        OID_ED448 => (KeyKind::EdEc("Ed448"), if bouncy { "Ed448" } else { "EdDSA" }.to_owned()),
+        OID_ED25519 => (
+            KeyKind::EdEc("Ed25519"),
+            if bouncy { "Ed25519" } else { "EdDSA" }.to_owned(),
+        ),
+        OID_ED448 => (
+            KeyKind::EdEc("Ed448"),
+            if bouncy { "Ed448" } else { "EdDSA" }.to_owned(),
+        ),
         other => (KeyKind::Other, ber::oid_string(other)),
     };
     Some(PrivateKey {
@@ -331,7 +345,9 @@ pub(crate) mod fixtures {
     use std::path::PathBuf;
 
     pub fn path(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/crypto/keystore/testdata").join(name)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("src/crypto/keystore/testdata")
+            .join(name)
     }
 
     pub fn bytes(name: &str) -> Vec<u8> {
@@ -352,7 +368,11 @@ pub(crate) mod fixtures {
 mod tests {
     use super::*;
 
-    fn private_entry(file: &str, type_name: &str, key_password: &str) -> (PrivateKey, Vec<Vec<u8>>) {
+    fn private_entry(
+        file: &str,
+        type_name: &str,
+        key_password: &str,
+    ) -> (PrivateKey, Vec<Vec<u8>>) {
         let store = load(type_name, &fixtures::bytes(file), "password").unwrap();
         match store.entry("keyalias", key_password).unwrap().unwrap() {
             Entry::PrivateKey { key, chain } => (key, chain),
@@ -362,17 +382,33 @@ mod tests {
 
     #[test]
     fn every_format_reads_the_private_keys_upstream_writes() {
-        for (format, ext, type_name) in [("jks", "jks", "JKS"), ("pkcs12", "p12", "PKCS12"), ("bcfks", "bcfks", "BCFKS")] {
-            for (key, kind) in [("rsa", KeyKind::Rsa), ("ec", KeyKind::Ec), ("ed25519", KeyKind::EdEc("Ed25519"))] {
+        for (format, ext, type_name) in [
+            ("jks", "jks", "JKS"),
+            ("pkcs12", "p12", "PKCS12"),
+            ("bcfks", "bcfks", "BCFKS"),
+        ] {
+            for (key, kind) in [
+                ("rsa", KeyKind::Rsa),
+                ("ec", KeyKind::Ec),
+                ("ed25519", KeyKind::EdEc("Ed25519")),
+            ] {
                 let name = format!("{format}-{key}");
                 let (k, chain) = private_entry(&format!("{name}.{ext}"), type_name, "password");
                 let (public, cert) = fixtures::expected(&name);
                 assert_eq!(k.kind, kind, "{name}");
                 assert_eq!(chain, vec![cert.clone()], "{name}");
-                assert_eq!(crate::crypto::der::certificate_spki(&cert).unwrap(), public, "{name}");
+                assert_eq!(
+                    crate::crypto::der::certificate_spki(&cert).unwrap(),
+                    public,
+                    "{name}"
+                );
             }
             // BouncyCastle's PKCS12 writes every key under the store password, whatever the entry password.
-            let key_password = if format == "pkcs12" { "password" } else { "keypassword" };
+            let key_password = if format == "pkcs12" {
+                "password"
+            } else {
+                "keypassword"
+            };
             let name = format!("{format}-rsa-keypw.{ext}");
             let (k, _) = private_entry(&name, type_name, key_password);
             assert_eq!(k.kind, KeyKind::Rsa);
@@ -382,12 +418,16 @@ mod tests {
     #[test]
     fn secret_keys() {
         let store = load("BCFKS", &fixtures::bytes("bcfks-aes.bcfks"), "password").unwrap();
-        let Some(Entry::SecretKey { algorithm, key }) = store.entry("keyalias", "password").unwrap() else {
+        let Some(Entry::SecretKey { algorithm, key }) =
+            store.entry("keyalias", "password").unwrap()
+        else {
             panic!()
         };
         assert_eq!((algorithm.as_str(), key.len()), ("AES", 32));
         let store = load("PKCS12", &fixtures::bytes("pkcs12-hmac.p12"), "password").unwrap();
-        let Some(Entry::SecretKey { algorithm, key }) = store.entry("keyalias", "password").unwrap() else {
+        let Some(Entry::SecretKey { algorithm, key }) =
+            store.entry("keyalias", "password").unwrap()
+        else {
             panic!()
         };
         assert_eq!((algorithm.as_str(), key.len()), ("HmacSHA256", 32));
@@ -418,23 +458,44 @@ mod tests {
         for bytes in [&b""[..], b"abc", b"garbage"] {
             assert_eq!(load(bytes, "x"), io("EOF"), "{bytes:?}");
         }
-        assert_eq!(load(b"garbage!", "x"), io("stream does not represent a PKCS12 key store"));
+        assert_eq!(
+            load(b"garbage!", "x"),
+            io("stream does not represent a PKCS12 key store")
+        );
         assert_eq!(
             load(&fixtures::bytes("pkcs12-rsa.p12"), "wrong"),
             io("PKCS12 key store mac invalid - wrong password or corrupted file.")
         );
         let jks = fixtures::bytes("jks-rsa.jks");
-        assert_eq!(load(&jks, "x"), io("password incorrect or store tampered with"));
+        assert_eq!(
+            load(&jks, "x"),
+            io("password incorrect or store tampered with")
+        );
         // Oracle: a JKS header under 20 bytes.
         for (bytes, message) in [
-            (&b"\xfe\xed\xfe\xed\x00\x00\x00\x02"[..], "arraycopy: source index -12 out of bounds for byte[8]"),
-            (b"\xfe\xed\xfe\xed\x00\x00\x00\x02\x00\x00\x00\x00", "arraycopy: source index -8 out of bounds for byte[12]"),
+            (
+                &b"\xfe\xed\xfe\xed\x00\x00\x00\x02"[..],
+                "arraycopy: source index -12 out of bounds for byte[8]",
+            ),
+            (
+                b"\xfe\xed\xfe\xed\x00\x00\x00\x02\x00\x00\x00\x00",
+                "arraycopy: source index -8 out of bounds for byte[12]",
+            ),
         ] {
-            let expected = Error::Runtime { class: "java.lang.ArrayIndexOutOfBoundsException", message: message.into() };
+            let expected = Error::Runtime {
+                class: "java.lang.ArrayIndexOutOfBoundsException",
+                message: message.into(),
+            };
             assert_eq!(load(bytes, "x"), Some(expected));
         }
-        assert_eq!(load(b"0abcdefghijk", "x"), io("DEF length 97 object truncated by 87"));
-        assert_eq!(load(&jks, "password"), io("BC JKS store is read-only and only supports certificate entries"));
+        assert_eq!(
+            load(b"0abcdefghijk", "x"),
+            io("DEF length 97 object truncated by 87")
+        );
+        assert_eq!(
+            load(&jks, "password"),
+            io("BC JKS store is read-only and only supports certificate entries")
+        );
         let store = load_bouncy("PKCS12", &fixtures::bytes("pkcs12-rsa.p12"), "password").unwrap();
         assert!(store.entry("keyalias", "password").unwrap().is_some());
         assert!(load_bouncy("BCFKS", &fixtures::bytes("bcfks-rsa.bcfks"), "password").is_ok());
@@ -455,7 +516,10 @@ mod tests {
         ] {
             assert_eq!(load("JKS", bytes, "x").err(), io(expected), "{bytes:?}");
         }
-        assert_eq!(load("JKS", &fixtures::bytes("pkcs12-rsa.p12"), "x").err(), io("keystore password was incorrect"));
+        assert_eq!(
+            load("JKS", &fixtures::bytes("pkcs12-rsa.p12"), "x").err(),
+            io("keystore password was incorrect")
+        );
         assert_eq!(
             load("PKCS12", &fixtures::bytes("jks-rsa.jks"), "x").err(),
             io("Keystore was tampered with, or password was incorrect")

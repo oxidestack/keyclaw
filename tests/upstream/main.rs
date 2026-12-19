@@ -4,8 +4,8 @@
 
 #[path = "../common/keyclaw_home.rs"]
 mod keyclaw_home;
+mod logging;
 #[path = "../common/port_guard.rs"]
 mod port_guard;
-mod logging;
 
 mod tracing;

@@ -1157,7 +1157,10 @@ pub fn sp_client_representation(sp: &SpDescription) -> serde_json::Value {
     // `getLogoutLocation`: the first endpoint of the binding.
     for (binding, attribute) in [
         (HTTP_POST_BINDING, "saml_single_logout_service_url_post"),
-        (HTTP_REDIRECT_BINDING, "saml_single_logout_service_url_redirect"),
+        (
+            HTTP_REDIRECT_BINDING,
+            "saml_single_logout_service_url_redirect",
+        ),
         (SOAP_BINDING, "saml_single_logout_service_url_soap"),
     ] {
         if let Some((_, location)) = sp.single_logout.iter().find(|(b, _)| b == binding) {
@@ -1168,7 +1171,10 @@ pub fn sp_client_representation(sp: &SpDescription) -> serde_json::Value {
     let mut redirect_uris = Vec::new();
     for (binding, attribute) in [
         (HTTP_POST_BINDING, Some("saml_assertion_consumer_url_post")),
-        (HTTP_REDIRECT_BINDING, Some("saml_assertion_consumer_url_redirect")),
+        (
+            HTTP_REDIRECT_BINDING,
+            Some("saml_assertion_consumer_url_redirect"),
+        ),
         (SOAP_BINDING, None),
         (PAOS_BINDING, None),
         (HTTP_ARTIFACT_BINDING, Some("saml_artifact_binding_url")),
@@ -1181,9 +1187,16 @@ pub fn sp_client_representation(sp: &SpDescription) -> serde_json::Value {
         }
     }
     if let Some(e) = sp_artifact_resolution_service(&sp.artifact_resolution) {
-        put("saml_artifact_resolution_service_url", Some(e.location.clone()));
+        put(
+            "saml_artifact_resolution_service_url",
+            Some(e.location.clone()),
+        );
     }
-    if let Some(attribute) = sp.name_id_formats.iter().find_map(|f| sp_name_id_format_attribute(f)) {
+    if let Some(attribute) = sp
+        .name_id_formats
+        .iter()
+        .find_map(|f| sp_name_id_format_attribute(f))
+    {
         put("saml_name_id_format", Some(attribute.into()));
     }
     if let Some(ui) = &sp.ui_info {
@@ -1225,7 +1238,10 @@ pub fn sp_client_representation(sp: &SpDescription) -> serde_json::Value {
             }
             if let Some(f) = &a.name_format {
                 // A format `getSAMLNameFormat` does not know is put as null.
-                config.insert("attribute.nameformat".into(), json!(sp_attribute_name_format(f)));
+                config.insert(
+                    "attribute.nameformat".into(),
+                    json!(sp_attribute_name_format(f)),
+                );
             }
             json!({
                 "name": a.name,

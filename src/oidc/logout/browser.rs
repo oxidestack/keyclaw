@@ -242,7 +242,10 @@ async fn logout(
     if let Some(c) = client {
         // `session.getContext().setClient(client)` (`LogoutEndpoint.java:215`).
         crate::logging::mdc_request_put("clientId", Some(&c.client_id));
-        crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &c.client_id);
+        crate::tracing_provider::trace_attribute(
+            crate::tracing_provider::attributes::CLIENT_ID,
+            &c.client_id,
+        );
         event.client(Some(&c.client_id));
     }
 
@@ -601,7 +604,10 @@ async fn confirm_inner(
     }
     if let Some(c) = client {
         crate::logging::mdc_request_put("clientId", Some(&c.client_id));
-        crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &c.client_id);
+        crate::tracing_provider::trace_attribute(
+            crate::tracing_provider::attributes::CLIENT_ID,
+            &c.client_id,
+        );
         event.client(Some(&c.client_id));
     }
     let logout = logout_session_of(&root, &tab, client);
@@ -872,17 +878,9 @@ async fn do_browser_logout(
             cookies.expire(REMEMBER_ME);
             return Ok(Some(template_failure(request, realm, cookies)));
         }
-        return finish_browser_logout(
-            request,
-            realm,
-            cookies,
-            event,
-            &us,
-            &logout,
-            logout.client,
-        )
-        .await
-        .map(Some);
+        return finish_browser_logout(request, realm, cookies, event, &us, &logout, logout.client)
+            .await
+            .map(Some);
     }
     if template_state {
         if let Some(us) = &hinted_session {
@@ -1033,11 +1031,12 @@ async fn finish_browser_logout(
     context_client: Option<&Client>,
 ) -> Result<Response, String> {
     let now_ms = crate::clock::current_time_millis();
-    for request_out in backchannel_logout_requests(request, realm, us, crate::clock::seconds(now_ms)).await? {
+    for request_out in
+        backchannel_logout_requests(request, realm, us, crate::clock::seconds(now_ms)).await?
+    {
         request_out.send();
     }
-    if let Some(mut refused) =
-        frontchannel_policy(request, realm, event, us, logout.client).await?
+    if let Some(mut refused) = frontchannel_policy(request, realm, event, us, logout.client).await?
     {
         prepend_cookies(&mut refused, cookies);
         return Ok(refused);
@@ -1145,15 +1144,25 @@ async fn finish_browser_logout(
 const CLIENT_LOGOUT_STATE: &str = "logout.state.";
 
 /// `getClientLogoutAction`: the state the logout session's tab holds for a client.
-fn client_logout_state(realm: &Realm, logout: &LogoutSession<'_>, client_uuid: &str) -> Option<String> {
+fn client_logout_state(
+    realm: &Realm,
+    logout: &LogoutSession<'_>,
+    client_uuid: &str,
+) -> Option<String> {
     let root = auth_session::root(realm, &logout.root_id)?;
     let tab = root.tabs.iter().find(|t| t.tab_id == logout.tab_id)?;
-    tab.note(&format!("{CLIENT_LOGOUT_STATE}{client_uuid}")).map(str::to_owned)
+    tab.note(&format!("{CLIENT_LOGOUT_STATE}{client_uuid}"))
+        .map(str::to_owned)
 }
 
 /// `setClientLogoutAction`: the logout session is saved first when it was not yet (it lives on in the authentication
 /// session cache while the browser visits a client).
-fn set_client_logout_state(realm: &Realm, logout: &LogoutSession<'_>, client_uuid: &str, state: &str) {
+fn set_client_logout_state(
+    realm: &Realm,
+    logout: &LogoutSession<'_>,
+    client_uuid: &str,
+    state: &str,
+) {
     let saved = auth_session::root(realm, &logout.root_id)
         .is_some_and(|r| r.tabs.iter().any(|t| t.tab_id == logout.tab_id));
     if !saved {
@@ -1162,7 +1171,12 @@ fn set_client_logout_state(realm: &Realm, logout: &LogoutSession<'_>, client_uui
     let Some(mut root) = auth_session::root(realm, &logout.root_id) else {
         return;
     };
-    let Some(mut tab) = root.tabs.iter().find(|t| t.tab_id == logout.tab_id).cloned() else {
+    let Some(mut tab) = root
+        .tabs
+        .iter()
+        .find(|t| t.tab_id == logout.tab_id)
+        .cloned()
+    else {
         return;
     };
     tab.set_note(&format!("{CLIENT_LOGOUT_STATE}{client_uuid}"), state);
@@ -1207,10 +1221,9 @@ async fn saml_frontchannel_logout(
             // A logout the SAML endpoint started: its forms provider predates the logout session and names no tab.
             tab.tab_id.clear();
         }
-        if let Some(response) = crate::saml::logout::frontchannel_logout(
-            request, realm, client, &us.id, &cs, &tab,
-        )
-        .await?
+        if let Some(response) =
+            crate::saml::logout::frontchannel_logout(request, realm, client, &us.id, &cs, &tab)
+                .await?
         {
             set_client_logout_state(realm, logout, &client.id, "LOGGED_OUT");
             super::super::broker::set_logging_out(&us.id);
@@ -1365,8 +1378,15 @@ pub(crate) async fn finish_saml_brokered_logout(
 ) -> Result<Response, String> {
     let mut event = EventBuilder::new(realm, request);
     let cookies = Cookies::new(request, realm);
-    let answer =
-        resume_browser_logout(request, realm, cookies, &mut event, us, system_client(realm)).await;
+    let answer = resume_browser_logout(
+        request,
+        realm,
+        cookies,
+        &mut event,
+        us,
+        system_client(realm),
+    )
+    .await;
     event.flush().await;
     answer
 }
@@ -1811,7 +1831,10 @@ async fn frontchannel_policy(
         match crate::realm::client_policies::run(realm, &mut trigger) {
             Ok(_) => return Ok(None),
             Err(Refusal::Runtime(m)) => return Err(m),
-            Err(Refusal::Policy { error: code, detail }) => {
+            Err(Refusal::Policy {
+                error: code,
+                detail,
+            }) => {
                 event
                     .event("LOGOUT")
                     .client(None)

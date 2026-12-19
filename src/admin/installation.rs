@@ -60,8 +60,12 @@ pub async fn handle(
     // `KeycloakContext.getUri().getBaseUri()` (`toString()` for the string uses, `UriBuilder.fromUri` for the SAML
     // URLs), which throws for a realm `frontendUrl` that does not build.
     let frontend = crate::hostname::UrlType::Frontend;
-    let uris = crate::hostname::try_base_uri(request, Some(target), frontend)
-        .and_then(|uri| Ok((uri, crate::hostname::try_base(request, Some(target), frontend)?)));
+    let uris = crate::hostname::try_base_uri(request, Some(target), frontend).and_then(|uri| {
+        Ok((
+            uri,
+            crate::hostname::try_base(request, Some(target), frontend)?,
+        ))
+    });
     let (base, uri_base) = match uris {
         Ok(uris) => uris,
         Err(e) => {
@@ -722,7 +726,9 @@ fn sp_descriptor(client: &Client) -> String {
 /// `SamlService.getIDPMetadataDescriptor`: signed when the realm's `saml.signature.algorithm` names a
 /// `SignatureAlgorithm`; empty when building it throws.
 fn idp_descriptor(realm: &Realm, base: &Base) -> Result<String, Failed> {
-    Ok(crate::realm::saml_metadata::idp_metadata_descriptor(realm, base))
+    Ok(crate::realm::saml_metadata::idp_metadata_descriptor(
+        realm, base,
+    ))
 }
 
 /// `wrapAt64Chars`: lines of at most 64 characters (`.` stops at line terminators).

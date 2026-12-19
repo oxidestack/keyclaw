@@ -5,13 +5,13 @@
 use serde_json::{Value, json};
 
 use super::auth::AdminAuth;
-use crate::json::{self, BindError, Json, Shape};
 use super::realms::query_param;
 use super::users::server_error;
 use super::{
     FORBIDDEN, METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, entity_with, error, no_content,
 };
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::http::{percent_decode, security_headers};
 use crate::store::{self, Write};
@@ -126,7 +126,9 @@ fn readable<'a>(rows: &'a [Row], locale: &str) -> Result<Option<&'a Texts>, Resp
         None => Ok(None),
         Some(Some(t)) => Ok(Some(t)),
         // `MapStringConverter.read(null)`: Jackson's `argument "content" is null`.
-        Some(None) => Err(super::uncaught("java.lang.IllegalArgumentException: argument \"content\" is null")),
+        Some(None) => Err(super::uncaught(
+            "java.lang.IllegalArgumentException: argument \"content\" is null",
+        )),
     }
 }
 

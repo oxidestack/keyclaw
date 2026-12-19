@@ -284,7 +284,11 @@ pub fn map_clear() {
 /// `UserMapStorage.validate(realm, local)` for an imported user of the component `link`: `true` when the component is an
 /// enabled `user-password-map-arq` one whose map no longer holds the name (the user is to be removed; its group
 /// memberships in the map go too).
-pub async fn imported_user_gone(link: &str, realm_id: &str, username: &str) -> Result<bool, String> {
+pub async fn imported_user_gone(
+    link: &str,
+    realm_id: &str,
+    username: &str,
+) -> Result<bool, String> {
     let Some(c) = component(link).await? else {
         return Ok(false);
     };
@@ -816,7 +820,11 @@ pub async fn map_validates(user: &User, password: Option<&str>) -> Result<bool, 
         && c.enabled()
         && deployed()
     {
-        return props_valid(c.first("propertyFile").unwrap_or_default(), &user.username, password);
+        return props_valid(
+            c.first("propertyFile").unwrap_or_default(),
+            &user.username,
+            password,
+        );
     }
     if !is_user_map(link).await? {
         return Ok(false);
@@ -1015,7 +1023,9 @@ fn props_names(c: &StorageComponent) -> Result<Vec<String>, String> {
 }
 
 /// The name/password pairs of a property file (`propertyFile` through `EnvUtil.replace`, ISO-8859-1).
-fn props_entries(property_file: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+fn props_entries(
+    property_file: &str,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
     let path = env_util_replace(property_file);
     let bytes =
         std::fs::read(&path).map_err(|e| format!("java.lang.RuntimeException: {path}: {e}"))?;
@@ -1354,7 +1364,9 @@ impl HardcodedClient {
             client_id: c.first("client_id").map(str::to_owned),
             redirect_uri: c.first("redirect_uri").map(str::to_owned),
             consent: c.first("consent") == Some("true"),
-            delayed_search: c.first("delayed_search").is_some_and(|v| v.eq_ignore_ascii_case("true")),
+            delayed_search: c
+                .first("delayed_search")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
         }
     }
 

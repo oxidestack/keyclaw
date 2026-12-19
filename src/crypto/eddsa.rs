@@ -116,10 +116,15 @@ pub fn verify(curve: &str, x: &[u8], data: &[u8], signature: &[u8]) -> bool {
             .is_ok(),
         "Ed448" => {
             use ed448_goldilocks_plus::{Signature, VerifyingKey};
-            let (Ok(x), Ok(signature)) = (<&[u8; 57]>::try_from(x), <&[u8; 114]>::try_from(signature)) else {
+            let (Ok(x), Ok(signature)) =
+                (<&[u8; 57]>::try_from(x), <&[u8; 114]>::try_from(signature))
+            else {
                 return false;
             };
-            match (VerifyingKey::from_bytes(x), Signature::from_bytes(signature)) {
+            match (
+                VerifyingKey::from_bytes(x),
+                Signature::from_bytes(signature),
+            ) {
                 (Ok(key), Ok(signature)) => key.verify_raw(&signature, data).is_ok(),
                 _ => false,
             }
@@ -188,7 +193,10 @@ mod tests {
     }
 
     fn hex(s: &str) -> Vec<u8> {
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
     }
 
     /// RFC 8032 7.4 "Blank" (Ed448, empty context) and 7.1 TEST 1 (Ed25519): pure EdDSA as Keycloak signs.
