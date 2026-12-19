@@ -5,12 +5,19 @@
 FROM maven:3.9.16-eclipse-temurin-21-noble
 WORKDIR /ldap
 COPY pom.xml .
-# Maven Central is reached from CI runners that now and then answer a download with a transient error: the resolver
-# retries each request, and the whole goal is tried again before the layer fails.
+COPY settings-mirror.xml .
+# Maven Central is reached from CI runners that now and then answer slowly or not at all (a GitHub runner once spent
+# 452 s failing to resolve the `dependency` prefix). So the plugin is named by its full coordinates (no prefix lookup
+# in plugin-group metadata), every request is bounded, the resolver retries each one, and attempts 2 and 3 go to
+# Google's mirror of Central (settings-mirror.xml) instead of Central itself.
 RUN ok=0; \
     for attempt in 1 2 3; do \
-      mvn -q -B dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/ldap/lib \
-        -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 \
+      settings=; [ "$attempt" -gt 1 ] && settings="-s settings-mirror.xml"; \
+      mvn -q -B $settings \
+        org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+        -DincludeScope=runtime -DoutputDirectory=/ldap/lib \
+        -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000 \
+        -Daether.connector.http.retryHandler.count=5 \
         && ok=1 && break; \
       echo "mvn attempt $attempt failed" >&2; sleep $((attempt * 10)); \
     done; \
