@@ -2201,7 +2201,7 @@ impl Provider<'_> {
         &self,
         user: &Registration<'_>,
     ) -> Result<(String, String), WriteError> {
-        self.register_as(user, Mode::Profiled).await
+        self.register_as(user, Mode::Profiled, &[]).await
     }
 
     /// `session.users().addUser(realm, username)` called directly (a run-on-server lambda): no `UserProfile` update
@@ -2211,7 +2211,7 @@ impl Provider<'_> {
         &self,
         user: &Registration<'_>,
     ) -> Result<(String, String), WriteError> {
-        self.register_as(user, Mode::Model).await
+        self.register_as(user, Mode::Model, &[]).await
     }
 
     /// `LDAPUtils.addUserToLDAP` over a user that holds its whole profile already (`LDAPTestUtils.addLDAPUser`'s
@@ -2220,13 +2220,14 @@ impl Provider<'_> {
         &self,
         user: &Registration<'_>,
     ) -> Result<(String, String), WriteError> {
-        self.register_as(user, Mode::Whole).await
+        self.register_as(user, Mode::Whole, &[]).await
     }
 
     async fn register_as(
         &self,
         user: &Registration<'_>,
         mode: Mode,
+        raw: &[(String, String)],
     ) -> Result<(String, String), WriteError> {
         let rdn = self.rdn_attribute();
         // `addUser`'s local user holds the username only when the mappers' `onRegisterUserToLDAP` run; the profile
@@ -2314,6 +2315,10 @@ impl Provider<'_> {
                 (n, v)
             })
             .collect();
+        // `LDAPTestUtils.addLDAPUser`'s `otherAttrs`: set on the `LDAPObject` itself, with no mapper (test code only).
+        for (n, v) in raw {
+            saved.push((n.clone(), vec![v.clone()]));
+        }
         saved.push(("objectclass".to_owned(), self.object_classes()));
         let uuid_attr = self.uuid_attribute();
         let failed =
@@ -2870,6 +2875,33 @@ impl Provider<'_> {
             attributes,
         };
         let (_, dn) = self.register_whole(&user).await.map_err(|e| e.message)?;
+        Ok(dn)
+    }
+
+    /// [`Self::add_test_entry`] with LDAP attributes put on the `LDAPObject` itself (`otherAttrs`), which no mapper
+    /// carries.
+    pub(crate) async fn add_test_entry_raw(
+        &self,
+        username: &str,
+        first_name: Option<&str>,
+        last_name: Option<&str>,
+        email: Option<&str>,
+        attributes: &[(String, String)],
+        raw: &[(String, String)],
+    ) -> Result<String, String> {
+        let user = Registration {
+            username,
+            email,
+            first_name,
+            last_name,
+            enabled: true,
+            email_verified: false,
+            attributes,
+        };
+        let (_, dn) = self
+            .register_as(&user, Mode::Whole, raw)
+            .await
+            .map_err(|e| e.message)?;
         Ok(dn)
     }
 
