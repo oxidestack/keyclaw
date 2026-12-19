@@ -488,12 +488,8 @@ impl JavaUriParser<'_> {
         if m <= p || (strict && m != n) {
             return Ok(None);
         }
-        let mut q;
-        loop {
-            q = self.scan_byte(p, m).map_err(|_| None)?;
-            if q <= p {
-                break;
-            }
+        let mut q = self.scan_byte(p, m).map_err(|_| None)?;
+        if q > p {
             p = q;
             for _ in 0..3 {
                 q = self.scan_char(p, m, b'.');
@@ -507,10 +503,9 @@ impl JavaUriParser<'_> {
                 }
                 p = q;
             }
-            if q < m {
-                break;
+            if q >= m {
+                return Ok(Some(q));
             }
-            return Ok(Some(q));
         }
         Err(Some(self.fail("Malformed IPv4 address", Some(q))))
     }
