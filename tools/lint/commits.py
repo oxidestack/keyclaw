@@ -96,7 +96,7 @@ FOOTERS = ("BREAKING-CHANGE", "Refs", "Closes", "Co-authored-by", "Signed-off-by
 # GitHub's other closing keywords: each is spelt `Closes:` here, so one footer key closes an issue.
 CLOSING = ("close", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved")
 # The public history's root commit: the first public commit sets it to the commit it publishes; COMMITS_BASE overrides it.
-BASE = ""
+BASE = "1955ded8f8b985b62e7f48c56695019b14d0cd2f"
 # Published commits a rule finds, each with the rules it is exempt from: the history is not rewritten. None yet.
 EXEMPT: dict[str, tuple[str, ...]] = {}
 HEADER_MAX = 72
