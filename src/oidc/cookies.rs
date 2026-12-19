@@ -73,14 +73,13 @@ impl<'r> Cookies<'r> {
             .and_then(|u| u.path.clone());
         // `SecureContextResolver.isSecureContext(session)` reads `getUri().getRequestUri()`: the request's own scheme
         // and host, not the realm `frontendUrl`'s.
-        let secure = crate::java::uri::parse(&crate::hostname::origin_of(request))
-            .is_ok_and(|u| {
-                secure_context(
-                    request,
-                    u.scheme.as_deref().unwrap_or(""),
-                    u.host.as_deref(),
-                )
-            });
+        let secure = crate::java::uri::parse(&crate::hostname::origin_of(request)).is_ok_and(|u| {
+            secure_context(
+                request,
+                u.scheme.as_deref().unwrap_or(""),
+                u.host.as_deref(),
+            )
+        });
         Cookies {
             request,
             path,

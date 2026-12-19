@@ -6,7 +6,7 @@ use super::ber::{self, Node};
 use super::pkcs12::Hash;
 use super::{Entry, Error, pkcs12_password_bytes, private_key, secret_key_algorithm};
 use ccm::aead::{Aead, KeyInit};
-use ccm::consts::{U4, U6, U8, U10, U12, U14, U16, U7, U11, U13};
+use ccm::consts::{U4, U6, U7, U8, U10, U11, U12, U13, U14, U16};
 
 const OID_PBES2: &str = "1.2.840.113549.1.5.13";
 const OID_PBKDF2: &str = "1.2.840.113549.1.5.12";
@@ -39,14 +39,30 @@ fn oid_of(node: &Node) -> Option<String> {
 }
 
 /// `generateKey(pbkdAlgorithm, purpose, password, defKeySize)`.
-fn generate_key(kdf: &Node, purpose: &str, password: &str, default_len: Option<usize>) -> Result<Vec<u8>, Error> {
-    let alg = kdf.sequence().ok_or_else(|| io("BCFKS KeyStore: unrecognized MAC PBKD."))?;
+fn generate_key(
+    kdf: &Node,
+    purpose: &str,
+    password: &str,
+    default_len: Option<usize>,
+) -> Result<Vec<u8>, Error> {
+    let alg = kdf
+        .sequence()
+        .ok_or_else(|| io("BCFKS KeyStore: unrecognized MAC PBKD."))?;
     if alg.first().and_then(oid_of).as_deref() != Some(OID_PBKDF2) {
         return Err(io("BCFKS KeyStore: unrecognized MAC PBKD."));
     }
-    let p = alg.get(1).and_then(|p| p.sequence()).ok_or_else(|| io("BCFKS KeyStore: unrecognized MAC PBKD."))?;
-    let salt = p.first().and_then(|s| s.octets()).ok_or_else(|| io("invalid PBKDF2 parameters"))?;
-    let rounds = p.get(1).and_then(|i| i.uint()).ok_or_else(|| io("invalid PBKDF2 parameters"))?;
+    let p = alg
+        .get(1)
+        .and_then(|p| p.sequence())
+        .ok_or_else(|| io("BCFKS KeyStore: unrecognized MAC PBKD."))?;
+    let salt = p
+        .first()
+        .and_then(|s| s.octets())
+        .ok_or_else(|| io("invalid PBKDF2 parameters"))?;
+    let rounds = p
+        .get(1)
+        .and_then(|i| i.uint())
+        .ok_or_else(|| io("invalid PBKDF2 parameters"))?;
     let mut key_len = None;
     let mut prf = None;
     for n in &p[2..] {
@@ -56,11 +72,15 @@ fn generate_key(kdf: &Node, purpose: &str, password: &str, default_len: Option<u
             prf = seq.first().and_then(oid_of);
         }
     }
-    let len = key_len.or(default_len).ok_or_else(|| io("no keyLength found in PBKDF2Params"))?;
+    let len = key_len
+        .or(default_len)
+        .ok_or_else(|| io("no keyLength found in PBKDF2Params"))?;
     // The PRF defaults to HMAC-SHA1 in PBKDF2-params; BCFKS only accepts HMAC-SHA512 (and SHA3-512).
     let prf = prf.unwrap_or_else(|| "1.2.840.113549.2.7".into());
     if prf != OID_HMAC_SHA512 {
-        return Err(io(format!("BCFKS KeyStore: unrecognized MAC PBKD PRF: {prf}")));
+        return Err(io(format!(
+            "BCFKS KeyStore: unrecognized MAC PBKD PRF: {prf}"
+        )));
     }
     let mut secret = pkcs12_password_bytes(password);
     secret.extend(pkcs12_password_bytes(purpose));
@@ -92,7 +112,12 @@ fn ccm_decrypt(key: &[u8], nonce: &[u8], tag_len: usize, data: &[u8]) -> Result<
 }
 
 /// `decryptData(purpose, protectAlgId, password, encryptedData)`; the message is BC's `IOException` text.
-fn decrypt_data(purpose: &str, algorithm: &Node, password: &str, data: &[u8]) -> Result<Vec<u8>, Error> {
+fn decrypt_data(
+    purpose: &str,
+    algorithm: &Node,
+    password: &str,
+    data: &[u8],
+) -> Result<Vec<u8>, Error> {
     let alg = algorithm
         .sequence()
         .ok_or_else(|| io("BCFKS KeyStore cannot recognize protection algorithm."))?;
@@ -108,15 +133,22 @@ fn decrypt_data(purpose: &str, algorithm: &Node, password: &str, data: &[u8]) ->
         .and_then(|s| s.sequence())
         .ok_or_else(|| io("BCFKS KeyStore cannot recognize protection encryption algorithm."))?;
     if scheme.first().and_then(oid_of).as_deref() != Some(OID_AES256_CCM) {
-        return Err(io("BCFKS KeyStore cannot recognize protection encryption algorithm."));
+        return Err(io(
+            "BCFKS KeyStore cannot recognize protection encryption algorithm.",
+        ));
     }
-    let ccm = scheme.get(1).and_then(|c| c.sequence()).ok_or_else(|| io("invalid CCM parameters"))?;
-    let nonce = ccm.first().and_then(|n| n.octets()).ok_or_else(|| io("invalid CCM parameters"))?;
+    let ccm = scheme
+        .get(1)
+        .and_then(|c| c.sequence())
+        .ok_or_else(|| io("invalid CCM parameters"))?;
+    let nonce = ccm
+        .first()
+        .and_then(|n| n.octets())
+        .ok_or_else(|| io("invalid CCM parameters"))?;
     let tag_len = ccm.get(1).and_then(|t| t.uint()).unwrap_or(12) as usize;
     let key = generate_key(&params[0], purpose, password, Some(32))?;
-    ccm_decrypt(&key, &nonce, tag_len, data).map_err(|_| {
-        io("javax.crypto.AEADBadTagException: mac check in CCM failed")
-    })
+    ccm_decrypt(&key, &nonce, tag_len, data)
+        .map_err(|_| io("javax.crypto.AEADBadTagException: mac check in CCM failed"))
 }
 
 /// `BcFKSKeyStoreSpi.engineLoad(stream, password)`.
@@ -142,21 +174,35 @@ pub fn load(bytes: &[u8], password: &str) -> Result<Store, Error> {
     let check = integrity
         .sequence()
         .ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
-    let mac_alg = check.first().ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
+    let mac_alg = check
+        .first()
+        .ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
     let mac_oid = mac_alg.sequence().and_then(|a| a.first().and_then(oid_of));
-    let kdf = check.get(1).ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
-    let mac = check.get(2).and_then(|m| m.octets()).ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
+    let kdf = check
+        .get(1)
+        .ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
+    let mac = check
+        .get(2)
+        .and_then(|m| m.octets())
+        .ok_or_else(|| io("BCFKS KeyStore unable to recognize integrity check."))?;
     let key = generate_key(kdf, "INTEGRITY_CHECK", password, None)?;
     let calculated = match mac_oid.as_deref() {
         Some(OID_HMAC_SHA512) => Hash::Sha512.hmac(&key, data.raw),
         Some("1.2.840.113549.2.9") => Hash::Sha256.hmac(&key, data.raw),
-        other => return Err(Error::NoSuchAlgorithm(format!("no such algorithm: {} for provider BC", other.unwrap_or("")))),
+        other => {
+            return Err(Error::NoSuchAlgorithm(format!(
+                "no such algorithm: {} for provider BC",
+                other.unwrap_or("")
+            )));
+        }
     };
     if calculated != mac {
         return Err(io("BCFKS KeyStore corrupted: MAC calculation failed"));
     }
     // EncryptedObjectStoreData { encryptionAlgorithm, encryptedContent }
-    let encrypted = data.sequence().ok_or_else(|| io("BCFKS KeyStore: unable to parse store data"))?;
+    let encrypted = data
+        .sequence()
+        .ok_or_else(|| io("BCFKS KeyStore: unable to parse store data"))?;
     let plain = if encrypted.len() == 2 && encrypted[1].tag == ber::OCTET_STRING {
         let content = encrypted[1].octets().unwrap_or_default();
         decrypt_data("STORE_ENCRYPTION", &encrypted[0], password, &content)?
@@ -173,7 +219,9 @@ pub fn load(bytes: &[u8], password: &str) -> Result<Store, Error> {
         .ok_or_else(|| io("BCFKS KeyStore unable to parse store data information."))?;
     let mut out = Vec::new();
     for o in objects {
-        let f = o.sequence().ok_or_else(|| io("BCFKS KeyStore unable to parse object data."))?;
+        let f = o
+            .sequence()
+            .ok_or_else(|| io("BCFKS KeyStore unable to parse object data."))?;
         let kind = f.first().and_then(|k| k.uint()).unwrap_or(u64::MAX);
         let alias = f
             .get(1)
@@ -199,12 +247,20 @@ impl Store {
         Ok(Some(match o.kind {
             PRIVATE_KEY | PROTECTED_PRIVATE_KEY => {
                 let fail = |m: &str| {
-                    Error::UnrecoverableKey(format!("BCFKS KeyStore unable to recover private key ({alias}): {m}"))
+                    Error::UnrecoverableKey(format!(
+                        "BCFKS KeyStore unable to recover private key ({alias}): {m}"
+                    ))
                 };
                 // EncryptedPrivateKeyData { EncryptedPrivateKeyInfo, SEQUENCE OF Certificate }
                 let fields = parsed.ok_or_else(|| fail("invalid entry"))?;
-                let epki = fields.first().and_then(|e| e.sequence()).ok_or_else(|| fail("invalid entry"))?;
-                let encrypted = epki.get(1).and_then(|d| d.octets()).ok_or_else(|| fail("invalid entry"))?;
+                let epki = fields
+                    .first()
+                    .and_then(|e| e.sequence())
+                    .ok_or_else(|| fail("invalid entry"))?;
+                let encrypted = epki
+                    .get(1)
+                    .and_then(|d| d.octets())
+                    .ok_or_else(|| fail("invalid entry"))?;
                 let pkcs8 = decrypt_data("PRIVATE_KEY_ENCRYPTION", &epki[0], password, &encrypted)
                     .map_err(|e| fail(e.message()))?;
                 let key = private_key(pkcs8, true).ok_or_else(|| fail("invalid key"))?;
@@ -217,21 +273,31 @@ impl Store {
             }
             SECRET_KEY | PROTECTED_SECRET_KEY => {
                 let fail = |m: &str| {
-                    Error::UnrecoverableKey(format!("BCFKS KeyStore unable to recover secret key ({alias}): {m}"))
+                    Error::UnrecoverableKey(format!(
+                        "BCFKS KeyStore unable to recover secret key ({alias}): {m}"
+                    ))
                 };
                 // EncryptedSecretKeyData { keyEncryptionAlgorithm, encryptedKeyData }
                 let fields = parsed.ok_or_else(|| fail("invalid entry"))?;
-                let encrypted = fields.get(1).and_then(|d| d.octets()).ok_or_else(|| fail("invalid entry"))?;
+                let encrypted = fields
+                    .get(1)
+                    .and_then(|d| d.octets())
+                    .ok_or_else(|| fail("invalid entry"))?;
                 let plain = decrypt_data("SECRET_KEY_ENCRYPTION", &fields[0], password, &encrypted)
                     .map_err(|e| fail(e.message()))?;
                 // SecretKeyData { keyAlgorithm OID, keyBytes }
-                let data = ber::parse(&plain).and_then(|n| n.sequence()).ok_or_else(|| fail("invalid key"))?;
+                let data = ber::parse(&plain)
+                    .and_then(|n| n.sequence())
+                    .ok_or_else(|| fail("invalid key"))?;
                 let algorithm = data
                     .first()
                     .and_then(|a| a.oid())
                     .map(secret_key_algorithm)
                     .ok_or_else(|| fail("invalid key"))?;
-                let key = data.get(1).and_then(|k| k.octets()).ok_or_else(|| fail("invalid key"))?;
+                let key = data
+                    .get(1)
+                    .and_then(|k| k.octets())
+                    .ok_or_else(|| fail("invalid key"))?;
                 Entry::SecretKey { algorithm, key }
             }
             CERTIFICATE | TRUSTED_CERTIFICATE => Entry::TrustedCertificate(o.data.clone()),
@@ -272,7 +338,10 @@ const SALT_LEN: usize = 64;
 const NONCE_LEN: usize = 12;
 
 fn oid_bytes(dotted: &str) -> Vec<u8> {
-    let arcs: Vec<u64> = dotted.split('.').map(|a| a.parse().expect("OID arc")).collect();
+    let arcs: Vec<u64> = dotted
+        .split('.')
+        .map(|a| a.parse().expect("OID arc"))
+        .collect();
     let mut out = Vec::new();
     let mut push = |mut v: u64| {
         let mut chunk = vec![(v & 0x7f) as u8];
@@ -311,7 +380,10 @@ fn new_kdf(purpose: &str, password: &str, key_len: usize) -> (Vec<u8>, Vec<u8>) 
     ]);
     let mut secret = pkcs12_password_bytes(password);
     secret.extend(pkcs12_password_bytes(purpose));
-    (algorithm, Hash::Sha512.pbkdf2(&secret, &salt, ROUNDS, key_len))
+    (
+        algorithm,
+        Hash::Sha512.pbkdf2(&secret, &salt, ROUNDS, key_len),
+    )
 }
 
 /// The PBES2 / AES-256-CCM encryption of `data` for `purpose`: (AlgorithmIdentifier, ciphertext with its tag).
@@ -327,7 +399,10 @@ fn encrypt_data(purpose: &str, password: &str, data: &[u8]) -> (Vec<u8>, Vec<u8>
         oid_bytes(OID_PBES2),
         sequence(&[
             kdf,
-            sequence(&[oid_bytes(OID_AES256_CCM), sequence(&[tlv(ber::OCTET_STRING, &nonce), integer_unsigned(&[8])])]),
+            sequence(&[
+                oid_bytes(OID_AES256_CCM),
+                sequence(&[tlv(ber::OCTET_STRING, &nonce), integer_unsigned(&[8])]),
+            ]),
         ]),
     ]);
     (algorithm, encrypted)
@@ -336,7 +411,11 @@ fn encrypt_data(purpose: &str, password: &str, data: &[u8]) -> (Vec<u8>, Vec<u8>
 /// An entry of a BCFKS store to write.
 pub enum NewEntry<'a> {
     /// `setKeyEntry(alias, key, keyPassword, chain)`: a PKCS #8 private key and its chain (DER, end entity first).
-    PrivateKey { alias: &'a str, pkcs8: &'a [u8], chain: Vec<&'a [u8]> },
+    PrivateKey {
+        alias: &'a str,
+        pkcs8: &'a [u8],
+        chain: Vec<&'a [u8]>,
+    },
     /// `setCertificateEntry(alias, certificate)`.
     Certificate { alias: &'a str, der: &'a [u8] },
 }
@@ -348,14 +427,23 @@ pub fn write(entries: &[NewEntry], store_password: &str, key_password: &str) -> 
     let t = crate::crypto::civil(now);
     let date = tlv(
         0x18,
-        format!("{:04}{:02}{:02}{:02}{:02}{:02}Z", t.year, t.month, t.day, t.hour, t.minute, t.second).as_bytes(),
+        format!(
+            "{:04}{:02}{:02}{:02}{:02}{:02}Z",
+            t.year, t.month, t.day, t.hour, t.minute, t.second
+        )
+        .as_bytes(),
     );
     let objects: Vec<Vec<u8>> = entries
         .iter()
         .map(|entry| {
             let (kind, alias, data) = match entry {
-                NewEntry::PrivateKey { alias, pkcs8, chain } => {
-                    let (algorithm, encrypted) = encrypt_data("PRIVATE_KEY_ENCRYPTION", key_password, pkcs8);
+                NewEntry::PrivateKey {
+                    alias,
+                    pkcs8,
+                    chain,
+                } => {
+                    let (algorithm, encrypted) =
+                        encrypt_data("PRIVATE_KEY_ENCRYPTION", key_password, pkcs8);
                     let epki = sequence(&[algorithm, tlv(ber::OCTET_STRING, &encrypted)]);
                     let certs: Vec<Vec<u8>> = chain.iter().map(|c| c.to_vec()).collect();
                     (PRIVATE_KEY, *alias, sequence(&[epki, sequence(&certs)]))
@@ -396,7 +484,14 @@ mod tests {
     #[test]
     fn a_sequence_that_is_not_an_object_store_is_malformed() {
         // A PKCS12 file's outer SEQUENCE (version, authSafe, macData) has 3 elements, not 2.
-        let e = load(&[0x30, 0x09, 0x02, 0x01, 0x03, 0x30, 0x00, 0x30, 0x00, 0x05, 0x00], "x").err().unwrap();
+        let e = load(
+            &[
+                0x30, 0x09, 0x02, 0x01, 0x03, 0x30, 0x00, 0x30, 0x00, 0x05, 0x00,
+            ],
+            "x",
+        )
+        .err()
+        .unwrap();
         assert_eq!(e.message(), "malformed sequence");
         let e = load(&[0x04, 0x00], "x").err().unwrap();
         assert_eq!(e.message(), "long form definite-length more than 31 bits");
@@ -416,26 +511,41 @@ mod tests {
         assert_eq!(key.algorithm, "RSA");
         assert_eq!(chain.len(), 1);
         assert_eq!(store.certificate("gen"), Some(chain[0].clone()));
-        assert!(matches!(store.entry("master", ""), Ok(Some(Entry::TrustedCertificate(_)))));
+        assert!(matches!(
+            store.entry("master", ""),
+            Ok(Some(Entry::TrustedCertificate(_)))
+        ));
     }
 
     #[test]
     fn a_written_store_reads_back() {
         let bytes = fixtures::bytes("bcfks-rsa-keypw.bcfks");
         let source = load(&bytes, "password").unwrap();
-        let Some(Entry::PrivateKey { key, chain }) = source.entry("keyalias", "keypassword").unwrap() else {
+        let Some(Entry::PrivateKey { key, chain }) =
+            source.entry("keyalias", "keypassword").unwrap()
+        else {
             panic!("no key entry");
         };
         let chain_refs: Vec<&[u8]> = chain.iter().map(Vec::as_slice).collect();
         let written = write(
             &[
-                NewEntry::PrivateKey { alias: "Key", pkcs8: &key.pkcs8, chain: chain_refs },
-                NewEntry::Certificate { alias: "realm", der: &chain[0] },
+                NewEntry::PrivateKey {
+                    alias: "Key",
+                    pkcs8: &key.pkcs8,
+                    chain: chain_refs,
+                },
+                NewEntry::Certificate {
+                    alias: "realm",
+                    der: &chain[0],
+                },
             ],
             "storepass",
             "keypass",
         );
-        assert_eq!(load(&written, "nope").err(), Some(io("BCFKS KeyStore corrupted: MAC calculation failed")));
+        assert_eq!(
+            load(&written, "nope").err(),
+            Some(io("BCFKS KeyStore corrupted: MAC calculation failed"))
+        );
         let store = load(&written, "storepass").unwrap();
         assert_eq!(store.aliases(), ["Key", "realm"]);
         match store.entry("Key", "keypass").unwrap() {
@@ -446,7 +556,9 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(store.entry("Key", "storepass").is_err());
-        assert!(matches!(store.entry("realm", ""), Ok(Some(Entry::TrustedCertificate(c))) if c == chain[0]));
+        assert!(
+            matches!(store.entry("realm", ""), Ok(Some(Entry::TrustedCertificate(c))) if c == chain[0])
+        );
         assert_eq!(store.certificate("Key"), Some(chain[0].clone()));
         assert_eq!(store.certificate("key"), None);
     }

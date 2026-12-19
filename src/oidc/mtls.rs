@@ -27,7 +27,11 @@ pub fn thumbprint() -> Option<String> {
 
 /// `AccessToken.Confirmation.certThumbprint` of a decoded token.
 pub fn confirmation_of(claims: &Value) -> Option<String> {
-    claims.get("cnf")?.get("x5t#S256")?.as_str().map(str::to_owned)
+    claims
+        .get("cnf")?
+        .get("x5t#S256")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// `verifyTokenBindingWithClientCertificate`: the token carries a confirmation, the request a certificate, and the

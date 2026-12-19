@@ -144,14 +144,26 @@ fn oid_of(node: &Node) -> Option<String> {
 /// Decrypts `data` with the password-based scheme `algorithm` (an `AlgorithmIdentifier`); a JCE-like message on failure.
 pub(crate) fn decrypt(algorithm: &Node, password: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     let alg = algorithm.sequence().ok_or("Invalid algorithm identifier")?;
-    let oid = alg.first().and_then(oid_of).ok_or("Invalid algorithm identifier")?;
+    let oid = alg
+        .first()
+        .and_then(oid_of)
+        .ok_or("Invalid algorithm identifier")?;
     let params = alg.get(1);
-    let bad_padding =
-        || "Given final block not properly padded. Such issues can arise if a bad key is used during decryption.".to_owned();
+    let bad_padding = || {
+        "Given final block not properly padded. Such issues can arise if a bad key is used during decryption.".to_owned()
+    };
     let pbes1 = || -> Result<(Vec<u8>, u64), String> {
-        let p = params.and_then(|p| p.sequence()).ok_or("Invalid PBE parameters")?;
-        let salt = p.first().and_then(|s| s.octets()).ok_or("Invalid PBE parameters")?;
-        let iterations = p.get(1).and_then(|i| i.uint()).ok_or("Invalid PBE parameters")?;
+        let p = params
+            .and_then(|p| p.sequence())
+            .ok_or("Invalid PBE parameters")?;
+        let salt = p
+            .first()
+            .and_then(|s| s.octets())
+            .ok_or("Invalid PBE parameters")?;
+        let iterations = p
+            .get(1)
+            .and_then(|i| i.uint())
+            .ok_or("Invalid PBE parameters")?;
         Ok((salt, iterations))
     };
     let bmp = super::pkcs12_password_bytes(password);
@@ -185,14 +197,28 @@ pub(crate) fn decrypt(algorithm: &Node, password: &str, data: &[u8]) -> Result<V
         }
         // PBES2
         "1.2.840.113549.1.5.13" => {
-            let p = params.and_then(|p| p.sequence()).ok_or("Invalid PBES2 parameters")?;
-            let kdf_alg = p.first().and_then(|k| k.sequence()).ok_or("Invalid PBES2 parameters")?;
+            let p = params
+                .and_then(|p| p.sequence())
+                .ok_or("Invalid PBES2 parameters")?;
+            let kdf_alg = p
+                .first()
+                .and_then(|k| k.sequence())
+                .ok_or("Invalid PBES2 parameters")?;
             if kdf_alg.first().and_then(oid_of).as_deref() != Some("1.2.840.113549.1.5.12") {
                 return Err("Unsupported PBES2 key derivation function".into());
             }
-            let kp = kdf_alg.get(1).and_then(|k| k.sequence()).ok_or("Invalid PBKDF2 parameters")?;
-            let salt = kp.first().and_then(|s| s.octets()).ok_or("Invalid PBKDF2 parameters")?;
-            let rounds = kp.get(1).and_then(|i| i.uint()).ok_or("Invalid PBKDF2 parameters")?;
+            let kp = kdf_alg
+                .get(1)
+                .and_then(|k| k.sequence())
+                .ok_or("Invalid PBKDF2 parameters")?;
+            let salt = kp
+                .first()
+                .and_then(|s| s.octets())
+                .ok_or("Invalid PBKDF2 parameters")?;
+            let rounds = kp
+                .get(1)
+                .and_then(|i| i.uint())
+                .ok_or("Invalid PBKDF2 parameters")?;
             let mut rest = kp[2..].iter();
             let mut key_len = None;
             let mut prf = Hash::Sha1;
@@ -207,9 +233,18 @@ pub(crate) fn decrypt(algorithm: &Node, password: &str, data: &[u8]) -> Result<V
                         .ok_or("Unsupported PBKDF2 PRF")?;
                 }
             }
-            let scheme = p.get(1).and_then(|s| s.sequence()).ok_or("Invalid PBES2 parameters")?;
-            let enc = scheme.first().and_then(oid_of).ok_or("Invalid PBES2 parameters")?;
-            let iv = scheme.get(1).and_then(|i| i.octets()).ok_or("Invalid PBES2 parameters")?;
+            let scheme = p
+                .get(1)
+                .and_then(|s| s.sequence())
+                .ok_or("Invalid PBES2 parameters")?;
+            let enc = scheme
+                .first()
+                .and_then(oid_of)
+                .ok_or("Invalid PBES2 parameters")?;
+            let iv = scheme
+                .get(1)
+                .and_then(|i| i.octets())
+                .ok_or("Invalid PBES2 parameters")?;
             let len = match enc.as_str() {
                 "2.16.840.1.101.3.4.1.2" => 16,
                 "2.16.840.1.101.3.4.1.22" => 24,
@@ -220,15 +255,21 @@ pub(crate) fn decrypt(algorithm: &Node, password: &str, data: &[u8]) -> Result<V
             let len = key_len.map_or(len, |l| l as usize);
             let key = prf.pbkdf2(password.as_bytes(), &salt, rounds as u32, len);
             let out = match enc.as_str() {
-                "2.16.840.1.101.3.4.1.2" => cbc::Decryptor::<aes::Aes128>::new_from_slices(&key, &iv)
-                    .map_err(|e| e.to_string())?
-                    .decrypt_padded_vec_mut::<Pkcs7>(data),
-                "2.16.840.1.101.3.4.1.22" => cbc::Decryptor::<aes::Aes192>::new_from_slices(&key, &iv)
-                    .map_err(|e| e.to_string())?
-                    .decrypt_padded_vec_mut::<Pkcs7>(data),
-                "2.16.840.1.101.3.4.1.42" => cbc::Decryptor::<aes::Aes256>::new_from_slices(&key, &iv)
-                    .map_err(|e| e.to_string())?
-                    .decrypt_padded_vec_mut::<Pkcs7>(data),
+                "2.16.840.1.101.3.4.1.2" => {
+                    cbc::Decryptor::<aes::Aes128>::new_from_slices(&key, &iv)
+                        .map_err(|e| e.to_string())?
+                        .decrypt_padded_vec_mut::<Pkcs7>(data)
+                }
+                "2.16.840.1.101.3.4.1.22" => {
+                    cbc::Decryptor::<aes::Aes192>::new_from_slices(&key, &iv)
+                        .map_err(|e| e.to_string())?
+                        .decrypt_padded_vec_mut::<Pkcs7>(data)
+                }
+                "2.16.840.1.101.3.4.1.42" => {
+                    cbc::Decryptor::<aes::Aes256>::new_from_slices(&key, &iv)
+                        .map_err(|e| e.to_string())?
+                        .decrypt_padded_vec_mut::<Pkcs7>(data)
+                }
                 _ => cbc::Decryptor::<des::TdesEde3>::new_from_slices(&key, &iv)
                     .map_err(|e| e.to_string())?
                     .decrypt_padded_vec_mut::<Pkcs7>(data),
@@ -241,7 +282,10 @@ pub(crate) fn decrypt(algorithm: &Node, password: &str, data: &[u8]) -> Result<V
 
 enum Bag {
     /// A shrouded key bag (`EncryptedPrivateKeyInfo` DER) or a plain key bag (PKCS#8 DER).
-    Key { encrypted: bool, der: Vec<u8> },
+    Key {
+        encrypted: bool,
+        der: Vec<u8>,
+    },
     /// A secret bag holding an `EncryptedPrivateKeyInfo` whose plaintext is the key as PKCS#8.
     Secret(Vec<u8>),
     Certificate(Vec<u8>),
@@ -293,15 +337,24 @@ fn load_as(bytes: &[u8], password: Option<&str>, bouncy: bool) -> Result<Store, 
     if !bouncy {
         der_header(bytes)?;
     }
-    let pfx = ber::parse(bytes).and_then(|n| n.sequence()).ok_or_else(invalid)?;
+    let pfx = ber::parse(bytes)
+        .and_then(|n| n.sequence())
+        .ok_or_else(invalid)?;
     if pfx.first().and_then(|v| v.uint()) != Some(3) {
         if !bouncy && let Some(first) = pfx.first().filter(|v| v.tag != ber::INTEGER) {
             // SUN `PKCS12KeyStore.engineLoad` reads the version with `DerValue.getInteger`; a first element that
             // is not an INTEGER fails in `DerValue.getBigIntegerInternal` (JDK `DerValue.java`; oracle).
-            return Err(io(&format!("DerValue.getBigIntegerInternal, not expected {}", first.tag)));
+            return Err(io(&format!(
+                "DerValue.getBigIntegerInternal, not expected {}",
+                first.tag
+            )));
         }
         // `Pfx.getInstance` in BouncyCastle (oracle).
-        return Err(io(if bouncy { "wrong version for PFX PDU" } else { "PKCS12 keystore not in version 3 format" }));
+        return Err(io(if bouncy {
+            "wrong version for PFX PDU"
+        } else {
+            "PKCS12 keystore not in version 3 format"
+        }));
     }
     let auth_safe = pfx.get(1).and_then(|a| a.sequence()).ok_or_else(invalid)?;
     if auth_safe.first().and_then(oid_of).as_deref() != Some(OID_DATA) {
@@ -314,9 +367,13 @@ fn load_as(bytes: &[u8], password: Option<&str>, bouncy: bool) -> Result<Store, 
         .ok_or_else(invalid)?;
     if bouncy && password.is_some_and(|p| !mac_verifies(&pfx, &content, p)) {
         // BouncyCastle 1.82: no `UnrecoverableKeyException` cause (oracle).
-        return Err(io("PKCS12 key store mac invalid - wrong password or corrupted file."));
+        return Err(io(
+            "PKCS12 key store mac invalid - wrong password or corrupted file.",
+        ));
     }
-    let infos = ber::parse(&content).and_then(|n| n.sequence()).ok_or_else(invalid)?;
+    let infos = ber::parse(&content)
+        .and_then(|n| n.sequence())
+        .ok_or_else(invalid)?;
     let mut items = Vec::new();
     for info in infos {
         let info = info.sequence().ok_or_else(invalid)?;
@@ -333,19 +390,28 @@ fn load_as(bytes: &[u8], password: Option<&str>, bouncy: bool) -> Result<Store, 
                     .and_then(|c| c.explicit(0))
                     .and_then(|c| c.sequence())
                     .ok_or_else(invalid)?;
-                let eci = encrypted.get(1).and_then(|e| e.sequence()).ok_or_else(invalid)?;
+                let eci = encrypted
+                    .get(1)
+                    .and_then(|e| e.sequence())
+                    .ok_or_else(invalid)?;
                 let algorithm = eci.get(1).ok_or_else(invalid)?;
-                let data = eci.get(2).and_then(|d| d.octets_as(0x80)).ok_or_else(invalid)?;
+                let data = eci
+                    .get(2)
+                    .and_then(|d| d.octets_as(0x80))
+                    .ok_or_else(invalid)?;
                 let Some(password) = password else {
                     // "Warning: skipping PKCS#7 encryptedData - no password was supplied".
                     continue;
                 };
                 // The cause (`failed to decrypt safe contents entry: ...`) is not part of the message.
-                decrypt(algorithm, password, &data).map_err(|_| io("keystore password was incorrect"))?
+                decrypt(algorithm, password, &data)
+                    .map_err(|_| io("keystore password was incorrect"))?
             }
             _ => continue,
         };
-        let bags = ber::parse(&safe_contents).and_then(|n| n.sequence()).ok_or_else(invalid)?;
+        let bags = ber::parse(&safe_contents)
+            .and_then(|n| n.sequence())
+            .ok_or_else(invalid)?;
         for bag in bags {
             if let Some(item) = read_bag(&bag) {
                 items.push(item);
@@ -394,11 +460,16 @@ fn der_header(bytes: &[u8]) -> Result<(), Error> {
     if length & 0x80 != 0 {
         let n = length & 0x7f;
         if n > 4 {
-            return Err(io(&format!("DerInputStream.getLength(): lengthTag={n}, too big.")));
+            return Err(io(&format!(
+                "DerInputStream.getLength(): lengthTag={n}, too big."
+            )));
         }
     }
     if tag != 0x30 {
-        return Err(io(&format!("toDerInputStream rejects tag type {}", tag as i8)));
+        return Err(io(&format!(
+            "toDerInputStream rejects tag type {}",
+            tag as i8
+        )));
     }
     Ok(())
 }
@@ -438,14 +509,23 @@ fn read_bag(bag: &Node) -> Option<Item> {
     let mut local_key_id = None;
     if let Some(attributes) = fields.get(2).and_then(|a| a.sequence()) {
         for attribute in attributes {
-            let Some(a) = attribute.sequence() else { continue };
-            let (Some(oid), Some(values)) = (a.first().and_then(oid_of), a.get(1).and_then(|v| v.sequence())) else {
+            let Some(a) = attribute.sequence() else {
+                continue;
+            };
+            let (Some(oid), Some(values)) = (
+                a.first().and_then(oid_of),
+                a.get(1).and_then(|v| v.sequence()),
+            ) else {
                 continue;
             };
             let Some(v) = values.first() else { continue };
             match oid.as_str() {
                 OID_FRIENDLY_NAME if v.tag == 0x1e => {
-                    let units: Vec<u16> = v.body.chunks(2).map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
+                    let units: Vec<u16> = v
+                        .body
+                        .chunks(2)
+                        .map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)]))
+                        .collect();
                     friendly_name = Some(String::from_utf16_lossy(&units));
                 }
                 OID_LOCAL_KEY_ID => local_key_id = v.octets(),
@@ -465,7 +545,10 @@ fn names(cert: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let c = ber::parse(cert)?.sequence()?;
     let tbs = c.first()?.sequence()?;
     let offset = usize::from(tbs.first()?.tag == 0xa0);
-    Some((tbs.get(offset + 2)?.raw.to_vec(), tbs.get(offset + 4)?.raw.to_vec()))
+    Some((
+        tbs.get(offset + 2)?.raw.to_vec(),
+        tbs.get(offset + 4)?.raw.to_vec(),
+    ))
 }
 
 impl Store {
@@ -494,11 +577,19 @@ impl Store {
         let leaf = self
             .certificates()
             .find(|(i, _)| i.local_key_id.is_some() && i.local_key_id == key.local_key_id)
-            .or_else(|| self.certificates().find(|(i, _)| i.friendly_name.is_some() && i.friendly_name == key.friendly_name));
-        let Some((_, leaf)) = leaf else { return Vec::new() };
+            .or_else(|| {
+                self.certificates().find(|(i, _)| {
+                    i.friendly_name.is_some() && i.friendly_name == key.friendly_name
+                })
+            });
+        let Some((_, leaf)) = leaf else {
+            return Vec::new();
+        };
         let mut chain = vec![leaf.clone()];
         while chain.len() < 10 {
-            let Some((issuer, subject)) = names(chain.last().unwrap()) else { break };
+            let Some((issuer, subject)) = names(chain.last().unwrap()) else {
+                break;
+            };
             if issuer == subject {
                 break;
             }
@@ -549,7 +640,11 @@ impl Store {
         Ok(Some(match &item.bag {
             Bag::Certificate(c) => Entry::TrustedCertificate(c.clone()),
             Bag::Key { encrypted, der } => {
-                let pkcs8 = if *encrypted { unwrap_epki(der)? } else { der.clone() };
+                let pkcs8 = if *encrypted {
+                    unwrap_epki(der)?
+                } else {
+                    der.clone()
+                };
                 let key = private_key(pkcs8, false)
                     .ok_or_else(|| get_key_failed("Invalid PKCS#8 key".into()))?;
                 Entry::PrivateKey {
@@ -587,17 +682,26 @@ mod tests {
     /// (the oracle's `trust-ca.bcfks` as a PKCS12 truststore: tag 48).
     #[test]
     fn a_non_integer_version_fails_as_the_jdk_words_it() {
-        let e = load(&[0x30, 0x04, 0x30, 0x02, 0x05, 0x00], "x").err().unwrap();
-        assert_eq!(e.message(), "DerValue.getBigIntegerInternal, not expected 48");
+        let e = load(&[0x30, 0x04, 0x30, 0x02, 0x05, 0x00], "x")
+            .err()
+            .unwrap();
+        assert_eq!(
+            e.message(),
+            "DerValue.getBigIntegerInternal, not expected 48"
+        );
         let e = load(&[0x30, 0x03, 0x02, 0x01, 0x02], "x").err().unwrap();
         assert_eq!(e.message(), "PKCS12 keystore not in version 3 format");
     }
 
     #[test]
     fn a_wrong_store_password_fails_the_integrity_check_or_the_decryption() {
-        let e = load(&fixtures::bytes("pkcs12-hmac.p12"), "nope").err().unwrap();
+        let e = load(&fixtures::bytes("pkcs12-hmac.p12"), "nope")
+            .err()
+            .unwrap();
         assert!(e.message().starts_with("Integrity check failed"), "{e:?}");
-        let e = load(&fixtures::bytes("pkcs12-rsa.p12"), "nope").err().unwrap();
+        let e = load(&fixtures::bytes("pkcs12-rsa.p12"), "nope")
+            .err()
+            .unwrap();
         assert!(matches!(e, Error::Io(_)), "{e:?}");
     }
 
@@ -607,7 +711,8 @@ mod tests {
     #[test]
     fn a_truststore_loaded_without_a_password_skips_the_integrity_check() {
         let bytes = std::fs::read(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/truststore/keycloak-truststore.p12"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/truststore/keycloak-truststore.p12"),
         )
         .unwrap();
         let e = load(&bytes, "").err().unwrap();
@@ -616,7 +721,13 @@ mod tests {
         let aliases = store.aliases();
         assert!(!aliases.is_empty());
         for alias in aliases {
-            assert!(matches!(store.entry(&alias, ""), Ok(Some(Entry::TrustedCertificate(_)))), "{alias}");
+            assert!(
+                matches!(
+                    store.entry(&alias, ""),
+                    Ok(Some(Entry::TrustedCertificate(_)))
+                ),
+                "{alias}"
+            );
         }
     }
 }

@@ -192,7 +192,9 @@ async fn process<'a>(
     let policy_lightweight;
     {
         let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
-        let mut trigger = crate::realm::client_policies::Trigger::new(crate::realm::client_policies::Event::TokenRequest);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::TokenRequest,
+        );
         trigger.client = Some(&facts);
         trigger.scope_param = stored.client.as_ref().and_then(|c| c.note("scope"));
         trigger.client_assertion = params.first("client_assertion");
@@ -257,7 +259,11 @@ async fn process<'a>(
         stored.remember_me,
     );
     let mtls_bound = super::mtls::bound_client(client);
-    let mtls_x5t = if mtls_bound { super::mtls::thumbprint() } else { None };
+    let mtls_x5t = if mtls_bound {
+        super::mtls::thumbprint()
+    } else {
+        None
+    };
     let (access, access_token, token_type) = password::access_token_mtls(
         &ctx,
         &issuer,

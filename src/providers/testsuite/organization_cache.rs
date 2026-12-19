@@ -571,9 +571,7 @@ async fn member_by_id(realm: &Realm, org: Option<&Org>, id: &str) -> Result<Opti
     // `cacheKeyMembership(realm, organization, user)` dereferences the organization.
     let org = org.ok_or(Thrown::NullPointer)?;
     match crate::users::by_id_in(&realm.id, id).await? {
-        Some(u) if by_member(realm, &u.id).await?.contains(&org.id) => {
-            Ok(Some(u.id))
-        }
+        Some(u) if by_member(realm, &u.id).await?.contains(&org.id) => Ok(Some(u.id)),
         _ => Ok(None),
     }
 }

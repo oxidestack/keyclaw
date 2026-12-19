@@ -140,7 +140,11 @@ impl<'a> Node<'a> {
         if digits.len() > 8 {
             return None;
         }
-        Some(digits.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b)))
+        Some(
+            digits
+                .iter()
+                .fold(0u64, |acc, b| (acc << 8) | u64::from(*b)),
+        )
     }
 }
 
@@ -161,7 +165,11 @@ pub fn oid_string(body: &[u8]) -> String {
             value = 0;
         }
     }
-    parts.iter().map(u64::to_string).collect::<Vec<_>>().join(".")
+    parts
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 #[cfg(test)]
@@ -172,7 +180,8 @@ mod tests {
     fn reads_indefinite_lengths_and_chunked_octet_strings() {
         // SEQUENCE (indefinite) { [0] (indefinite) { OCTET STRING (constructed, indefinite) { "ab", "c" } } }
         let bytes = [
-            0x30, 0x80, 0xa0, 0x80, 0x24, 0x80, 0x04, 0x02, b'a', b'b', 0x04, 0x01, b'c', 0, 0, 0, 0, 0, 0, 0xff,
+            0x30, 0x80, 0xa0, 0x80, 0x24, 0x80, 0x04, 0x02, b'a', b'b', 0x04, 0x01, b'c', 0, 0, 0,
+            0, 0, 0, 0xff,
         ];
         let (seq, rest) = read(&bytes).unwrap();
         assert_eq!(rest, &[0xff]);
@@ -182,7 +191,12 @@ mod tests {
 
     #[test]
     fn oid_strings() {
-        assert_eq!(oid_string(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02]), "1.2.840.113549.1.12.10.1.2");
+        assert_eq!(
+            oid_string(&[
+                0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02
+            ]),
+            "1.2.840.113549.1.12.10.1.2"
+        );
         assert_eq!(oid_string(&[0x2b, 0x65, 0x70]), "1.3.101.112");
     }
 }

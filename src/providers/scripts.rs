@@ -23,7 +23,11 @@ pub const DESCRIPTOR: &str = "META-INF/keycloak-scripts.json";
 /// `pom.properties`. It declares no `META-INF/services` factories.
 pub const EVIDENCE: &[(&str, u64, u32)] = &[
     (DESCRIPTOR, 245, 0xacae_65a5),
-    ("META-INF/maven/org.keycloak.tests/keycloak-tests-custom-scripts/pom.properties", 83, 0x8bb0_222e),
+    (
+        "META-INF/maven/org.keycloak.tests/keycloak-tests-custom-scripts/pom.properties",
+        83,
+        0x8bb0_222e,
+    ),
 ];
 
 /// `org.keycloak.testsuite:integration-arquillian-testsuite-providers-deployment:26.5.3`, which upstream's old
@@ -83,8 +87,8 @@ pub fn load(jar: &[u8]) -> Result<Vec<Script>, String> {
     let Some(descriptor) = super::member(jar, DESCRIPTOR) else {
         return Ok(Vec::new());
     };
-    let descriptor: Value =
-        serde_json::from_slice(&descriptor).map_err(|e| format!("Failed to discover script providers: {e}"))?;
+    let descriptor: Value = serde_json::from_slice(&descriptor)
+        .map_err(|e| format!("Failed to discover script providers: {e}"))?;
     let mut scripts = Vec::new();
     for (key, kind) in [
         ("authenticators", Kind::Authenticator),
@@ -122,12 +126,19 @@ pub(super) fn install(scripts: Vec<Script>) {
 
 /// The deployed script provider of `kind` with factory id `id`.
 pub fn find(kind: Kind, id: &str) -> Option<&'static Script> {
-    DEPLOYED.get()?.iter().find(|s| s.kind == kind && s.id == id)
+    DEPLOYED
+        .get()?
+        .iter()
+        .find(|s| s.kind == kind && s.id == id)
 }
 
 /// The registered deployed script providers of `kind`, in registration order (JAR file name, then descriptor order).
 pub fn deployed(kind: Kind) -> impl Iterator<Item = &'static Script> {
-    DEPLOYED.get().into_iter().flatten().filter(move |s| s.kind == kind)
+    DEPLOYED
+        .get()
+        .into_iter()
+        .flatten()
+        .filter(move |s| s.kind == kind)
 }
 
 /// The deployed OIDC script mapper `id` (`DeployedScriptOIDCProtocolMapper`), a provider only with the preview
@@ -163,7 +174,9 @@ pub(crate) mod tests {
                 id: "script-scripts/default-policy.js".into(),
                 name: "Default Policy".into(),
                 file_name: "scripts/default-policy.js".into(),
-                description: Some("A policy that grants access only for users within this realm".into()),
+                description: Some(
+                    "A policy that grants access only for users within this realm".into()
+                ),
                 code: "$evaluation.grant();".into(),
             }]
         );
@@ -181,12 +194,21 @@ pub(crate) mod tests {
         let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
         jar.start_file(DESCRIPTOR, options).unwrap();
-        jar.write_all(&std::fs::read(resources.join(DESCRIPTOR)).unwrap()).unwrap();
-        let mut scripts: Vec<_> = std::fs::read_dir(resources.join("scripts")).unwrap().map(|e| e.unwrap()).collect();
+        jar.write_all(&std::fs::read(resources.join(DESCRIPTOR)).unwrap())
+            .unwrap();
+        let mut scripts: Vec<_> = std::fs::read_dir(resources.join("scripts"))
+            .unwrap()
+            .map(|e| e.unwrap())
+            .collect();
         scripts.sort_by_key(|e| e.file_name());
         for script in scripts {
-            jar.start_file(format!("scripts/{}", script.file_name().to_string_lossy()), options).unwrap();
-            jar.write_all(&std::fs::read(script.path()).unwrap()).unwrap();
+            jar.start_file(
+                format!("scripts/{}", script.file_name().to_string_lossy()),
+                options,
+            )
+            .unwrap();
+            jar.write_all(&std::fs::read(script.path()).unwrap())
+                .unwrap();
         }
         jar.start_file(TESTSUITE_EVIDENCE[1].0, options).unwrap();
         jar.write_all(
@@ -202,21 +224,38 @@ pub(crate) mod tests {
         let scripts = load(&testsuite_deployment_jar()).unwrap();
         let count = |kind| scripts.iter().filter(|s| s.kind == kind).count();
         assert_eq!(
-            (count(Kind::Policy), count(Kind::Authenticator), count(Kind::Mapper), count(Kind::SamlMapper)),
+            (
+                count(Kind::Policy),
+                count(Kind::Authenticator),
+                count(Kind::Mapper),
+                count(Kind::SamlMapper)
+            ),
             (35, 2, 4, 0)
         );
         let first = &scripts[0];
         assert_eq!(
             (first.kind, first.id.as_str(), first.name.as_str()),
-            (Kind::Authenticator, "script-scripts/auth-example.js", "scripts/auth-example.js")
+            (
+                Kind::Authenticator,
+                "script-scripts/auth-example.js",
+                "scripts/auth-example.js"
+            )
         );
-        let owner = scripts.iter().find(|s| s.id == "script-scripts/only-owner-policy.js").unwrap();
+        let owner = scripts
+            .iter()
+            .find(|s| s.id == "script-scripts/only-owner-policy.js")
+            .unwrap();
         assert_eq!(owner.name, "Only Owner Policy");
         assert_eq!(
             owner.description.as_deref(),
             Some("Defines that only the resource owner is allowed to do something")
         );
-        assert!(scripts.iter().any(|s| s.kind == Kind::Mapper && s.id == "script-scripts/test-bad-script-mapper3.js"));
+        assert!(
+            scripts
+                .iter()
+                .any(|s| s.kind == Kind::Mapper
+                    && s.id == "script-scripts/test-bad-script-mapper3.js")
+        );
     }
 
     #[test]

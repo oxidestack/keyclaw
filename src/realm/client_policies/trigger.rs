@@ -14,7 +14,10 @@ use serde_json::Value;
 mod request_executors;
 pub use request_executors::{PreAuthFacts, RequestObjectFacts};
 
-use super::{condition_listed, executor_factory, Policy, Profile, Ty, binds, global_profiles, node, number, stored_policies, stored_profiles, text};
+use super::{
+    Policy, Profile, Ty, binds, condition_listed, executor_factory, global_profiles, node, number,
+    stored_policies, stored_profiles, text,
+};
 use crate::json::{self, Json};
 use crate::realm::Realm;
 use crate::realm::model::Client;
@@ -68,8 +71,12 @@ impl Event {
             Event::JwtAuthorizationGrant => "JWT_AUTHORIZATION_GRANT",
             Event::ServiceAccountTokenRequest => "SERVICE_ACCOUNT_TOKEN_REQUEST",
             Event::ServiceAccountTokenResponse => "SERVICE_ACCOUNT_TOKEN_RESPONSE",
-            Event::ResourceOwnerPasswordCredentialsRequest => "RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST",
-            Event::ResourceOwnerPasswordCredentialsResponse => "RESOURCE_OWNER_PASSWORD_CREDENTIALS_RESPONSE",
+            Event::ResourceOwnerPasswordCredentialsRequest => {
+                "RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST"
+            }
+            Event::ResourceOwnerPasswordCredentialsResponse => {
+                "RESOURCE_OWNER_PASSWORD_CREDENTIALS_RESPONSE"
+            }
             Event::Register => "REGISTER",
             Event::Registered => "REGISTERED",
             Event::View => "VIEW",
@@ -120,13 +127,18 @@ impl Event {
     fn is_backchannel(self) -> bool {
         matches!(
             self,
-            Event::BackchannelTokenRequest | Event::BackchannelAuthenticationRequest | Event::BackchannelTokenResponse
+            Event::BackchannelTokenRequest
+                | Event::BackchannelAuthenticationRequest
+                | Event::BackchannelTokenResponse
         )
     }
 
     /// `REGISTER`, `UPDATE`, `REGISTERED`, `UPDATED`: the events of `ClientCRUDContext` the updater conditions vote on.
     fn is_crud(self) -> bool {
-        matches!(self, Event::Register | Event::Registered | Event::Update | Event::Updated)
+        matches!(
+            self,
+            Event::Register | Event::Registered | Event::Update | Event::Updated
+        )
     }
 }
 
@@ -159,8 +171,11 @@ impl ClientFacts {
             .map(|r| r.name.clone())
             .collect();
         roles.sort();
-        let mut attributes: Vec<(String, String)> =
-            client.attributes.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut attributes: Vec<(String, String)> = client
+            .attributes
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         attributes.sort();
         ClientFacts {
             client_id: client.client_id.clone(),
@@ -170,14 +185,21 @@ impl ClientFacts {
             client_authenticator_type: client.client_authenticator_type.clone(),
             roles,
             attributes,
-            default_scopes: crate::oidc::tokens::client_scopes(realm, client, true).into_keys().collect(),
-            optional_scopes: crate::oidc::tokens::client_scopes(realm, client, false).into_keys().collect(),
+            default_scopes: crate::oidc::tokens::client_scopes(realm, client, true)
+                .into_keys()
+                .collect(),
+            optional_scopes: crate::oidc::tokens::client_scopes(realm, client, false)
+                .into_keys()
+                .collect(),
             secret: client.secret.clone(),
         }
     }
 
     fn attribute(&self, name: &str) -> Option<&str> {
-        self.attributes.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.attributes
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -436,12 +458,16 @@ struct Model {
 
 impl Model {
     fn get(&self, name: &str) -> Option<&Json> {
-        self.configuration.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+        self.configuration
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v)
     }
 
     /// A `Boolean` property: `None` when absent or null.
     fn boolean(&self, name: &str) -> Option<bool> {
-        self.get(name).and_then(crate::admin::realm_input::json_bool)
+        self.get(name)
+            .and_then(crate::admin::realm_input::json_bool)
     }
 
     /// A `String` property: `None` when absent or null.
@@ -452,7 +478,12 @@ impl Model {
     /// A `List<String>` property, `None` when absent or null.
     fn string_list(&self, name: &str) -> Option<Vec<String>> {
         match self.get(name) {
-            Some(Json::Array(items)) => Some(items.iter().map(|i| text(i).unwrap_or_else(|| "null".into())).collect()),
+            Some(Json::Array(items)) => Some(
+                items
+                    .iter()
+                    .map(|i| text(i).unwrap_or_else(|| "null".into()))
+                    .collect(),
+            ),
             _ => None,
         }
     }
@@ -500,7 +531,11 @@ fn configuration_members(
     let members = match config {
         None | Some(Json::Null) => return Ok(Vec::new()),
         Some(Json::Object(m)) => m.clone(),
-        Some(_) => return Err(Refusal::Runtime(format!("Cannot construct instance of the configuration class of {what}"))),
+        Some(_) => {
+            return Err(Refusal::Runtime(format!(
+                "Cannot construct instance of the configuration class of {what}"
+            )));
+        }
     };
     for (name, ty) in properties.iter().chain(&[("is-negative-logic", Ty::Bool)]) {
         if let Some((_, v)) = members.iter().find(|(k, _)| k == name)
@@ -526,7 +561,9 @@ fn enabled_policies(policies: Option<&str>) -> Result<Vec<(Policy, Vec<Model>)>,
         for c in p.conditions.iter().flatten().flatten() {
             let id = c.condition.clone().unwrap_or_else(|| "null".into());
             if !condition_listed(&id) {
-                return Err(Refusal::Runtime(format!("Condition with provider ID {id} not found")));
+                return Err(Refusal::Runtime(format!(
+                    "Condition with provider ID {id} not found"
+                )));
             }
             let configuration = configuration_members(
                 c.configuration.as_ref(),
@@ -541,7 +578,10 @@ fn enabled_policies(policies: Option<&str>) -> Result<Vec<(Policy, Vec<Model>)>,
 }
 
 /// `getClientProfileModel`: the realm's profile of that name, else the global one, with its executors set up.
-fn profile_executors(name: &str, realm_profiles: &[Profile]) -> Result<Option<Vec<Model>>, Refusal> {
+fn profile_executors(
+    name: &str,
+    realm_profiles: &[Profile],
+) -> Result<Option<Vec<Model>>, Refusal> {
     let globals = global_profiles();
     let Some(profile) = realm_profiles
         .iter()
@@ -554,9 +594,15 @@ fn profile_executors(name: &str, realm_profiles: &[Profile]) -> Result<Option<Ve
     for e in profile.executors.iter().flatten().flatten() {
         let id = e.executor.clone().unwrap_or_else(|| "null".into());
         let Some((_, properties)) = executor_factory(&id, &crate::realm::features::enabled) else {
-            return Err(Refusal::Runtime(format!("Executor with provider ID {id} not found")));
+            return Err(Refusal::Runtime(format!(
+                "Executor with provider ID {id} not found"
+            )));
         };
-        let configuration = configuration_members(e.configuration.as_ref(), &format!("executor {id}"), properties)?;
+        let configuration = configuration_members(
+            e.configuration.as_ref(),
+            &format!("executor {id}"),
+            properties,
+        )?;
         out.push(Model { id, configuration });
     }
     Ok(Some(out))
@@ -587,11 +633,13 @@ fn rep_text(rep: &Value, name: &str) -> Option<String> {
 
 /// An attribute of the proposed representation (`OIDCAdvancedConfigWrapper.fromClientRepresentation`).
 fn rep_attribute(rep: &Value, name: &str) -> Option<String> {
-    rep.get("attributes").and_then(|a| a.get(name)).and_then(|v| match v {
-        Value::String(s) => Some(s.clone()),
-        Value::Null => None,
-        other => Some(other.to_string()),
-    })
+    rep.get("attributes")
+        .and_then(|a| a.get(name))
+        .and_then(|v| match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Null => None,
+            other => Some(other.to_string()),
+        })
 }
 
 fn set_rep_attribute(rep: &mut Value, name: &str, value: &str) {
@@ -604,38 +652,61 @@ fn set_rep_attribute(rep: &mut Value, name: &str, value: &str) {
 /// `ClientRolesCondition.isRolesMatched`.
 fn roles_matched(c: &Model, client: Option<&ClientFacts>) -> bool {
     let Some(client) = client else { return false };
-    let Some(expected) = c.string_list("roles") else { return false };
+    let Some(expected) = c.string_list("roles") else {
+        return false;
+    };
     expected.iter().any(|r| client.roles.contains(r))
 }
 
 /// `ClientAttributesCondition.isAttributesMatched`, over `MapperTypeSerializer.deserialize` of the `attributes` JSON.
 fn attributes_matched(c: &Model, client: Option<&ClientFacts>) -> Result<bool, Refusal> {
-    let Some(client) = client else { return Ok(false) };
-    let Some(config) = c.string("attributes") else { return Ok(false) };
+    let Some(client) = client else {
+        return Ok(false);
+    };
+    let Some(config) = c.string("attributes") else {
+        return Ok(false);
+    };
     let pairs = json::parse(&config)
         .ok_or_else(|| Refusal::Runtime(format!("Could not deserialize json: {config}")))?;
     let Json::Array(pairs) = pairs else {
-        return Err(Refusal::Runtime(format!("Could not deserialize json: {config}")));
+        return Err(Refusal::Runtime(format!(
+            "Could not deserialize json: {config}"
+        )));
     };
     // `groupingBy(getKey, mapping(getValue, toUnmodifiableList()))`, in first-occurrence order.
     let mut grouped: Vec<(String, Vec<String>)> = Vec::new();
     for pair in &pairs {
         let (key, value) = match pair {
-            Json::Null => return Err(npe("Cannot invoke \"org.keycloak.models.utils.MapperTypeSerializer$StringPair.getKey()\"")),
+            Json::Null => {
+                return Err(npe(
+                    "Cannot invoke \"org.keycloak.models.utils.MapperTypeSerializer$StringPair.getKey()\"",
+                ));
+            }
             Json::Object(m) => {
                 let get = |n: &str| m.iter().rev().find(|(k, _)| k == n).map(|(_, v)| v);
-                if get("key").or(get("value")).is_some_and(|v| matches!(v, Json::Object(_) | Json::Array(_))) {
-                    return Err(Refusal::Runtime(format!("Could not deserialize json: {config}")));
+                if get("key")
+                    .or(get("value"))
+                    .is_some_and(|v| matches!(v, Json::Object(_) | Json::Array(_)))
+                {
+                    return Err(Refusal::Runtime(format!(
+                        "Could not deserialize json: {config}"
+                    )));
                 }
                 (get("key").and_then(text), get("value").and_then(text))
             }
-            _ => return Err(Refusal::Runtime(format!("Could not deserialize json: {config}"))),
+            _ => {
+                return Err(Refusal::Runtime(format!(
+                    "Could not deserialize json: {config}"
+                )));
+            }
         };
         let Some(key) = key else {
             return Err(npe("element cannot be mapped to a null key"));
         };
         let Some(value) = value else {
-            return Err(npe("Cannot invoke \"Object.getClass()\" because \"obj\" is null"));
+            return Err(npe(
+                "Cannot invoke \"Object.getClass()\" because \"obj\" is null",
+            ));
         };
         match grouped.iter_mut().find(|(k, _)| *k == key) {
             Some((_, values)) => values.push(value),
@@ -654,14 +725,24 @@ fn attributes_matched(c: &Model, client: Option<&ClientFacts>) -> Result<bool, R
 }
 
 /// `ClientScopesCondition.isScopeMatched(explicitScopes, client)`.
-fn scopes_matched(c: &Model, scope_param: Option<&str>, client: Option<&ClientFacts>) -> Result<bool, Refusal> {
+fn scopes_matched(
+    c: &Model,
+    scope_param: Option<&str>,
+    client: Option<&ClientFacts>,
+) -> Result<bool, Refusal> {
     let Some(client) = client else {
-        return Err(npe("Cannot invoke \"org.keycloak.models.ClientModel.getClientScopes(boolean)\" because \"client\" is null"));
+        return Err(npe(
+            "Cannot invoke \"org.keycloak.models.ClientModel.getClientScopes(boolean)\" because \"client\" is null",
+        ));
     };
     let explicit: Vec<&str> = scope_param.unwrap_or("").split(' ').collect();
-    let Some(expected) = c.string_list("scopes") else { return Ok(false) };
+    let Some(expected) = c.string_list("scopes") else {
+        return Ok(false);
+    };
     let Some(kind) = c.string("type") else {
-        return Err(npe("Cannot invoke \"String.hashCode()\" because \"<local7>\" is null"));
+        return Err(npe(
+            "Cannot invoke \"String.hashCode()\" because \"<local7>\" is null",
+        ));
     };
     let in_defaults = expected.iter().any(|s| client.default_scopes.contains(s));
     let in_optionals = explicit
@@ -679,7 +760,11 @@ fn scopes_matched(c: &Model, scope_param: Option<&str>, client: Option<&ClientFa
 /// counts as, `None` for a response type `OIDCResponseType.parse` refuses or that is neither a code nor an implicit flow.
 fn authorization_grant(response_type: &str) -> Option<&'static str> {
     let types: Vec<&str> = response_type.trim().split(' ').collect();
-    if !types.iter().all(|t| matches!(*t, "code" | "token" | "id_token" | "none")) || (types.contains(&"none") && types.len() > 1) {
+    if !types
+        .iter()
+        .all(|t| matches!(*t, "code" | "token" | "id_token" | "none"))
+        || (types.contains(&"none") && types.len() > 1)
+    {
         return None;
     }
     if types.contains(&"code") {
@@ -693,8 +778,13 @@ fn authorization_grant(response_type: &str) -> Option<&'static str> {
 
 /// `ClientAccessTypeCondition.isClientAccessTypeMatched`.
 fn access_type_matched(c: &Model, access_type: Option<&str>) -> bool {
-    let Some(access_type) = access_type else { return false };
-    c.string_list("type").unwrap_or_default().iter().any(|t| t == access_type)
+    let Some(access_type) = access_type else {
+        return false;
+    };
+    c.string_list("type")
+        .unwrap_or_default()
+        .iter()
+        .any(|t| t == access_type)
 }
 
 /// `ClientProtocolCondition`: the protocol equals the configured one.
@@ -710,12 +800,15 @@ impl Model {
         Ok(match self.id.as_str() {
             "any-client" => Vote::Yes,
             // `TestRaiseExceptionCondition` (the old suite's testsuite providers JAR).
-            "test-raise-exception" => return Err(refuse("server_error", "intentional exception for test")),
+            "test-raise-exception" => {
+                return Err(refuse("server_error", "intentional exception for test"));
+            }
             // `GrantTypeCondition`: `getGrantTypes() != null && contains(<the event's grant type>)`.
             "grant-type" => {
                 let grant = match event {
                     Event::AuthorizationRequest => {
-                        let Some(grant) = t.auth.and_then(|a| authorization_grant(a.response_type)) else {
+                        let Some(grant) = t.auth.and_then(|a| authorization_grant(a.response_type))
+                        else {
                             return Ok(Vote::No);
                         };
                         grant
@@ -726,7 +819,9 @@ impl Model {
                     Event::ResourceOwnerPasswordCredentialsRequest => "password",
                     _ => return Ok(Vote::Abstain),
                 };
-                yes(self.string_list("grant_types").is_some_and(|g| g.iter().any(|t| t == grant)))
+                yes(self
+                    .string_list("grant_types")
+                    .is_some_and(|g| g.iter().any(|t| t == grant)))
             }
             "identity-provider-alias" => {
                 let Some(jwt) = t.jwt.filter(|_| event == Event::JwtAuthorizationGrant) else {
@@ -737,26 +832,40 @@ impl Model {
                         "Cannot invoke \"java.util.List.contains(Object)\" because \"this.configuration.identityProviderAliases\" is null",
                     ));
                 };
-                yes(jwt.identity_provider.is_some_and(|a| aliases.iter().any(|x| x == a)))
+                yes(jwt
+                    .identity_provider
+                    .is_some_and(|a| aliases.iter().any(|x| x == a)))
             }
             // `PRE_AUTHORIZATION_REQUEST`: the client looked up by the context's client id (`t.client`, none when unknown).
             "client-roles" if event.reads_client() || event == Event::PreAuthorizationRequest => {
                 yes(roles_matched(self, t.client))
             }
-            "client-attributes" if event.reads_client() || event == Event::PreAuthorizationRequest => {
+            "client-attributes"
+                if event.reads_client() || event == Event::PreAuthorizationRequest =>
+            {
                 yes(attributes_matched(self, t.client)?)
             }
             "client-scopes" => match event {
-                Event::AuthorizationRequest => yes(scopes_matched(self, t.auth.and_then(|a| a.scope), t.client)?),
+                Event::AuthorizationRequest => yes(scopes_matched(
+                    self,
+                    t.auth.and_then(|a| a.scope),
+                    t.client,
+                )?),
                 Event::TokenRequest => yes(scopes_matched(self, t.scope_param, t.client)?),
-                Event::ServiceAccountTokenRequest | Event::ServiceAccountTokenResponse | Event::JwtAuthorizationGrant => {
+                Event::ServiceAccountTokenRequest
+                | Event::ServiceAccountTokenResponse
+                | Event::JwtAuthorizationGrant => {
                     yes(scopes_matched(self, t.scope_param, t.client)?)
                 }
                 // `isScopeMatched(CIBAAuthenticationRequest)`: no request or no client is no match.
-                Event::BackchannelTokenResponse => yes(scopes_matched(self, t.scope_param, t.client)?),
+                Event::BackchannelTokenResponse => {
+                    yes(scopes_matched(self, t.scope_param, t.client)?)
+                }
                 Event::BackchannelAuthenticationRequest | Event::BackchannelTokenRequest => {
                     match t.ciba {
-                        Some(c) if t.client.is_some() => yes(scopes_matched(self, Some(c.scope), t.client)?),
+                        Some(c) if t.client.is_some() => {
+                            yes(scopes_matched(self, Some(c.scope), t.client)?)
+                        }
                         _ => yes(false),
                     }
                 }
@@ -769,7 +878,9 @@ impl Model {
                         // `rep.isPublicClient()` / `rep.getProtocol()` on a null representation (`POST clients` with
                         // a `null` body).
                         if proposed.is_some_and(Value::is_null) {
-                            return Err(npe("Cannot invoke \"org.keycloak.representations.idm.ClientRepresentation.getProtocol()\" because \"rep\" is null"));
+                            return Err(npe(
+                                "Cannot invoke \"org.keycloak.representations.idm.ClientRepresentation.getProtocol()\" because \"rep\" is null",
+                            ));
                         }
                         let matched = proposed.is_some_and(|rep| {
                             if access {
@@ -785,7 +896,11 @@ impl Model {
                         yes(matched)
                     }
                     e if e.reads_client() && !e.is_backchannel() => yes(if access {
-                        access_type_matched(self, t.client.map(|c| access_type(c.public_client, c.bearer_only)))
+                        access_type_matched(
+                            self,
+                            t.client
+                                .map(|c| access_type(c.public_client, c.bearer_only)),
+                        )
                     } else {
                         protocol_matched(self, t.client.and_then(|c| c.protocol.as_deref()))
                     }),
@@ -794,22 +909,32 @@ impl Model {
             }
             "client-updater-context" if event.is_crud() => {
                 let source = t.updater.map(Updater::source);
-                yes(source.is_some_and(|s| self.string_list("update-client-source").unwrap_or_default().iter().any(|x| x == s)))
+                yes(source.is_some_and(|s| {
+                    self.string_list("update-client-source")
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|x| x == s)
+                }))
             }
             // `isGroupsMatched(token's user)`: any configured group name among the user's direct groups.
-            "client-updater-source-groups" if event.is_crud() => yes(t.updater_user.is_some_and(|u| {
-                self.string_list("groups").is_some_and(|g| g.iter().any(|name| u.groups.contains(name)))
-            })),
+            "client-updater-source-groups" if event.is_crud() => {
+                yes(t.updater_user.is_some_and(|u| {
+                    self.string_list("groups")
+                        .is_some_and(|g| g.iter().any(|name| u.groups.contains(name)))
+                }))
+            }
             // `isRolesMatched(token's user)`: a configured role (`getRoleFromString`) the user has.
-            "client-updater-source-roles" if event.is_crud() => yes(match (t.updater_user, t.realm) {
-                (Some(u), Some(realm)) => self.string_list("roles").is_some_and(|roles| {
-                    roles
-                        .iter()
-                        .filter_map(|r| role_from_string(realm, r))
-                        .any(|id| u.roles.contains(&id))
-                }),
-                _ => false,
-            }),
+            "client-updater-source-roles" if event.is_crud() => {
+                yes(match (t.updater_user, t.realm) {
+                    (Some(u), Some(realm)) => self.string_list("roles").is_some_and(|roles| {
+                        roles
+                            .iter()
+                            .filter_map(|r| role_from_string(realm, r))
+                            .any(|id| u.roles.contains(&id))
+                    }),
+                    _ => false,
+                })
+            }
             // `isHostMatched`: the request's address against the trusted hosts and domains, which the caller resolved
             // ([`Trigger::source_hosts`]).
             "client-updater-source-host" if event.is_crud() => {
@@ -818,7 +943,10 @@ impl Model {
                         "Cannot invoke \"java.util.List.stream()\" because \"trustedHostsConfig\" is null",
                     ));
                 };
-                yes(t.source_hosts.iter().any(|(h, matched)| *h == hosts && *matched))
+                yes(t
+                    .source_hosts
+                    .iter()
+                    .any(|(h, matched)| *h == hosts && *matched))
             }
             // `acr-condition` votes on the authorization request only; the rest abstain on events they do not list.
             _ => Vote::Abstain,
@@ -849,7 +977,11 @@ fn role_from_string(realm: &Realm, name: &str) -> Option<String> {
         }
         end = i;
     }
-    realm.roles.values().find(|r| r.client.is_none() && r.name == name).map(|r| r.id.clone())
+    realm
+        .roles
+        .values()
+        .find(|r| r.client.is_none() && r.name == name)
+        .map(|r| r.id.clone())
 }
 
 /// Role ids with their composites, transitively.
@@ -873,15 +1005,20 @@ pub fn expand_role_ids(realm: &Realm, ids: impl IntoIterator<Item = String>) -> 
 
 /// `Character.isWhitespace`.
 fn java_whitespace(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | '\u{1C}'..='\u{1F}')
-        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{A0}' | '\u{2007}' | '\u{202F}'))
+    matches!(
+        c,
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | '\u{1C}'..='\u{1F}'
+    ) || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{A0}' | '\u{2007}' | '\u{202F}'))
 }
 
 /// `String.matches(regex)` through `java.util.regex` ([`java_compat::regex::Pattern`]); a pattern that does not compile
 /// fails with the `PatternSyntaxException` message.
 pub(super) fn java_matches(value: &str, pattern: &str) -> Result<bool, Refusal> {
-    let pattern = java_compat::regex::Pattern::get(pattern, 0).map_err(|e| Refusal::Runtime(e.message()))?;
-    let found = pattern.matches(value).map_err(|e| Refusal::Runtime(e.to_string()))?;
+    let pattern =
+        java_compat::regex::Pattern::get(pattern, 0).map_err(|e| Refusal::Runtime(e.message()))?;
+    let found = pattern
+        .matches(value)
+        .map_err(|e| Refusal::Runtime(e.to_string()))?;
     Ok(found.is_some())
 }
 
@@ -903,21 +1040,35 @@ fn check_claims(e: &Model, payload: &[u8]) -> Result<(), Refusal> {
     };
     let value = match claims.iter().find(|(k, _)| *k == claim).map(|(_, v)| v) {
         None | Some(Json::Null) => {
-            return Err(refuse(INVALID, format!("Required claim '{claim}' is missing from the token")));
+            return Err(refuse(
+                INVALID,
+                format!("Required claim '{claim}' is missing from the token"),
+            ));
         }
         Some(v) => v,
     };
-    let Some(allowed) = e.string("allowed-value").filter(|a| !a.chars().all(java_whitespace)) else {
+    let Some(allowed) = e
+        .string("allowed-value")
+        .filter(|a| !a.chars().all(java_whitespace))
+    else {
         return Ok(());
     };
     // Only `String` and `Number` values; `String.valueOf` writes numbers as their `JsonNode` classes do.
     let text = match value {
         Json::String(s) => s.clone(),
         Json::Number(n) => number(n),
-        _ => return Err(refuse(INVALID, format!("Value type for claim '{claim}' not allowed"))),
+        _ => {
+            return Err(refuse(
+                INVALID,
+                format!("Value type for claim '{claim}' not allowed"),
+            ));
+        }
     };
     if !java_matches(&text, &allowed)? {
-        return Err(refuse(INVALID, format!("Value for claim '{claim}' not allowed")));
+        return Err(refuse(
+            INVALID,
+            format!("Value for claim '{claim}' not allowed"),
+        ));
     }
     Ok(())
 }
@@ -925,12 +1076,19 @@ fn check_claims(e: &Model, payload: &[u8]) -> Result<(), Refusal> {
 /// `DownscopeAssertionGrantEnforcerExecutor.checkDownscope`: the restricted scopes, or `invalid_scope` when the request
 /// asks for a scope the assertion does not carry.
 fn check_downscope(jwt: &JwtGrant, scope_param: Option<&str>) -> Result<Vec<String>, Refusal> {
-    let claims = payload_map(jwt.payload)
-        .ok_or_else(|| refuse("invalid_request", "Assertion contains an invalid access token"))?;
+    let claims = payload_map(jwt.payload).ok_or_else(|| {
+        refuse(
+            "invalid_request",
+            "Assertion contains an invalid access token",
+        )
+    })?;
     let scope = match claims.iter().find(|(k, _)| k == "scope").map(|(_, v)| v) {
         None | Some(Json::Null) => None,
         Some(Json::Object(_) | Json::Array(_)) => {
-            return Err(refuse("invalid_request", "Assertion contains an invalid access token"));
+            return Err(refuse(
+                "invalid_request",
+                "Assertion contains an invalid access token",
+            ));
         }
         Some(v) => text(v),
     };
@@ -969,8 +1127,24 @@ const FAPI_ALGORITHMS: [&str; 6] = ["PS256", "PS384", "PS512", "ES256", "ES384",
 
 /// `org.keycloak.jose.jws.Algorithm` constants (a header naming another fails to bind).
 const JWS_ALGORITHMS: [&str; 18] = [
-    "none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384",
-    "PS512", "EdDSA", "RSA1_5", "RSA_OAEP", "RSA_OAEP_256", "AES",
+    "none",
+    "HS256",
+    "HS384",
+    "HS512",
+    "RS256",
+    "RS384",
+    "RS512",
+    "ES256",
+    "ES384",
+    "ES512",
+    "PS256",
+    "PS384",
+    "PS512",
+    "EdDSA",
+    "RSA1_5",
+    "RSA_OAEP",
+    "RSA_OAEP_256",
+    "AES",
 ];
 
 /// `SecureSigningAlgorithmForSignedJwtExecutor` on a client request: the client assertion's algorithm.
@@ -992,15 +1166,27 @@ fn check_assertion_algorithm(e: &Model, assertion: Option<&str>) -> Result<(), R
         .and_then(|b| String::from_utf8(b).ok())
         .and_then(|s| json::parse(&s))
         .ok_or_else(bad_input)?;
-    let alg = match header.members().and_then(|m| m.iter().rev().find(|(k, _)| k == "alg").map(|(_, v)| v.clone())) {
-        None | Some(Json::Null) => return Err(npe("Cannot invoke \"org.keycloak.jose.jws.Algorithm.name()\"")),
+    let alg = match header.members().and_then(|m| {
+        m.iter()
+            .rev()
+            .find(|(k, _)| k == "alg")
+            .map(|(_, v)| v.clone())
+    }) {
+        None | Some(Json::Null) => {
+            return Err(npe(
+                "Cannot invoke \"org.keycloak.jose.jws.Algorithm.name()\"",
+            ));
+        }
         Some(Json::String(s)) if JWS_ALGORITHMS.contains(&s.as_str()) => s,
         Some(_) => return Err(bad_input()),
     };
     if FAPI_ALGORITHMS.contains(&alg.as_str()) {
         Ok(())
     } else {
-        Err(refuse("invalid_request", "not allowed signature algorithm."))
+        Err(refuse(
+            "invalid_request",
+            "not allowed signature algorithm.",
+        ))
     }
 }
 
@@ -1014,8 +1200,12 @@ fn valid_authenticator(e: &Model, authenticator: Option<&str>) -> bool {
 /// A null one (`POST clients` with a `null` body) is the executors' NullPointerException.
 fn proposed<'t>(t: &'t mut Trigger) -> Result<&'t mut Value, Refusal> {
     match t.proposed.as_deref_mut() {
-        None => Err(npe("Cannot invoke \"getProposedClientRepresentation()\" on a context without one")),
-        Some(Value::Null) => Err(npe("Cannot invoke a method of \"ClientRepresentation\" because \"rep\" is null")),
+        None => Err(npe(
+            "Cannot invoke \"getProposedClientRepresentation()\" on a context without one",
+        )),
+        Some(Value::Null) => Err(npe(
+            "Cannot invoke a method of \"ClientRepresentation\" because \"rep\" is null",
+        )),
         Some(rep) => Ok(rep),
     }
 }
@@ -1037,7 +1227,9 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         "reject-request" => return Err(refuse("invalid_request", "Request not allowed")),
         // `TestRaiseExceptionExecutor` (the old suite's testsuite providers JAR): throws on the configured events.
         "test-raise-exception" => {
-            if e.string_list("events").is_some_and(|events| events.iter().any(|x| x == event.name())) {
+            if e.string_list("events")
+                .is_some_and(|events| events.iter().any(|x| x == event.name()))
+            {
                 return Err(refuse(event.name(), "Exception thrown intentionally"));
             }
         }
@@ -1101,19 +1293,29 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                     | Event::LogoutRequest
             ) =>
         {
-            let client = t.client.ok_or_else(|| npe("Cannot invoke \"org.keycloak.models.ClientModel.isPublicClient()\""))?;
-            if !client.public_client && !valid_authenticator(e, client.client_authenticator_type.as_deref()) {
+            let client = t.client.ok_or_else(|| {
+                npe("Cannot invoke \"org.keycloak.models.ClientModel.isPublicClient()\"")
+            })?;
+            if !client.public_client
+                && !valid_authenticator(e, client.client_authenticator_type.as_deref())
+            {
                 crate::admin::warn(&format!(
                     "Client authentication method not allowed for client: {}",
                     client.client_id
                 ));
-                return Err(refuse("invalid_request", "Configured client authentication method not allowed for client"));
+                return Err(refuse(
+                    "invalid_request",
+                    "Configured client authentication method not allowed for client",
+                ));
             }
         }
         "secure-ciba-session" if event == Event::BackchannelAuthenticationRequest => {
             // `SecureCibaSessionEnforceExecutor`.
             if t.ciba.is_some_and(|c| c.binding_message.is_none()) {
-                return Err(refuse("invalid_request", "Missing parameter: binding_message"));
+                return Err(refuse(
+                    "invalid_request",
+                    "Missing parameter: binding_message",
+                ));
             }
         }
         "secure-ciba-signed-authn-req" if event == Event::BackchannelAuthenticationRequest => {
@@ -1130,18 +1332,26 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             if rep_bool(rep, "publicClient") != Some(true)
                 && !valid_authenticator(e, rep_text(rep, "clientAuthenticatorType").as_deref())
             {
-                return Err(refuse("invalid_client_metadata", "Invalid client metadata: token_endpoint_auth_method"));
+                return Err(refuse(
+                    "invalid_client_metadata",
+                    "Invalid client metadata: token_endpoint_auth_method",
+                ));
             }
         }
         // `executeOnEvent`: the request must present a client certificate.
         "holder-of-key-enforcer"
             if matches!(
                 event,
-                Event::ServiceAccountTokenRequest | Event::TokenRequest | Event::BackchannelTokenRequest
+                Event::ServiceAccountTokenRequest
+                    | Event::TokenRequest
+                    | Event::BackchannelTokenRequest
             ) =>
         {
             if crate::oidc::mtls::thumbprint().is_none() {
-                return Err(refuse("invalid_request", crate::oidc::mtls::BIND_MISSING_DESC));
+                return Err(refuse(
+                    "invalid_request",
+                    crate::oidc::mtls::BIND_MISSING_DESC,
+                ));
             }
         }
         // `checkTokenRefresh`, `checkTokenRevoke`, `checkUserInfo`: a token that does not decode is not this
@@ -1149,12 +1359,19 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         "holder-of-key-enforcer"
             if matches!(
                 event,
-                Event::TokenRefresh | Event::TokenRevoke | Event::UserinfoRequest | Event::LogoutRequest
+                Event::TokenRefresh
+                    | Event::TokenRevoke
+                    | Event::UserinfoRequest
+                    | Event::LogoutRequest
             ) =>
         {
             let (Some(realm), Some(encoded)) = (
                 t.realm,
-                if event == Event::TokenRevoke { t.revoke_token } else { t.presented_token },
+                if event == Event::TokenRevoke {
+                    t.revoke_token
+                } else {
+                    t.presented_token
+                },
             ) else {
                 return Ok(());
             };
@@ -1164,7 +1381,11 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             let has_cnf = token.claims.get("cnf").is_some_and(|c| !c.is_null());
             let x5t = crate::oidc::mtls::confirmation_of(&token.claims);
             if !crate::oidc::mtls::verify_binding(x5t.as_deref(), has_cnf) {
-                let error = if event == Event::TokenRefresh { "invalid_grant" } else { "not_allowed" };
+                let error = if event == Event::TokenRefresh {
+                    "invalid_grant"
+                } else {
+                    "not_allowed"
+                };
                 return Err(refuse(error, crate::oidc::mtls::CERT_VERIFY_ERROR_DESC));
             }
         }
@@ -1174,8 +1395,13 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             if auto {
                 set_rep_attribute(rep, "tls.client.certificate.bound.access.tokens", "true");
             }
-            if !rep_attribute(rep, "tls.client.certificate.bound.access.tokens").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
-                return Err(refuse("invalid_client_metadata", "Invalid client metadata: MTLS token in disabled"));
+            if !rep_attribute(rep, "tls.client.certificate.bound.access.tokens")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            {
+                return Err(refuse(
+                    "invalid_client_metadata",
+                    "Invalid client metadata: MTLS token in disabled",
+                ));
             }
         }
         "dpop-bind-enforcer" if crud && crate::realm::features::default_enabled("dpop") => {
@@ -1184,8 +1410,13 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             if auto {
                 set_rep_attribute(rep, "dpop.bound.access.tokens", "true");
             }
-            if !rep_attribute(rep, "dpop.bound.access.tokens").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
-                return Err(refuse("invalid_client_metadata", "Invalid client metadata: DPoP token in disabled"));
+            if !rep_attribute(rep, "dpop.bound.access.tokens")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            {
+                return Err(refuse(
+                    "invalid_client_metadata",
+                    "Invalid client metadata: DPoP token in disabled",
+                ));
             }
         }
         "dpop-bind-enforcer"
@@ -1202,7 +1433,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             dpop_bind_enforcer(e, t, outcome)?;
         }
         "reject-ropc-grant" if event == Event::ResourceOwnerPasswordCredentialsRequest => {
-            return Err(refuse("invalid_grant", "resource owner password credentials grant is prohibited."));
+            return Err(refuse(
+                "invalid_grant",
+                "resource owner password credentials grant is prohibited.",
+            ));
         }
         "reject-ropc-grant" if crud => {
             let auto = e.auto_configure("RejectResourceOwnerPasswordCredentialsGrantExecutor")?;
@@ -1210,7 +1444,11 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             if auto {
                 rep["directAccessGrantsEnabled"] = Value::Bool(false);
             }
-            if unboxed(rep, "directAccessGrantsEnabled", "isDirectAccessGrantsEnabled")? {
+            if unboxed(
+                rep,
+                "directAccessGrantsEnabled",
+                "isDirectAccessGrantsEnabled",
+            )? {
                 return Err(refuse(
                     "invalid_client_metadata",
                     "Invalid client metadata: resource owner password credentials grant enabled",
@@ -1224,7 +1462,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 rep["implicitFlowEnabled"] = Value::Bool(false);
             }
             if unboxed(rep, "implicitFlowEnabled", "isImplicitFlowEnabled")? {
-                return Err(refuse("invalid_client_metadata", "Invalid client metadata: implicit flow enabled"));
+                return Err(refuse(
+                    "invalid_client_metadata",
+                    "Invalid client metadata: implicit flow enabled",
+                ));
             }
         }
         // `executeOnPushedAuthorizationRequest`: the pushed request's `response_type` must be exactly `code`.
@@ -1232,15 +1473,26 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             match t.auth.unwrap_or_default().response_type {
                 "" => return Err(refuse("invalid_request", "No response type.")),
                 "code" => {}
-                _ => return Err(refuse("invalid_request", "Implicit/Hybrid flow is prohibited.")),
+                _ => {
+                    return Err(refuse(
+                        "invalid_request",
+                        "Implicit/Hybrid flow is prohibited.",
+                    ));
+                }
             }
         }
         "secure-redirect-uris-enforcer" if event == Event::PreAuthorizationRequest => {
             request_executors::pre_auth_redirect(e, t)?;
         }
-        "secure-par-content" if event == Event::PreAuthorizationRequest => request_executors::par_contents(t)?,
-        "secure-request-object" if event == Event::AuthorizationRequest => request_executors::secure_request_object(e, t)?,
-        "intent-client-bind-checker" if event == Event::AuthorizationRequest => request_executors::intent_client_bind(e, t)?,
+        "secure-par-content" if event == Event::PreAuthorizationRequest => {
+            request_executors::par_contents(t)?
+        }
+        "secure-request-object" if event == Event::AuthorizationRequest => {
+            request_executors::secure_request_object(e, t)?
+        }
+        "intent-client-bind-checker" if event == Event::AuthorizationRequest => {
+            request_executors::intent_client_bind(e, t)?
+        }
         "secure-client-authentication-assertion"
             if matches!(
                 event,
@@ -1256,23 +1508,36 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         "reject-implicit-grant" if event == Event::AuthorizationRequest => {
             let types = t.auth.unwrap_or_default().response_type;
             if types.split(' ').any(|w| w == "token" || w == "id_token") {
-                return Err(refuse("invalid_request", "Implicit/Hybrid flow is prohibited."));
+                return Err(refuse(
+                    "invalid_request",
+                    "Implicit/Hybrid flow is prohibited.",
+                ));
             }
         }
         "secure-response-type" if event == Event::AuthorizationRequest => {
             let a = t.auth.unwrap_or_default();
             let types: Vec<&str> = a.response_type.split(' ').collect();
             let has = |w: &str| types.contains(&w);
-            if has("code") && has("id_token") && (!has("token") || e.boolean("allow-token-response-type").unwrap_or(false)) {
+            if has("code")
+                && has("id_token")
+                && (!has("token") || e.boolean("allow-token-response-type").unwrap_or(false))
+            {
                 return Ok(());
             }
-            if a.response_mode.is_some_and(|m| m.eq_ignore_ascii_case("jwt")) && types == ["code"] {
+            if a.response_mode
+                .is_some_and(|m| m.eq_ignore_ascii_case("jwt"))
+                && types == ["code"]
+            {
                 return Ok(());
             }
             return Err(refuse("invalid_request", "invalid response_type"));
         }
         "secure-client-uris" if event == Event::AuthorizationRequest => {
-            let Some(uri) = t.auth.and_then(|a| a.redirect_uri).filter(|u| !u.is_empty()) else {
+            let Some(uri) = t
+                .auth
+                .and_then(|a| a.redirect_uri)
+                .filter(|u| !u.is_empty())
+            else {
                 return Err(refuse("invalid_request", "no redirect_uri specified."));
             };
             if !uri.starts_with("https://") || uri.contains('*') {
@@ -1291,12 +1556,20 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         }
         "pkce-enforcer" if event == Event::AuthorizationRequest => {
             let a = t.auth.unwrap_or_default();
-            let configured = t.client.and_then(|c| c.attribute("pkce.code.challenge.method"));
+            let configured = t
+                .client
+                .and_then(|c| c.attribute("pkce.code.challenge.method"));
             let Some(method) = a.code_challenge_method else {
-                return Err(refuse("invalid_request", "Missing parameter: code_challenge_method"));
+                return Err(refuse(
+                    "invalid_request",
+                    "Missing parameter: code_challenge_method",
+                ));
             };
             if method != "S256" {
-                return Err(refuse("invalid_request", "Invalid parameter: invalid code_challenge_method"));
+                return Err(refuse(
+                    "invalid_request",
+                    "Invalid parameter: invalid code_challenge_method",
+                ));
             }
             if configured.is_some_and(|c| c != method) {
                 return Err(refuse(
@@ -1305,19 +1578,31 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 ));
             }
             let Some(challenge) = a.code_challenge else {
-                return Err(refuse("invalid_request", "Missing parameter: code_challenge"));
+                return Err(refuse(
+                    "invalid_request",
+                    "Missing parameter: code_challenge",
+                ));
             };
             if !pkce_formatted(challenge) {
-                return Err(refuse("invalid_request", "Invalid parameter: code_challenge"));
+                return Err(refuse(
+                    "invalid_request",
+                    "Invalid parameter: code_challenge",
+                ));
             }
         }
         "pkce-enforcer" if event == Event::TokenRequest => {
             let k = t.token.unwrap_or_default();
             let Some(verifier) = k.code_verifier else {
-                return Err(refuse("code_verifier_missing", "PKCE code verifier not specified"));
+                return Err(refuse(
+                    "code_verifier_missing",
+                    "PKCE code verifier not specified",
+                ));
             };
             if !pkce_formatted(verifier) {
-                return Err(refuse("invalid_code_verifier", "PKCE invalid code verifier"));
+                return Err(refuse(
+                    "invalid_code_verifier",
+                    "PKCE invalid code verifier",
+                ));
             }
             let encoded = if k.code_challenge_method == Some("S256") {
                 crate::crypto::b64url(&crate::crypto::sha256(verifier.as_bytes()))
@@ -1325,10 +1610,15 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 verifier.to_owned()
             };
             let Some(challenge) = k.code_challenge else {
-                return Err(npe("Cannot invoke \"String.equals(Object)\" because \"codeChallenge\" is null"));
+                return Err(npe(
+                    "Cannot invoke \"String.equals(Object)\" because \"codeChallenge\" is null",
+                ));
             };
             if challenge != encoded {
-                return Err(refuse("pkce_verification_failed", "PKCE verification failed"));
+                return Err(refuse(
+                    "pkce_verification_failed",
+                    "PKCE verification failed",
+                ));
             }
         }
         "pkce-enforcer" if crud => {
@@ -1338,7 +1628,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 set_rep_attribute(rep, "pkce.code.challenge.method", "S256");
             }
             if rep_attribute(rep, "pkce.code.challenge.method").as_deref() != Some("S256") {
-                return Err(refuse("invalid_client_metadata", "Invalid client metadata: code_challenge_method"));
+                return Err(refuse(
+                    "invalid_client_metadata",
+                    "Invalid client metadata: code_challenge_method",
+                ));
             }
         }
         "full-scope-disabled" if crud => {
@@ -1348,7 +1641,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 rep["fullScopeAllowed"] = Value::Bool(false);
             }
             if rep_bool(rep, "fullScopeAllowed") == Some(true) {
-                return Err(refuse("invalid_registration", "Not permitted to enable fullScopeAllowed"));
+                return Err(refuse(
+                    "invalid_registration",
+                    "Not permitted to enable fullScopeAllowed",
+                ));
             }
         }
         "consent-required" if crud => {
@@ -1360,9 +1656,13 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             }
             let consent = rep_bool(rep, "consentRequired");
             // `beforeUpdate`: no target client, or the consent left out of a client that already requires it, passes.
-            let skip = event == Event::Update && (target.is_none() || (consent.is_none() && target == Some(true)));
+            let skip = event == Event::Update
+                && (target.is_none() || (consent.is_none() && target == Some(true)));
             if !skip && consent != Some(true) {
-                return Err(refuse("invalid_registration", "Client is required to enable consentRequired"));
+                return Err(refuse(
+                    "invalid_registration",
+                    "Client is required to enable consentRequired",
+                ));
             }
         }
         "secure-response-type" if crud => {
@@ -1372,7 +1672,9 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             if auto {
                 set_rep_attribute(rep, "id.token.as.detached.signature", "true");
             }
-            if !rep_attribute(rep, "id.token.as.detached.signature").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+            if !rep_attribute(rep, "id.token.as.detached.signature")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            {
                 return Err(refuse(
                     "invalid_client_metadata",
                     "Invalid client metadata: ID Token as detached signature in disabled",
@@ -1398,7 +1700,11 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         }
         "secure-ciba-req-sig-algorithm" if crud => {
             let default = secure_default_algorithm(e);
-            enforce_algorithm(proposed(t)?, "ciba.backchannel.auth.request.signing.alg", &default)?;
+            enforce_algorithm(
+                proposed(t)?,
+                "ciba.backchannel.auth.request.signing.alg",
+                &default,
+            )?;
         }
         "secure-logout" if crud => {
             // `isAllowFrontChannelLogout()` defaults to false; an explicit null is unboxed.
@@ -1412,7 +1718,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             let front_channel = rep_bool(rep, "frontchannelLogout").unwrap_or(false)
                 || rep_attribute(rep, "frontchannel.logout.url").is_some_and(|u| !java_blank(&u));
             if !allow && front_channel {
-                return Err(refuse("invalid_registration", "Front-channel logout is not allowed for this client"));
+                return Err(refuse(
+                    "invalid_registration",
+                    "Front-channel logout is not allowed for this client",
+                ));
             }
         }
         // `SecureLogoutExecutor` on `LOGOUT_REQUEST`: a GET (the front-channel logout) needs the front channel allowed.
@@ -1423,9 +1732,14 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                     npe("Cannot invoke \"java.lang.Boolean.booleanValue()\" because the return value of \"org.keycloak.services.clientpolicy.executor.SecureLogoutExecutor$Configuration.isAllowFrontChannelLogout()\" is null")
                 })?,
             };
-            let get = t.request.is_some_and(|r| r.method.eq_ignore_ascii_case("GET"));
+            let get = t
+                .request
+                .is_some_and(|r| r.method.eq_ignore_ascii_case("GET"));
             if get && !allow {
-                return Err(refuse("invalid_registration", "Front-channel logout is not allowed for this client"));
+                return Err(refuse(
+                    "invalid_registration",
+                    "Front-channel logout is not allowed for this client",
+                ));
             }
         }
         "secure-client-uris" if crud => {
@@ -1434,7 +1748,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             // On register the root URL is the default redirect URI.
             if event == Event::Register
                 && let Some(root) = rep_text(rep, "rootUrl")
-                && rep.get("redirectUris").and_then(Value::as_array).is_none_or(Vec::is_empty)
+                && rep
+                    .get("redirectUris")
+                    .and_then(Value::as_array)
+                    .is_none_or(Vec::is_empty)
             {
                 rep["redirectUris"] = Value::Array(vec![Value::String(root)]);
             }
@@ -1448,18 +1765,25 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         "saml-secure-client-uris" | "saml-avoid-redirect" | "saml-signature-enforcer"
             if t.admin && matches!(event, Event::Registered | Event::Updated) =>
         {
-            let target = t.target.ok_or_else(|| npe("Cannot invoke \"org.keycloak.models.ClientModel.getProtocol()\""))?;
+            let target = t.target.ok_or_else(|| {
+                npe("Cannot invoke \"org.keycloak.models.ClientModel.getProtocol()\"")
+            })?;
             if target.facts.protocol.as_deref() == Some("saml") {
                 match e.id.as_str() {
                     "saml-secure-client-uris" => saml_secure_uris(e, target, t.base_urls)?,
                     "saml-avoid-redirect" => {
                         if target.attribute("saml.force.post.binding") != Some("true") {
-                            return Err(refuse("invalid_client_metadata", "Force POST binding is not enabled"));
+                            return Err(refuse(
+                                "invalid_client_metadata",
+                                "Force POST binding is not enabled",
+                            ));
                         }
                     }
                     _ => {
                         let on = |name: &str| target.attribute(name) == Some("true");
-                        if !(on("saml.client.signature") && (on("saml.server.signature") || on("saml.assertion.signature"))) {
+                        if !(on("saml.client.signature")
+                            && (on("saml.server.signature") || on("saml.assertion.signature")))
+                        {
                             return Err(refuse(
                                 "invalid_client_metadata",
                                 "Signatures not ensured for the client. Ensure Client signature required and Sign documents or Sign assertions are ON",
@@ -1475,7 +1799,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             if matches!(event, Event::Registered | Event::Updated) =>
         {
             let (from, to) = if event == Event::Registered {
-                ("DynamicClientRegisteredContext", "AdminClientRegisteredContext")
+                (
+                    "DynamicClientRegisteredContext",
+                    "AdminClientRegisteredContext",
+                )
             } else {
                 ("DynamicClientUpdatedContext", "AdminClientUpdatedContext")
             };
@@ -1487,7 +1814,11 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         "secret-rotation" if matches!(event, Event::Registered | Event::Updated) => {
             if let Some(client) = t.client.filter(|c| !c.public_client && !c.bearer_only) {
                 let target = t.target.map_or(client, |t| &t.facts);
-                outcome.secret_rotation = Some(rotate_secret(e, target, event == Event::Updated && !t.admin));
+                outcome.secret_rotation = Some(rotate_secret(
+                    e,
+                    target,
+                    event == Event::Updated && !t.admin,
+                ));
             }
         }
         // Every other executor ignores the event.
@@ -1497,17 +1828,25 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
 }
 
 /// `SamlSecureClientUrisExecutor.confirmSecureUris(client)` of a SAML client.
-fn saml_secure_uris(e: &Model, client: &TargetClient, base: Option<&super::redirect_uris::BaseUrls>) -> Result<(), Refusal> {
+fn saml_secure_uris(
+    e: &Model,
+    client: &TargetClient,
+    base: Option<&super::redirect_uris::BaseUrls>,
+) -> Result<(), Refusal> {
     let secure = |uri: Option<&str>, kind: &str| -> Result<(), Refusal> {
         match uri {
-            Some(u) if !java_blank(u) && !u.starts_with("https:") => {
-                Err(refuse("invalid_client_metadata", format!("Non secure scheme for {kind}")))
-            }
+            Some(u) if !java_blank(u) && !u.starts_with("https:") => Err(refuse(
+                "invalid_client_metadata",
+                format!("Non secure scheme for {kind}"),
+            )),
             _ => Ok(()),
         }
     };
     secure(client.root_url.as_deref(), "Root URL")?;
-    secure(client.management_url.as_deref(), "Master SAML Processing URL")?;
+    secure(
+        client.management_url.as_deref(),
+        "Master SAML Processing URL",
+    )?;
     secure(client.base_url.as_deref(), "Home URL")?;
     let wildcards = e.boolean("allow-wildcard-redirects").unwrap_or(false);
     let resolved = match base {
@@ -1530,14 +1869,35 @@ fn saml_secure_uris(e: &Model, client: &TargetClient, base: Option<&super::redir
     }
     // `Map.of(...)`: its iteration order varies between JVM runs; this is the source order.
     for (name, kind) in [
-        ("saml_assertion_consumer_url_post", "Assertion Consumer Service POST Binding URL"),
-        ("saml_assertion_consumer_url_redirect", "Assertion Consumer Service Redirect Binding URL"),
+        (
+            "saml_assertion_consumer_url_post",
+            "Assertion Consumer Service POST Binding URL",
+        ),
+        (
+            "saml_assertion_consumer_url_redirect",
+            "Assertion Consumer Service Redirect Binding URL",
+        ),
         ("saml_artifact_binding_url", "Artifact Binding URL"),
-        ("saml_single_logout_service_url_post", "Logout Service POST Binding URL"),
-        ("saml_single_logout_service_url_artifact", "Logout Service ARTIFACT Binding URL"),
-        ("saml_single_logout_service_url_redirect", "Logout Service Redirect Binding URL"),
-        ("saml_single_logout_service_url_soap", "Logout Service SOAP Binding URL"),
-        ("saml_artifact_resolution_service_url", "Artifact Resolution Service"),
+        (
+            "saml_single_logout_service_url_post",
+            "Logout Service POST Binding URL",
+        ),
+        (
+            "saml_single_logout_service_url_artifact",
+            "Logout Service ARTIFACT Binding URL",
+        ),
+        (
+            "saml_single_logout_service_url_redirect",
+            "Logout Service Redirect Binding URL",
+        ),
+        (
+            "saml_single_logout_service_url_soap",
+            "Logout Service SOAP Binding URL",
+        ),
+        (
+            "saml_artifact_resolution_service_url",
+            "Artifact Resolution Service",
+        ),
     ] {
         secure(client.attribute(name), kind)?;
     }
@@ -1548,7 +1908,10 @@ fn saml_secure_uris(e: &Model, client: &TargetClient, base: Option<&super::redir
 /// `isValidPkceCodeChallenge` / `isValidFormattedCodeVerifier`: 43 to 128 characters of `[0-9a-zA-Z\-.~_]`.
 fn pkce_formatted(value: &str) -> bool {
     let n = value.encode_utf16().count();
-    (43..=128).contains(&n) && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '~' | '_'))
+    (43..=128).contains(&n)
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '~' | '_'))
 }
 
 fn java_blank(s: &str) -> bool {
@@ -1572,7 +1935,10 @@ fn enforce_algorithm(rep: &mut Value, target: &str, default: &str) -> Result<(),
             Ok(())
         }
         Some(alg) if FAPI_ALGORITHMS.contains(&alg.as_str()) => Ok(()),
-        Some(_) => Err(refuse("invalid_request", "not allowed signature algorithm.")),
+        Some(_) => Err(refuse(
+            "invalid_request",
+            "not allowed signature algorithm.",
+        )),
     }
 }
 
@@ -1599,7 +1965,9 @@ fn confirm_secure_uris(rep: &Value) -> Result<(), Refusal> {
     let check = |uris: Vec<Option<String>>, kind: &str| -> Result<(), Refusal> {
         for uri in uris {
             let Some(uri) = uri else {
-                return Err(npe("Cannot invoke \"String.startsWith(String)\" because \"uri\" is null"));
+                return Err(npe(
+                    "Cannot invoke \"String.startsWith(String)\" because \"uri\" is null",
+                ));
             };
             if !uri.starts_with("https://") || uri.contains('*') {
                 return Err(refuse("invalid_client_metadata", format!("Invalid {kind}")));
@@ -1611,14 +1979,31 @@ fn confirm_secure_uris(rep: &Value) -> Result<(), Refusal> {
     check(one(rep_text(rep, "rootUrl")), "rootUrl")?;
     check(one(rep_text(rep, "adminUrl")), "adminUrl")?;
     check(one(rep_text(rep, "baseUrl")), "baseUrl")?;
-    check(rep_list(rep, "webOrigins").unwrap_or_default(), "webOrigins")?;
-    check(one(rep_attribute(rep, "backchannel.logout.url")), "logoutUrl")?;
-    check(rep_list(rep, "redirectUris").unwrap_or_default(), "redirectUris")?;
+    check(
+        rep_list(rep, "webOrigins").unwrap_or_default(),
+        "webOrigins",
+    )?;
+    check(
+        one(rep_attribute(rep, "backchannel.logout.url")),
+        "logoutUrl",
+    )?;
+    check(
+        rep_list(rep, "redirectUris").unwrap_or_default(),
+        "redirectUris",
+    )?;
     check(one(rep_attribute(rep, "jwks.url")), "jwksUri")?;
     // `getAttributeMultivalued`: split at `\s*##\s*` (Java `split`, trailing empty strings dropped).
-    let request_uris = rep_attribute(rep, "request.uris").map(|v| java_split_cfg(&v)).unwrap_or_default();
+    let request_uris = rep_attribute(rep, "request.uris")
+        .map(|v| java_split_cfg(&v))
+        .unwrap_or_default();
     check(request_uris.into_iter().map(Some).collect(), "requestUris")?;
-    check(one(rep_attribute(rep, "ciba.backchannel.client.notification.endpoint")), "cibaClientNotificationEndpoint")
+    check(
+        one(rep_attribute(
+            rep,
+            "ciba.backchannel.client.notification.endpoint",
+        )),
+        "cibaClientNotificationEndpoint",
+    )
 }
 
 /// `Constants.CFG_DELIMITER_PATTERN.split(value)`: `\s*##\s*`, trailing empty strings removed (an empty input stays
@@ -1652,7 +2037,9 @@ pub(super) fn java_split_cfg(value: &str) -> Vec<String> {
 fn rotate_secret(e: &Model, client: &ClientFacts, dynamic_update: bool) -> SecretRotation {
     // `parseWithDefaultValues`: 29 days, 10 days, 2 days.
     let period = |name: &str, default: i64| {
-        e.get(name).and_then(crate::admin::realm_input::json_int).unwrap_or(default)
+        e.get(name)
+            .and_then(crate::admin::realm_input::json_int)
+            .unwrap_or(default)
     };
     let expiration_period = period("expiration-period", 29 * 86400);
     let remaining_period = period("remaining-rotation-period", 10 * 86400);
@@ -1675,29 +2062,55 @@ fn rotate_secret(e: &Model, client: &ClientFacts, dynamic_update: bool) -> Secre
     if !rotate {
         return out;
     }
-    let set = |out: &mut SecretRotation, name: &str, value: Option<String>| out.attributes.push((name.into(), value));
+    let set = |out: &mut SecretRotation, name: &str, value: Option<String>| {
+        out.attributes.push((name.into(), value))
+    };
     if !has_expiration {
-        set(&mut out, "client.secret.expiration.time", Some((now + expiration_period).to_string()));
+        set(
+            &mut out,
+            "client.secret.expiration.time",
+            Some((now + expiration_period).to_string()),
+        );
         return out;
     }
     if rotated_period > 0 {
         set(&mut out, "client.secret.rotated", client.secret.clone());
-        set(&mut out, "client.secret.rotated.creation.time", Some(now.to_string()));
-        set(&mut out, "client.secret.rotated.expiration.time", Some((now + rotated_period).to_string()));
+        set(
+            &mut out,
+            "client.secret.rotated.creation.time",
+            Some(now.to_string()),
+        );
+        set(
+            &mut out,
+            "client.secret.rotated.expiration.time",
+            Some((now + rotated_period).to_string()),
+        );
     } else {
         set(&mut out, "client.secret.rotated", None);
         set(&mut out, "client.secret.rotated.creation.time", None);
         set(&mut out, "client.secret.rotated.expiration.time", None);
     }
     out.regenerate = true;
-    set(&mut out, "client.secret.creation.time", Some(now.to_string()));
-    set(&mut out, "client.secret.expiration.time", Some((now + expiration_period).to_string()));
+    set(
+        &mut out,
+        "client.secret.creation.time",
+        Some(now.to_string()),
+    );
+    set(
+        &mut out,
+        "client.secret.expiration.time",
+        Some((now + expiration_period).to_string()),
+    );
     out
 }
 
 /// `triggerOnEvent(context)` over the realm's stored `client-policies.profiles` / `client-policies.policies`
 /// attributes. Nothing runs when the `client-policies` feature is disabled.
-pub fn trigger(profiles: Option<&str>, policies: Option<&str>, t: &mut Trigger) -> Result<Outcome, Refusal> {
+pub fn trigger(
+    profiles: Option<&str>,
+    policies: Option<&str>,
+    t: &mut Trigger,
+) -> Result<Outcome, Refusal> {
     let mut outcome = Outcome::default();
     if !crate::realm::features::default_enabled("client-policies") {
         return Ok(outcome);
@@ -1751,7 +2164,9 @@ fn dpop_bind_enforcer(e: &Model, t: &Trigger, outcome: &mut Outcome) -> Result<(
     match t.event {
         Event::AuthorizationRequest => {
             // Only the presence of the parameter; the token request checks the proof against it.
-            if e.boolean("enforce-authorization-code-binding-to-dpop") == Some(true) && t.dpop_jkt.is_none() {
+            if e.boolean("enforce-authorization-code-binding-to-dpop") == Some(true)
+                && t.dpop_jkt.is_none()
+            {
                 return Err(refuse("invalid_request", "Missing parameter: dpop_jkt"));
             }
         }
@@ -1762,7 +2177,10 @@ fn dpop_bind_enforcer(e: &Model, t: &Trigger, outcome: &mut Outcome) -> Result<(
             let use_dpop = client
                 .attribute("dpop.bound.access.tokens")
                 .is_some_and(|v| v.eq_ignore_ascii_case("true"));
-            if use_dpop || e.boolean("allow-only-refresh-token-binding") != Some(true) || !client.public_client {
+            if use_dpop
+                || e.boolean("allow-only-refresh-token-binding") != Some(true)
+                || !client.public_client
+            {
                 return Ok(());
             }
             if dpop::current_proof().is_none() {
@@ -1780,18 +2198,36 @@ fn dpop_bind_enforcer(e: &Model, t: &Trigger, outcome: &mut Outcome) -> Result<(
             let (Some(request), Some(realm)) = (t.request, t.realm) else {
                 return Ok(());
             };
-            let uri = format!("{}{}", crate::hostname::frontend(request, Some(realm)), request.path());
-            let proof = dpop::validate(request.header("DPoP"), &uri, &request.method, crate::clock::current_time(), None)
-                .map_err(|r| match r {
-                    dpop::Refusal::Invalid(message) => refuse("invalid_dpop_proof", message),
-                    dpop::Refusal::Uncaught(e) => Refusal::Runtime(e),
-                })?;
+            let uri = format!(
+                "{}{}",
+                crate::hostname::frontend(request, Some(realm)),
+                request.path()
+            );
+            let proof = dpop::validate(
+                request.header("DPoP"),
+                &uri,
+                &request.method,
+                crate::clock::current_time(),
+                None,
+            )
+            .map_err(|r| match r {
+                dpop::Refusal::Invalid(message) => refuse("invalid_dpop_proof", message),
+                dpop::Refusal::Uncaught(e) => Refusal::Runtime(e),
+            })?;
             // `session.tokens().decode(token, AccessToken.class)`: null is not this executor's error.
-            let Some(token) = t.revoke_token.and_then(|encoded| crate::oidc::verify::decode(realm, encoded)) else {
+            let Some(token) = t
+                .revoke_token
+                .and_then(|encoded| crate::oidc::verify::decode(realm, encoded))
+            else {
                 return Ok(());
             };
-            if dpop::validate_binding(dpop::confirmation_of(&token.claims).as_deref(), &proof).is_err() {
-                return Err(refuse("invalid_token", "DPoP proof and token binding verification failed"));
+            if dpop::validate_binding(dpop::confirmation_of(&token.claims).as_deref(), &proof)
+                .is_err()
+            {
+                return Err(refuse(
+                    "invalid_token",
+                    "DPoP proof and token binding verification failed",
+                ));
             }
         }
         _ => {}
@@ -1807,7 +2243,10 @@ pub fn source_host_lists(realm: &Realm) -> Vec<Vec<String>> {
         return out;
     };
     for (_, conditions) in &policies {
-        for c in conditions.iter().filter(|c| c.id == "client-updater-source-host") {
+        for c in conditions
+            .iter()
+            .filter(|c| c.id == "client-updater-source-host")
+        {
             if let Some(hosts) = c.string_list("trusted-hosts")
                 && !out.contains(&hosts)
             {
@@ -1822,12 +2261,17 @@ pub fn source_host_lists(realm: &Realm) -> Vec<Vec<String>> {
 /// the trigger reports).
 pub fn has_enabled_policies(realm: &Realm) -> bool {
     crate::realm::features::default_enabled("client-policies")
-        && enabled_policies(realm.attribute(super::POLICIES_ATTRIBUTE)).map_or(true, |p| !p.is_empty())
+        && enabled_policies(realm.attribute(super::POLICIES_ATTRIBUTE))
+            .map_or(true, |p| !p.is_empty())
 }
 
 /// [`trigger`] over the realm's stored documents.
 pub fn run(realm: &Realm, t: &mut Trigger) -> Result<Outcome, Refusal> {
-    trigger(realm.attribute(super::PROFILES_ATTRIBUTE), realm.attribute(super::POLICIES_ATTRIBUTE), t)
+    trigger(
+        realm.attribute(super::PROFILES_ATTRIBUTE),
+        realm.attribute(super::POLICIES_ATTRIBUTE),
+        t,
+    )
 }
 
 #[cfg(test)]

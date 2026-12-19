@@ -8,7 +8,6 @@
 
 use serde_json::Value;
 
-
 /// A `HashMap<String, Object>` of a token class, written in key order (Java's iteration order is not contract,
 /// the collection-order rule).
 pub type JMap = std::collections::BTreeMap<String, JValue>;

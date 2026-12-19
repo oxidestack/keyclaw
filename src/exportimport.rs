@@ -358,12 +358,18 @@ async fn export_dir_realm(
             users.push(export_federated_user(&target, id).await.map_err(server)?);
         }
         let doc = json!({ "realm": name, "federatedUsers": users });
-        write(&root.join(format!("{name}-federated-users-{file}.json")), &doc)?;
+        write(
+            &root.join(format!("{name}-federated-users-{file}.json")),
+            &doc,
+        )?;
         let start = count_per_page.map_or(0, |n| n * file);
         info(
             ctx,
             DIR_EXPORT,
-            &format!("Federated Users {start} - {} exported", start + batch.len() - 1),
+            &format!(
+                "Federated Users {start} - {} exported",
+                start + batch.len() - 1
+            ),
         );
     }
     Ok(())
@@ -492,9 +498,19 @@ async fn export_federated_user(target: &crate::realm::Realm, id: &str) -> Result
     let mut rep = Map::new();
     rep.insert("id".into(), json!(id));
     let mut attributes = Map::new();
-    for a in backend.select("fed_user_attribute", &by_user_realm).await?.iter() {
-        let value = a.opt("value").or(a.value("long_value").as_str()).map_or(Value::Null, |v| json!(v));
-        if let Value::Array(list) = attributes.entry(a.str("name").to_owned()).or_insert_with(|| json!([])) {
+    for a in backend
+        .select("fed_user_attribute", &by_user_realm)
+        .await?
+        .iter()
+    {
+        let value = a
+            .opt("value")
+            .or(a.value("long_value").as_str())
+            .map_or(Value::Null, |v| json!(v));
+        if let Value::Array(list) = attributes
+            .entry(a.str("name").to_owned())
+            .or_insert_with(|| json!([]))
+        {
             list.push(value);
         }
     }
@@ -503,13 +519,18 @@ async fn export_federated_user(target: &crate::realm::Realm, id: &str) -> Result
         .and_then(|v| v.get(0))
         .and_then(Value::as_str)
         .map_or(Ok(0), |v| {
-            v.parse::<i32>().map_err(|_| format!("java.lang.NumberFormatException: For input string: \"{v}\""))
+            v.parse::<i32>()
+                .map_err(|_| format!("java.lang.NumberFormatException: For input string: \"{v}\""))
         })?;
     if !attributes.is_empty() {
         rep.insert("attributes".into(), Value::Object(attributes));
     }
     let mut actions: Vec<Value> = Vec::new();
-    for r in backend.select("fed_user_required_action", &by_user_realm).await?.iter() {
+    for r in backend
+        .select("fed_user_required_action", &by_user_realm)
+        .await?
+        .iter()
+    {
         let a = json!(r.str("required_action"));
         if !actions.contains(&a) {
             actions.push(a);
@@ -535,15 +556,25 @@ async fn export_federated_user(target: &crate::realm::Realm, id: &str) -> Result
     }
     let mut realm_roles: Vec<Value> = Vec::new();
     let mut client_roles: Map<String, Value> = Map::new();
-    for r in backend.select("fed_user_role_mapping", &by_user).await?.iter() {
+    for r in backend
+        .select("fed_user_role_mapping", &by_user)
+        .await?
+        .iter()
+    {
         // `realm::getRoleById`: a role of another realm is null, and `role.getContainer()` dereferences it.
         let Some(role) = target.roles.get(r.str("role_id")) else {
-            return Err(format!("java.lang.NullPointerException: role {} of federated user {id}", r.str("role_id")));
+            return Err(format!(
+                "java.lang.NullPointerException: role {} of federated user {id}",
+                r.str("role_id")
+            ));
         };
         match &role.client {
             None => realm_roles.push(json!(role.name)),
             Some(c) => {
-                let app = target.client_by_id(c).map(|c| c.client_id.clone()).unwrap_or_default();
+                let app = target
+                    .client_by_id(c)
+                    .map(|c| c.client_id.clone())
+                    .unwrap_or_default();
                 if let Value::Array(list) = client_roles.entry(app).or_insert_with(|| json!([])) {
                     list.push(json!(role.name));
                 }
@@ -576,7 +607,10 @@ async fn export_federated_user(target: &crate::realm::Realm, id: &str) -> Result
         })
         .collect();
     creds.sort_by_key(|(p, _)| *p);
-    rep.insert("credentials".into(), Value::Array(creds.into_iter().map(|(_, c)| c).collect()));
+    rep.insert(
+        "credentials".into(),
+        Value::Array(creds.into_iter().map(|(_, c)| c).collect()),
+    );
     // `session.users().getConsentsStream(realm, id)`: an `f:` id reads the federated storage's consents.
     let local = crate::providers::custom_storage::storage_id(id).is_none();
     let consents = consents(target, id, local).await?;
@@ -585,11 +619,20 @@ async fn export_federated_user(target: &crate::realm::Realm, id: &str) -> Result
     }
     rep.insert("notBefore".into(), json!(not_before));
     let mut paths = Vec::new();
-    for g in backend.select("fed_user_group_membership", &by_user).await?.iter() {
+    for g in backend
+        .select("fed_user_group_membership", &by_user)
+        .await?
+        .iter()
+    {
         // `realm::getGroupById` then `buildGroupPath`: another realm's group is null.
         match group_path(target, g.str("group_id")).await? {
             Some(path) => paths.push(json!(path)),
-            None => return Err(format!("java.lang.NullPointerException: group {} of federated user {id}", g.str("group_id"))),
+            None => {
+                return Err(format!(
+                    "java.lang.NullPointerException: group {} of federated user {id}",
+                    g.str("group_id")
+                ));
+            }
         }
     }
     rep.insert("groups".into(), Value::Array(paths));
@@ -862,7 +905,11 @@ async fn export_user(
 /// `FED_USER_CONSENT` rows otherwise (both queries unordered; stored order here). A consent whose client is gone
 /// (`toConsentModel`: `client == null`) is skipped as the providers do; a granted scope is a client scope's name or,
 /// for a client used as a scope (`KeycloakModelUtils.findClientScopeById`), that client's clientId.
-async fn consents(target: &crate::realm::Realm, user_id: &str, local: bool) -> Result<Vec<Value>, String> {
+async fn consents(
+    target: &crate::realm::Realm,
+    user_id: &str,
+    local: bool,
+) -> Result<Vec<Value>, String> {
     let backend = crate::store::backend();
     let (consent_table, scope_table) = if local {
         ("user_consent", "user_consent_client_scope")
@@ -870,12 +917,18 @@ async fn consents(target: &crate::realm::Realm, user_id: &str, local: bool) -> R
         ("fed_user_consent", "fed_user_consent_cl_scope")
     };
     let mut out = Vec::new();
-    for row in backend.select(consent_table, &[("user_id", json!(user_id))]).await?.iter() {
+    for row in backend
+        .select(consent_table, &[("user_id", json!(user_id))])
+        .await?
+        .iter()
+    {
         let client_id = match row.value("client_id").as_str() {
             Some(internal) => target.client_by_id(internal).map(|c| c.client_id.clone()),
             None => {
                 let internal = crate::providers::custom_storage::keycloak_id(
-                    row.value("client_storage_provider").as_str().unwrap_or_default(),
+                    row.value("client_storage_provider")
+                        .as_str()
+                        .unwrap_or_default(),
                     row.value("external_client_id").as_str().unwrap_or_default(),
                 );
                 crate::providers::custom_storage::hardcoded_by_id(&target.id, &internal)
@@ -899,7 +952,8 @@ async fn consents(target: &crate::realm::Realm, user_id: &str, local: bool) -> R
         }
         let num = |name: &str| {
             let v = row.value(name);
-            v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
         };
         let mut m = Map::new();
         m.insert("clientId".into(), json!(client_id));
@@ -1061,7 +1115,10 @@ pub async fn temporary_admin_after_import(config: &crate::config::Config) -> Res
 /// success; a failure in either rolls the whole bootstrap back (`realm::end_new_install`) and is reported as it was.
 /// A commit that fails is the startup's failure.
 pub async fn end_new_install(outcome: Result<(), Failure>) -> Result<(), Failure> {
-    match (crate::realm::end_new_install(outcome.is_ok()).await, outcome) {
+    match (
+        crate::realm::end_new_install(outcome.is_ok()).await,
+        outcome,
+    ) {
         (Ok(()), outcome) => outcome,
         (Err(e), Ok(())) => Err(Failure::new("java.lang.RuntimeException", e)),
         (Err(e), Err(mut failure)) => {

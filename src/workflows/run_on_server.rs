@@ -35,7 +35,10 @@ pub enum Lambda {
     /// `assertNull(getUserByUsername(name))` (`None`: the captured name).
     Absent { username: Option<&'static str> },
     /// `assertNotNull(getUserByUsername(name), message)`.
-    Present { username: &'static str, message: &'static str },
+    Present {
+        username: &'static str,
+        message: &'static str,
+    },
     /// `NotificationStepTest`: the user still exists and is disabled.
     DisabledAfterNotification,
     /// `DisableActiveWorkflowTest`'s second check: one step scheduled, for `testuser`, still enabled.
@@ -115,7 +118,12 @@ const LATER: &str = "The step should have been scheduled again at a later time";
 /// The workflow tests' lambdas keyclaw recognises (synthetic names from `javap -p` over the 26.5.3 tests JAR;
 /// the `$N` suffix counts lambdas of one method and hash in source order).
 pub const TABLE: &[Entry<Lambda>] = &[
-    entry!("AbstractWorkflowTest", "lambda$runScheduledSteps$cd382b90$1", [Duration], Lambda::RunScheduledSteps),
+    entry!(
+        "AbstractWorkflowTest",
+        "lambda$runScheduledSteps$cd382b90$1",
+        [Duration],
+        Lambda::RunScheduledSteps
+    ),
     // execution/DisableActiveWorkflowTest.java:79, 103, 135
     entry!(
         "execution.DisableActiveWorkflowTest",
@@ -127,8 +135,18 @@ pub const TABLE: &[Entry<Lambda>] = &[
             message: Some("The second step (disable) should NOT have run.")
         }
     ),
-    entry!("execution.DisableActiveWorkflowTest", "lambda$testDisableActiveWorkflow$417d1c58$2", [], Lambda::PausedWhileDisabled),
-    entry!("execution.DisableActiveWorkflowTest", "lambda$testDisableActiveWorkflow$417d1c58$3", [], Lambda::ResumedWhenEnabled),
+    entry!(
+        "execution.DisableActiveWorkflowTest",
+        "lambda$testDisableActiveWorkflow$417d1c58$2",
+        [],
+        Lambda::PausedWhileDisabled
+    ),
+    entry!(
+        "execution.DisableActiveWorkflowTest",
+        "lambda$testDisableActiveWorkflow$417d1c58$3",
+        [],
+        Lambda::ResumedWhenEnabled
+    ),
     // execution/BrokeredUserLifecycleWorkflowTest.java:189, 289, 305
     entry!(
         "execution.BrokeredUserLifecycleWorkflowTest",
@@ -149,7 +167,9 @@ pub const TABLE: &[Entry<Lambda>] = &[
         "execution.BrokeredUserLifecycleWorkflowTest",
         "lambda$testWorkflowBasedOnFederatedIdentityMembership$417d1c58$2",
         [],
-        Lambda::Absent { username: Some("bob") }
+        Lambda::Absent {
+            username: Some("bob")
+        }
     ),
     // execution/ScheduledWorkflowExecutionTest.java:60, 82
     entry!(
@@ -165,7 +185,12 @@ pub const TABLE: &[Entry<Lambda>] = &[
         Lambda::ScheduledAtSecond
     ),
     // execution/ImmediateWorkflowExecutionTest.java:45
-    entry!("execution.ImmediateWorkflowExecutionTest", "lambda$testRunImmediateWorkflow$417d1c58$1", [], Lambda::ImmediateRun),
+    entry!(
+        "execution.ImmediateWorkflowExecutionTest",
+        "lambda$testRunImmediateWorkflow$417d1c58$1",
+        [],
+        Lambda::ImmediateRun
+    ),
     // execution/WorkflowConcurrencyTest.java:237, 246, 263, 275
     entry!(
         "execution.WorkflowConcurrencyTest",
@@ -198,7 +223,12 @@ pub const TABLE: &[Entry<Lambda>] = &[
         [],
         Lambda::ScheduledCount(10)
     ),
-    entry!("condition.UserAttributeWorkflowConditionTest", "lambda$assertUserAttribute$b81c8b0a$1", [Str, Bool], Lambda::Notified),
+    entry!(
+        "condition.UserAttributeWorkflowConditionTest",
+        "lambda$assertUserAttribute$b81c8b0a$1",
+        [Str, Bool],
+        Lambda::Notified
+    ),
     // condition/RoleWorkflowConditionTest.java:109, 148
     entry!(
         "condition.RoleWorkflowConditionTest",
@@ -206,7 +236,12 @@ pub const TABLE: &[Entry<Lambda>] = &[
         [],
         Lambda::ScheduledCount(10)
     ),
-    entry!("condition.RoleWorkflowConditionTest", "lambda$assertUserRoles$6cd52ded$1", [Str, Bool], Lambda::Notified),
+    entry!(
+        "condition.RoleWorkflowConditionTest",
+        "lambda$assertUserRoles$6cd52ded$1",
+        [Str, Bool],
+        Lambda::Notified
+    ),
     // condition/IdpLinkConditionWorkflowTest.java:159, 184, 211
     entry!(
         "condition.IdpLinkConditionWorkflowTest",
@@ -245,37 +280,55 @@ pub const TABLE: &[Entry<Lambda>] = &[
         "activation.AdhocWorkflowTest",
         "lambda$testRunAdHocImmediateWorkflow$417d1c58$1",
         [],
-        Lambda::AliceMessage { present: true, remove: false }
+        Lambda::AliceMessage {
+            present: true,
+            remove: false
+        }
     ),
     entry!(
         "activation.AdhocWorkflowTest",
         "lambda$testRunAdHocTimedWorkflow$417d1c58$1",
         [],
-        Lambda::AliceMessage { present: false, remove: false }
+        Lambda::AliceMessage {
+            present: false,
+            remove: false
+        }
     ),
     entry!(
         "activation.AdhocWorkflowTest",
         "lambda$testRunAdHocTimedWorkflow$417d1c58$2",
         [],
-        Lambda::AliceMessage { present: true, remove: true }
+        Lambda::AliceMessage {
+            present: true,
+            remove: true
+        }
     ),
     entry!(
         "activation.AdhocWorkflowTest",
         "lambda$testRunAdHocTimedWorkflow$417d1c58$3",
         [],
-        Lambda::AliceMessage { present: false, remove: false }
+        Lambda::AliceMessage {
+            present: false,
+            remove: false
+        }
     ),
     entry!(
         "activation.AdhocWorkflowTest",
         "lambda$testRunAdHocTimedWorkflow$417d1c58$4",
         [],
-        Lambda::AliceMessage { present: false, remove: false }
+        Lambda::AliceMessage {
+            present: false,
+            remove: false
+        }
     ),
     entry!(
         "activation.AdhocWorkflowTest",
         "lambda$testRunAdHocTimedWorkflow$417d1c58$5",
         [],
-        Lambda::AliceMessage { present: true, remove: false }
+        Lambda::AliceMessage {
+            present: true,
+            remove: false
+        }
     ),
     entry!(
         "activation.AdhocWorkflowTest",
@@ -294,63 +347,110 @@ pub const TABLE: &[Entry<Lambda>] = &[
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testActivateWorkflowOnUserAuthentication$a82884d8$1",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testActivateWorkflowOnUserAuthentication$a82884d8$2",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testActivateWorkflowOnUserAuthentication$a82884d8$3",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testActivateWorkflowOnUserAuthentication$a82884d8$4",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testActivateWorkflowOnUserAuthentication$a82884d8$5",
         [Str],
-        Lambda::Enabled { username: None, enabled: false, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: false,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testMultipleWorkflows$a82884d8$1",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testMultipleWorkflows$a82884d8$2",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     entry!(
         "activation.UserAuthenticationWorkflowTest",
         "lambda$testMultipleWorkflows$a82884d8$3",
         [Str],
-        Lambda::Enabled { username: None, enabled: true, message: None }
+        Lambda::Enabled {
+            username: None,
+            enabled: true,
+            message: None
+        }
     ),
     // step/RestartStepTest.java:65, 78, 97 (testRestartWorkflow)
-    entry!("step.RestartStepTest", "lambda$testRestartWorkflow$f7d198c6$1", [], Lambda::RestartScheduledAt { step: None }),
+    entry!(
+        "step.RestartStepTest",
+        "lambda$testRestartWorkflow$f7d198c6$1",
+        [],
+        Lambda::RestartScheduledAt { step: None }
+    ),
     entry!(
         "step.RestartStepTest",
         "lambda$testRestartWorkflow$3fd1cb56$1",
         [Long],
-        Lambda::RestartAgain { step: 0, attributes: None, remove: None, fetch: true }
+        Lambda::RestartAgain {
+            step: 0,
+            attributes: None,
+            remove: None,
+            fetch: true
+        }
     ),
     entry!(
         "step.RestartStepTest",
         "lambda$testRestartWorkflow$6185e06$1",
         [Long],
-        Lambda::RestartAgain { step: 0, attributes: None, remove: None, fetch: false }
+        Lambda::RestartAgain {
+            step: 0,
+            attributes: None,
+            remove: None,
+            fetch: false
+        }
     ),
     // step/RestartStepTest.java:176, 191, 214, 237 (testRestartFromPosition)
     entry!(
@@ -363,19 +463,34 @@ pub const TABLE: &[Entry<Lambda>] = &[
         "step.RestartStepTest",
         "lambda$testRestartFromPosition$ab44447a$1",
         [Long],
-        Lambda::RestartAgain { step: 2, attributes: Some((true, false)), remove: Some("first"), fetch: true }
+        Lambda::RestartAgain {
+            step: 2,
+            attributes: Some((true, false)),
+            remove: Some("first"),
+            fetch: true
+        }
     ),
     entry!(
         "step.RestartStepTest",
         "lambda$testRestartFromPosition$424475bd$1",
         [Long],
-        Lambda::RestartAgain { step: 2, attributes: Some((true, true)), remove: None, fetch: true }
+        Lambda::RestartAgain {
+            step: 2,
+            attributes: Some((true, true)),
+            remove: None,
+            fetch: true
+        }
     ),
     entry!(
         "step.RestartStepTest",
         "lambda$testRestartFromPosition$a3d48732$1",
         [Long],
-        Lambda::RestartAgain { step: 2, attributes: None, remove: None, fetch: false }
+        Lambda::RestartAgain {
+            step: 2,
+            attributes: None,
+            remove: None,
+            fetch: false
+        }
     ),
     // step/RestartStepTest.java:276, 291, 313, 335 (testRestartFromLastStep)
     entry!(
@@ -388,19 +503,34 @@ pub const TABLE: &[Entry<Lambda>] = &[
         "step.RestartStepTest",
         "lambda$testRestartFromLastStep$ab44447a$1",
         [Long],
-        Lambda::RestartAgain { step: 2, attributes: Some((true, false)), remove: Some("first"), fetch: true }
+        Lambda::RestartAgain {
+            step: 2,
+            attributes: Some((true, false)),
+            remove: Some("first"),
+            fetch: true
+        }
     ),
     entry!(
         "step.RestartStepTest",
         "lambda$testRestartFromLastStep$424475bd$1",
         [Long],
-        Lambda::RestartAgain { step: 2, attributes: Some((false, true)), remove: Some("second"), fetch: true }
+        Lambda::RestartAgain {
+            step: 2,
+            attributes: Some((false, true)),
+            remove: Some("second"),
+            fetch: true
+        }
     ),
     entry!(
         "step.RestartStepTest",
         "lambda$testRestartFromLastStep$a3d48732$1",
         [Long],
-        Lambda::RestartAgain { step: 2, attributes: Some((false, true)), remove: None, fetch: false }
+        Lambda::RestartAgain {
+            step: 2,
+            attributes: Some((false, true)),
+            remove: None,
+            fetch: false
+        }
     ),
     // step/NotificationStepTest.java:183, 194
     entry!(
@@ -433,8 +563,18 @@ pub const TABLE: &[Entry<Lambda>] = &[
         Lambda::UserRemoved
     ),
     // WorkflowManagementTest.java:306, 320
-    entry!("WorkflowManagementTest", "lambda$testDelete$7ef41304$1", [Str, Str], Lambda::OneStepForUser),
-    entry!("WorkflowManagementTest", "lambda$testDelete$b4c80474$1", [Str], Lambda::NothingScheduled),
+    entry!(
+        "WorkflowManagementTest",
+        "lambda$testDelete$7ef41304$1",
+        [Str, Str],
+        Lambda::OneStepForUser
+    ),
+    entry!(
+        "WorkflowManagementTest",
+        "lambda$testDelete$b4c80474$1",
+        [Str],
+        Lambda::NothingScheduled
+    ),
 ];
 
 /// How a body stops early: a `Throwable` of the lambda (the provider's answer), or a failure of keyclaw itself.
@@ -464,7 +604,11 @@ fn deref<T>(v: Option<T>) -> Result<T, Stop> {
 
 /// `list.get(index)` on a `Stream.toList()`.
 fn get<T>(list: &[T], index: usize) -> Result<&T, Stop> {
-    list.get(index).ok_or(Stop::Thrown(Thrown::IndexOutOfBounds { index, length: list.len() }))
+    list.get(index)
+        .ok_or(Stop::Thrown(Thrown::IndexOutOfBounds {
+            index,
+            length: list.len(),
+        }))
 }
 
 /// `start()`'s future, built in a frame of its own and moved to the heap (`crate::main_plane::boxed`).
@@ -492,19 +636,29 @@ async fn user_by_id(realm: &Realm, id: &str) -> Result<Option<User>, Stop> {
 /// `Object.toString()` of a user model (the cache's `UserAdapter`, no override): the identity hash cannot be
 /// reproduced, so a hash of the id stands in for it.
 fn user_to_string(user: &User) -> String {
-    let hash = user.id.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+    let hash = user
+        .id
+        .bytes()
+        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
     format!("org.keycloak.models.cache.infinispan.UserAdapter@{hash:x}")
 }
 
 /// `user.getAttributes().get(name)`: the JPA adapter's map, the root attributes included.
 fn attribute(user: &User, name: &str) -> Option<Vec<String>> {
     match name {
-        "firstName" | "lastName" | "email" | "username" => {
-            Some(user.attribute_values(name).into_iter().map(|v| v.unwrap_or_else(|| "null".into())).collect())
-        }
+        "firstName" | "lastName" | "email" | "username" => Some(
+            user.attribute_values(name)
+                .into_iter()
+                .map(|v| v.unwrap_or_else(|| "null".into()))
+                .collect(),
+        ),
         _ => {
-            let values: Vec<String> =
-                user.attributes.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect();
+            let values: Vec<String> = user
+                .attributes
+                .iter()
+                .filter(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
+                .collect();
             (!values.is_empty()).then_some(values)
         }
     }
@@ -539,7 +693,10 @@ async fn remove_attribute(user: &User, name: &str) -> Result<(), Stop> {
 async fn remove_user_sessions(realm: &Realm, user: &User) -> Result<(), Stop> {
     let mut writes = Vec::new();
     for s in boxed(|| crate::oidc::session::user_sessions(&realm.id, &user.id, false)).await? {
-        writes.extend(crate::oidc::session::remove_user_session_writes(&s.session.id, false));
+        writes.extend(crate::oidc::session::remove_user_session_writes(
+            &s.session.id,
+            false,
+        ));
     }
     if !writes.is_empty() {
         boxed(|| crate::store::backend().execute(&writes)).await?;
@@ -559,7 +716,10 @@ async fn steps(workflow: &Workflow) -> Result<Vec<Step>, Stop> {
 
 /// `stateProvider.getScheduledStep(workflowId, resourceId)`.
 async fn scheduled_step(workflow_id: &str, resource_id: &str) -> Result<Option<Scheduled>, Stop> {
-    Ok(by_resource(resource_id).await?.into_iter().find(|s| s.workflow_id == workflow_id))
+    Ok(by_resource(resource_id)
+        .await?
+        .into_iter()
+        .find(|s| s.workflow_id == workflow_id))
 }
 
 /// `stateProvider.getScheduledStepsByResource(resourceId)`.
@@ -573,7 +733,10 @@ async fn by_workflow(workflow_id: &str) -> Result<Vec<Scheduled>, Stop> {
 }
 
 /// `provider.getScheduledWorkflowsByResource(resourceId)` ([`super::engine::scheduled_for`]).
-async fn scheduled_for(realm: &Realm, resource_id: &str) -> Result<Vec<(Workflow, Vec<(Step, Option<i64>)>)>, Stop> {
+async fn scheduled_for(
+    realm: &Realm,
+    resource_id: &str,
+) -> Result<Vec<(Workflow, Vec<(Step, Option<i64>)>)>, Stop> {
     Ok(boxed(|| super::engine::scheduled_for(realm, resource_id)).await?)
 }
 
@@ -598,7 +761,11 @@ async fn past_this_millisecond() {
 
 /// Runs `lambda` with its decoded `captured` arguments in `realm`: `None` for the federated half of `UserRemoved`
 /// (run by `crate::providers::dummy_federation` before this table is consulted), else the answer or a server failure.
-pub async fn run(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Option<Result<Answer, String>> {
+pub async fn run(
+    realm: &Realm,
+    lambda: Lambda,
+    captured: &[Captured],
+) -> Option<Result<Answer, String>> {
     if lambda == Lambda::UserRemoved && captured[0].bool() {
         return None;
     }
@@ -607,7 +774,8 @@ pub async fn run(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Option
         let offset = i32::try_from(captured[0].long()).ok()?;
         past_this_millisecond().await;
         crate::clock::set_offset(offset);
-        let result = super::engine::run_scheduled_steps(realm, crate::clock::current_time_millis()).await;
+        let result =
+            super::engine::run_scheduled_steps(realm, crate::clock::current_time_millis()).await;
         crate::clock::set_offset(0);
         return Some(result.map(|()| Answer::Nothing));
     }
@@ -628,7 +796,11 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
     let flag = |i: usize| captured.get(i).is_some_and(Captured::bool);
     match lambda {
         Lambda::RunScheduledSteps => Ok(Answer::Nothing),
-        Lambda::Enabled { username, enabled, message } => {
+        Lambda::Enabled {
+            username,
+            enabled,
+            message,
+        } => {
             let user = deref(user_by_name(realm, username.unwrap_or_else(|| arg(0))).await?)?;
             if enabled {
                 junit::assert_true(user.enabled, message)?;
@@ -650,7 +822,10 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
         Lambda::DisabledAfterNotification => {
             let user = deref(user_by_name(realm, "testuser5").await?)?;
             let user = user_by_id(realm, &user.id).await?;
-            junit::assert_not_null(user.is_some(), Some("User should still exist after disable"))?;
+            junit::assert_not_null(
+                user.is_some(),
+                Some("User should still exist after disable"),
+            )?;
             junit::assert_false(deref(user)?.enabled, Some("User should be disabled"))?;
             Ok(Answer::Nothing)
         }
@@ -676,7 +851,10 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
                 Some("The second step (disable) should have run as the workflow was re-enabled."),
             )?;
             let user = deref(user_by_name(realm, "thirduser").await?)?;
-            junit::assert_true(user.enabled, Some("The second step (disable) should NOT have run"))?;
+            junit::assert_true(
+                user.enabled,
+                Some("The second step (disable) should NOT have run"),
+            )?;
             Ok(Answer::Nothing)
         }
         Lambda::AliceMessage { present, remove } => {
@@ -708,7 +886,8 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
         Lambda::Notified | Lambda::NotifiedThenLogout => {
             let username = arg(0);
             let user = user_by_name(realm, username).await?;
-            let message = (lambda == Lambda::NotifiedThenLogout).then(|| format!("{username} not found"));
+            let message =
+                (lambda == Lambda::NotifiedThenLogout).then(|| format!("{username} not found"));
             junit::assert_not_null(user.is_some(), message.as_deref())?;
             let user = deref(user)?;
             let notified = attribute(&user, "notified").is_some();
@@ -728,12 +907,16 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
         Lambda::ImmediateRun => {
             let user = user_by_name(realm, "testuser").await?;
             if user.is_none() {
-                return Err(Thrown::Assertion("\nExpected: not null\n     but: was null".into()).into());
+                return Err(
+                    Thrown::Assertion("\nExpected: not null\n     but: was null".into()).into(),
+                );
             }
             let user = deref(user)?;
             let message = attribute(&user, "message");
             let Some(message) = message else {
-                return Err(Thrown::Assertion("\nExpected: not null\n     but: was null".into()).into());
+                return Err(
+                    Thrown::Assertion("\nExpected: not null\n     but: was null".into()).into(),
+                );
             };
             hamcrest::is_str("", Some(get(&message, 0)?.as_str()), "message")?;
             junit::assert_false(user.enabled, None)?;
@@ -758,7 +941,8 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
                 .await?
                 .into_iter()
                 .filter(|u| {
-                    u.strip_prefix("group-member-").is_some_and(|n| n.parse::<i64>().is_ok_and(|n| n % 2 == 0))
+                    u.strip_prefix("group-member-")
+                        .is_some_and(|n| n.parse::<i64>().is_ok_and(|n| n % 2 == 0))
                 })
                 .collect::<Vec<_>>();
             let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
@@ -790,10 +974,18 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
             equals(13, scheduled.len())?;
             let steps = steps(workflow).await?;
             equals(2, steps.len())?;
-            let notify: Vec<Scheduled> = scheduled.iter().filter(|s| s.step_id == steps[0].id).cloned().collect();
+            let notify: Vec<Scheduled> = scheduled
+                .iter()
+                .filter(|s| s.step_id == steps[0].id)
+                .cloned()
+                .collect();
             equals(10, notify.len())?;
             users_named(realm, &notify, "idp-user-").await?;
-            let disable: Vec<Scheduled> = scheduled.iter().filter(|s| s.step_id == steps[1].id).cloned().collect();
+            let disable: Vec<Scheduled> = scheduled
+                .iter()
+                .filter(|s| s.step_id == steps[1].id)
+                .cloned()
+                .collect();
             equals(3, disable.len())?;
             users_named(realm, &disable, "new-idp-user-").await?;
             Ok(Answer::Nothing)
@@ -809,7 +1001,11 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
             let scheduled = scheduled_step(&workflow.id, &user.id).await?;
             let message = format!("{SCHEDULED_FOR_USER}{}", user.username);
             junit::assert_not_null(scheduled.is_some(), Some(&message))?;
-            junit::assert_equals_str(Some(&steps[0].id), scheduled.as_ref().map(|s| s.step_id.as_str()), None)?;
+            junit::assert_equals_str(
+                Some(&steps[0].id),
+                scheduled.as_ref().map(|s| s.step_id.as_str()),
+                None,
+            )?;
             Ok(Answer::Nothing)
         }
         Lambda::ScheduledAtSecond => {
@@ -844,11 +1040,20 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
             junit::assert_not_null(scheduled.is_some(), Some(&message))?;
             let scheduled = deref(scheduled)?;
             if let Some(expected) = expected {
-                junit::assert_equals_str(Some(&expected.id), Some(&scheduled.step_id), Some(SCHEDULED_AGAIN))?;
+                junit::assert_equals_str(
+                    Some(&expected.id),
+                    Some(&scheduled.step_id),
+                    Some(SCHEDULED_AGAIN),
+                )?;
             }
             Ok(Answer::Json(scheduled.scheduled_at.to_string()))
         }
-        Lambda::RestartAgain { step, attributes, remove, fetch } => {
+        Lambda::RestartAgain {
+            step,
+            attributes,
+            remove,
+            fetch,
+        } => {
             let user = user_by_name(realm, "testuser").await?;
             if let Some((first, second)) = attributes {
                 let user = deref(user.clone())?;
@@ -866,12 +1071,20 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Body {
             let message = format!("{SCHEDULED_FOR_USER}{}", user.username);
             junit::assert_not_null(scheduled.is_some(), Some(&message))?;
             let scheduled = deref(scheduled)?;
-            junit::assert_equals_str(Some(&expected.id), Some(&scheduled.step_id), Some(SCHEDULED_AGAIN))?;
+            junit::assert_equals_str(
+                Some(&expected.id),
+                Some(&scheduled.step_id),
+                Some(SCHEDULED_AGAIN),
+            )?;
             hamcrest::greater_than(LATER, scheduled.scheduled_at, captured[0].long())?;
             if remove == Some("second") {
                 remove_attribute(&user, "second").await?;
             }
-            Ok(if fetch { Answer::Json(scheduled.scheduled_at.to_string()) } else { Answer::Nothing })
+            Ok(if fetch {
+                Answer::Json(scheduled.scheduled_at.to_string())
+            } else {
+                Answer::Nothing
+            })
         }
         Lambda::ConcurrencyFirstStep => {
             let steps = by_resource(arg(0)).await?;
@@ -986,7 +1199,9 @@ mod tests {
             assert!(e.class.starts_with(PKG), "{}", e.class);
             assert!(e.method.starts_with("lambda$"), "{}", e.method);
             assert!(
-                !TABLE[..i].iter().any(|o| o.class == e.class && o.method == e.method),
+                !TABLE[..i]
+                    .iter()
+                    .any(|o| o.class == e.class && o.method == e.method),
                 "{} {} twice",
                 e.class,
                 e.method
@@ -999,7 +1214,10 @@ mod tests {
         let e = &TABLE[0];
         assert_eq!(
             (e.class, e.method),
-            ("org.keycloak.tests.workflow.AbstractWorkflowTest", "lambda$runScheduledSteps$cd382b90$1")
+            (
+                "org.keycloak.tests.workflow.AbstractWorkflowTest",
+                "lambda$runScheduledSteps$cd382b90$1"
+            )
         );
         assert_eq!(e.args, &[Kind::Duration]);
     }
@@ -1008,12 +1226,21 @@ mod tests {
     fn attributes_include_the_root_ones() {
         let user = User {
             username: "alice".into(),
-            attributes: vec![("workflowOne".into(), "first".into()), ("workflowOne".into(), "x".into())],
+            attributes: vec![
+                ("workflowOne".into(), "first".into()),
+                ("workflowOne".into(), "x".into()),
+            ],
             ..Default::default()
         };
-        assert_eq!(attribute(&user, "workflowOne"), Some(vec!["first".into(), "x".into()]));
+        assert_eq!(
+            attribute(&user, "workflowOne"),
+            Some(vec!["first".into(), "x".into()])
+        );
         assert_eq!(attribute(&user, "message"), None);
-        assert_eq!(attribute_names(&user), ["workflowOne", "firstName", "lastName", "email", "username"]);
+        assert_eq!(
+            attribute_names(&user),
+            ["workflowOne", "firstName", "lastName", "email", "username"]
+        );
     }
 
     /// The stack [`a_lambda_runs_on_a_small_stack`] leaves [`run`]: a third of the oracle harness's 1.5 MiB worker
@@ -1031,7 +1258,10 @@ mod tests {
         maps.lines()
             .filter_map(|l| {
                 let (start, end) = l.split(' ').next()?.split_once('-')?;
-                Some((usize::from_str_radix(start, 16).ok()?, usize::from_str_radix(end, 16).ok()?))
+                Some((
+                    usize::from_str_radix(start, 16).ok()?,
+                    usize::from_str_radix(end, 16).ok()?,
+                ))
             })
             .find(|&(start, end)| start <= here && here < end)
             .unwrap()
@@ -1072,7 +1302,10 @@ mod tests {
             .name("run-on-server-small-stack".into())
             .stack_size(4 * RUN_STACK)
             .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
                 with_stack_left(stack_bottom(), RUN_STACK, &mut || {
                     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         runtime.block_on(run(&realm, lambda, &captured))

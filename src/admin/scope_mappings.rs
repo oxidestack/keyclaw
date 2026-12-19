@@ -13,11 +13,11 @@ use std::collections::HashSet;
 use super::auth::{AdminAuth, Permissions};
 use super::clients::{commit, event, relative_path};
 use super::events::Operation;
-use crate::json::Json;
 use super::roles::{self, RoleData, brief, java_cmp, roles_event_json, text_of};
 use super::users::{bool_param, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, entity, error};
 use crate::http1::{Request, Response};
+use crate::json::Json;
 use crate::json::json_string;
 use crate::realm::Realm;
 use crate::realm::model::Client;
@@ -55,13 +55,22 @@ impl Owner<'_> {
     /// scope; otherwise a role its scope mappings `direct` reach, or (for a client) one its own roles reach
     /// (`ClientAdapter.hasScope`, `ClientScopeAdapter.hasScope`). Reached through the realm model's composites; a
     /// client's own roles read by `CLIENT`.
-    async fn in_scope(&self, target: &Realm, direct: &[String]) -> Result<Option<HashSet<String>>, String> {
+    async fn in_scope(
+        &self,
+        target: &Realm,
+        direct: &[String],
+    ) -> Result<Option<HashSet<String>>, String> {
         let mut start = direct.to_vec();
         if let Owner::Client(c) = self {
             if c.full_scope_allowed {
                 return Ok(None);
             }
-            start.extend(roles::of_client(target, &c.id).await?.into_iter().map(|r| r.id));
+            start.extend(
+                roles::of_client(target, &c.id)
+                    .await?
+                    .into_iter()
+                    .map(|r| r.id),
+            );
         }
         Ok(Some(roles::closure(target, &start)))
     }
@@ -75,7 +84,9 @@ async fn direct(owner: &Owner<'_>) -> Result<Vec<String>, String> {
     {
         return Ok(c.scope_mappings.clone());
     }
-    let rows = store::backend().select(owner.table(), &[(owner.key_column(), json!(owner.id()))]).await?;
+    let rows = store::backend()
+        .select(owner.table(), &[(owner.key_column(), json!(owner.id()))])
+        .await?;
     Ok(rows.iter().map(|r| r.str("role_id").to_owned()).collect())
 }
 
@@ -86,12 +97,25 @@ fn list_json(target: &Realm, items: &[&RoleData]) -> Response {
 
 /// The roles of `ids` of the level `client` (`None`: the realm's) that exist, ordered by name: the level picked in the
 /// realm model, the roles read by id.
-async fn resolve_level(target: &Realm, ids: &[String], client: Option<&str>) -> Result<Vec<RoleData>, String> {
-    roles::resolved(target, &roles::of_level(target, ids.iter().cloned(), client)).await
+async fn resolve_level(
+    target: &Realm,
+    ids: &[String],
+    client: Option<&str>,
+) -> Result<Vec<RoleData>, String> {
+    roles::resolved(
+        target,
+        &roles::of_level(target, ids.iter().cloned(), client),
+    )
+    .await
 }
 
 /// The roles of the level `client` (`None`: the realm's) in the owner's scope (`hasScope`), ordered by name.
-async fn scoped_level(target: &Realm, owner: &Owner<'_>, direct: &[String], client: Option<&str>) -> Result<Vec<RoleData>, String> {
+async fn scoped_level(
+    target: &Realm,
+    owner: &Owner<'_>,
+    direct: &[String],
+    client: Option<&str>,
+) -> Result<Vec<RoleData>, String> {
     match owner.in_scope(target, direct).await? {
         Some(ids) => roles::resolved(target, &roles::of_level(target, ids, client)).await,
         None => level_roles(target, client).await,
@@ -103,7 +127,11 @@ async fn scoped_level(target: &Realm, owner: &Owner<'_>, direct: &[String], clie
 async fn level_roles(target: &Realm, client: Option<&str>) -> Result<Vec<RoleData>, String> {
     match client {
         Some(c) => roles::of_client(target, c).await,
-        None => Ok(roles::load(target).await?.into_iter().filter(|r| r.client.is_none()).collect()),
+        None => Ok(roles::load(target)
+            .await?
+            .into_iter()
+            .filter(|r| r.client.is_none())
+            .collect()),
     }
 }
 
@@ -136,7 +164,14 @@ fn can_map_client_scope(p: &Permissions, r: &RoleData) -> bool {
 
 /// Everything under `.../scope-mappings`; `segs` are the decoded segments after it. The view and manage checks are
 /// `auth.clients().requireView/requireManage` of the client or client scope.
-pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: Owner<'_>, segs: &[&str], method: &str) -> Response {
+pub async fn handle(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    owner: Owner<'_>,
+    segs: &[&str],
+    method: &str,
+) -> Response {
     let p = auth.on(target);
     // `auth.clients().requireView/requireManage(client)` or, for a client scope, `(clientScope)`.
     let (can_view, can_manage) = match &owner {
@@ -156,7 +191,11 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                 Ok(m) => m,
                 Err(e) => return server_error(&e),
             };
-            let realm: Vec<String> = mapped.iter().filter(|r| r.client.is_none()).map(|r| brief(target, r)).collect();
+            let realm: Vec<String> = mapped
+                .iter()
+                .filter(|r| r.client.is_none())
+                .map(|r| brief(target, r))
+                .collect();
             // `ScopeMappedUtil.toClientMappingsRepresentation` per client of the realm (a `Map` by clientId).
             let mut by_client: Vec<(String, String, Vec<String>)> = Vec::new();
             for r in mapped.iter().filter(|r| r.client.is_some()) {
@@ -209,7 +248,17 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
             if let Err(r) = p.require(can_manage) {
                 return r;
             }
-            change(request, auth, target, &owner, &direct_ids, None, body, method == "POST").await
+            change(
+                request,
+                auth,
+                target,
+                &owner,
+                &direct_ids,
+                None,
+                body,
+                method == "POST",
+            )
+            .await
         }
         (["realm"], _) => mismatch(target, method),
         (["realm", "available"], "GET") => {
@@ -220,8 +269,10 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             };
-            let free: Vec<&RoleData> =
-                roles.iter().filter(|r| !direct_ids.contains(&r.id) && can_map_client_scope(&p, r)).collect();
+            let free: Vec<&RoleData> = roles
+                .iter()
+                .filter(|r| !direct_ids.contains(&r.id) && can_map_client_scope(&p, r))
+                .collect();
             list_json(target, &free)
         }
         (["realm", "composite"], "GET") => {
@@ -240,9 +291,12 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                 return error(Some(target), 404, r#"{"error":"Could not find client"}"#)
                     .thrown_by("ScopeMappedResource", "clients/{client}");
             };
-            if let Some(r) =
-                super::consumes::refused(request, Some(target), super::consumes::Scope::ScopeMappedClient, tail)
-            {
+            if let Some(r) = super::consumes::refused(
+                request,
+                Some(target),
+                super::consumes::Scope::ScopeMappedClient,
+                tail,
+            ) {
                 return r;
             }
             match (tail, method) {
@@ -263,7 +317,17 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                     if let Err(r) = p.require(can_manage) {
                         return r;
                     }
-                    change(request, auth, target, &owner, &direct_ids, Some(&client.id), body, method == "POST").await
+                    change(
+                        request,
+                        auth,
+                        target,
+                        &owner,
+                        &direct_ids,
+                        Some(&client.id),
+                        body,
+                        method == "POST",
+                    )
+                    .await
                 }
                 ([], _) => mismatch(target, method),
                 (["available"], "GET") => {
@@ -274,8 +338,10 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                         Ok(r) => r,
                         Err(e) => return server_error(&e),
                     };
-                    let free: Vec<&RoleData> =
-                        roles.iter().filter(|r| !direct_ids.contains(&r.id) && can_map_client_scope(&p, r)).collect();
+                    let free: Vec<&RoleData> = roles
+                        .iter()
+                        .filter(|r| !direct_ids.contains(&r.id) && can_map_client_scope(&p, r))
+                        .collect();
                     list_json(target, &free)
                 }
                 (["composite"], "GET") => {
@@ -283,7 +349,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                         return r;
                     }
                     match scoped_level(target, &owner, &direct_ids, Some(&client.id)).await {
-                        Ok(held) => full_or_brief(request, target, &held.iter().collect::<Vec<_>>()).await,
+                        Ok(held) => {
+                            full_or_brief(request, target, &held.iter().collect::<Vec<_>>()).await
+                        }
                         Err(e) => server_error(&e),
                     }
                 }
@@ -325,11 +393,18 @@ async fn change(
     body: Option<Vec<Json>>,
     add: bool,
 ) -> Response {
-    let resource = if client.is_some() { "CLIENT_SCOPE_MAPPING" } else { "REALM_SCOPE_MAPPING" };
+    let resource = if client.is_some() {
+        "CLIENT_SCOPE_MAPPING"
+    } else {
+        "REALM_SCOPE_MAPPING"
+    };
     let mut writes = Vec::new();
     let remove = |id: &str| Write::Delete {
         table: owner.table(),
-        key: vec![(owner.key_column(), json!(owner.id())), ("role_id", json!(id))],
+        key: vec![
+            (owner.key_column(), json!(owner.id())),
+            ("role_id", json!(id)),
+        ],
     };
     let representation = match body {
         // `for (RoleRepresentation role : roles)` over null.
@@ -366,7 +441,10 @@ async fn change(
                         mapped.push(role.id.clone());
                         writes.push(Write::Insert {
                             table: owner.table(),
-                            values: vec![(owner.key_column(), json!(owner.id())), ("role_id", json!(role.id))],
+                            values: vec![
+                                (owner.key_column(), json!(owner.id())),
+                                ("role_id", json!(role.id)),
+                            ],
                         });
                     }
                 } else if mapped.contains(&role.id) {
@@ -377,8 +455,20 @@ async fn change(
             roles_event_json(&items)
         }
     };
-    let op = if add { Operation::Create } else { Operation::Delete };
-    let ev = event(request, auth, target, resource, op, &relative_path(request, target)).representation(representation);
+    let op = if add {
+        Operation::Create
+    } else {
+        Operation::Delete
+    };
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource,
+        op,
+        &relative_path(request, target),
+    )
+    .representation(representation);
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
@@ -387,7 +477,14 @@ async fn change(
 
 /// `ClientScopeEvaluateScopeMappingsResource.getGrantedScopeMappings` / `getNotGrantedScopeMappings`: the roles of
 /// the container (`roleContainerId` is the realm's name or a client's id) the client's tokens may carry for `scope`.
-pub async fn evaluate(target: &Realm, auth: &AdminAuth, client: &Client, scope: Option<&str>, container: &str, granted: bool) -> Response {
+pub async fn evaluate(
+    target: &Realm,
+    auth: &AdminAuth,
+    client: &Client,
+    scope: Option<&str>,
+    container: &str,
+    granted: bool,
+) -> Response {
     let p = auth.on(target);
     // The client id of a client container, `None` for the realm.
     let level: Option<String> = if container == target.name {
@@ -395,8 +492,10 @@ pub async fn evaluate(target: &Realm, auth: &AdminAuth, client: &Client, scope: 
     } else if let Some(c) = target.client_by_id(container) {
         Some(c.id.clone())
     } else {
-        return error(Some(target), 404, r#"{"error":"Role Container not found"}"#)
-            .thrown_by("ClientScopeEvaluateResource", "scope-mappings/{roleContainerId}");
+        return error(Some(target), 404, r#"{"error":"Role Container not found"}"#).thrown_by(
+            "ClientScopeEvaluateResource",
+            "scope-mappings/{roleContainerId}",
+        );
     };
     let roles = match level_roles(target, level.as_deref()).await {
         Ok(r) => r,
@@ -410,8 +509,12 @@ pub async fn evaluate(target: &Realm, auth: &AdminAuth, client: &Client, scope: 
         let mut reached: Option<HashSet<String>> = Some(HashSet::new());
         for s in crate::oidc::tokens::requested_client_scopes(target, client, scope) {
             let in_scope = match s {
-                crate::oidc::tokens::Scope::Client(c) => Owner::Client(c).in_scope(target, &c.scope_mappings).await,
-                crate::oidc::tokens::Scope::Scope(s) => Ok(Some(roles::closure(target, &s.scope_mappings))),
+                crate::oidc::tokens::Scope::Client(c) => {
+                    Owner::Client(c).in_scope(target, &c.scope_mappings).await
+                }
+                crate::oidc::tokens::Scope::Scope(s) => {
+                    Ok(Some(roles::closure(target, &s.scope_mappings)))
+                }
             };
             match in_scope {
                 Ok(Some(ids)) => {
@@ -425,9 +528,16 @@ pub async fn evaluate(target: &Realm, auth: &AdminAuth, client: &Client, scope: 
         }
         members
             .iter()
-            .map(|r| roles::can_view(&p, r) && reached.as_ref().is_none_or(|ids| ids.contains(&r.id)))
+            .map(|r| {
+                roles::can_view(&p, r) && reached.as_ref().is_none_or(|ids| ids.contains(&r.id))
+            })
             .collect()
     };
-    let items: Vec<&RoleData> = members.into_iter().zip(is_granted).filter(|(_, g)| *g == granted).map(|(r, _)| r).collect();
+    let items: Vec<&RoleData> = members
+        .into_iter()
+        .zip(is_granted)
+        .filter(|(_, g)| *g == granted)
+        .map(|(r, _)| r)
+        .collect();
     list_json(target, &items)
 }

@@ -36,11 +36,11 @@ use serde_json::Value;
 use super::app_callbacks::{WithContentType, jackson_long, jackson_string, no_content, sorted};
 use super::testsuite::{admits, not_acceptable};
 use super::timeoffset::{json, uncaught};
-use crate::json::{BindError, Json};
 use crate::crypto::{self, RsaKey, der, ec};
 use crate::http1::{Request, Response};
-use crate::oidc::jose::jackson_text;
 use crate::json::json_string;
+use crate::json::{BindError, Json};
+use crate::oidc::jose::jackson_text;
 use crate::realm::Realm;
 
 const NOT_FOUND: &str = r#"{"error":"HTTP 404 Not Found"}"#;
@@ -1232,9 +1232,8 @@ fn bearer(request: &Request) -> Option<String> {
     let header = request.header("Authorization")?;
     let mut words = header.split_whitespace();
     let (scheme, token) = (words.next()?, words.next()?);
-    (words.next().is_none()
-        && (scheme.eq_ignore_ascii_case("bearer") || scheme == "DPoP"))
-    .then(|| token.to_owned())
+    (words.next().is_none() && (scheme.eq_ignore_ascii_case("bearer") || scheme == "DPoP"))
+        .then(|| token.to_owned())
 }
 
 /// A JSON body bound by `check`; the binding failure's answer otherwise (`None` for no content or `null`).

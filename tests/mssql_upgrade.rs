@@ -233,7 +233,6 @@ impl Drop for Db {
     }
 }
 
-
 /// The rows of the migrators' data, as `record-upgrade.sh` selects them.
 const DATA_QUERIES: [&str; 6] = [
     "SELECT 'realms', COUNT(*) FROM REALM",
@@ -263,7 +262,6 @@ fn first_difference(a: &str, b: &str) -> String {
         b.lines().count()
     )
 }
-
 
 fn fixtures_dir() -> String {
     std::env::var("KEYCLOAK_RS_MSSQL_FIXTURES").unwrap_or_else(|_| "/fixtures".into())
@@ -439,8 +437,10 @@ fn manual(old: &str) {
     let got = std::fs::read(&file).unwrap_or_else(|e| panic!("no export: {e}\n{run:?}"));
     let _ = std::fs::remove_file(&file);
     let got = String::from_utf8(got).unwrap();
-    let want = std::fs::read_to_string(manifest_dir().join(format!("tests/mssql/manual-{old}.golden.sql")))
-        .unwrap();
+    let want = std::fs::read_to_string(
+        manifest_dir().join(format!("tests/mssql/manual-{old}.golden.sql")),
+    )
+    .unwrap();
     let (got, want) = (normalise(&got), normalise(&want));
     assert!(
         got == want,

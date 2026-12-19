@@ -4,9 +4,9 @@
 //! [`crate::java::uri`].
 
 use crate::http1::Request;
+use crate::java::uri::{self as java_uri, JavaUri};
 use crate::realm::Realm;
 use crate::realm::model::Client;
-use crate::java::uri::{self as java_uri, JavaUri};
 
 /// `RedirectUtils.LOOPBACK_INTERFACES`.
 const LOOPBACK_INTERFACES: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];

@@ -19,9 +19,9 @@
 //! 8. keyclaw refreshes the same oracle tokens: answers equal after masking, and the session rows change as the
 //!    oracle changed them (the refresh time and `version` + 1, nothing else).
 
-mod postgres_support;
 #[path = "common/canonical.rs"]
 mod canonical;
+mod postgres_support;
 
 use base64::Engine;
 use postgres_support::*;
@@ -257,7 +257,8 @@ fn new_events(pg: &Pg, before: &[Value]) -> Vec<Value> {
 /// stays null), the details JSON in canonical member order (a `HashMap`) with UUIDs (token ids, assertion
 /// ids) and the refresh token's age in seconds (how long the probes took) masked.
 fn event_shapes(rows: &[Value]) -> Vec<String> {
-    let uuid = regex::Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap();
+    let uuid =
+        regex::Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap();
     let age = regex::Regex::new(r#""age_of_refresh_token":"[0-9]+""#).unwrap();
     let mut shapes: Vec<String> = rows
         .iter()
@@ -274,8 +275,11 @@ fn event_shapes(rows: &[Value]) -> Vec<String> {
                 obj.insert(
                     "details_json_long_value".into(),
                     Value::String(
-                        age.replace_all(&uuid.replace_all(&details, "<id>"), r#""age_of_refresh_token":"<age>""#)
-                            .into_owned(),
+                        age.replace_all(
+                            &uuid.replace_all(&details, "<id>"),
+                            r#""age_of_refresh_token":"<age>""#,
+                        )
+                        .into_owned(),
                     ),
                 );
             }
@@ -294,11 +298,27 @@ fn grant(user: &str, password: &str, extra: &str) -> String {
 fn probes() -> Vec<(String, String)> {
     let mut p: Vec<(String, String)> = [
         ("admin", grant("admin", "admin", "")),
-        ("admin openid", grant("admin", "admin", "&scope=openid%20microprofile-jwt")),
-        ("admin offline", grant("admin", "admin", "&scope=offline_access")),
-        ("ana", grant("ana", "admin", "&scope=openid%20microprofile-jwt%20phone%20address")),
+        (
+            "admin openid",
+            grant("admin", "admin", "&scope=openid%20microprofile-jwt"),
+        ),
+        (
+            "admin offline",
+            grant("admin", "admin", "&scope=offline_access"),
+        ),
+        (
+            "ana",
+            grant(
+                "ana",
+                "admin",
+                "&scope=openid%20microprofile-jwt%20phone%20address",
+            ),
+        ),
         ("ana by email", grant("Ana%40Example.com", "admin", "")),
-        ("ana offline", grant("ana", "admin", "&scope=openid%20offline_access")),
+        (
+            "ana offline",
+            grant("ana", "admin", "&scope=openid%20offline_access"),
+        ),
         ("wrong password", grant("ana", "nope", "")),
         ("disabled", grant("disabled", "admin", "")),
         ("locked", grant("locked", "admin", "")),
@@ -360,7 +380,9 @@ fn send_probe_of_keyclaw(port: u16, body: &str) -> (u16, String) {
 /// POST a form to the token endpoint with a `User-Agent`.
 fn exchange_ua(port: u16, body: &str, user_agent: &str) -> (u16, String) {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
-    stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
     let head = format!(
         "POST {TOKEN} HTTP/1.1\r\nHost: {HOST}\r\nUser-Agent: {user_agent}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n",
         body.len()
@@ -370,8 +392,15 @@ fn exchange_ua(port: u16, body: &str, user_agent: &str) -> (u16, String) {
     let mut raw = Vec::new();
     let _ = stream.read_to_end(&mut raw);
     let text = String::from_utf8_lossy(&raw).into_owned();
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
     (status, body)
 }
 
@@ -515,7 +544,10 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
     let oracle_events = new_events(&pg, &events_before);
     let events_after_oracle = pg.rows(DB_NAME, "event_entity");
     let pbkdf2_from_oracle = admin_credential(&pg);
-    assert_ne!(pbkdf2_from_oracle["credential_data"], argon2_from_oracle["credential_data"]);
+    assert_ne!(
+        pbkdf2_from_oracle["credential_data"],
+        argon2_from_oracle["credential_data"]
+    );
     assert!(
         pbkdf2_from_oracle["credential_data"]
             .as_str()
@@ -550,8 +582,14 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
         pbkdf2_from_oracle,
         "keyclaw rehashed a password the policy accepts"
     );
-    let oracle_new = (new_rows(&before.0, &oracle_sessions.0), new_rows(&before.1, &oracle_sessions.1));
-    let rs_new = (new_rows(&oracle_sessions.0, &rs_sessions.0), new_rows(&oracle_sessions.1, &rs_sessions.1));
+    let oracle_new = (
+        new_rows(&before.0, &oracle_sessions.0),
+        new_rows(&before.1, &oracle_sessions.1),
+    );
+    let rs_new = (
+        new_rows(&oracle_sessions.0, &rs_sessions.0),
+        new_rows(&oracle_sessions.1, &rs_sessions.1),
+    );
     assert_eq!(
         sorted_shapes(&rs_new.0),
         sorted_shapes(&oracle_new.0),
@@ -562,15 +600,28 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
         sorted_shapes(&oracle_new.1),
         "offline_client_session rows"
     );
-    assert!(oracle_events.len() >= probes.len(), "the oracle stored too few events: {oracle_events:?}");
-    assert_eq!(event_shapes(&rs_events), event_shapes(&oracle_events), "event_entity rows");
+    assert!(
+        oracle_events.len() >= probes.len(),
+        "the oracle stored too few events: {oracle_events:?}"
+    );
+    assert_eq!(
+        event_shapes(&rs_events),
+        event_shapes(&oracle_events),
+        "event_entity rows"
+    );
 
     // keyclaw rehashes to the default (argon2) once the policy is gone, and issues tokens.
-    pg.psql(DB_NAME, "UPDATE realm SET password_policy = NULL WHERE name = 'master'");
+    pg.psql(
+        DB_NAME,
+        "UPDATE realm SET password_policy = NULL WHERE name = 'master'",
+    );
     let mut issued = Vec::new();
     rs(&pg, &mut |port| {
         issued.push(post(port, &grant("admin", "admin", "")));
-        issued.push(post(port, &grant("admin", "admin", "&scope=offline_access")));
+        issued.push(post(
+            port,
+            &grant("admin", "admin", "&scope=offline_access"),
+        ));
     });
     let argon2_from_rs = admin_credential(&pg);
     assert!(
@@ -585,7 +636,10 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
         pbkdf2_from_oracle["version"].as_i64().map(|v| v + 1)
     );
     assert_eq!(argon2_from_rs["id"], pbkdf2_from_oracle["id"]);
-    assert_eq!(argon2_from_rs["created_date"], pbkdf2_from_oracle["created_date"]);
+    assert_eq!(
+        argon2_from_rs["created_date"],
+        pbkdf2_from_oracle["created_date"]
+    );
     assert!(issued.iter().all(|(s, _)| *s == 200), "{issued:?}");
 
     // The oracle accepts keyclaw's hash as is and refreshes keyclaw's tokens.
@@ -617,7 +671,9 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
 
     // Step 8: keyclaw refreshes the oracle's tokens.
     let mut rs_refreshes = Vec::new();
-    rs(&pg, &mut |port| rs_refreshes = refresh_probes(port, &oracle_issued));
+    rs(&pg, &mut |port| {
+        rs_refreshes = refresh_probes(port, &oracle_issued)
+    });
     let after_rs_refresh = sessions(&pg);
     let mut failures = Vec::new();
     for (i, ((os, ob), (rs_status, rb))) in oracle_refreshes.iter().zip(&rs_refreshes).enumerate() {
@@ -640,7 +696,11 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
         );
     }
     let oracle_delta = refresh_delta(&before_refresh, &after_oracle_refresh, &oracle_issued[..3]);
-    let rs_delta = refresh_delta(&after_oracle_refresh, &after_rs_refresh, &oracle_issued[..3]);
+    let rs_delta = refresh_delta(
+        &after_oracle_refresh,
+        &after_rs_refresh,
+        &oracle_issued[..3],
+    );
     assert_eq!(rs_delta, oracle_delta, "session row changes of a refresh");
     assert_eq!(oracle_delta.len(), 6, "{oracle_delta:?}");
     for (i, (status, body)) in refreshed.iter().enumerate() {
@@ -648,7 +708,10 @@ fn the_password_grant_matches_the_oracle_on_a_shared_database() {
     }
     let refreshed_online = json_body(&refreshed[1].1);
     let issued_online = json_body(&issued[0].1);
-    assert_eq!(refreshed_online["session_state"], issued_online["session_state"]);
+    assert_eq!(
+        refreshed_online["session_state"],
+        issued_online["session_state"]
+    );
 }
 
 fn refresh_body(issued: &str) -> String {
@@ -670,7 +733,10 @@ fn refresh_probes(port: u16, issued: &[(u16, String)]) -> Vec<(u16, String)> {
     let refresh = online["refresh_token"].as_str().unwrap_or_default();
     let access = online["access_token"].as_str().unwrap_or_default();
     answers.push(post(port, "grant_type=refresh_token&client_id=admin-cli"));
-    answers.push(post(port, "grant_type=refresh_token&client_id=admin-cli&refresh_token="));
+    answers.push(post(
+        port,
+        "grant_type=refresh_token&client_id=admin-cli&refresh_token=",
+    ));
     answers.push(post(
         port,
         &format!("grant_type=refresh_token&client_id=admin-cli&refresh_token={access}"),
@@ -682,13 +748,18 @@ fn refresh_probes(port: u16, issued: &[(u16, String)]) -> Vec<(u16, String)> {
     answers.push(post_as(port, "other.test", &refresh_body(&issued[0].1)));
     answers.push(post(
         port,
-        &format!("grant_type=refresh_token&client_id=security-admin-console&refresh_token={refresh}"),
+        &format!(
+            "grant_type=refresh_token&client_id=security-admin-console&refresh_token={refresh}"
+        ),
     ));
     answers.push(post(
         port,
         &format!("grant_type=refresh_token&client_id=admin-cli&refresh_token={refresh}&scope=nope"),
     ));
-    answers.push(post(port, &format!("{}&scope=profile", refresh_body(&issued[3].1))));
+    answers.push(post(
+        port,
+        &format!("{}&scope=profile", refresh_body(&issued[3].1)),
+    ));
     answers
 }
 
@@ -741,18 +812,23 @@ fn refresh_delta(
             for old in b.iter().filter(|r| r["user_session_id"] == id) {
                 let new = a
                     .iter()
-                    .find(|r| r["user_session_id"] == id && r["offline_flag"] == old["offline_flag"])
+                    .find(|r| {
+                        r["user_session_id"] == id && r["offline_flag"] == old["offline_flag"]
+                    })
                     .unwrap_or_else(|| panic!("{table} row of session {i} vanished"));
                 let mut changed: Vec<&str> = old
                     .as_object()
                     .unwrap()
                     .iter()
                     // A rewritten `DATA` with its members in another order is unchanged.
-                    .filter(|(k, v)| new.get(k.as_str()).map(canonical_column) != Some(canonical_column(v)))
+                    .filter(|(k, v)| {
+                        new.get(k.as_str()).map(canonical_column) != Some(canonical_column(v))
+                    })
                     .map(|(k, _)| k.as_str())
                     .collect();
                 changed.sort();
-                let step = new["version"].as_i64().unwrap_or(0) - old["version"].as_i64().unwrap_or(0);
+                let step =
+                    new["version"].as_i64().unwrap_or(0) - old["version"].as_i64().unwrap_or(0);
                 out.push(format!(
                     "{table} session {i} flag {}: changed {changed:?}, version +{step}",
                     old["offline_flag"]
@@ -776,7 +852,10 @@ fn password_grants_persist_sessions_in_keycloaks_rows() {
     let mut answers = Vec::new();
     let run = run_rs_with(&args, &mut |port| {
         answers.push(post(port, &grant("admin", "admin", "")));
-        answers.push(post(port, &grant("admin", "admin", "&scope=offline_access")));
+        answers.push(post(
+            port,
+            &grant("admin", "admin", "&scope=offline_access"),
+        ));
         answers.push(post(port, &grant("admin", "wrong", "")));
         let offline = answers[1].1.clone();
         answers.push(post(port, &refresh_body(&offline)));
@@ -804,10 +883,7 @@ fn password_grants_persist_sessions_in_keycloaks_rows() {
     assert_eq!(flags(&users), ["0", "1"]);
     assert_eq!(flags(&clients), ["0", "1"]);
     let online = json_body(&answers[0].1);
-    let row = users
-        .iter()
-        .find(|r| r["offline_flag"] == "0")
-        .unwrap();
+    let row = users.iter().find(|r| r["offline_flag"] == "0").unwrap();
     assert_eq!(row["user_session_id"], online["session_state"]);
     assert_eq!(row["version"], 0);
     assert_eq!(row["remember_me"], false);
@@ -822,12 +898,22 @@ fn password_grants_persist_sessions_in_keycloaks_rows() {
     assert_eq!(client_row["client_storage_provider"], "local");
     let notes: Value = serde_json::from_str(client_row["data"].as_str().unwrap()).unwrap();
     assert_eq!(notes["notes"]["scope"], "offline_access");
-    assert_eq!(notes["notes"]["iss"], format!("http://{HOST}/realms/master"));
+    assert_eq!(
+        notes["notes"]["iss"],
+        format!("http://{HOST}/realms/master")
+    );
 }
 
 /// A request with the given method, path, `Host` and extra headers; the answer's status and its `WWW-Authenticate`
 /// challenge (if any) followed by the body.
-fn call(port: u16, method: &str, path: &str, host: &str, headers: &[(&str, String)], body: &str) -> (u16, String) {
+fn call(
+    port: u16,
+    method: &str,
+    path: &str,
+    host: &str,
+    headers: &[(&str, String)],
+    body: &str,
+) -> (u16, String) {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
@@ -867,10 +953,16 @@ const OIDC: &str = "/realms/master/protocol/openid-connect";
 /// The tokens of one run of the lifecycle probes, all issued by the oracle: an OIDC online session (A), an offline
 /// token (B), online and offline sessions to log out (C, D), and an online session whose refresh token is revoked (E).
 fn lifecycle_grants() -> Vec<String> {
-    ["&scope=openid", "&scope=offline_access", "", "&scope=offline_access", "&scope=openid"]
-        .iter()
-        .map(|extra| grant("admin", "admin", extra))
-        .collect()
+    [
+        "&scope=openid",
+        "&scope=offline_access",
+        "",
+        "&scope=offline_access",
+        "&scope=openid",
+    ]
+    .iter()
+    .map(|extra| grant("admin", "admin", extra))
+    .collect()
 }
 
 /// Introspection (by the confidential client `conf`), userinfo, revocation and refresh-token logout on one set of
@@ -884,51 +976,178 @@ fn lifecycle_probes(port: u16, issued: &[(u16, String)]) -> Vec<(String, u16, St
     };
     let conf = [(
         "Authorization",
-        format!("Basic {}", base64::engine::general_purpose::STANDARD.encode("conf:s3cr3t")),
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode("conf:s3cr3t")
+        ),
     )];
     let bearer = |token: String| [("Authorization", format!("Bearer {token}"))];
-    let introspect = |host: &str, body: String| call(port, "POST", &format!("{OIDC}/token/introspect"), host, &conf, &body);
-    let form = |path: &str, body: String| call(port, "POST", &format!("{OIDC}/{path}"), HOST, &[], &body);
-    let userinfo = |host: &str, token: String| call(port, "GET", &format!("{OIDC}/userinfo"), host, &bearer(token), "");
+    let introspect = |host: &str, body: String| {
+        call(
+            port,
+            "POST",
+            &format!("{OIDC}/token/introspect"),
+            host,
+            &conf,
+            &body,
+        )
+    };
+    let form =
+        |path: &str, body: String| call(port, "POST", &format!("{OIDC}/{path}"), HOST, &[], &body);
+    let userinfo = |host: &str, token: String| {
+        call(
+            port,
+            "GET",
+            &format!("{OIDC}/userinfo"),
+            host,
+            &bearer(token),
+            "",
+        )
+    };
     let refresh = |i: usize| post(port, &refresh_body(&issued[i].1));
     let mut out = Vec::new();
-    let mut add = |name: &str, (status, body): (u16, String)| out.push((name.to_owned(), status, body));
-    add("introspect A access", introspect(HOST, format!("token={}", t(0, "access_token"))));
-    add("introspect A refresh", introspect(HOST, format!("token={}", t(0, "refresh_token"))));
+    let mut add =
+        |name: &str, (status, body): (u16, String)| out.push((name.to_owned(), status, body));
+    add(
+        "introspect A access",
+        introspect(HOST, format!("token={}", t(0, "access_token"))),
+    );
+    add(
+        "introspect A refresh",
+        introspect(HOST, format!("token={}", t(0, "refresh_token"))),
+    );
     add(
         "introspect A refresh as refresh_token",
-        introspect(HOST, format!("token={}&token_type_hint=refresh_token", t(0, "refresh_token"))),
+        introspect(
+            HOST,
+            format!(
+                "token={}&token_type_hint=refresh_token",
+                t(0, "refresh_token")
+            ),
+        ),
     );
-    add("introspect A id", introspect(HOST, format!("token={}", t(0, "id_token"))));
+    add(
+        "introspect A id",
+        introspect(HOST, format!("token={}", t(0, "id_token"))),
+    );
     add("introspect garbage", introspect(HOST, "token=abc".into()));
-    add("introspect A access, other host", introspect("other.test", format!("token={}", t(0, "access_token"))));
-    add("introspect B access", introspect(HOST, format!("token={}", t(1, "access_token"))));
+    add(
+        "introspect A access, other host",
+        introspect("other.test", format!("token={}", t(0, "access_token"))),
+    );
+    add(
+        "introspect B access",
+        introspect(HOST, format!("token={}", t(1, "access_token"))),
+    );
     add(
         "introspect B offline as refresh_token",
-        introspect(HOST, format!("token={}&token_type_hint=refresh_token", t(1, "refresh_token"))),
+        introspect(
+            HOST,
+            format!(
+                "token={}&token_type_hint=refresh_token",
+                t(1, "refresh_token")
+            ),
+        ),
     );
     add("userinfo A", userinfo(HOST, t(0, "access_token")));
-    add("userinfo A, other host", userinfo("other.test", t(0, "access_token")));
+    add(
+        "userinfo A, other host",
+        userinfo("other.test", t(0, "access_token")),
+    );
     add("userinfo B", userinfo(HOST, t(1, "access_token")));
-    add("revoke A access", form("revoke", format!("client_id=admin-cli&token={}", t(0, "access_token"))));
-    add("introspect revoked A access", introspect(HOST, format!("token={}", t(0, "access_token"))));
-    add("userinfo revoked A access", userinfo(HOST, t(0, "access_token")));
-    add("revoke E refresh", form("revoke", format!("client_id=admin-cli&token={}", t(4, "refresh_token"))));
+    add(
+        "revoke A access",
+        form(
+            "revoke",
+            format!("client_id=admin-cli&token={}", t(0, "access_token")),
+        ),
+    );
+    add(
+        "introspect revoked A access",
+        introspect(HOST, format!("token={}", t(0, "access_token"))),
+    );
+    add(
+        "userinfo revoked A access",
+        userinfo(HOST, t(0, "access_token")),
+    );
+    add(
+        "revoke E refresh",
+        form(
+            "revoke",
+            format!("client_id=admin-cli&token={}", t(4, "refresh_token")),
+        ),
+    );
     add("refresh E", refresh(4));
     add("userinfo E", userinfo(HOST, t(4, "access_token")));
-    add("revoke B offline", form("revoke", format!("client_id=admin-cli&token={}", t(1, "refresh_token"))));
+    add(
+        "revoke B offline",
+        form(
+            "revoke",
+            format!("client_id=admin-cli&token={}", t(1, "refresh_token")),
+        ),
+    );
     add("refresh B", refresh(1));
-    add("introspect B access after revoke", introspect(HOST, format!("token={}", t(1, "access_token"))));
-    add("logout C", form("logout", format!("client_id=admin-cli&refresh_token={}", t(2, "refresh_token"))));
-    add("logout C again", form("logout", format!("client_id=admin-cli&refresh_token={}", t(2, "refresh_token"))));
+    add(
+        "introspect B access after revoke",
+        introspect(HOST, format!("token={}", t(1, "access_token"))),
+    );
+    add(
+        "logout C",
+        form(
+            "logout",
+            format!(
+                "client_id=admin-cli&refresh_token={}",
+                t(2, "refresh_token")
+            ),
+        ),
+    );
+    add(
+        "logout C again",
+        form(
+            "logout",
+            format!(
+                "client_id=admin-cli&refresh_token={}",
+                t(2, "refresh_token")
+            ),
+        ),
+    );
     add("refresh C", refresh(2));
-    add("logout D offline", form("logout", format!("client_id=admin-cli&refresh_token={}", t(3, "refresh_token"))));
+    add(
+        "logout D offline",
+        form(
+            "logout",
+            format!(
+                "client_id=admin-cli&refresh_token={}",
+                t(3, "refresh_token")
+            ),
+        ),
+    );
     add("refresh D", refresh(3));
     add(
         "logout A, other host",
-        call(port, "POST", &format!("{OIDC}/logout"), "other.test", &[], &format!("client_id=admin-cli&refresh_token={}", t(0, "refresh_token"))),
+        call(
+            port,
+            "POST",
+            &format!("{OIDC}/logout"),
+            "other.test",
+            &[],
+            &format!(
+                "client_id=admin-cli&refresh_token={}",
+                t(0, "refresh_token")
+            ),
+        ),
     );
-    add("revoke A refresh by conf", call(port, "POST", &format!("{OIDC}/revoke"), HOST, &conf, &format!("token={}", t(0, "refresh_token"))));
+    add(
+        "revoke A refresh by conf",
+        call(
+            port,
+            "POST",
+            &format!("{OIDC}/revoke"),
+            HOST,
+            &conf,
+            &format!("token={}", t(0, "refresh_token")),
+        ),
+    );
     add("refresh A", refresh(0));
     out
 }
@@ -953,7 +1172,10 @@ fn presence(rows: &(Vec<Value>, Vec<Value>), issued: &[(u16, String)]) -> Vec<St
     let mut out = Vec::new();
     for (i, (_, body)) in issued.iter().enumerate() {
         let id = json_body(body)["session_state"].clone();
-        for (table, list) in [("offline_user_session", &rows.0), ("offline_client_session", &rows.1)] {
+        for (table, list) in [
+            ("offline_user_session", &rows.0),
+            ("offline_client_session", &rows.1),
+        ] {
             let mut flags: Vec<String> = list
                 .iter()
                 .filter(|r| r["user_session_id"] == id)
@@ -1017,14 +1239,18 @@ fn the_token_lifecycle_matches_the_oracle_on_a_shared_database() {
     );
     let after_oracle = settled_sessions(&pg);
     let mut rs_answers = Vec::new();
-    rs(&pg, &mut |port| rs_answers = lifecycle_probes(port, &for_rs));
+    rs(&pg, &mut |port| {
+        rs_answers = lifecycle_probes(port, &for_rs)
+    });
     let after_rs = sessions(&pg);
 
     let mut failures = Vec::new();
     for ((name, os, ob), (_, rs_status, rb)) in oracle_answers.iter().zip(&rs_answers) {
         let (o, r) = (normalise(ob), normalise(rb));
         if os != rs_status || o != r {
-            failures.push(format!("{name}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"));
+            failures.push(format!(
+                "{name}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -1067,13 +1293,17 @@ fn the_token_lifecycle_matches_the_oracle_on_a_shared_database() {
     });
     let after_oracle = settled_sessions(&pg);
     let mut rs_rotation = Vec::new();
-    rs(&pg, &mut |port| rs_rotation = rotation_probes(port, &rot_rs));
+    rs(&pg, &mut |port| {
+        rs_rotation = rotation_probes(port, &rot_rs)
+    });
     let after_rs = sessions(&pg);
     let mut failures = Vec::new();
     for (i, ((os, ob), (rs_status, rb))) in oracle_rotation.iter().zip(&rs_rotation).enumerate() {
         let (o, r) = (normalise(ob), normalise(rb));
         if os != rs_status || o != r {
-            failures.push(format!("rotation probe {i}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"));
+            failures.push(format!(
+                "rotation probe {i}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -1095,14 +1325,34 @@ fn the_token_lifecycle_matches_the_oracle_on_a_shared_database() {
 /// successors presented (their client session is gone); the OIDC token's family is refreshed twice and introspected
 /// as refresh tokens.
 fn rotation_probes(port: u16, issued: &[(u16, String)]) -> Vec<(u16, String)> {
-    let rt = |body: &str| json_body(body)["refresh_token"].as_str().unwrap_or_default().to_owned();
-    let refresh = |token: &str| post(port, &format!("grant_type=refresh_token&client_id=admin-cli&refresh_token={token}"));
+    let rt = |body: &str| {
+        json_body(body)["refresh_token"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let refresh = |token: &str| {
+        post(
+            port,
+            &format!("grant_type=refresh_token&client_id=admin-cli&refresh_token={token}"),
+        )
+    };
     let conf = [(
         "Authorization",
-        format!("Basic {}", base64::engine::general_purpose::STANDARD.encode("conf:s3cr3t")),
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode("conf:s3cr3t")
+        ),
     )];
     let introspect = |token: &str| {
-        call(port, "POST", &format!("{OIDC}/token/introspect"), HOST, &conf, &format!("token={token}&token_type_hint=refresh_token"))
+        call(
+            port,
+            "POST",
+            &format!("{OIDC}/token/introspect"),
+            HOST,
+            &conf,
+            &format!("token={token}&token_type_hint=refresh_token"),
+        )
     };
     let mut out = Vec::new();
     for i in [0, 1] {
@@ -1130,7 +1380,8 @@ fn rotation_probes(port: u16, issued: &[(u16, String)]) -> Vec<(u16, String)> {
 /// The note names of the client session of `issued`'s online session, with the token family's id masked.
 fn rotation_notes(rows: &(Vec<Value>, Vec<Value>), issued: &(u16, String)) -> Vec<String> {
     let id = json_body(&issued.1)["session_state"].clone();
-    let uuid = regex::Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap();
+    let uuid =
+        regex::Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap();
     let time = regex::Regex::new(r#"\\"1[0-9]{9}\\""#).unwrap();
     rows.1
         .iter()
@@ -1173,7 +1424,8 @@ impl ClientKeys {
                 let curve = Curve::named(crv).unwrap();
                 let bytes = keyclaw::crypto::random_bytes(curve.size + 8);
                 // Any scalar below the order works; reducing a wider random number keeps it nonzero in practice.
-                let d = rsa::BigUint::from_bytes_be(&bytes) % (rsa::BigUint::from(1u8) << (curve.size * 8 - 9));
+                let d = rsa::BigUint::from_bytes_be(&bytes)
+                    % (rsa::BigUint::from(1u8) << (curve.size * 8 - 9));
                 (crv, d)
             })
             .collect();
@@ -1230,12 +1482,20 @@ impl ClientKeys {
         let der = self.rsa.to_pkcs1_der().unwrap();
         let stored = base64::engine::general_purpose::STANDARD.encode(der.as_bytes());
         let key = keyclaw::crypto::RsaKey::from_stored(&stored).unwrap();
-        base64::engine::general_purpose::STANDARD.encode(key.self_signed_v1("cert", 1_790_000_000_000))
+        base64::engine::general_purpose::STANDARD
+            .encode(key.self_signed_v1("cert", 1_790_000_000_000))
     }
 
     /// A compact JWS of `claims`: `kid` in the header when given; HS* with `secret`, RS*/PS* with the RSA key, ES*
     /// with the EC key of the algorithm's curve (or `curve`), `none` unsigned.
-    fn sign(&self, alg: &str, kid: Option<&str>, claims: &Value, secret: &str, curve: Option<&str>) -> String {
+    fn sign(
+        &self,
+        alg: &str,
+        kid: Option<&str>,
+        claims: &Value,
+        secret: &str,
+        curve: Option<&str>,
+    ) -> String {
         use hmac::Mac;
         use sha2::Digest;
         let mut header = serde_json::json!({"alg": alg, "typ": "JWT"});
@@ -1259,17 +1519,20 @@ impl ClientKeys {
         let signature = match alg.get(..2).unwrap_or("") {
             "HS" => match bits {
                 "256" => {
-                    let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+                    let mut m =
+                        hmac::Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).unwrap();
                     m.update(data);
                     m.finalize().into_bytes().to_vec()
                 }
                 "384" => {
-                    let mut m = hmac::Hmac::<sha2::Sha384>::new_from_slice(secret.as_bytes()).unwrap();
+                    let mut m =
+                        hmac::Hmac::<sha2::Sha384>::new_from_slice(secret.as_bytes()).unwrap();
                     m.update(data);
                     m.finalize().into_bytes().to_vec()
                 }
                 _ => {
-                    let mut m = hmac::Hmac::<sha2::Sha512>::new_from_slice(secret.as_bytes()).unwrap();
+                    let mut m =
+                        hmac::Hmac::<sha2::Sha512>::new_from_slice(secret.as_bytes()).unwrap();
                     m.update(data);
                     m.finalize().into_bytes().to_vec()
                 }
@@ -1354,7 +1617,13 @@ struct Probe {
 }
 
 /// An exchange with `Host: kc.test`: the status, then the CORS and challenge headers in wire order, then the body.
-fn exchange(port: u16, method: &str, path: &str, headers: &[(&'static str, String)], body: &str) -> (u16, String) {
+fn exchange(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&'static str, String)],
+    body: &str,
+) -> (u16, String) {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
     stream
         .set_read_timeout(Some(Duration::from_secs(60)))
@@ -1379,7 +1648,9 @@ fn exchange(port: u16, method: &str, path: &str, headers: &[(&'static str, Strin
         .lines()
         .filter(|l| {
             let l = l.to_ascii_lowercase();
-            l.starts_with("access-control-") || l.starts_with("www-authenticate:") || l.starts_with("cache-control:")
+            l.starts_with("access-control-")
+                || l.starts_with("www-authenticate:")
+                || l.starts_with("cache-control:")
         })
         .collect();
     (status, format!("{} | {body}", selected.join(" | ")))
@@ -1391,7 +1662,10 @@ fn answer_body(answer: &str) -> &str {
 }
 
 fn form() -> Vec<(&'static str, String)> {
-    vec![("Content-Type", "application/x-www-form-urlencoded".to_owned())]
+    vec![(
+        "Content-Type",
+        "application/x-www-form-urlencoded".to_owned(),
+    )]
 }
 
 /// The client-authentication and client-credentials probes, built (and their assertions signed) when called.
@@ -1420,174 +1694,675 @@ fn client_probes(keys: &ClientKeys) -> Vec<Probe> {
     let reuse = with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "");
     let mut probes: Vec<(&str, Headers, String)> = vec![
         // The client secret authenticator and the grant's own checks.
-        ("svc post", vec![], format!("{cc}&client_id=svc&client_secret=s3cr3t")),
+        (
+            "svc post",
+            vec![],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t"),
+        ),
         ("svc basic", vec![basic("svc", "s3cr3t")], cc.to_owned()),
-        ("svc openid", vec![], format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=openid")),
-        ("svc offline", vec![], format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=offline_access")),
-        ("svc bad scope", vec![], format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=nope")),
-        ("svc allowed origin", vec![origin("http://localhost")], format!("{cc}&client_id=svc&client_secret=s3cr3t")),
-        ("svc other origin", vec![origin("http://evil")], format!("{cc}&client_id=svc&client_secret=s3cr3t")),
-        ("svc wrong secret", vec![origin("http://evil")], format!("{cc}&client_id=svc&client_secret=x")),
+        (
+            "svc openid",
+            vec![],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=openid"),
+        ),
+        (
+            "svc offline",
+            vec![],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=offline_access"),
+        ),
+        (
+            "svc bad scope",
+            vec![],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=nope"),
+        ),
+        (
+            "svc allowed origin",
+            vec![origin("http://localhost")],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t"),
+        ),
+        (
+            "svc other origin",
+            vec![origin("http://evil")],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t"),
+        ),
+        (
+            "svc wrong secret",
+            vec![origin("http://evil")],
+            format!("{cc}&client_id=svc&client_secret=x"),
+        ),
         ("svc no secret", vec![], format!("{cc}&client_id=svc")),
-        ("svc duplicated", vec![], format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=a&scope=b")),
-        ("no service accounts", vec![origin("http://evil")], format!("{cc}&client_id=nosvc&client_secret=s")),
+        (
+            "svc duplicated",
+            vec![],
+            format!("{cc}&client_id=svc&client_secret=s3cr3t&scope=a&scope=b"),
+        ),
+        (
+            "no service accounts",
+            vec![origin("http://evil")],
+            format!("{cc}&client_id=nosvc&client_secret=s"),
+        ),
         ("public", vec![], format!("{cc}&client_id=pub")),
-        ("disabled", vec![], format!("{cc}&client_id=off&client_secret=s")),
-        ("bearer-only", vec![], format!("{cc}&client_id=bearer&client_secret=s")),
-        ("service account missing", vec![], format!("{cc}&client_id=nosa&client_secret=s")),
-        ("service account disabled", vec![], format!("{cc}&client_id=sadisabled&client_secret=s")),
+        (
+            "disabled",
+            vec![],
+            format!("{cc}&client_id=off&client_secret=s"),
+        ),
+        (
+            "bearer-only",
+            vec![],
+            format!("{cc}&client_id=bearer&client_secret=s"),
+        ),
+        (
+            "service account missing",
+            vec![],
+            format!("{cc}&client_id=nosa&client_secret=s"),
+        ),
+        (
+            "service account disabled",
+            vec![],
+            format!("{cc}&client_id=sadisabled&client_secret=s"),
+        ),
         ("x509", vec![], format!("{cc}&client_id=x509")),
-        ("refresh tokens", vec![], format!("{cc}&client_id=rt&client_secret=s")),
-        ("refresh tokens offline", vec![], format!("{cc}&client_id=rt&client_secret=s&scope=offline_access")),
+        (
+            "refresh tokens",
+            vec![],
+            format!("{cc}&client_id=rt&client_secret=s"),
+        ),
+        (
+            "refresh tokens offline",
+            vec![],
+            format!("{cc}&client_id=rt&client_secret=s&scope=offline_access"),
+        ),
         // With a `User-Agent` the oracle attaches `KC_DEVICE_NOTE` to the service account's session too.
         (
             "refresh tokens with a User-Agent",
-            vec![("User-Agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0".into())],
+            vec![(
+                "User-Agent",
+                "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0"
+                    .into(),
+            )],
             format!("{cc}&client_id=rt&client_secret=s"),
         ),
-        ("bearer header", vec![("Authorization", "Bearer abc".into())], cc.to_owned()),
-        ("jwt client with a secret", vec![], format!("{cc}&client_id=jwt&client_secret=x")),
-        ("jwt client by basic", vec![basic("jwt", "x")], cc.to_owned()),
+        (
+            "bearer header",
+            vec![("Authorization", "Bearer abc".into())],
+            cc.to_owned(),
+        ),
+        (
+            "jwt client with a secret",
+            vec![],
+            format!("{cc}&client_id=jwt&client_secret=x"),
+        ),
+        (
+            "jwt client by basic",
+            vec![basic("jwt", "x")],
+            cc.to_owned(),
+        ),
         // Signed JWT: algorithms and key selection.
-        ("RS256", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "")),
-        ("RS256 no kid", vec![], with_assertion(&signed("RS256", None, "jwt", &[]), "")),
-        ("RS384", vec![], with_assertion(&signed("RS384", Some("rsa"), "jwt", &[]), "")),
-        ("RS512", vec![], with_assertion(&signed("RS512", Some("rsa"), "jwt", &[]), "")),
-        ("PS256", vec![], with_assertion(&signed("PS256", Some("rsa"), "jwt", &[]), "")),
-        ("PS256 PS-only key", vec![], with_assertion(&signed("PS256", Some("rsa-ps"), "jwt", &[]), "")),
-        ("RS256 PS-only key", vec![], with_assertion(&signed("RS256", Some("rsa-ps"), "jwt", &[]), "")),
-        ("PS512", vec![], with_assertion(&signed("PS512", Some("rsa"), "jwt", &[]), "")),
-        ("PS512 no kid", vec![], with_assertion(&signed("PS512", None, "jwt", &[]), "")),
-        ("ES256", vec![], with_assertion(&signed("ES256", Some("ec256"), "jwt", &[]), "")),
-        ("ES256 no kid", vec![], with_assertion(&signed("ES256", None, "jwt", &[]), "")),
-        ("ES384", vec![], with_assertion(&signed("ES384", Some("ec384"), "jwt", &[]), "")),
-        ("ES512", vec![], with_assertion(&signed("ES512", Some("ec521"), "jwt", &[]), "")),
-        ("ES512 no kid", vec![], with_assertion(&signed("ES512", None, "jwt", &[]), "")),
-        ("ES256 key without use", vec![], with_assertion(&signed("ES256", Some("nouse"), "jwt", &[]), "")),
-        ("ES256 RSA kid", vec![], with_assertion(&signed("ES256", Some("rsa"), "jwt", &[]), "")),
+        (
+            "RS256",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), ""),
+        ),
+        (
+            "RS256 no kid",
+            vec![],
+            with_assertion(&signed("RS256", None, "jwt", &[]), ""),
+        ),
+        (
+            "RS384",
+            vec![],
+            with_assertion(&signed("RS384", Some("rsa"), "jwt", &[]), ""),
+        ),
+        (
+            "RS512",
+            vec![],
+            with_assertion(&signed("RS512", Some("rsa"), "jwt", &[]), ""),
+        ),
+        (
+            "PS256",
+            vec![],
+            with_assertion(&signed("PS256", Some("rsa"), "jwt", &[]), ""),
+        ),
+        (
+            "PS256 PS-only key",
+            vec![],
+            with_assertion(&signed("PS256", Some("rsa-ps"), "jwt", &[]), ""),
+        ),
+        (
+            "RS256 PS-only key",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa-ps"), "jwt", &[]), ""),
+        ),
+        (
+            "PS512",
+            vec![],
+            with_assertion(&signed("PS512", Some("rsa"), "jwt", &[]), ""),
+        ),
+        (
+            "PS512 no kid",
+            vec![],
+            with_assertion(&signed("PS512", None, "jwt", &[]), ""),
+        ),
+        (
+            "ES256",
+            vec![],
+            with_assertion(&signed("ES256", Some("ec256"), "jwt", &[]), ""),
+        ),
+        (
+            "ES256 no kid",
+            vec![],
+            with_assertion(&signed("ES256", None, "jwt", &[]), ""),
+        ),
+        (
+            "ES384",
+            vec![],
+            with_assertion(&signed("ES384", Some("ec384"), "jwt", &[]), ""),
+        ),
+        (
+            "ES512",
+            vec![],
+            with_assertion(&signed("ES512", Some("ec521"), "jwt", &[]), ""),
+        ),
+        (
+            "ES512 no kid",
+            vec![],
+            with_assertion(&signed("ES512", None, "jwt", &[]), ""),
+        ),
+        (
+            "ES256 key without use",
+            vec![],
+            with_assertion(&signed("ES256", Some("nouse"), "jwt", &[]), ""),
+        ),
+        (
+            "ES256 RSA kid",
+            vec![],
+            with_assertion(&signed("ES256", Some("rsa"), "jwt", &[]), ""),
+        ),
         (
             "ES384 P-256 kid",
             vec![],
-            with_assertion(&keys.sign("ES384", Some("ec256"), &assertion("jwt", &[]), "", Some("P-384")), ""),
+            with_assertion(
+                &keys.sign(
+                    "ES384",
+                    Some("ec256"),
+                    &assertion("jwt", &[]),
+                    "",
+                    Some("P-384"),
+                ),
+                "",
+            ),
         ),
-        ("unknown kid", vec![], with_assertion(&signed("RS256", Some("zzz"), "jwt", &[]), "")),
-        ("HS256 on a JWT client", vec![], with_assertion(&keys.sign("HS256", None, &assertion("jwt", &[]), "x", None), "")),
-        ("HS256 RSA kid", vec![], with_assertion(&keys.sign("HS256", Some("rsa"), &assertion("jwt", &[]), "x", None), "")),
-        ("none", vec![], with_assertion(&signed("none", None, "jwt", &[]), "")),
-        ("none RSA kid", vec![], with_assertion(&signed("none", Some("rsa"), "jwt", &[]), "")),
-        ("certificate RS256", vec![], with_assertion(&signed("RS256", None, "cert", &[]), "")),
-        ("certificate PS256", vec![], with_assertion(&signed("PS256", None, "cert", &[]), "")),
-        ("certificate other kid", vec![], with_assertion(&signed("RS256", Some("rsa"), "cert", &[]), "")),
+        (
+            "unknown kid",
+            vec![],
+            with_assertion(&signed("RS256", Some("zzz"), "jwt", &[]), ""),
+        ),
+        (
+            "HS256 on a JWT client",
+            vec![],
+            with_assertion(
+                &keys.sign("HS256", None, &assertion("jwt", &[]), "x", None),
+                "",
+            ),
+        ),
+        (
+            "HS256 RSA kid",
+            vec![],
+            with_assertion(
+                &keys.sign("HS256", Some("rsa"), &assertion("jwt", &[]), "x", None),
+                "",
+            ),
+        ),
+        (
+            "none",
+            vec![],
+            with_assertion(&signed("none", None, "jwt", &[]), ""),
+        ),
+        (
+            "none RSA kid",
+            vec![],
+            with_assertion(&signed("none", Some("rsa"), "jwt", &[]), ""),
+        ),
+        (
+            "certificate RS256",
+            vec![],
+            with_assertion(&signed("RS256", None, "cert", &[]), ""),
+        ),
+        (
+            "certificate PS256",
+            vec![],
+            with_assertion(&signed("PS256", None, "cert", &[]), ""),
+        ),
+        (
+            "certificate other kid",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "cert", &[]), ""),
+        ),
         // Signed JWT: claims.
-        ("audience issuer", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", issuer.clone().into())]), "")),
+        (
+            "audience issuer",
+            vec![],
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("aud", issuer.clone().into())],
+                ),
+                "",
+            ),
+        ),
         (
             "audience introspection",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", format!("{issuer}/protocol/openid-connect/token/introspect").into())]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[(
+                        "aud",
+                        format!("{issuer}/protocol/openid-connect/token/introspect").into(),
+                    )],
+                ),
+                "",
+            ),
         ),
         (
             "audience PAR",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", format!("{issuer}/protocol/openid-connect/ext/par/request").into())]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[(
+                        "aud",
+                        format!("{issuer}/protocol/openid-connect/ext/par/request").into(),
+                    )],
+                ),
+                "",
+            ),
         ),
         (
             "audience CIBA",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", format!("{issuer}/protocol/openid-connect/ext/ciba/auth").into())]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[(
+                        "aud",
+                        format!("{issuer}/protocol/openid-connect/ext/ciba/auth").into(),
+                    )],
+                ),
+                "",
+            ),
         ),
         (
             "audiences",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", serde_json::json!([issuer.clone(), "x"]))]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("aud", serde_json::json!([issuer.clone(), "x"]))],
+                ),
+                "",
+            ),
         ),
         (
             "audience list of one",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", serde_json::json!([issuer.clone()]))]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("aud", serde_json::json!([issuer.clone()]))],
+                ),
+                "",
+            ),
         ),
-        ("audience other", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", "x".into())]), "")),
-        ("no audience", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("aud", Value::Null)]), "")),
-        ("no exp", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("exp", Value::Null)]), "")),
-        ("exp as text", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("exp", (now + 50).to_string().into())]), "")),
-        ("expired", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("exp", (now - 100).into())]), "")),
+        (
+            "audience other",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("aud", "x".into())]),
+                "",
+            ),
+        ),
+        (
+            "no audience",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("aud", Value::Null)]),
+                "",
+            ),
+        ),
+        (
+            "no exp",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("exp", Value::Null)]),
+                "",
+            ),
+        ),
+        (
+            "exp as text",
+            vec![],
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("exp", (now + 50).to_string().into())],
+                ),
+                "",
+            ),
+        ),
+        (
+            "expired",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("exp", (now - 100).into())]),
+                "",
+            ),
+        ),
         (
             "exp far, no iat",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("exp", (now + 1000).into()), ("iat", Value::Null)]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("exp", (now + 1000).into()), ("iat", Value::Null)],
+                ),
+                "",
+            ),
         ),
         (
             "exp near, no iat",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("exp", (now + 30).into()), ("iat", Value::Null)]), ""),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("exp", (now + 30).into()), ("iat", Value::Null)],
+                ),
+                "",
+            ),
         ),
-        ("exp far", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("exp", (now + 1000).into())]), "")),
-        ("issued in the future", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("iat", (now + 100).into())]), "")),
-        ("issued long ago", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("iat", (now - 100).into())]), "")),
-        ("not yet valid", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("nbf", (now + 100).into())]), "")),
-        ("valid within skew", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("nbf", (now + 10).into())]), "")),
-        ("no jti", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("jti", Value::Null)]), "")),
-        ("no subject", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("sub", Value::Null), ("iss", Value::Null)]), "")),
+        (
+            "exp far",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("exp", (now + 1000).into())]),
+                "",
+            ),
+        ),
+        (
+            "issued in the future",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("iat", (now + 100).into())]),
+                "",
+            ),
+        ),
+        (
+            "issued long ago",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("iat", (now - 100).into())]),
+                "",
+            ),
+        ),
+        (
+            "not yet valid",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("nbf", (now + 100).into())]),
+                "",
+            ),
+        ),
+        (
+            "valid within skew",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("nbf", (now + 10).into())]),
+                "",
+            ),
+        ),
+        (
+            "no jti",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("jti", Value::Null)]),
+                "",
+            ),
+        ),
+        (
+            "no subject",
+            vec![],
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("sub", Value::Null), ("iss", Value::Null)],
+                ),
+                "",
+            ),
+        ),
         (
             "no subject, client_id",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("sub", Value::Null), ("iss", Value::Null)]), "&client_id=jwt"),
+            with_assertion(
+                &signed(
+                    "RS256",
+                    Some("rsa"),
+                    "jwt",
+                    &[("sub", Value::Null), ("iss", Value::Null)],
+                ),
+                "&client_id=jwt",
+            ),
         ),
-        ("third-party issuer", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[("iss", "other".into())]), "")),
-        ("unknown client", vec![], with_assertion(&signed("RS256", Some("rsa"), "ghost", &[]), "")),
-        ("client_id of a secret client", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&client_id=svc")),
-        ("client_id other than sub", vec![], with_assertion(&signed("RS256", Some("rsa"), "svc", &[]), "&client_id=jwt")),
-        ("client_id equal to sub", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&client_id=jwt")),
-        ("secret client by JWT", vec![], with_assertion(&signed("RS256", Some("rsa"), "svc", &[]), "")),
-        ("disabled client by JWT", vec![], with_assertion(&signed("RS256", Some("rsa"), "off", &[]), "")),
+        (
+            "third-party issuer",
+            vec![],
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[("iss", "other".into())]),
+                "",
+            ),
+        ),
+        (
+            "unknown client",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "ghost", &[]), ""),
+        ),
+        (
+            "client_id of a secret client",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&client_id=svc"),
+        ),
+        (
+            "client_id other than sub",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "svc", &[]), "&client_id=jwt"),
+        ),
+        (
+            "client_id equal to sub",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&client_id=jwt"),
+        ),
+        (
+            "secret client by JWT",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "svc", &[]), ""),
+        ),
+        (
+            "disabled client by JWT",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "off", &[]), ""),
+        ),
         // Malformed assertions.
         ("garbage", vec![], with_assertion("abc", "")),
-        ("garbage, client_id", vec![], with_assertion("abc", "&client_id=jwt")),
-        ("bad base64, client_id", vec![], with_assertion("a.b.c", "&client_id=jwt")),
-        ("garbage, secret JWT client_id", vec![], with_assertion("abc", "&client_id=sjwt")),
-        ("garbage, secret client", vec![], with_assertion("abc", "&client_id=svc&client_secret=s3cr3t")),
+        (
+            "garbage, client_id",
+            vec![],
+            with_assertion("abc", "&client_id=jwt"),
+        ),
+        (
+            "bad base64, client_id",
+            vec![],
+            with_assertion("a.b.c", "&client_id=jwt"),
+        ),
+        (
+            "garbage, secret JWT client_id",
+            vec![],
+            with_assertion("abc", "&client_id=sjwt"),
+        ),
+        (
+            "garbage, secret client",
+            vec![],
+            with_assertion("abc", "&client_id=svc&client_secret=s3cr3t"),
+        ),
         (
             "unknown algorithm, client_id",
             vec![],
-            with_assertion(&unsigned(serde_json::json!({"alg": "FOO"}), assertion("jwt", &[])), "&client_id=jwt"),
+            with_assertion(
+                &unsigned(serde_json::json!({"alg": "FOO"}), assertion("jwt", &[])),
+                "&client_id=jwt",
+            ),
         ),
-        ("no algorithm", vec![], with_assertion(&unsigned(serde_json::json!({"typ": "JWT"}), assertion("jwt", &[])), "")),
-        ("empty, client_id", vec![], with_assertion("", "&client_id=jwt")),
+        (
+            "no algorithm",
+            vec![],
+            with_assertion(
+                &unsigned(serde_json::json!({"typ": "JWT"}), assertion("jwt", &[])),
+                "",
+            ),
+        ),
+        (
+            "empty, client_id",
+            vec![],
+            with_assertion("", "&client_id=jwt"),
+        ),
         (
             "wrong assertion type",
             vec![],
-            format!("{cc}&client_assertion_type=foo&client_assertion={}", signed("RS256", Some("rsa"), "jwt", &[])),
+            format!(
+                "{cc}&client_assertion_type=foo&client_assertion={}",
+                signed("RS256", Some("rsa"), "jwt", &[])
+            ),
         ),
         (
             "wrong assertion type, client_id",
             vec![],
-            format!("{cc}&client_id=jwt&client_assertion_type=foo&client_assertion={}", signed("RS256", Some("rsa"), "jwt", &[])),
+            format!(
+                "{cc}&client_id=jwt&client_assertion_type=foo&client_assertion={}",
+                signed("RS256", Some("rsa"), "jwt", &[])
+            ),
         ),
-        ("no assertion type", vec![], format!("{cc}&client_assertion={}", signed("RS256", Some("rsa"), "jwt", &[]))),
-        ("assertion type only, client_id", vec![], format!("{cc}&client_id=jwt&client_assertion_type={ASSERTION_TYPE}")),
+        (
+            "no assertion type",
+            vec![],
+            format!(
+                "{cc}&client_assertion={}",
+                signed("RS256", Some("rsa"), "jwt", &[])
+            ),
+        ),
+        (
+            "assertion type only, client_id",
+            vec![],
+            format!("{cc}&client_id=jwt&client_assertion_type={ASSERTION_TYPE}"),
+        ),
         // Client secret JWT.
-        ("HS256", vec![], with_assertion(&signed("HS256", None, "sjwt", &[]), "")),
-        ("HS384", vec![], with_assertion(&signed("HS384", None, "sjwt", &[]), "")),
-        ("HS512", vec![], with_assertion(&signed("HS512", None, "sjwt", &[]), "")),
-        ("HS256 wrong secret", vec![], with_assertion(&keys.sign("HS256", None, &assertion("sjwt", &[]), "nope", None), "")),
-        ("RS256 on a secret JWT client", vec![], with_assertion(&signed("RS256", Some("rsa"), "sjwt", &[]), "")),
-        ("none on a secret JWT client", vec![], with_assertion(&signed("none", None, "sjwt", &[]), "")),
-        ("HS256 expired", vec![], with_assertion(&signed("HS256", None, "sjwt", &[("exp", (now - 100).into())]), "")),
-        ("HS256 where HS512 is required", vec![], with_assertion(&signed("HS256", None, "sjwt512", &[]), "")),
-        ("HS512 where HS512 is required", vec![], with_assertion(&signed("HS512", None, "sjwt512", &[]), "")),
+        (
+            "HS256",
+            vec![],
+            with_assertion(&signed("HS256", None, "sjwt", &[]), ""),
+        ),
+        (
+            "HS384",
+            vec![],
+            with_assertion(&signed("HS384", None, "sjwt", &[]), ""),
+        ),
+        (
+            "HS512",
+            vec![],
+            with_assertion(&signed("HS512", None, "sjwt", &[]), ""),
+        ),
+        (
+            "HS256 wrong secret",
+            vec![],
+            with_assertion(
+                &keys.sign("HS256", None, &assertion("sjwt", &[]), "nope", None),
+                "",
+            ),
+        ),
+        (
+            "RS256 on a secret JWT client",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "sjwt", &[]), ""),
+        ),
+        (
+            "none on a secret JWT client",
+            vec![],
+            with_assertion(&signed("none", None, "sjwt", &[]), ""),
+        ),
+        (
+            "HS256 expired",
+            vec![],
+            with_assertion(
+                &signed("HS256", None, "sjwt", &[("exp", (now - 100).into())]),
+                "",
+            ),
+        ),
+        (
+            "HS256 where HS512 is required",
+            vec![],
+            with_assertion(&signed("HS256", None, "sjwt512", &[]), ""),
+        ),
+        (
+            "HS512 where HS512 is required",
+            vec![],
+            with_assertion(&signed("HS512", None, "sjwt512", &[]), ""),
+        ),
         (
             "HS512 with a longer max exp",
             vec![],
-            with_assertion(&signed("HS512", None, "sjwt512", &[("exp", (now + 200).into()), ("iat", Value::Null)]), ""),
+            with_assertion(
+                &signed(
+                    "HS512",
+                    None,
+                    "sjwt512",
+                    &[("exp", (now + 200).into()), ("iat", Value::Null)],
+                ),
+                "",
+            ),
         ),
-        ("another client's JWT", vec![], with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&client_id=sjwt")),
+        (
+            "another client's JWT",
+            vec![],
+            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&client_id=sjwt"),
+        ),
         // Reuse, and the password grant of a JWT client.
         ("first use", vec![], reuse.clone()),
         ("second use", vec![], reuse),
         (
             "password grant",
             vec![],
-            with_assertion(&signed("RS256", Some("rsa"), "jwt", &[]), "&username=admin&password=admin")
-                .replacen("grant_type=client_credentials", "grant_type=password", 1),
+            with_assertion(
+                &signed("RS256", Some("rsa"), "jwt", &[]),
+                "&username=admin&password=admin",
+            )
+            .replacen("grant_type=client_credentials", "grant_type=password", 1),
         ),
     ];
     probes
@@ -1608,32 +2383,128 @@ fn client_probes(keys: &ClientKeys) -> Vec<Probe> {
 /// The token consumers fed with client credentials tokens issued by the same server: refresh (online and offline),
 /// introspection of a transient access token and of its ID token, userinfo, revocation, logout.
 fn consumer_probes(port: u16, keys: &ClientKeys) -> Vec<(String, u16, String)> {
-    let token = |body: &str| json_body(answer_body(&exchange(port, "POST", TOKEN, &form(), body).1));
-    let svc = token("grant_type=client_credentials&client_id=svc&client_secret=s3cr3t&scope=openid");
+    let token =
+        |body: &str| json_body(answer_body(&exchange(port, "POST", TOKEN, &form(), body).1));
+    let svc =
+        token("grant_type=client_credentials&client_id=svc&client_secret=s3cr3t&scope=openid");
     let rt = token("grant_type=client_credentials&client_id=rt&client_secret=s");
-    let offline = token("grant_type=client_credentials&client_id=rt&client_secret=s&scope=offline_access");
+    let offline =
+        token("grant_type=client_credentials&client_id=rt&client_secret=s&scope=offline_access");
     let text = |v: &Value, name: &str| v[name].as_str().unwrap_or_default().to_owned();
     // A refresh writes the session times only when they move forward (whole seconds).
     std::thread::sleep(Duration::from_secs(2));
     let jwt = keys.sign("RS256", Some("rsa"), &assertion("jwt", &[]), "", None);
     let calls: Vec<(&str, &str, String, Headers, String)> = vec![
-        ("refresh", "POST", TOKEN.into(), form(), format!("grant_type=refresh_token&client_id=rt&client_secret=s&refresh_token={}", text(&rt, "refresh_token"))),
-        ("refresh offline", "POST", TOKEN.into(), form(), format!("grant_type=refresh_token&client_id=rt&client_secret=s&refresh_token={}", text(&offline, "refresh_token"))),
-        ("introspect transient", "POST", format!("{OIDC}/token/introspect"), form(), format!("client_id=svc&client_secret=s3cr3t&token={}", text(&svc, "access_token"))),
+        (
+            "refresh",
+            "POST",
+            TOKEN.into(),
+            form(),
+            format!(
+                "grant_type=refresh_token&client_id=rt&client_secret=s&refresh_token={}",
+                text(&rt, "refresh_token")
+            ),
+        ),
+        (
+            "refresh offline",
+            "POST",
+            TOKEN.into(),
+            form(),
+            format!(
+                "grant_type=refresh_token&client_id=rt&client_secret=s&refresh_token={}",
+                text(&offline, "refresh_token")
+            ),
+        ),
+        (
+            "introspect transient",
+            "POST",
+            format!("{OIDC}/token/introspect"),
+            form(),
+            format!(
+                "client_id=svc&client_secret=s3cr3t&token={}",
+                text(&svc, "access_token")
+            ),
+        ),
         (
             "introspect transient by a JWT client",
             "POST",
             format!("{OIDC}/token/introspect"),
             form(),
-            format!("client_assertion_type={ASSERTION_TYPE}&client_assertion={jwt}&token={}", text(&svc, "access_token")),
+            format!(
+                "client_assertion_type={ASSERTION_TYPE}&client_assertion={jwt}&token={}",
+                text(&svc, "access_token")
+            ),
         ),
-        ("introspect ID token", "POST", format!("{OIDC}/token/introspect"), form(), format!("client_id=svc&client_secret=s3cr3t&token={}", text(&svc, "id_token"))),
-        ("userinfo transient", "GET", format!("{OIDC}/userinfo"), vec![("Authorization", format!("Bearer {}", text(&svc, "access_token")))], String::new()),
-        ("introspect online", "POST", format!("{OIDC}/token/introspect"), form(), format!("client_id=rt&client_secret=s&token={}", text(&rt, "access_token"))),
-        ("introspect refresh", "POST", format!("{OIDC}/token/introspect"), form(), format!("client_id=rt&client_secret=s&token={}", text(&rt, "refresh_token"))),
-        ("userinfo without openid", "GET", format!("{OIDC}/userinfo"), vec![("Authorization", format!("Bearer {}", text(&rt, "access_token")))], String::new()),
-        ("revoke transient", "POST", format!("{OIDC}/revoke"), form(), format!("client_id=svc&client_secret=s3cr3t&token={}", text(&svc, "access_token"))),
-        ("introspect revoked", "POST", format!("{OIDC}/token/introspect"), form(), format!("client_id=svc&client_secret=s3cr3t&token={}", text(&svc, "access_token"))),
+        (
+            "introspect ID token",
+            "POST",
+            format!("{OIDC}/token/introspect"),
+            form(),
+            format!(
+                "client_id=svc&client_secret=s3cr3t&token={}",
+                text(&svc, "id_token")
+            ),
+        ),
+        (
+            "userinfo transient",
+            "GET",
+            format!("{OIDC}/userinfo"),
+            vec![(
+                "Authorization",
+                format!("Bearer {}", text(&svc, "access_token")),
+            )],
+            String::new(),
+        ),
+        (
+            "introspect online",
+            "POST",
+            format!("{OIDC}/token/introspect"),
+            form(),
+            format!(
+                "client_id=rt&client_secret=s&token={}",
+                text(&rt, "access_token")
+            ),
+        ),
+        (
+            "introspect refresh",
+            "POST",
+            format!("{OIDC}/token/introspect"),
+            form(),
+            format!(
+                "client_id=rt&client_secret=s&token={}",
+                text(&rt, "refresh_token")
+            ),
+        ),
+        (
+            "userinfo without openid",
+            "GET",
+            format!("{OIDC}/userinfo"),
+            vec![(
+                "Authorization",
+                format!("Bearer {}", text(&rt, "access_token")),
+            )],
+            String::new(),
+        ),
+        (
+            "revoke transient",
+            "POST",
+            format!("{OIDC}/revoke"),
+            form(),
+            format!(
+                "client_id=svc&client_secret=s3cr3t&token={}",
+                text(&svc, "access_token")
+            ),
+        ),
+        (
+            "introspect revoked",
+            "POST",
+            format!("{OIDC}/token/introspect"),
+            form(),
+            format!(
+                "client_id=svc&client_secret=s3cr3t&token={}",
+                text(&svc, "access_token")
+            ),
+        ),
         (
             "revoke by a secret JWT client",
             "POST",
@@ -1644,7 +2515,16 @@ fn consumer_probes(port: u16, keys: &ClientKeys) -> Vec<(String, u16, String)> {
                 keys.sign("HS256", None, &assertion("sjwt", &[]), SECRET_JWT, None)
             ),
         ),
-        ("logout", "POST", format!("{OIDC}/logout"), form(), format!("client_id=rt&client_secret=s&refresh_token={}", text(&rt, "refresh_token"))),
+        (
+            "logout",
+            "POST",
+            format!("{OIDC}/logout"),
+            form(),
+            format!(
+                "client_id=rt&client_secret=s&refresh_token={}",
+                text(&rt, "refresh_token")
+            ),
+        ),
     ];
     calls
         .into_iter()
@@ -1659,8 +2539,16 @@ fn consumer_probes(port: u16, keys: &ClientKeys) -> Vec<(String, u16, String)> {
 fn create_clients(port: u16, keys: &ClientKeys) {
     let (_, answer) = exchange(port, "POST", TOKEN, &form(), &grant("admin", "admin", ""));
     let admin = json_body(answer_body(&answer));
-    let bearer = format!("Bearer {}", admin["access_token"].as_str().expect("admin token"));
-    let json_headers = || vec![("Content-Type", "application/json".to_owned()), ("Authorization", bearer.clone())];
+    let bearer = format!(
+        "Bearer {}",
+        admin["access_token"].as_str().expect("admin token")
+    );
+    let json_headers = || {
+        vec![
+            ("Content-Type", "application/json".to_owned()),
+            ("Authorization", bearer.clone()),
+        ]
+    };
     let clients = serde_json::json!([
         {"clientId": "svc", "secret": "s3cr3t", "serviceAccountsEnabled": true, "publicClient": false, "webOrigins": ["http://localhost"]},
         {"clientId": "nosvc", "secret": "s", "serviceAccountsEnabled": false, "publicClient": false},
@@ -1682,7 +2570,13 @@ fn create_clients(port: u16, keys: &ClientKeys) {
         {"clientId": "bearer", "secret": "s", "bearerOnly": true, "serviceAccountsEnabled": true, "publicClient": false},
     ]);
     for client in clients.as_array().unwrap() {
-        let (status, answer) = exchange(port, "POST", "/admin/realms/master/clients", &json_headers(), &client.to_string());
+        let (status, answer) = exchange(
+            port,
+            "POST",
+            "/admin/realms/master/clients",
+            &json_headers(),
+            &client.to_string(),
+        );
         assert_eq!(status, 201, "creating {}: {answer}", client["clientId"]);
     }
     let (_, answer) = exchange(
@@ -1694,7 +2588,10 @@ fn create_clients(port: u16, keys: &ClientKeys) {
     );
     let mut user = json_body(answer_body(&answer))[0].clone();
     user["enabled"] = false.into();
-    let path = format!("/admin/realms/master/users/{}", user["id"].as_str().unwrap());
+    let path = format!(
+        "/admin/realms/master/users/{}",
+        user["id"].as_str().unwrap()
+    );
     let (status, answer) = exchange(port, "PUT", &path, &json_headers(), &user.to_string());
     assert_eq!(status, 204, "{answer}");
 }
@@ -1729,7 +2626,11 @@ fn canonical_answer(answer: &str) -> String {
     let head: Vec<String> = head
         .split(" | ")
         .map(|h| match h.split_once(": ") {
-            Some((name, value)) if canonical::SET_VALUED_HEADERS.iter().any(|(d, _)| d.eq_ignore_ascii_case(name)) => {
+            Some((name, value))
+                if canonical::SET_VALUED_HEADERS
+                    .iter()
+                    .any(|(d, _)| d.eq_ignore_ascii_case(name)) =>
+            {
                 let mut items: Vec<&str> = value.split(", ").collect();
                 items.sort_unstable();
                 format!("{name}: {}", items.join(", "))
@@ -1745,7 +2646,11 @@ fn normalise_raw_jwts(body: &str) -> String {
     let jws = regex::Regex::new(r"eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+").unwrap();
     jws.replace_all(body, |c: &regex::Captures| {
         let mut parts = c[0].split('.');
-        format!("<jwt {}.{}>", decode(parts.next().unwrap()), decode(parts.next().unwrap()))
+        format!(
+            "<jwt {}.{}>",
+            decode(parts.next().unwrap()),
+            decode(parts.next().unwrap())
+        )
     })
     .into_owned()
 }
@@ -1758,7 +2663,9 @@ fn client_session_shapes(rows: &[Value]) -> Vec<String> {
         .map(|r| {
             let mut shape = session_shape(r);
             if let Some(Value::String(data)) = shape.get("data") {
-                let masked = address.replace_all(data, "\"$1\":\"<address>\"").into_owned();
+                let masked = address
+                    .replace_all(data, "\"$1\":\"<address>\"")
+                    .into_owned();
                 shape["data"] = Value::String(masked);
             }
             shape.to_string()
@@ -1825,21 +2732,47 @@ fn client_authentication_and_client_credentials_match_the_oracle_on_a_shared_dat
     {
         let (o, r) = (normalise_client(ob), normalise_client(rb));
         if os != rs_status || o != r {
-            failures.push(format!("{name}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"));
+            failures.push(format!(
+                "{name}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     let statuses: Vec<u16> = oracle_answers.iter().map(|(_, s, _)| *s).collect();
-    assert!(statuses.iter().filter(|s| **s == 200).count() >= 30, "{statuses:?}");
+    assert!(
+        statuses.iter().filter(|s| **s == 200).count() >= 30,
+        "{statuses:?}"
+    );
 
     // The sessions of the `rt` client: the same rows on both sides (the online one of the consumer probes logged out).
-    let oracle_new = (new_rows(&before.0, &after_oracle.0), new_rows(&before.1, &after_oracle.1));
-    let rs_new = (new_rows(&after_oracle.0, &after_rs.0), new_rows(&after_oracle.1, &after_rs.1));
+    let oracle_new = (
+        new_rows(&before.0, &after_oracle.0),
+        new_rows(&before.1, &after_oracle.1),
+    );
+    let rs_new = (
+        new_rows(&after_oracle.0, &after_rs.0),
+        new_rows(&after_oracle.1, &after_rs.1),
+    );
     assert!(!oracle_new.0.is_empty(), "the oracle wrote no session rows");
-    assert_eq!(client_session_shapes(&rs_new.0), client_session_shapes(&oracle_new.0), "offline_user_session rows");
-    assert_eq!(client_session_shapes(&rs_new.1), client_session_shapes(&oracle_new.1), "offline_client_session rows");
-    assert!(oracle_events.len() >= oracle_answers.len(), "the oracle stored too few events");
-    assert_eq!(event_shapes(&rs_events), event_shapes(&oracle_events), "event_entity rows");
+    assert_eq!(
+        client_session_shapes(&rs_new.0),
+        client_session_shapes(&oracle_new.0),
+        "offline_user_session rows"
+    );
+    assert_eq!(
+        client_session_shapes(&rs_new.1),
+        client_session_shapes(&oracle_new.1),
+        "offline_client_session rows"
+    );
+    assert!(
+        oracle_events.len() >= oracle_answers.len(),
+        "the oracle stored too few events"
+    );
+    assert_eq!(
+        event_shapes(&rs_events),
+        event_shapes(&oracle_events),
+        "event_entity rows"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1870,7 +2803,10 @@ fn call_json(port: u16, method: &str, path: &str, token: &str, body: &str) -> (u
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
     (status, body)
 }
 
@@ -1884,14 +2820,38 @@ fn call_json(port: u16, method: &str, path: &str, token: &str, body: &str) -> (u
 const EXPIRY_SESSIONS: &[(&str, &str, bool, i64, i64, &str, bool)] = &[
     ("m-on-fresh", "master", false, 100, 100, "false", false),
     ("m-on-idle", "master", false, 3000, 2580, "false", false),
-    ("m-on-idle-window", "master", false, 3000, 1850, "false", false),
+    (
+        "m-on-idle-window",
+        "master",
+        false,
+        3000,
+        1850,
+        "false",
+        false,
+    ),
     ("m-on-max", "master", false, 36780, 10, "false", false),
     ("m-on-rm", "master", false, 100, 100, "true", true),
     ("m-on-null-rm", "master", false, 3000, 2400, "NULL", true),
-    ("m-on-null-plain", "master", false, 3000, 1830, "NULL", false),
+    (
+        "m-on-null-plain",
+        "master",
+        false,
+        3000,
+        1830,
+        "NULL",
+        false,
+    ),
     ("m-on-null-fresh", "master", false, 100, 100, "NULL", true),
     ("m-off-fresh", "master", true, 100, 100, "false", false),
-    ("m-off-idle", "master", true, 2_593_000, 2_592_780, "false", false),
+    (
+        "m-off-idle",
+        "master",
+        true,
+        2_593_000,
+        2_592_780,
+        "false",
+        false,
+    ),
     ("m-off-old", "master", true, 6_000_000, 100, "false", false),
     ("e-on-idle", "expiry", false, 1500, 1080, "false", false),
     ("e-on-rm-keep", "expiry", false, 1500, 1080, "true", true),
@@ -1917,7 +2877,11 @@ fn seed_expiry_sessions(pg: &Pg) {
     );
     for (id, realm, offline, created, refresh, rm, data_rm) in EXPIRY_SESSIONS {
         let flag = if *offline { "1" } else { "0" };
-        let client = if *realm == "master" { "admin-cli" } else { "account" };
+        let client = if *realm == "master" {
+            "admin-cli"
+        } else {
+            "account"
+        };
         let data = format!(
             r#"{{"ipAddress":"127.0.0.1","authMethod":"openid-connect","rememberMe":{data_rm},"started":0,"notes":{{}},"state":"LOGGED_IN"}}"#
         );
@@ -1981,7 +2945,12 @@ fn expiry_outcome(pg: &Pg) -> (Vec<String>, Vec<String>, Vec<String>) {
     let clients: Vec<String> = pg
         .rows(DB_NAME, "offline_client_session")
         .iter()
-        .map(|r| format!("{} {} {}", r["user_session_id"], r["offline_flag"], r["client_id"]))
+        .map(|r| {
+            format!(
+                "{} {} {}",
+                r["user_session_id"], r["offline_flag"], r["client_id"]
+            )
+        })
         .collect();
     let events: Vec<String> = pg
         .rows(DB_NAME, "event_entity")
@@ -2023,7 +2992,10 @@ fn persisted_sessions_expire_as_on_the_oracle() {
         &mut |port| {
             let (status, body) = post(port, &grant("admin", "admin", ""));
             assert_eq!(status, 200, "{body}");
-            let token = json_body(&body)["access_token"].as_str().unwrap().to_owned();
+            let token = json_body(&body)["access_token"]
+                .as_str()
+                .unwrap()
+                .to_owned();
             let realm = r#"{"realm":"expiry","enabled":true,"rememberMe":true,"ssoSessionIdleTimeout":600,
                 "ssoSessionMaxLifespan":3600,"ssoSessionIdleTimeoutRememberMe":1200,
                 "ssoSessionMaxLifespanRememberMe":7200,"offlineSessionIdleTimeout":2000,
@@ -2037,7 +3009,9 @@ fn persisted_sessions_expire_as_on_the_oracle() {
     seed_expiry_sessions(&pg);
     let seeded = expiry_outcome(&pg);
     assert_eq!(seeded.0.len(), EXPIRY_SESSIONS.len());
-    oracle(&pg, &[EXPIRATION_PERIOD], &mut |_| wait_for_expiry(&pg, "oracle"));
+    oracle(&pg, &[EXPIRATION_PERIOD], &mut |_| {
+        wait_for_expiry(&pg, "oracle")
+    });
     let on_oracle = expiry_outcome(&pg);
 
     seed_expiry_sessions(&pg);
@@ -2045,11 +3019,21 @@ fn persisted_sessions_expire_as_on_the_oracle() {
         &[rs_db_args(&pg, DB_NAME), vec![EXPIRATION_PERIOD.to_owned()]].concat(),
         &mut |_| wait_for_expiry(&pg, "keyclaw"),
     );
-    assert!(run.started, "keyclaw did not start:\n{}\n{}", run.stdout, run.stderr);
+    assert!(
+        run.started,
+        "keyclaw did not start:\n{}\n{}",
+        run.stdout, run.stderr
+    );
     let on_rs = expiry_outcome(&pg);
 
-    assert!(on_oracle.0.len() < seeded.0.len(), "the oracle expired nothing");
-    assert!(!on_oracle.2.is_empty(), "the oracle stored no USER_SESSION_DELETED event");
+    assert!(
+        on_oracle.0.len() < seeded.0.len(),
+        "the oracle expired nothing"
+    );
+    assert!(
+        !on_oracle.2.is_empty(),
+        "the oracle stored no USER_SESSION_DELETED event"
+    );
     assert_eq!(on_rs.0, on_oracle.0, "offline_user_session rows");
     assert_eq!(on_rs.1, on_oracle.1, "offline_client_session rows");
     assert_eq!(on_rs.2, on_oracle.2, "event_entity rows");
@@ -2156,19 +3140,35 @@ fn scheduled_cleanups_match_the_oracle() {
     let seeded = cleanup_outcome(&pg);
     assert_eq!(seeded.0.len(), CLEANUP_INITIAL_ACCESS.len());
     assert_eq!(seeded.1.len(), CLEANUP_REVOKED.len());
-    oracle(&pg, &[SCHEDULED_INTERVAL], &mut |_| wait_for_cleanup(&pg, "oracle"));
+    oracle(&pg, &[SCHEDULED_INTERVAL], &mut |_| {
+        wait_for_cleanup(&pg, "oracle")
+    });
     let on_oracle = cleanup_outcome(&pg);
 
     seed_cleanup_rows(&pg);
     let run = run_rs_with(
-        &[rs_db_args(&pg, DB_NAME), vec![SCHEDULED_INTERVAL.to_owned()]].concat(),
+        &[
+            rs_db_args(&pg, DB_NAME),
+            vec![SCHEDULED_INTERVAL.to_owned()],
+        ]
+        .concat(),
         &mut |_| wait_for_cleanup(&pg, "keyclaw"),
     );
-    assert!(run.started, "keyclaw did not start:\n{}\n{}", run.stdout, run.stderr);
+    assert!(
+        run.started,
+        "keyclaw did not start:\n{}\n{}",
+        run.stdout, run.stderr
+    );
     let on_rs = cleanup_outcome(&pg);
 
-    assert!(on_oracle.0.len() < seeded.0.len(), "the oracle deleted no initial access token");
-    assert!(on_oracle.1.len() < seeded.1.len(), "the oracle deleted no revoked token");
+    assert!(
+        on_oracle.0.len() < seeded.0.len(),
+        "the oracle deleted no initial access token"
+    );
+    assert!(
+        on_oracle.1.len() < seeded.1.len(),
+        "the oracle deleted no revoked token"
+    );
     assert_eq!(on_rs.0, on_oracle.0, "client_initial_access rows");
     assert_eq!(on_rs.1, on_oracle.1, "revoked_token rows");
 }
@@ -2204,9 +3204,15 @@ fn seed_purge_rows(pg: &Pg) {
          VALUES ('adminEventsExpiration', {master}, '{PURGE_EXPIRATION}');\n"
     );
     for (id, realm, age) in PURGE_EVENTS {
-        let realm = if *realm == "master" { master.to_owned() } else { format!("'{realm}'") };
+        let realm = if *realm == "master" {
+            master.to_owned()
+        } else {
+            format!("'{realm}'")
+        };
         let time = match age {
-            Some(age) => format!("(extract(epoch FROM now()) * 1000)::bigint - {age}::bigint * 1000"),
+            Some(age) => {
+                format!("(extract(epoch FROM now()) * 1000)::bigint - {age}::bigint * 1000")
+            }
             None => "NULL".to_owned(),
         };
         sql.push_str(&format!(
@@ -2273,15 +3279,25 @@ fn scheduled_event_purges_match_the_oracle() {
     let seeded = purge_outcome(&pg);
     assert_eq!(seeded.0.len(), PURGE_EVENTS.len());
     assert_eq!(seeded.1.len(), PURGE_EVENTS.len());
-    oracle(&pg, &[SCHEDULED_INTERVAL], &mut |_| wait_for_purge(&pg, "oracle"));
+    oracle(&pg, &[SCHEDULED_INTERVAL], &mut |_| {
+        wait_for_purge(&pg, "oracle")
+    });
     let on_oracle = purge_outcome(&pg);
 
     seed_purge_rows(&pg);
     let run = run_rs_with(
-        &[rs_db_args(&pg, DB_NAME), vec![SCHEDULED_INTERVAL.to_owned()]].concat(),
+        &[
+            rs_db_args(&pg, DB_NAME),
+            vec![SCHEDULED_INTERVAL.to_owned()],
+        ]
+        .concat(),
         &mut |_| wait_for_purge(&pg, "keyclaw"),
     );
-    assert!(run.started, "keyclaw did not start:\n{}\n{}", run.stdout, run.stderr);
+    assert!(
+        run.started,
+        "keyclaw did not start:\n{}\n{}",
+        run.stdout, run.stderr
+    );
     let on_rs = purge_outcome(&pg);
 
     assert_eq!(on_rs.0, on_oracle.0, "event_entity rows");
@@ -2296,15 +3312,28 @@ fn revocation_probes(port: u16, issued: &(u16, String)) -> Vec<(String, u16, Str
         .to_owned();
     let conf = [(
         "Authorization",
-        format!("Basic {}", base64::engine::general_purpose::STANDARD.encode("conf:s3cr3t")),
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode("conf:s3cr3t")
+        ),
     )];
     let bearer = [("Authorization", format!("Bearer {access}"))];
     vec![
         (
             "introspect".to_owned(),
-            call(port, "POST", &format!("{OIDC}/token/introspect"), HOST, &conf, &format!("token={access}")),
+            call(
+                port,
+                "POST",
+                &format!("{OIDC}/token/introspect"),
+                HOST,
+                &conf,
+                &format!("token={access}"),
+            ),
         ),
-        ("userinfo".to_owned(), call(port, "GET", &format!("{OIDC}/userinfo"), HOST, &bearer, "")),
+        (
+            "userinfo".to_owned(),
+            call(port, "GET", &format!("{OIDC}/userinfo"), HOST, &bearer, ""),
+        ),
     ]
     .into_iter()
     .map(|(name, (status, body))| (name, status, body))
@@ -2317,7 +3346,14 @@ fn revoke_access(port: u16, issued: &(u16, String)) -> (u16, String) {
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    call(port, "POST", &format!("{OIDC}/revoke"), HOST, &[], &format!("client_id=admin-cli&token={access}"))
+    call(
+        port,
+        "POST",
+        &format!("{OIDC}/revoke"),
+        HOST,
+        &[],
+        &format!("client_id=admin-cli&token={access}"),
+    )
 }
 
 /// The `jti` and `exp` of one token's access token.
@@ -2326,7 +3362,8 @@ fn access_claims(issued: &(u16, String)) -> (String, i64) {
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    let claims: Value = serde_json::from_str(&decode(access.split('.').nth(1).unwrap_or_default())).unwrap_or_default();
+    let claims: Value = serde_json::from_str(&decode(access.split('.').nth(1).unwrap_or_default()))
+        .unwrap_or_default();
     (
         claims["jti"].as_str().unwrap_or_default().to_owned(),
         claims["exp"].as_i64().unwrap_or_default(),
@@ -2349,13 +3386,23 @@ fn revoked_row(pg: &Pg, issued: &(u16, String)) -> Option<i64> {
 }
 
 /// Compares the answers of two runs of `revocation_probes`, after masking.
-fn revocation_failures(label: &str, oracle: &[(String, u16, String)], rs: &[(String, u16, String)]) -> Vec<String> {
-    assert_eq!((oracle.len(), rs.len()), (2, 2), "{label}: a run answered no probes");
+fn revocation_failures(
+    label: &str,
+    oracle: &[(String, u16, String)],
+    rs: &[(String, u16, String)],
+) -> Vec<String> {
+    assert_eq!(
+        (oracle.len(), rs.len()),
+        (2, 2),
+        "{label}: a run answered no probes"
+    );
     let mut failures = Vec::new();
     for ((name, os, ob), (_, rs_status, rb)) in oracle.iter().zip(rs) {
         let (o, r) = (normalise(ob), normalise(rb));
         if os != rs_status || o != r {
-            failures.push(format!("{label}, {name}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"));
+            failures.push(format!(
+                "{label}, {name}:\n  oracle      {os} {o}\n  keyclaw {rs_status} {r}"
+            ));
         }
     }
     failures
@@ -2409,8 +3456,15 @@ fn revoked_tokens_stay_revoked_across_a_swap() {
     assert_eq!((x.0, y.0), (200, 200), "{x:?} {y:?}");
     assert_eq!(x_revoke.0, 200, "oracle revoke X: {x_revoke:?}");
     let x_row_by_oracle = revoked_row(&pg, &x);
-    assert!(x_row_by_oracle.is_some(), "the oracle wrote no REVOKED_TOKEN row for X");
-    assert_eq!(revoked_row(&pg, &y), None, "the oracle wrote a REVOKED_TOKEN row for Y");
+    assert!(
+        x_row_by_oracle.is_some(),
+        "the oracle wrote no REVOKED_TOKEN row for X"
+    );
+    assert_eq!(
+        revoked_row(&pg, &y),
+        None,
+        "the oracle wrote a REVOKED_TOKEN row for Y"
+    );
 
     let mut x_on_rs = Vec::new();
     let mut y_active_on_rs = Vec::new();
@@ -2424,7 +3478,11 @@ fn revoked_tokens_stay_revoked_across_a_swap() {
     });
     assert_eq!(y_revoke.0, 200, "keyclaw revoke Y: {y_revoke:?}");
     let y_row_by_rs = revoked_row(&pg, &y);
-    assert_eq!(revoked_row(&pg, &x), x_row_by_oracle, "keyclaw changed X's REVOKED_TOKEN row");
+    assert_eq!(
+        revoked_row(&pg, &x),
+        x_row_by_oracle,
+        "keyclaw changed X's REVOKED_TOKEN row"
+    );
 
     let mut x_after_swap_back = Vec::new();
     let mut y_on_oracle = Vec::new();
@@ -2434,14 +3492,41 @@ fn revoked_tokens_stay_revoked_across_a_swap() {
     });
 
     let mut failures = Vec::new();
-    failures.extend(revocation_failures("X revoked by the oracle", &x_revoked_on_oracle, &x_on_rs));
-    failures.extend(revocation_failures("Y not revoked", &y_active_on_oracle, &y_active_on_rs));
-    failures.extend(revocation_failures("Y revoked by keyclaw", &y_on_oracle, &y_revoked_on_rs));
-    failures.extend(revocation_failures("X after the swap back", &x_revoked_on_oracle, &x_after_swap_back));
+    failures.extend(revocation_failures(
+        "X revoked by the oracle",
+        &x_revoked_on_oracle,
+        &x_on_rs,
+    ));
+    failures.extend(revocation_failures(
+        "Y not revoked",
+        &y_active_on_oracle,
+        &y_active_on_rs,
+    ));
+    failures.extend(revocation_failures(
+        "Y revoked by keyclaw",
+        &y_on_oracle,
+        &y_revoked_on_rs,
+    ));
+    failures.extend(revocation_failures(
+        "X after the swap back",
+        &x_revoked_on_oracle,
+        &x_after_swap_back,
+    ));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(y_row_by_rs, x_row_by_oracle, "REVOKED_TOKEN expire - exp (keyclaw's row for Y, the oracle's for X)");
+    assert_eq!(
+        y_row_by_rs, x_row_by_oracle,
+        "REVOKED_TOKEN expire - exp (keyclaw's row for Y, the oracle's for X)"
+    );
     // The oracle's answers are a rejection, not an active token.
-    assert_eq!(json_body(&y_active_on_oracle[0].2)["active"], true, "{y_active_on_oracle:?}");
-    assert_eq!(json_body(&x_revoked_on_oracle[0].2)["active"], false, "{x_revoked_on_oracle:?}");
+    assert_eq!(
+        json_body(&y_active_on_oracle[0].2)["active"],
+        true,
+        "{y_active_on_oracle:?}"
+    );
+    assert_eq!(
+        json_body(&x_revoked_on_oracle[0].2)["active"],
+        false,
+        "{x_revoked_on_oracle:?}"
+    );
     assert_eq!(x_revoked_on_oracle[1].1, 401, "{x_revoked_on_oracle:?}");
 }

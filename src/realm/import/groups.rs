@@ -10,7 +10,13 @@ use crate::realm::rows::Staging;
 pub const TOP_PARENT: &str = " ";
 
 /// `JpaRealmProvider.createGroup` (a realm group); siblings may not share a name.
-pub fn create_group(st: &mut Staging, realm_id: &str, id: Option<String>, name: &str, parent: Option<&str>) -> Result<String, Failure> {
+pub fn create_group(
+    st: &mut Staging,
+    realm_id: &str,
+    id: Option<String>,
+    name: &str,
+    parent: Option<&str>,
+) -> Result<String, Failure> {
     let parent = parent.unwrap_or(TOP_PARENT);
     if id.as_deref() == Some(TOP_PARENT) {
         return Err(Failure::BadRequest(
@@ -18,7 +24,14 @@ pub fn create_group(st: &mut Staging, realm_id: &str, id: Option<String>, name: 
         ));
     }
     if st
-        .find("keycloak_group", &[("realm_id", realm_id), ("parent_group", parent), ("name", name)])
+        .find(
+            "keycloak_group",
+            &[
+                ("realm_id", realm_id),
+                ("parent_group", parent),
+                ("name", name),
+            ],
+        )
         .is_some()
     {
         return Err(Failure::Conflict(Some(super::DUPLICATE_RESOURCE.into())));
@@ -40,13 +53,27 @@ pub fn create_group(st: &mut Staging, realm_id: &str, id: Option<String>, name: 
 
 /// `GroupAdapter.grantRole`.
 pub fn grant_role(st: &mut Staging, group: &str, role: &str) {
-    if st.find("group_role_mapping", &[("group_id", group), ("role_id", role)]).is_none() {
-        st.insert("group_role_mapping", vec![("role_id", json!(role)), ("group_id", json!(group))]);
+    if st
+        .find(
+            "group_role_mapping",
+            &[("group_id", group), ("role_id", role)],
+        )
+        .is_none()
+    {
+        st.insert(
+            "group_role_mapping",
+            vec![("role_id", json!(role)), ("group_id", json!(group))],
+        );
     }
 }
 
 /// `RepresentationToModel.importGroup`.
-pub fn import_group(st: &mut Staging, realm_id: &str, parent: Option<&str>, rep: &Value) -> Result<String, Failure> {
+pub fn import_group(
+    st: &mut Staging,
+    realm_id: &str,
+    parent: Option<&str>,
+    rep: &Value,
+) -> Result<String, Failure> {
     let name = text(field(rep, "name")).unwrap_or_default();
     let group = create_group(st, realm_id, text(field(rep, "id")), &name, parent)?;
     if let Some(d) = text(field(rep, "description"))
@@ -72,8 +99,12 @@ pub fn import_group(st: &mut Staging, realm_id: &str, parent: Option<&str>, rep:
         grant_role(st, &group, &role);
     }
     for (client_id, names) in string_lists(field(rep, "clientRoles")) {
-        let client = super::roles::client_by_client_id(st, realm_id, &client_id)
-            .ok_or_else(|| Failure::Server(format!("Unable to find client role mappings for client: {client_id}")))?;
+        let client =
+            super::roles::client_by_client_id(st, realm_id, &client_id).ok_or_else(|| {
+                Failure::Server(format!(
+                    "Unable to find client role mappings for client: {client_id}"
+                ))
+            })?;
         for name in names {
             let role = super::roles::client_role_or_add(st, realm_id, &client, name.trim())?;
             grant_role(st, &group, &role);
@@ -88,11 +119,22 @@ pub fn import_group(st: &mut Staging, realm_id: &str, parent: Option<&str>, rep:
 }
 
 /// `KeycloakModelUtils.setDefaultGroups` on a new realm.
-pub fn set_default_groups(st: &mut Staging, realm_id: &str, paths: &[String]) -> Result<(), Failure> {
+pub fn set_default_groups(
+    st: &mut Staging,
+    realm_id: &str,
+    paths: &[String],
+) -> Result<(), Failure> {
     for path in paths {
-        let group = super::users::group_by_path(st, realm_id, path)
-            .ok_or_else(|| Failure::Server(format!("default group in realm rep doesn't exist: {path}")))?;
-        if st.find("realm_default_groups", &[("realm_id", realm_id), ("group_id", &group)]).is_none() {
+        let group = super::users::group_by_path(st, realm_id, path).ok_or_else(|| {
+            Failure::Server(format!("default group in realm rep doesn't exist: {path}"))
+        })?;
+        if st
+            .find(
+                "realm_default_groups",
+                &[("realm_id", realm_id), ("group_id", &group)],
+            )
+            .is_none()
+        {
             st.insert(
                 "realm_default_groups",
                 vec![("realm_id", json!(realm_id)), ("group_id", json!(group))],

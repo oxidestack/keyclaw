@@ -7,12 +7,12 @@ pub mod auth;
 pub mod authentication;
 pub mod authz;
 pub mod cache_residency;
+pub mod clear_caches;
 pub mod client_certificates;
 pub mod client_description;
 pub mod client_initial_access;
 pub mod client_policies;
 pub mod client_registration_policy;
-pub mod clear_caches;
 pub mod client_scopes;
 pub mod clients;
 pub mod components;
@@ -24,6 +24,7 @@ pub mod groups;
 pub mod identity_providers;
 pub mod installation;
 pub mod keys;
+pub mod ldap_capabilities;
 pub mod location;
 pub mod management;
 pub mod organization_invitations;
@@ -42,7 +43,6 @@ pub mod role_mappings;
 pub mod roles;
 pub mod scope_mappings;
 pub mod serverinfo;
-pub mod ldap_capabilities;
 pub mod smtp_test;
 pub mod ui_ext;
 pub mod user_storage;
@@ -59,8 +59,7 @@ pub const FORBIDDEN: &str = r#"{"error":"HTTP 403 Forbidden"}"#;
 pub const NOT_FOUND: &str = r#"{"error":"HTTP 404 Not Found"}"#;
 pub const METHOD_NOT_ALLOWED: &str = r#"{"error":"HTTP 405 Method Not Allowed"}"#;
 pub const REALM_NOT_FOUND: &str = r#"{"error":"Realm not found."}"#;
-pub const SERVER_ERROR: &str =
-    r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#;
+pub const SERVER_ERROR: &str = r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#;
 
 /// The admin API's 401 for [`Failure::Unauthorized`]: its `Set-Cookie` values ahead of the answer's own headers.
 pub fn unauthorized(realm: Option<&Realm>, cookies: Vec<String>) -> Response {
@@ -119,12 +118,20 @@ fn log(level: crate::logging::Level, category: &str, message: &str) {
 
 /// A WARN line from the admin resources.
 pub fn warn(message: &str) {
-    log(crate::logging::Level::Warn, "org.keycloak.services", message);
+    log(
+        crate::logging::Level::Warn,
+        "org.keycloak.services",
+        message,
+    );
 }
 
 /// An ERROR line under `org.keycloak.services` (`ServicesLogger.LOGGER`, the `KC-SERVICES` messages).
 pub fn log_error(message: &str) {
-    log(crate::logging::Level::Error, "org.keycloak.services", message);
+    log(
+        crate::logging::Level::Error,
+        "org.keycloak.services",
+        message,
+    );
 }
 
 /// `RealmAdminResource`'s logger.
@@ -132,7 +139,8 @@ pub const REALM_ADMIN_RESOURCE: &str = "org.keycloak.services.resources.admin.Re
 /// `CertificateInfoHelper`'s logger (`Error loading keystore`).
 pub const CERTIFICATE_INFO_HELPER: &str = "org.keycloak.services.util.CertificateInfoHelper";
 /// The exception `ProfileHelper.requireFeature` throws for a disabled feature (a 501 `KeycloakErrorHandler` logs).
-pub const FEATURE_NOT_ENABLED_EXCEPTION: &str = "jakarta.ws.rs.WebApplicationException: Feature not enabled";
+pub const FEATURE_NOT_ENABLED_EXCEPTION: &str =
+    "jakarta.ws.rs.WebApplicationException: Feature not enabled";
 
 /// An ERROR line of a resource's own `Logger.getLogger(<class>.class)`, `category` being the class name.
 pub fn log_error_in(category: &str, message: &str) {
@@ -160,7 +168,9 @@ pub fn java_message(exception: &str) -> Option<&str> {
     let java = segments.len() > 1
         && segments[0].starts_with(|c: char| c.is_ascii_lowercase())
         && segments.iter().all(|s| {
-            !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
         });
     java.then_some(message)
 }
@@ -211,7 +221,9 @@ pub fn uncaught_in(realm: Option<&Realm>, exception: &str) -> Response {
 /// A `NullPointerException` with the JDK's helpful message, `Cannot invoke "<method>" because "<variable>" is null`
 /// (most often a JSON `null` body bound to a null representation the resource dereferences).
 pub fn null_pointer(method: &str, variable: &str) -> String {
-    format!("java.lang.NullPointerException: Cannot invoke \"{method}\" because \"{variable}\" is null")
+    format!(
+        "java.lang.NullPointerException: Cannot invoke \"{method}\" because \"{variable}\" is null"
+    )
 }
 
 /// `KeycloakErrorHandler` for a [`null_pointer`]: the uncaught ERROR line and the 500.
@@ -330,7 +342,11 @@ pub fn automatic_options(request: &Request, realm: Option<&Realm>, allow: &str) 
 ///
 /// `matches` compares type and subtype only, case-insensitively and without wildcards, so a request of
 /// `application/*` gets the generic set. The answer's media type is its `Content-Type` header as built so far.
-pub fn security_headers_by_media_type(r: Response, request: &Request, realm: Option<&Realm>) -> Response {
+pub fn security_headers_by_media_type(
+    r: Response,
+    request: &Request,
+    realm: Option<&Realm>,
+) -> Response {
     let response_type = r
         .headers
         .iter()
@@ -409,13 +425,19 @@ fn preflight_in(request: &Request, realm: Option<&Realm>) -> Response {
 /// token's `allowed-origins` (or that holds `*`), `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers`
 /// (only when `expose_location`) and `Access-Control-Allow-Credentials` go first, as `DefaultCors.add` sets them on
 /// the response before the resource writes its own headers. Error answers raised after authentication carry them too.
-pub fn cors(mut r: Response, request: &Request, auth: &auth::AdminAuth, expose_location: bool) -> Response {
+pub fn cors(
+    mut r: Response,
+    request: &Request,
+    auth: &auth::AdminAuth,
+    expose_location: bool,
+) -> Response {
     let Some(origin) = request.header("Origin") else {
         return r;
     };
-    let admitted = auth.token["allowed-origins"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|o| o.as_str().is_some_and(|o| o == origin || o == "*")));
+    let admitted = auth.token["allowed-origins"].as_array().is_some_and(|a| {
+        a.iter()
+            .any(|o| o.as_str().is_some_and(|o| o == origin || o == "*"))
+    });
     if !admitted {
         return r;
     }
@@ -454,7 +476,12 @@ pub async fn handle(request: &Request) -> Option<Response> {
         Err(Failure::ServerError) => return Some(error(None, 500, SERVER_ERROR)),
     };
     // The admin event lines wait for the request's commit (`EventListenerTransaction`).
-    let response = crate::main_plane::boxed(|| events::within_request(crate::main_plane::boxed(|| realms_admin(request, &auth, rest)))).await;
+    let response = crate::main_plane::boxed(|| {
+        events::within_request(crate::main_plane::boxed(|| {
+            realms_admin(request, &auth, rest)
+        }))
+    })
+    .await;
     Some(cors(response, request, &auth, true))
 }
 
@@ -526,66 +553,177 @@ async fn sub_resource(
             crate::main_plane::boxed(|| users::handle(request, auth, target, rest)).await
         }
         resource if clear_caches::RESOURCES.contains(&resource) => {
-            crate::main_plane::boxed(|| clear_caches::handle(request, auth, target, resource, rest)).await
+            crate::main_plane::boxed(|| clear_caches::handle(request, auth, target, resource, rest))
+                .await
         }
-        "clients" => crate::main_plane::boxed(|| clients::handle(request, auth, target, rest)).await,
-        "clients-initial-access" => crate::main_plane::boxed(|| client_initial_access::handle(request, auth, target, rest)).await,
-        "client-scopes" => crate::main_plane::boxed(|| client_scopes::handle(request, auth, target, rest)).await,
-        "client-registration-policy" => crate::main_plane::boxed(|| client_registration_policy::handle(request, auth, target, rest)).await,
+        "clients" => {
+            crate::main_plane::boxed(|| clients::handle(request, auth, target, rest)).await
+        }
+        "clients-initial-access" => {
+            crate::main_plane::boxed(|| client_initial_access::handle(request, auth, target, rest))
+                .await
+        }
+        "client-scopes" => {
+            crate::main_plane::boxed(|| client_scopes::handle(request, auth, target, rest)).await
+        }
+        "client-registration-policy" => {
+            crate::main_plane::boxed(|| {
+                client_registration_policy::handle(request, auth, target, rest)
+            })
+            .await
+        }
         // `getClientPoliciesResource` / `getClientProfilesResource`: `ProfileHelper.requireFeature(CLIENT_POLICIES)`.
         "client-policies"
-            if matches!(rest, "policies" | "profiles") && !crate::realm::features::default_enabled("client-policies") =>
+            if matches!(rest, "policies" | "profiles")
+                && !crate::realm::features::default_enabled("client-policies") =>
         {
             log_uncaught(FEATURE_NOT_ENABLED_EXCEPTION);
-            error(Some(target), 501, crate::authz::admin_permissions_v1::FEATURE_NOT_ENABLED).reason("Not Implemented")
+            error(
+                Some(target),
+                501,
+                crate::authz::admin_permissions_v1::FEATURE_NOT_ENABLED,
+            )
+            .reason("Not Implemented")
         }
-        "client-policies" => crate::main_plane::boxed(|| client_policies::handle(request, auth, target, rest)).await,
-        "components" => crate::main_plane::boxed(|| components::handle(request, auth, target, rest)).await,
-        "user-storage" => crate::main_plane::boxed(|| user_storage::handle(request, auth, target, rest)).await,
+        "client-policies" => {
+            crate::main_plane::boxed(|| client_policies::handle(request, auth, target, rest)).await
+        }
+        "components" => {
+            crate::main_plane::boxed(|| components::handle(request, auth, target, rest)).await
+        }
+        "user-storage" => {
+            crate::main_plane::boxed(|| user_storage::handle(request, auth, target, rest)).await
+        }
         "keys" => keys::handle(request, auth, target, rest),
-        "identity-provider" => crate::main_plane::boxed(|| identity_providers::handle(request, auth, target, rest)).await,
-        "authentication" => crate::main_plane::boxed(|| authentication::handle(request, auth, target, rest)).await,
-        "attack-detection" => crate::main_plane::boxed(|| attack_detection::handle(request, auth, target, rest)).await,
-        "groups" => crate::main_plane::boxed(|| groups::handle(request, auth, target, rest)).await,
-        "group-by-path" => crate::main_plane::boxed(|| groups::by_path(request, auth, target, rest)).await,
-        "default-groups" => crate::main_plane::boxed(|| groups::default_groups(request, auth, target, rest)).await,
-        "organizations" => crate::main_plane::boxed(|| organizations::handle(request, auth, target, rest)).await,
-        "roles" => {
-            let segments: Vec<String> = if rest.is_empty() { Vec::new() } else { rest.split('/').map(percent_decode).collect() };
-            let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
-            let method = if request.method == "HEAD" { "GET" } else { request.method.as_str() };
-            crate::main_plane::boxed(|| roles::container(request, auth, target, roles::Container::Realm, &segs, method)).await
+        "identity-provider" => {
+            crate::main_plane::boxed(|| identity_providers::handle(request, auth, target, rest))
+                .await
         }
-        "roles-by-id" => crate::main_plane::boxed(|| roles::by_id_resource(request, auth, target, rest)).await,
-        "localization" => crate::main_plane::boxed(|| realm_localization::handle(request, auth, target, rest)).await,
-        "partialImport" => crate::main_plane::boxed(|| partial_import::handle(request, auth, target, rest)).await,
-        "partial-export" => crate::main_plane::boxed(|| partial_export::handle(request, auth, target, rest)).await,
-        "client-description-converter" => crate::main_plane::boxed(|| client_description::handle(request, auth, target, rest)).await,
-        "workflows" => crate::main_plane::boxed(|| crate::workflows::admin::handle(request, auth, target, rest)).await,
+        "authentication" => {
+            crate::main_plane::boxed(|| authentication::handle(request, auth, target, rest)).await
+        }
+        "attack-detection" => {
+            crate::main_plane::boxed(|| attack_detection::handle(request, auth, target, rest)).await
+        }
+        "groups" => crate::main_plane::boxed(|| groups::handle(request, auth, target, rest)).await,
+        "group-by-path" => {
+            crate::main_plane::boxed(|| groups::by_path(request, auth, target, rest)).await
+        }
+        "default-groups" => {
+            crate::main_plane::boxed(|| groups::default_groups(request, auth, target, rest)).await
+        }
+        "organizations" => {
+            crate::main_plane::boxed(|| organizations::handle(request, auth, target, rest)).await
+        }
+        "roles" => {
+            let segments: Vec<String> = if rest.is_empty() {
+                Vec::new()
+            } else {
+                rest.split('/').map(percent_decode).collect()
+            };
+            let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
+            let method = if request.method == "HEAD" {
+                "GET"
+            } else {
+                request.method.as_str()
+            };
+            crate::main_plane::boxed(|| {
+                roles::container(
+                    request,
+                    auth,
+                    target,
+                    roles::Container::Realm,
+                    &segs,
+                    method,
+                )
+            })
+            .await
+        }
+        "roles-by-id" => {
+            crate::main_plane::boxed(|| roles::by_id_resource(request, auth, target, rest)).await
+        }
+        "localization" => {
+            crate::main_plane::boxed(|| realm_localization::handle(request, auth, target, rest))
+                .await
+        }
+        "partialImport" => {
+            crate::main_plane::boxed(|| partial_import::handle(request, auth, target, rest)).await
+        }
+        "partial-export" => {
+            crate::main_plane::boxed(|| partial_export::handle(request, auth, target, rest)).await
+        }
+        "client-description-converter" => {
+            crate::main_plane::boxed(|| client_description::handle(request, auth, target, rest))
+                .await
+        }
+        "workflows" => {
+            crate::main_plane::boxed(|| {
+                crate::workflows::admin::handle(request, auth, target, rest)
+            })
+            .await
+        }
         "ui-ext" => crate::main_plane::boxed(|| ui_ext::handle(request, auth, target, rest)).await,
-        "testSMTPConnection" => crate::main_plane::boxed(|| smtp_test::handle(request, auth, target, rest)).await,
+        "testSMTPConnection" => {
+            crate::main_plane::boxed(|| smtp_test::handle(request, auth, target, rest)).await
+        }
         // `TestLdapConnectionRealmAdminProvider` (the `ldap` federation module).
-        "testLDAPConnection" => crate::main_plane::boxed(|| crate::ldap::test_connection::handle(request, auth, target, rest)).await,
+        "testLDAPConnection" => {
+            crate::main_plane::boxed(|| {
+                crate::ldap::test_connection::handle(request, auth, target, rest)
+            })
+            .await
+        }
         // `LdapServerCapabilitiesRealmAdminProvider`.
-        "ldap-server-capabilities" => crate::main_plane::boxed(|| ldap_capabilities::handle(request, auth, target, rest)).await,
-        "users-management-permissions" => crate::main_plane::boxed(|| roles::users_management_permissions(request, auth, target, rest)).await,
+        "ldap-server-capabilities" => {
+            crate::main_plane::boxed(|| ldap_capabilities::handle(request, auth, target, rest))
+                .await
+        }
+        "users-management-permissions" => {
+            crate::main_plane::boxed(|| {
+                roles::users_management_permissions(request, auth, target, rest)
+            })
+            .await
+        }
         "push-revocation" if rest.is_empty() && request.method == "POST" => {
             crate::main_plane::boxed(|| clients::push_realm_revocation(request, auth, target)).await
         }
-        "logout-all" | "client-session-stats" | "sessions" => crate::main_plane::boxed(|| realm_sessions::handle(request, auth, target, resource, rest)).await,
+        "logout-all" | "client-session-stats" | "sessions" => {
+            crate::main_plane::boxed(|| {
+                realm_sessions::handle(request, auth, target, resource, rest)
+            })
+            .await
+        }
         "default-default-client-scopes" | "default-optional-client-scopes" => {
-            crate::main_plane::boxed(|| client_scopes::realm_defaults(request, auth, target, resource == "default-default-client-scopes", rest)).await
+            crate::main_plane::boxed(|| {
+                client_scopes::realm_defaults(
+                    request,
+                    auth,
+                    target,
+                    resource == "default-default-client-scopes",
+                    rest,
+                )
+            })
+            .await
         }
         "events" if rest == "config" => match request.method.as_str() {
             "GET" => event_store::config(auth, target),
-            "PUT" => crate::main_plane::boxed(|| realm_update::events_config(request, auth, target)).await,
+            "PUT" => {
+                crate::main_plane::boxed(|| realm_update::events_config(request, auth, target))
+                    .await
+            }
             _ => error(Some(target), 404, NOT_FOUND),
         },
         "events" | "admin-events" if rest.is_empty() => {
             let admin = resource == "admin-events";
             match request.method.as_str() {
-                "GET" | "HEAD" => crate::main_plane::boxed(|| event_store::list(request, auth, target, admin)).await,
-                "DELETE" => crate::main_plane::boxed(|| event_store::clear(request, auth, target, admin)).await,
+                "GET" | "HEAD" => {
+                    crate::main_plane::boxed(|| event_store::list(request, auth, target, admin))
+                        .await
+                }
+                "DELETE" => {
+                    crate::main_plane::boxed(|| event_store::clear(request, auth, target, admin))
+                        .await
+                }
                 _ => error(Some(target), 405, METHOD_NOT_ALLOWED),
             }
         }
@@ -630,7 +768,9 @@ mod exception_text_tests {
     fn logger_error_of_get_message_prints_the_message_then_the_exception() {
         // Oracle: `PUT /admin/realms/{realm}` with an unknown blacklist and with an unknown flow alias.
         assert_eq!(
-            message_and_exception("java.lang.IllegalArgumentException: Password blacklist nosuch not found!"),
+            message_and_exception(
+                "java.lang.IllegalArgumentException: Password blacklist nosuch not found!"
+            ),
             "Password blacklist nosuch not found!: java.lang.IllegalArgumentException: Password blacklist nosuch not found!"
         );
         assert_eq!(
@@ -639,9 +779,15 @@ mod exception_text_tests {
             ),
             "Failed to update client policies: java.lang.RuntimeException: Failed to update client policies\nCaused by: org.keycloak.services.clientpolicy.ClientPolicyException: Policy x contains invalid profile y"
         );
-        assert_eq!(message_and_exception("java.io.EOFException"), "null: java.io.EOFException");
+        assert_eq!(
+            message_and_exception("java.io.EOFException"),
+            "null: java.io.EOFException"
+        );
         // keycloak-rs's own failure text names no Java class.
-        assert_eq!(message_and_exception("connection refused: db"), "connection refused: db");
+        assert_eq!(
+            message_and_exception("connection refused: db"),
+            "connection refused: db"
+        );
         assert_eq!(java_message("Password policy: x"), None);
     }
 }

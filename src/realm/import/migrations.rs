@@ -156,10 +156,10 @@ impl Snapshot {
     pub fn builtin_mapper(&self, id: &str) -> bool {
         self.0.iter().any(|(name, scope)| {
             crate::realm::template::BUILTIN_MAPPER_SCOPES.contains(&name.as_str())
-                && scope.mappers.iter().any(|(row, _)| {
-                    row.iter()
-                        .any(|(k, v)| k == "id" && v.as_str() == Some(id))
-                })
+                && scope
+                    .mappers
+                    .iter()
+                    .any(|(row, _)| row.iter().any(|(k, v)| k == "id" && v.as_str() == Some(id)))
         })
     }
 }

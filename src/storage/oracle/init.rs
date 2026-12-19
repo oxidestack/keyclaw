@@ -190,7 +190,11 @@ fn table_exists(conn: &Connection, name: &str) -> Result<bool, Failure> {
 /// `ORA-00955` (name already used) and `ORA-00001` (row exists) mean the other node got there first.
 fn racing<T: Default>(result: Result<T, Failure>) -> Result<T, Failure> {
     match result {
-        Err(f) if f.0.iter().any(|l| l.contains("ORA-00955") || l.contains("ORA-00001")) => {
+        Err(f)
+            if f.0
+                .iter()
+                .any(|l| l.contains("ORA-00955") || l.contains("ORA-00001")) =>
+        {
             Ok(T::default())
         }
         other => other,

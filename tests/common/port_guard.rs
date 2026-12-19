@@ -34,7 +34,11 @@ pub fn foreign_listeners(server: u32, ports: &[u16]) -> Vec<String> {
 
 /// [`foreign_listeners`] over a given listing of the pids on a port (the unit test filters out what its neighbours'
 /// forks hold).
-fn foreign_among(server: u32, ports: &[u16], list: &dyn Fn(u16) -> Option<Vec<u32>>) -> Vec<String> {
+fn foreign_among(
+    server: u32,
+    ports: &[u16],
+    list: &dyn Fn(u16) -> Option<Vec<u32>>,
+) -> Vec<String> {
     let mut found = Vec::new();
     for &port in ports {
         for pid in list(port).unwrap_or_default() {
@@ -134,7 +138,11 @@ mod tests {
 
     #[test]
     fn bound_ports_reads_the_roles_the_server_bound() {
-        let file = std::env::temp_dir().join(format!("pg-ports-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let file = std::env::temp_dir().join(format!(
+            "pg-ports-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::write(&file, "http=1234,management=5678").unwrap();
         assert_eq!(bound_ports(&file), vec![1234, 5678]);
         let _ = std::fs::remove_file(&file);

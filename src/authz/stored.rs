@@ -93,7 +93,9 @@ pub async fn lookup_rows(realm_id: &str) -> Result<Tables, String> {
 /// policies resolve `clientId`s with).
 pub async fn import_rows(realm_id: &str, client: &str) -> Result<Tables, String> {
     let mut tables = lookup_rows(realm_id).await?;
-    tables.0.push(select("client", vec![("realm_id", json!(realm_id))]).await?);
+    tables
+        .0
+        .push(select("client", vec![("realm_id", json!(realm_id))]).await?);
     merge(&mut tables, resource_server_rows(client).await?);
     Ok(tables)
 }
@@ -265,7 +267,10 @@ impl ObjectRemovals {
         let mut wanted: Vec<String> = Vec::new();
         let removed_clients = &self.removed_clients;
         let add = |rs: &str, wanted: &mut Vec<String>| {
-            if !rs.is_empty() && !removed_clients.iter().any(|c| c == rs) && !wanted.iter().any(|s| s == rs) {
+            if !rs.is_empty()
+                && !removed_clients.iter().any(|c| c == rs)
+                && !wanted.iter().any(|s| s == rs)
+            {
                 wanted.push(rs.to_owned());
             }
         };
@@ -353,11 +358,19 @@ impl ObjectRemovals {
 async fn policies_with(key: &str, id: &str) -> Result<Vec<String>, String> {
     let backend = store::backend();
     let mut out = Vec::new();
-    for c in backend.select("policy_config", &[("name", json!(key))]).await?.iter() {
+    for c in backend
+        .select("policy_config", &[("name", json!(key))])
+        .await?
+        .iter()
+    {
         if !c.o("value").unwrap_or_default().contains(id) {
             continue;
         }
-        for p in backend.select("resource_server_policy", &[("id", json!(c.s("policy_id")))]).await?.iter() {
+        for p in backend
+            .select("resource_server_policy", &[("id", json!(c.s("policy_id")))])
+            .await?
+            .iter()
+        {
             out.push(p.s("resource_server_id").to_owned());
         }
     }
@@ -368,7 +381,10 @@ async fn policies_with(key: &str, id: &str) -> Result<Vec<String>, String> {
 /// when it was their only resource, unlinked otherwise) and goes (the wrapper keeps the admin permissions' policies).
 fn remove_resource_object(st: &mut crate::realm::rows::Staging, rs: &str, object: &str) {
     let Some(resource) = st
-        .find("resource_server_resource", &[("resource_server_id", rs), ("name", object), ("owner", rs)])
+        .find(
+            "resource_server_resource",
+            &[("resource_server_id", rs), ("name", object), ("owner", rs)],
+        )
         .map(|r| r.s("id").to_owned())
     else {
         return;
@@ -395,14 +411,24 @@ fn remove_user(st: &mut crate::realm::rows::Staging, rs: &str, user: &str, is_ad
         let policies = policies_of(st, &resource);
         unlink_or_delete(st, rs, &resource, &policies);
         for p in &policies {
-            if !st.rows("resource_server_policy").iter().any(|r| r.s("id") == p) {
+            if !st
+                .rows("resource_server_policy")
+                .iter()
+                .any(|r| r.s("id") == p)
+            {
                 continue;
             }
-            let count = st.rows("resource_policy").iter().filter(|r| r.s("policy_id") == p).count();
+            let count = st
+                .rows("resource_policy")
+                .iter()
+                .filter(|r| r.s("policy_id") == p)
+                .count();
             if count == 1 && !is_admin {
                 delete_policy(st, rs, p);
             } else {
-                remove_where(st, "resource_policy", |r| r.s("policy_id") == p && r.s("resource_id") == resource);
+                remove_where(st, "resource_policy", |r| {
+                    r.s("policy_id") == p && r.s("resource_id") == resource
+                });
             }
         }
         delete_resource(st, rs, &resource, false);
@@ -421,7 +447,10 @@ fn remove_from_client_policies(st: &mut crate::realm::rows::Staging, client: &st
         .collect();
     for p in policies {
         let config = super::resource_server::policy_config(st, &p);
-        let Some((_, value)) = config.iter().find(|(k, v)| k == "clients" && v.contains(client)) else {
+        let Some((_, value)) = config
+            .iter()
+            .find(|(k, v)| k == "clients" && v.contains(client))
+        else {
             continue;
         };
         let Ok(clients) = serde_json::from_str::<Vec<String>>(value) else {
@@ -443,9 +472,18 @@ fn policies_of(st: &crate::realm::rows::Staging, resource: &str) -> Vec<String> 
 }
 
 /// `findByResource(…).forEach(policy -> size == 1 ? delete : removeResource)`.
-fn unlink_or_delete(st: &mut crate::realm::rows::Staging, rs: &str, resource: &str, policies: &[String]) {
+fn unlink_or_delete(
+    st: &mut crate::realm::rows::Staging,
+    rs: &str,
+    resource: &str,
+    policies: &[String],
+) {
     for p in policies {
-        let count = st.rows("resource_policy").iter().filter(|r| r.s("policy_id") == p).count();
+        let count = st
+            .rows("resource_policy")
+            .iter()
+            .filter(|r| r.s("policy_id") == p)
+            .count();
         if count == 1 {
             super::resource_server::delete_policy(st, rs, p);
         } else {
@@ -463,19 +501,29 @@ fn remove_from_client_scope_policies(st: &mut crate::realm::rows::Staging, rs: &
     let policies: Vec<String> = st
         .rows("resource_server_policy")
         .iter()
-        .filter(|r| r.s("resource_server_id") == rs && r.s("type").to_lowercase().contains("client-scope"))
+        .filter(|r| {
+            r.s("resource_server_id") == rs && r.s("type").to_lowercase().contains("client-scope")
+        })
         .map(|r| r.s("id").to_owned())
         .collect();
     for p in policies {
         let config = super::resource_server::policy_config(st, &p);
-        let value = config.iter().find(|(k, _)| k == "clientScopes").map(|(_, v)| v.as_str());
-        let entries: Vec<serde_json::Value> = value.and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+        let value = config
+            .iter()
+            .find(|(k, _)| k == "clientScopes")
+            .map(|(_, v)| v.as_str());
+        let entries: Vec<serde_json::Value> = value
+            .and_then(|v| serde_json::from_str(v).ok())
+            .unwrap_or_default();
         let rest: Vec<serde_json::Value> = entries
             .iter()
             .filter(|e| e.get("id").and_then(|i| i.as_str()) != Some(scope))
             .map(|e| {
                 let mut kept = serde_json::Map::new();
-                kept.insert("id".into(), e.get("id").cloned().unwrap_or(serde_json::Value::Null));
+                kept.insert(
+                    "id".into(),
+                    e.get("id").cloned().unwrap_or(serde_json::Value::Null),
+                );
                 if let Some(required) = e.get("required").filter(|r| !r.is_null()) {
                     kept.insert("required".into(), required.clone());
                 }

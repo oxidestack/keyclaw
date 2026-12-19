@@ -605,9 +605,9 @@ fn ocsp(settings: &Settings<'_>, chain: &[Cert]) -> Result<(), Failure> {
         ),
         // `CRLReason.values()[n]` is an `ArrayIndexOutOfBoundsException`, not a `CertPathValidatorException`:
         // never failed open.
-        Ok(OcspStatus::Revoked {
-            reason: Err(n), ..
-        }) => Err(format!("Index {n} out of bounds for length {}", CRL_REASONS.len()).into()),
+        Ok(OcspStatus::Revoked { reason: Err(n), .. }) => {
+            Err(format!("Index {n} out of bounds for length {}", CRL_REASONS.len()).into())
+        }
         Ok(OcspStatus::Revoked {
             reason: Ok(reason),
             time,
@@ -668,7 +668,10 @@ fn responder_certificate(value: Option<&str>) -> Result<Option<Cert>, Failure> {
 enum OcspStatus {
     Good,
     /// `reason` is the `CRLReason` name, or the out-of-range ordinal `CRLReason.values()[n]` fails on.
-    Revoked { reason: Result<&'static str, u32>, time: i64 },
+    Revoked {
+        reason: Result<&'static str, u32>,
+        time: i64,
+    },
     Unknown,
 }
 
@@ -827,9 +830,7 @@ fn ocsp_status(
 /// decode is `OCSPException: problem decoding object: <cause>`; the causes below are the oracle's for the inputs
 /// recorded (an end-of-contents tag, nothing at all, a definite length longer than the data, an empty sequence); any
 /// other failure is not ported.
-fn decode_basic(
-    der: &[u8],
-) -> Result<(x509_ocsp::BasicOcspResponse, Vec<Option<u32>>), Failure> {
+fn decode_basic(der: &[u8]) -> Result<(x509_ocsp::BasicOcspResponse, Vec<Option<u32>>), Failure> {
     let problem = |cause: &str| Failure::Message(format!("problem decoding object: {cause}"));
     let Some(&tag) = der.first() else {
         return Err(problem(
@@ -837,7 +838,9 @@ fn decode_basic(
         ));
     };
     if tag == 0 {
-        return Err(problem("java.io.IOException: unexpected end-of-contents marker"));
+        return Err(problem(
+            "java.io.IOException: unexpected end-of-contents marker",
+        ));
     }
     let mut copy = der.to_vec();
     let reasons = patch_reasons(&mut copy);

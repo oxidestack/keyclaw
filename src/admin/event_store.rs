@@ -290,10 +290,7 @@ pub fn config(auth: &AdminAuth, target: &Realm) -> Response {
         return r;
     }
     let strings = |items: Vec<&str>| -> String {
-        let quoted: Vec<String> = items
-            .iter()
-            .map(|s| crate::json::json_string(s))
-            .collect();
+        let quoted: Vec<String> = items.iter().map(|s| crate::json::json_string(s)).collect();
         format!("[{}]", quoted.join(","))
     };
     let distinct = |rows: &[String]| -> Vec<String> {

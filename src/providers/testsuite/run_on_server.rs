@@ -19,7 +19,6 @@
 
 use serde_json::json;
 
-use crate::java::jser::{self, ReadError, Value};
 use super::super::lambdas::{self, Lambda, Stop};
 use super::super::run_on_server::{
     self as ros, Answer, CLASS_NOT_FOUND, Captured, EOF, Entry, Kind, Outcome, STREAM_CORRUPTED,
@@ -28,6 +27,7 @@ use super::super::run_on_server::{
 use super::export_import;
 use super::federation;
 use super::sync_federation::{self, Setup, SyncStep};
+use crate::java::jser::{self, ReadError, Value};
 use federated_storage as fed;
 
 // The module is declared here, not in `testsuite.rs`, to keep `testsuite.rs` small; the path is relative to
@@ -48,10 +48,10 @@ mod flow_util;
 mod forms_lambdas;
 // Declared here for the same reason: `org.keycloak.validate` as the validator tests call it, and the user
 // profile and validator lambdas (`model_test` reaches `validate` too).
-#[path = "validate.rs"]
-pub(super) mod validate;
 #[path = "user_profile_lambdas.rs"]
 pub(super) mod user_profile_lambdas;
+#[path = "validate.rs"]
+pub(super) mod validate;
 // Declared here for the same reason: the LDAP federation classes' lambdas.
 #[path = "ldap_lambdas.rs"]
 mod ldap_lambdas;
@@ -800,7 +800,11 @@ async fn run(request: &Request, realm: &Realm) -> Result<Outcome, String> {
     }))
 }
 
-async fn run_known(request: &Request, realm: &Realm, lambda: &Value) -> Option<Result<Outcome, String>> {
+async fn run_known(
+    request: &Request,
+    realm: &Realm,
+    lambda: &Value,
+) -> Option<Result<Outcome, String>> {
     let capturing = match lambda.field("capturingClass")? {
         Value::Class(c) => c.as_str(),
         _ => return None,
@@ -851,11 +855,15 @@ async fn run_known(request: &Request, realm: &Realm, lambda: &Value) -> Option<R
     }
     let (l, captured) = recognise(TABLE, capturing, method, args)?;
     let answer = match *l {
-        OldLambda::InternalRealm => boxed(|| lambdas::run(realm, Lambda::InternalRealm, &captured)).await?,
+        OldLambda::InternalRealm => {
+            boxed(|| lambdas::run(realm, Lambda::InternalRealm, &captured)).await?
+        }
         OldLambda::FetchCredentials => {
             boxed(|| lambdas::run(realm, Lambda::FetchCredentials, &captured)).await?
         }
-        OldLambda::InternalComponent => boxed(|| ros::internal_component(realm, captured[0].str())).await,
+        OldLambda::InternalComponent => {
+            boxed(|| ros::internal_component(realm, captured[0].str())).await
+        }
         other => match boxed(|| body(realm, other, &captured)).await {
             Ok(a) => Ok(a),
             Err(Stop::Thrown(t)) => Ok(Answer::Thrown(t)),
@@ -949,7 +957,9 @@ async fn body(realm: &Realm, lambda: OldLambda, captured: &[Captured]) -> Result
                 length: ids.len(),
             })?;
             // `remove(null)`: `organization.getId()`.
-            let org = boxed(|| organization(realm, id)).await?.ok_or(Thrown::NullPointer)?;
+            let org = boxed(|| organization(realm, id))
+                .await?
+                .ok_or(Thrown::NullPointer)?;
             boxed(|| remove_organization(realm, &org)).await?;
             junit4::assert_equals(9, boxed(|| organization_count(realm)).await?)?;
             Ok(Answer::Nothing)
@@ -1080,20 +1090,30 @@ async fn body(realm: &Realm, lambda: OldLambda, captured: &[Captured]) -> Result
             boxed(|| run_manager("import", false)).await?;
             Ok(Answer::Nothing)
         }
-        OldLambda::OrganizationCache(step) => boxed(|| organization_cache::run(realm, step, captured)).await,
+        OldLambda::OrganizationCache(step) => {
+            boxed(|| organization_cache::run(realm, step, captured)).await
+        }
         OldLambda::FederatedStorage(step) => boxed(|| federated_storage_step(step, captured)).await,
         OldLambda::SyncFederation(step) => boxed(|| sync_federation::run(step, captured)).await,
         OldLambda::OrganizationGroupNotInScope => {
-            boxed(|| organization_lambdas::group_not_in_scope(realm, captured[0].str(), captured[1].str()))
-                .await?;
+            boxed(|| {
+                organization_lambdas::group_not_in_scope(
+                    realm,
+                    captured[0].str(),
+                    captured[1].str(),
+                )
+            })
+            .await?;
             Ok(Answer::Nothing)
         }
         OldLambda::SetOrganizationAuthenticatorConfig => {
-            boxed(|| organization_lambdas::set_authenticator_config(
-                realm,
-                captured[0].str(),
-                captured[1].str(),
-            ))
+            boxed(|| {
+                organization_lambdas::set_authenticator_config(
+                    realm,
+                    captured[0].str(),
+                    captured[1].str(),
+                )
+            })
             .await?;
             Ok(Answer::Nothing)
         }
@@ -1117,9 +1137,10 @@ async fn body(realm: &Realm, lambda: OldLambda, captured: &[Captured]) -> Result
             ros::hamcrest::not_null_value("", john.is_some())?;
             // The mapper update reloaded the realm.
             let target = ldap_test_realm()?;
-            let group = boxed(|| super::ldap::group_path_present(&target, "groupsMapper", "/group1"))
-                .await
-                .map_err(Stop::Server)?;
+            let group =
+                boxed(|| super::ldap::group_path_present(&target, "groupsMapper", "/group1"))
+                    .await
+                    .map_err(Stop::Server)?;
             ros::hamcrest::not_null_value("", group)?;
             Ok(Answer::Nothing)
         }
@@ -1128,9 +1149,11 @@ async fn body(realm: &Realm, lambda: OldLambda, captured: &[Captured]) -> Result
             if !super::ldap::has_group_mapper(&target, "groupsMapper") {
                 return Err(Stop::Thrown(Thrown::NullPointer));
             }
-            let found = boxed(|| super::ldap::ldap_group_present(&target, "groupsMapper", captured[0].str()))
-                .await
-                .map_err(Stop::Server)?;
+            let found = boxed(|| {
+                super::ldap::ldap_group_present(&target, "groupsMapper", captured[0].str())
+            })
+            .await
+            .map_err(Stop::Server)?;
             ros::hamcrest::null_value("", found.then_some(&[][..]))?;
             Ok(Answer::Nothing)
         }

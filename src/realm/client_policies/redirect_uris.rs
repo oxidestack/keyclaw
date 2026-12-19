@@ -7,8 +7,8 @@
 use serde_json::Value;
 
 use super::trigger::{Refusal, java_matches, java_split_cfg};
-use crate::json::Json;
 use crate::java::uri::{self as java_uri, JavaUri};
+use crate::json::Json;
 
 const ERR_GENERAL: &str = "Invalid Redirect Uri: invalid uri";
 const ERR_LOOPBACK: &str = "Invalid Redirect Uri: invalid loopback address";
@@ -23,7 +23,9 @@ fn invalid(detail: &str) -> Refusal {
 }
 
 fn npe() -> Refusal {
-    Refusal::Runtime("Cannot invoke \"String.startsWith(String)\" because \"validRedirect\" is null".into())
+    Refusal::Runtime(
+        "Cannot invoke \"String.startsWith(String)\" because \"validRedirect\" is null".into(),
+    )
 }
 
 /// `SecureRedirectUrisEnforcerExecutor.Configuration`: primitive `boolean`s (absent or null is false) and the permitted
@@ -42,7 +44,12 @@ pub(super) struct Config {
 
 impl Config {
     pub(super) fn of(get: impl Fn(&str) -> Option<Json>) -> Config {
-        let flag = |name: &str| get(name).as_ref().and_then(crate::admin::realm_input::json_bool).unwrap_or(false);
+        let flag = |name: &str| {
+            get(name)
+                .as_ref()
+                .and_then(crate::admin::realm_input::json_bool)
+                .unwrap_or(false)
+        };
         let domains = match get("allow-permitted-domains") {
             None => Some(Vec::new()),
             Some(Json::Array(items)) => Some(items.iter().filter_map(super::text).collect()),
@@ -69,7 +76,12 @@ pub struct BaseUrls {
 
 fn list(rep: &Value, name: &str) -> Option<Vec<Option<String>>> {
     match rep.get(name) {
-        Some(Value::Array(items)) => Some(items.iter().map(|v| v.as_str().map(str::to_owned)).collect()),
+        Some(Value::Array(items)) => Some(
+            items
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+        ),
         _ => None,
     }
 }
@@ -78,7 +90,8 @@ fn list(rep: &Value, name: &str) -> Option<Vec<Option<String>>> {
 /// redirect URIs must be present and valid, and so must the effective post-logout redirect URIs.
 pub(super) fn verify(config: &Config, rep: &Value, base: Option<&BaseUrls>) -> Result<(), Refusal> {
     let flag = |name: &str| rep.get(name).and_then(Value::as_bool);
-    let redirect_flow = flag("standardFlowEnabled").is_none_or(|b| b) || flag("implicitFlowEnabled") == Some(true);
+    let redirect_flow =
+        flag("standardFlowEnabled").is_none_or(|b| b) || flag("implicitFlowEnabled") == Some(true);
     if !redirect_flow {
         return Ok(());
     }
@@ -99,7 +112,11 @@ pub(super) fn verify(config: &Config, rep: &Value, base: Option<&BaseUrls>) -> R
     } else if configured[0] == "-" {
         Vec::new()
     } else if configured.iter().any(|u| u == "+") {
-        let mut out: Vec<Option<String>> = configured.into_iter().filter(|u| u != "+").map(Some).collect();
+        let mut out: Vec<Option<String>> = configured
+            .into_iter()
+            .filter(|u| u != "+")
+            .map(Some)
+            .collect();
         out.extend(redirects.iter().cloned());
         out
     } else {
@@ -112,7 +129,12 @@ pub(super) fn verify(config: &Config, rep: &Value, base: Option<&BaseUrls>) -> R
 }
 
 /// `verifyRedirectUris(rootUri, redirectUris)`.
-fn verify_uris(config: &Config, root: Option<&str>, uris: &[Option<String>], base: Option<&BaseUrls>) -> Result<(), Refusal> {
+fn verify_uris(
+    config: &Config,
+    root: Option<&str>,
+    uris: &[Option<String>],
+    base: Option<&BaseUrls>,
+) -> Result<(), Refusal> {
     if config.allow_open_redirect {
         return Ok(());
     }
@@ -124,7 +146,9 @@ fn verify_uris(config: &Config, root: Option<&str>, uris: &[Option<String>], bas
         }
     }
     let resolved = match base {
-        Some(b) => crate::admin::redirect_uri::resolve_valid_redirects(&b.frontend, &b.admin, root, &set),
+        Some(b) => {
+            crate::admin::redirect_uri::resolve_valid_redirects(&b.frontend, &b.admin, root, &set)
+        }
         None => set,
     };
     for uri in resolved {
@@ -149,7 +173,9 @@ pub(super) fn verify_uri(config: &Config, input: &str, parameter: bool) -> Resul
             }
         }
         Kind::Ipv6Loopback => {
-            if !config.allow_ipv6_loopback_address || !v.valid_loopback(|u| u.host.as_deref() == Some("[::1]")) {
+            if !config.allow_ipv6_loopback_address
+                || !v.valid_loopback(|u| u.host.as_deref() == Some("[::1]"))
+            {
                 return Err(invalid(ERR_LOOPBACK));
             }
         }
@@ -188,7 +214,10 @@ struct Validation<'a> {
 /// name's first address (IPv4 first). `None` for an unknown host.
 fn address(host: &str) -> Option<std::net::IpAddr> {
     if let Some(v6) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        return v6.parse::<std::net::Ipv6Addr>().ok().map(|a| std::net::IpAddr::V6(a).to_canonical());
+        return v6
+            .parse::<std::net::Ipv6Addr>()
+            .ok()
+            .map(|a| std::net::IpAddr::V6(a).to_canonical());
     }
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
         return Some(ip.to_canonical());
@@ -197,17 +226,34 @@ fn address(host: &str) -> Option<std::net::IpAddr> {
         return Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
     }
     use std::net::ToSocketAddrs;
-    let resolved: Vec<std::net::IpAddr> = (host, 0).to_socket_addrs().ok()?.map(|a| a.ip().to_canonical()).collect();
-    resolved.iter().find(|a| a.is_ipv4()).or(resolved.first()).copied()
+    let resolved: Vec<std::net::IpAddr> = (host, 0)
+        .to_socket_addrs()
+        .ok()?
+        .map(|a| a.ip().to_canonical())
+        .collect();
+    resolved
+        .iter()
+        .find(|a| a.is_ipv4())
+        .or(resolved.first())
+        .copied()
 }
 
 impl Validation<'_> {
     /// `identifyUriType`, in its order.
     fn kind(&self) -> Kind {
-        if let Some(addr) = self.uri.host.as_deref().filter(|h| !h.is_empty()).and_then(address)
+        if let Some(addr) = self
+            .uri
+            .host
+            .as_deref()
+            .filter(|h| !h.is_empty())
+            .and_then(address)
             && addr.is_loopback()
         {
-            return if addr.is_ipv4() { Kind::Ipv4Loopback } else { Kind::Ipv6Loopback };
+            return if addr.is_ipv4() {
+                Kind::Ipv4Loopback
+            } else {
+                Kind::Ipv6Loopback
+            };
         }
         if self.uri.scheme.is_some() && !self.http() && !self.https() {
             Kind::PrivateUse
@@ -236,7 +282,10 @@ impl Validation<'_> {
 
     /// `isIncludeInvalidWildcard`: a context-path wildcard (`getPath()` starting `/*` or `*`) that is not the only `*`.
     fn invalid_wildcard(&self) -> bool {
-        let context_path = self.uri.get_path().is_some_and(|p| p.starts_with("/*") || p.starts_with('*'));
+        let context_path = self
+            .uri
+            .get_path()
+            .is_some_and(|p| p.starts_with("/*") || p.starts_with('*'));
         context_path && self.text.matches('*').count() != 1
     }
 
@@ -260,7 +309,12 @@ impl Validation<'_> {
             if self.fragment() || self.wildcard() {
                 return false;
             }
-            if self.uri.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case("localhost")) {
+            if self
+                .uri
+                .host
+                .as_deref()
+                .is_some_and(|h| h.eq_ignore_ascii_case("localhost"))
+            {
                 return false;
             }
             let port = self.uri.port;
@@ -282,7 +336,9 @@ impl Validation<'_> {
             return false;
         }
         if self.config.oauth_2_1_compliant
-            && (self.fragment() || self.wildcard() || !self.uri.scheme.as_deref().is_some_and(|s| s.contains('.')))
+            && (self.fragment()
+                || self.wildcard()
+                || !self.uri.scheme.as_deref().is_some_and(|s| s.contains('.')))
         {
             return false;
         }
@@ -297,7 +353,12 @@ impl Validation<'_> {
         if self.wildcard_refused() {
             return Ok(false);
         }
-        if let Some(domains) = self.config.allow_permitted_domains.as_ref().filter(|d| !d.is_empty()) {
+        if let Some(domains) = self
+            .config
+            .allow_permitted_domains
+            .as_ref()
+            .filter(|d| !d.is_empty())
+        {
             let Some(host) = &self.uri.host else {
                 return Ok(false);
             };
@@ -312,7 +373,8 @@ impl Validation<'_> {
                 return Ok(false);
             }
         }
-        if self.config.oauth_2_1_compliant && (!self.https() || self.fragment() || self.wildcard()) {
+        if self.config.oauth_2_1_compliant && (!self.https() || self.fragment() || self.wildcard())
+        {
             return Ok(false);
         }
         Ok(true)
@@ -341,13 +403,22 @@ mod tests {
     fn uri_types_as_upstream_classifies_them() {
         let c = cfg();
         assert_eq!(check(&c, "https://app.example/cb"), Ok(()));
-        assert_eq!(check(&c, "http://app.example/cb").unwrap_err(), ERR_NORMALURI);
+        assert_eq!(
+            check(&c, "http://app.example/cb").unwrap_err(),
+            ERR_NORMALURI
+        );
         assert_eq!(check(&c, "https://127.0.0.1/cb").unwrap_err(), ERR_LOOPBACK);
         assert_eq!(check(&c, "https://[::1]/cb").unwrap_err(), ERR_LOOPBACK);
-        assert_eq!(check(&c, "com.example.app:/cb").unwrap_err(), ERR_PRIVATESCHEME);
+        assert_eq!(
+            check(&c, "com.example.app:/cb").unwrap_err(),
+            ERR_PRIVATESCHEME
+        );
         assert_eq!(check(&c, "/relative").unwrap_err(), ERR_GENERAL);
         assert_eq!(check(&c, "https://a b/").unwrap_err(), ERR_GENERAL);
-        assert_eq!(check(&c, "https://app.example/*").unwrap_err(), ERR_NORMALURI);
+        assert_eq!(
+            check(&c, "https://app.example/*").unwrap_err(),
+            ERR_NORMALURI
+        );
     }
 
     #[test]
@@ -360,11 +431,20 @@ mod tests {
             ..cfg()
         };
         assert_eq!(check(&c, "http://127.0.0.1/cb"), Ok(()));
-        assert_eq!(check(&c, "http://127.0.0.1:8080/cb").unwrap_err(), ERR_LOOPBACK);
+        assert_eq!(
+            check(&c, "http://127.0.0.1:8080/cb").unwrap_err(),
+            ERR_LOOPBACK
+        );
         assert_eq!(check(&c, "http://localhost/cb").unwrap_err(), ERR_LOOPBACK);
         assert_eq!(check(&c, "http://[::1]/cb"), Ok(()));
-        assert_eq!(check(&c, "http://[0:0:0:0:0:0:0:1]/cb").unwrap_err(), ERR_LOOPBACK);
-        assert_eq!(verify_uri(&c, "http://127.0.0.1:8080/cb", true).is_ok(), true);
+        assert_eq!(
+            check(&c, "http://[0:0:0:0:0:0:0:1]/cb").unwrap_err(),
+            ERR_LOOPBACK
+        );
+        assert_eq!(
+            verify_uri(&c, "http://127.0.0.1:8080/cb", true).is_ok(),
+            true
+        );
     }
 
     #[test]
@@ -374,7 +454,10 @@ mod tests {
             ..cfg()
         };
         assert_eq!(check(&c, "https://app.example/*"), Ok(()));
-        assert_eq!(check(&c, "https://app.example/*/*").unwrap_err(), ERR_NORMALURI);
+        assert_eq!(
+            check(&c, "https://app.example/*/*").unwrap_err(),
+            ERR_NORMALURI
+        );
         assert_eq!(check(&c, "https://app.example/a/*"), Ok(()));
     }
 }

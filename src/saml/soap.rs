@@ -17,9 +17,9 @@
 //! Not ported: brute-force protection of the basic authenticator, the user storage `user-password-map-arq`
 //! component's password check, and a `LogoutRequest` with the identity cookie of a browser.
 
+use super::boxed;
 use super::xml::{self, ASSERTION_NS, El, PROTOCOL_NS};
 use crate::http1::{Request, Response};
-use super::boxed;
 use crate::oidc::auth_session::{self, AuthSession, RootSession};
 use crate::oidc::browser::{self, Headers};
 use crate::oidc::cookies::Cookies;

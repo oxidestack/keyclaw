@@ -74,7 +74,10 @@ pub async fn auth_session(
     if let Some(c) = client {
         // `session.getContext().setClient(client)` (`SessionCodeChecks.java:159`).
         crate::logging::mdc_request_put("clientId", Some(&c.client_id));
-        crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &c.client_id);
+        crate::tracing_provider::trace_attribute(
+            crate::tracing_provider::attributes::CLIENT_ID,
+            &c.client_id,
+        );
         event.client(Some(&c.client_id));
     }
     let Tabs {
@@ -119,7 +122,10 @@ pub async fn auth_session(
         // (`SessionCodeChecks.java:249,269`).
         auth_session::set_context(&root, &tab);
         crate::logging::mdc_request_put("clientId", Some(&tab.client_id));
-        crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::CLIENT_ID, &tab.client_id);
+        crate::tracing_provider::trace_attribute(
+            crate::tracing_provider::attributes::CLIENT_ID,
+            &tab.client_id,
+        );
         return Ok(Lookup::Found(root, tab));
     }
     // `restartAuthenticationSessionFromCookie`.
@@ -784,7 +790,9 @@ pub async fn handle(request: &Request) -> Option<Response> {
             r
         }
         Ok(Lookup::Found(root, tab)) if path == "restart" => {
-            match crate::main_plane::boxed(|| restart(request, &realm, &q, root, tab, &mut event)).await {
+            match crate::main_plane::boxed(|| restart(request, &realm, &q, root, tab, &mut event))
+                .await
+            {
                 Ok(r) => r,
                 Err(e) => {
                     crate::oidc::log_uncaught(&e);
@@ -840,7 +848,8 @@ async fn restart(
                 Some(60),
                 cookies::Scope::FederationJs,
             );
-            let mut new_tab = auth_session::create_tab(&mut new_root, &tab.client_uuid, &tab.client_id);
+            let mut new_tab =
+                auth_session::create_tab(&mut new_root, &tab.client_uuid, &tab.client_id);
             new_tab.redirect_uri = tab.redirect_uri.clone();
             new_tab.client_notes = tab.client_notes.clone();
             new_tab.client_data = tab.client_data.clone();
@@ -884,7 +893,9 @@ async fn logout_user_session(
         out.send();
     }
     crate::store::backend()
-        .execute(&crate::oidc::session::remove_user_session_writes(&us.id, us.offline))
+        .execute(&crate::oidc::session::remove_user_session_writes(
+            &us.id, us.offline,
+        ))
         .await?;
     // `backchannelLogout`'s `finally`: the root authentication session of the user session's id, with its other tabs
     // . The restart's new root is created after this.

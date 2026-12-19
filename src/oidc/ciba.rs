@@ -24,10 +24,10 @@ use serde_json::Value;
 
 use super::event::{EventBuilder, details};
 use super::jose;
-use crate::json::ObjectWriter;
 use super::{Answer, CorsMode, Params, client_auth, reply};
 use crate::crypto;
 use crate::http1::{Request, Response};
+use crate::json::ObjectWriter;
 use crate::realm::http::{json, percent_decode, security_headers};
 use crate::realm::model::Client;
 use crate::realm::{Material, Realm};
@@ -601,16 +601,18 @@ fn refuse(
 fn testsuite_channel_uri(options: &crate::config::Config) -> String {
     let property = |name: &str| {
         let flag = format!("-D{name}=");
-        ["JAVA_OPTS", "JAVA_OPTS_APPEND"].iter().rev().find_map(|var| {
-            std::env::var(var).ok().and_then(|v| {
-                v.split_whitespace()
-                    .rev()
-                    .find_map(|w| w.strip_prefix(flag.as_str()).map(str::to_owned))
+        ["JAVA_OPTS", "JAVA_OPTS_APPEND"]
+            .iter()
+            .rev()
+            .find_map(|var| {
+                std::env::var(var).ok().and_then(|v| {
+                    v.split_whitespace()
+                        .rev()
+                        .find_map(|w| w.strip_prefix(flag.as_str()).map(str::to_owned))
+                })
             })
-        })
     };
-    let ssl = property("auth.server.ssl.required")
-        .is_none_or(|v| v.eq_ignore_ascii_case("true"));
+    let ssl = property("auth.server.ssl.required").is_none_or(|v| v.eq_ignore_ascii_case("true"));
     let host = property("auth.server.host").unwrap_or_else(|| "localhost".into());
     let (scheme, key, default) = if ssl {
         ("https", "https-port", 8443)
@@ -842,7 +844,8 @@ async fn authenticate(
     {
         Some(testsuite_channel_uri(options))
     } else {
-        options.value("spi-ciba-auth-channel--ciba-http-auth-channel--http-authentication-channel-uri")
+        options
+            .value("spi-ciba-auth-channel--ciba-http-auth-channel--http-authentication-channel-uri")
     };
     let warn = |message: &str| {
         crate::logging::log(&crate::logging::Record {

@@ -12,11 +12,11 @@ use super::auth::AdminAuth;
 use super::clients::{commit, event, relative_path};
 use super::events::Operation;
 use super::groups::GroupData;
-use crate::json::Json;
 use super::roles::{self, RoleData, brief, roles_event_json, text_of};
 use super::users::{bool_param, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, entity, error};
 use crate::http1::{Request, Response};
+use crate::json::Json;
 use crate::json::json_string;
 use crate::realm::Realm;
 use crate::store::{self, Write};
@@ -66,7 +66,9 @@ async fn direct(owner: &Owner) -> Result<Vec<String>, String> {
         }
         return Ok(u.role_ids.clone());
     }
-    let rows = store::backend().select(owner.table(), &[(owner.key_column(), json!(owner.id()))]).await?;
+    let rows = store::backend()
+        .select(owner.table(), &[(owner.key_column(), json!(owner.id()))])
+        .await?;
     Ok(rows.iter().map(|r| r.str("role_id").to_owned()).collect())
 }
 
@@ -85,9 +87,14 @@ async fn inherited(target: &Realm, owner: &Owner) -> Result<Vec<String>, String>
     }
     let mut depth = 0;
     while let Some(pid) = parents.pop() {
-        let rows = store::backend().select("group_role_mapping", &[("group_id", json!(pid))]).await?;
+        let rows = store::backend()
+            .select("group_role_mapping", &[("group_id", json!(pid))])
+            .await?;
         ids.extend(rows.iter().map(|r| r.str("role_id").to_owned()));
-        if let Some(p) = super::groups::load_group(target, &pid).await?.and_then(|p| p.parent) {
+        if let Some(p) = super::groups::load_group(target, &pid)
+            .await?
+            .and_then(|p| p.parent)
+        {
             parents.push(p);
         }
         depth += 1;
@@ -105,13 +112,26 @@ fn list_json(target: &Realm, items: &[&RoleData]) -> Response {
 
 /// The roles of `ids` of the level `client` (`None`: the realm's) that exist, ordered by name: the level picked in the
 /// realm model, the roles read by id.
-async fn resolve_level(target: &Realm, ids: &[String], client: Option<&str>) -> Result<Vec<RoleData>, String> {
-    roles::resolved(target, &roles::of_level(target, ids.iter().cloned(), client)).await
+async fn resolve_level(
+    target: &Realm,
+    ids: &[String],
+    client: Option<&str>,
+) -> Result<Vec<RoleData>, String> {
+    roles::resolved(
+        target,
+        &roles::of_level(target, ids.iter().cloned(), client),
+    )
+    .await
 }
 
 /// The owner's effective roles of the level `client` (`None`: the realm's), ordered by name: every role its direct and
 /// inherited mappings reach through composites (`hasRole`), found in the realm model and read by id.
-async fn effective_level(target: &Realm, direct: &[String], inherited: &[String], client: Option<&str>) -> Result<Vec<RoleData>, String> {
+async fn effective_level(
+    target: &Realm,
+    direct: &[String],
+    inherited: &[String],
+    client: Option<&str>,
+) -> Result<Vec<RoleData>, String> {
     let mut start = direct.to_vec();
     start.extend(inherited.iter().cloned());
     let held = roles::closure(target, &start);
@@ -127,7 +147,14 @@ fn mismatch(target: &Realm, method: &str) -> Response {
 }
 
 /// Everything under `.../role-mappings`; `segs` are the decoded segments after it.
-pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: Owner, segs: &[&str], method: &str) -> Response {
+pub async fn handle(
+    request: &Request,
+    auth: &AdminAuth,
+    target: &Realm,
+    owner: Owner,
+    segs: &[&str],
+    method: &str,
+) -> Response {
     let p = auth.on(target);
     // `UserResource.getRoleMappings` (`requireView(user)`, `requireMapRoles(user)`) and `GroupResource`'s
     // (`requireView(group)`, `requireManage(group)`).
@@ -148,11 +175,18 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                 Ok(m) => m,
                 Err(e) => return server_error(&e),
             };
-            let realm: Vec<String> = mapped.iter().filter(|r| r.client.is_none()).map(|r| brief(target, r)).collect();
+            let realm: Vec<String> = mapped
+                .iter()
+                .filter(|r| r.client.is_none())
+                .map(|r| brief(target, r))
+                .collect();
             let mut by_client: Vec<(String, String, Vec<String>)> = Vec::new();
             for r in mapped.iter().filter(|r| r.client.is_some()) {
                 let cid = r.client.clone().unwrap_or_default();
-                let client_id = target.client_by_id(&cid).map(|c| c.client_id.clone()).unwrap_or_default();
+                let client_id = target
+                    .client_by_id(&cid)
+                    .map(|c| c.client_id.clone())
+                    .unwrap_or_default();
                 match by_client.iter_mut().find(|(k, _, _)| *k == client_id) {
                     Some((_, _, v)) => v.push(brief(target, r)),
                     None => by_client.push((client_id, cid, vec![brief(target, r)])),
@@ -201,7 +235,18 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                 Ok(r) => r,
                 Err(e) => return server_error(&e),
             };
-            change(request, auth, target, &owner, &direct_ids, None, body, method == "POST", read_only).await
+            change(
+                request,
+                auth,
+                target,
+                &owner,
+                &direct_ids,
+                None,
+                body,
+                method == "POST",
+                read_only,
+            )
+            .await
         }
         (["realm"], _) => mismatch(target, method),
         (["realm", "composite"], "GET") => {
@@ -228,7 +273,11 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
             };
             let free: Vec<&RoleData> = roles
                 .iter()
-                .filter(|r| r.client.is_none() && roles::can_map_role(auth, target, r) && !direct_ids.contains(&r.id))
+                .filter(|r| {
+                    r.client.is_none()
+                        && roles::can_map_role(auth, target, r)
+                        && !direct_ids.contains(&r.id)
+                })
                 .collect();
             list_json(target, &free)
         }
@@ -243,9 +292,12 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
             if let Err(r) = super::location::require_context_uri(request, target) {
                 return r;
             }
-            if let Some(r) =
-                super::consumes::refused(request, Some(target), super::consumes::Scope::ClientRoleMappings, tail)
-            {
+            if let Some(r) = super::consumes::refused(
+                request,
+                Some(target),
+                super::consumes::Scope::ClientRoleMappings,
+                tail,
+            ) {
                 return r;
             }
             match (tail, method) {
@@ -293,7 +345,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                         Err(e) => return server_error(&e),
                     };
                     match effective_level(target, &direct_ids, &inherited, Some(&client.id)).await {
-                        Ok(held) => full_or_brief(request, target, &held.iter().collect::<Vec<_>>()).await,
+                        Ok(held) => {
+                            full_or_brief(request, target, &held.iter().collect::<Vec<_>>()).await
+                        }
                         Err(e) => server_error(&e),
                     }
                 }
@@ -307,7 +361,9 @@ pub async fn handle(request: &Request, auth: &AdminAuth, target: &Realm, owner: 
                     };
                     let free: Vec<&RoleData> = roles
                         .iter()
-                        .filter(|r| roles::can_map_role(auth, target, r) && !direct_ids.contains(&r.id))
+                        .filter(|r| {
+                            roles::can_map_role(auth, target, r) && !direct_ids.contains(&r.id)
+                        })
                         .collect();
                     list_json(target, &free)
                 }
@@ -349,7 +405,9 @@ async fn read_only_user(target: &Realm, owner: &Owner) -> Result<bool, String> {
 /// The `ReadOnlyException` `grantRole` / `deleteRoleMapping` of a read-only user throws for `role`.
 fn read_only_detail(owner: &Owner, role: &RoleData) -> String {
     match owner {
-        Owner::User(u) => super::users::read_only_message(&format!("role mapping for role {}", role.name), u),
+        Owner::User(u) => {
+            super::users::read_only_message(&format!("role mapping for role {}", role.name), u)
+        }
         Owner::Group(_) => String::new(),
     }
 }
@@ -368,7 +426,11 @@ async fn change(
     grant: bool,
     read_only: bool,
 ) -> Response {
-    let resource = if client.is_some() { "CLIENT_ROLE_MAPPING" } else { "REALM_ROLE_MAPPING" };
+    let resource = if client.is_some() {
+        "CLIENT_ROLE_MAPPING"
+    } else {
+        "REALM_ROLE_MAPPING"
+    };
     let in_level = |r: &RoleData| r.client.as_deref() == client;
     let mut writes = Vec::new();
     let representation = match body {
@@ -387,13 +449,16 @@ async fn change(
                 // refuses one the directory holds (a `ModelException` outside the resource's `try`: the 500).
                 if let Owner::User(u) = owner
                     && let Some(routed) =
-                        crate::ldap::route_role(target, u, &r.name, r.client.as_deref(), false).await
+                        crate::ldap::route_role(target, u, &r.name, r.client.as_deref(), false)
+                            .await
                 {
                     match routed {
                         Ok(crate::ldap::Routed::Database) => {}
                         Ok(crate::ldap::Routed::Done) => continue,
                         Ok(crate::ldap::Routed::Refused(m)) => {
-                            return server_error(&format!("org.keycloak.models.ModelException: {m}"));
+                            return server_error(&format!(
+                                "org.keycloak.models.ModelException: {m}"
+                            ));
                         }
                         Err(e) => return server_error(&e),
                     }
@@ -407,7 +472,10 @@ async fn change(
                 }
                 writes.push(Write::Delete {
                     table: owner.table(),
-                    key: vec![(owner.key_column(), json!(owner.id())), ("role_id", json!(r.id))],
+                    key: vec![
+                        (owner.key_column(), json!(owner.id())),
+                        ("role_id", json!(r.id)),
+                    ],
                 });
             }
             let items: Vec<String> = mapped.iter().map(|r| brief(target, r)).collect();
@@ -437,8 +505,14 @@ async fn change(
                 // `READ_ONLY` refuses to delete a mapping the directory holds (a `ModelException`).
                 let mut refused_by_mapper: Option<String> = None;
                 if let Owner::User(u) = owner
-                    && let Some(routed) =
-                        crate::ldap::route_role(target, u, &role.name, role.client.as_deref(), grant).await
+                    && let Some(routed) = crate::ldap::route_role(
+                        target,
+                        u,
+                        &role.name,
+                        role.client.as_deref(),
+                        grant,
+                    )
+                    .await
                 {
                     match routed {
                         Ok(crate::ldap::Routed::Database) => {}
@@ -456,7 +530,10 @@ async fn change(
                 if (read_only && !unmapped_revoke) || refused_by_mapper.is_some() {
                     let (detail, exception) = match &refused_by_mapper {
                         Some(m) => (m.clone(), "org.keycloak.models.ModelException"),
-                        None => (read_only_detail(owner, &role), "org.keycloak.storage.ReadOnlyException"),
+                        None => (
+                            read_only_detail(owner, &role),
+                            "org.keycloak.storage.ReadOnlyException",
+                        ),
                     };
                     super::warn(&format!("{detail}: {exception}: {detail}"));
                     let message = match (client.is_some(), grant) {
@@ -468,7 +545,10 @@ async fn change(
                     return error(
                         Some(target),
                         400,
-                        format!(r#"{{"error":"invalid_request","error_description":{}}}"#, json_string(message)),
+                        format!(
+                            r#"{{"error":"invalid_request","error_description":{}}}"#,
+                            json_string(message)
+                        ),
                     );
                 }
                 if grant {
@@ -485,7 +565,10 @@ async fn change(
                     granted.retain(|g| *g != role.id);
                     writes.push(Write::Delete {
                         table: owner.table(),
-                        key: vec![(owner.key_column(), json!(owner.id())), ("role_id", json!(role.id))],
+                        key: vec![
+                            (owner.key_column(), json!(owner.id())),
+                            ("role_id", json!(role.id)),
+                        ],
                     });
                 }
             }
@@ -495,15 +578,28 @@ async fn change(
             roles_event_json(&items)
         }
     };
-    let op = if grant { Operation::Create } else { Operation::Delete };
-    let ev = event(request, auth, target, resource, op, &relative_path(request, target)).representation(representation);
+    let op = if grant {
+        Operation::Create
+    } else {
+        Operation::Delete
+    };
+    let ev = event(
+        request,
+        auth,
+        target,
+        resource,
+        op,
+        &relative_path(request, target),
+    )
+    .representation(representation);
     // A federated user's mappings live in `fed_user_role_mapping` (`JpaUserFederatedStorageProvider`).
     if let Owner::User(u) = owner
         && crate::providers::custom_storage::storage_id(&u.id).is_some()
     {
         writes = crate::providers::custom_storage::federate(&target.id, &u.id, writes);
     }
-    let workflow_events = match crate::workflows::engine::prepare(target, &writes, Vec::new()).await {
+    let workflow_events = match crate::workflows::engine::prepare(target, &writes, Vec::new()).await
+    {
         Ok(e) => e,
         Err(r) => return r,
     };

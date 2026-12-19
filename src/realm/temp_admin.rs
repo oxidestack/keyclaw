@@ -48,7 +48,10 @@ pub async fn create_user(admin: &BootstrapAdmin) -> Result<bool, String> {
     if st
         .find(
             "user_entity",
-            &[("realm_id", &id), ("username", &admin.username.to_lowercase())],
+            &[
+                ("realm_id", &id),
+                ("username", &admin.username.to_lowercase()),
+            ],
         )
         .is_some()
     {

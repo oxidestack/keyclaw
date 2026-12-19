@@ -87,7 +87,9 @@ fn residue(n: &BigUint, p: u32) -> u32 {
 /// as one search's.
 fn probable_prime(bits: usize) -> BigUint {
     let threads = if bits >= 1024 {
-        std::thread::available_parallelism().map_or(1, |n| n.get()).min(4)
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(4)
     } else {
         1
     };

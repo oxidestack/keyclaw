@@ -503,7 +503,10 @@ pub const TABLE: &[Entry<Lambda>] = &[
     entry(
         "org.keycloak.tests.tracing.TracingProviderTest",
         "lambda$runOnServerTracing$8b32d2f2$1",
-        &[Kind::Field("java.lang.invoke.SerializedLambda", "implMethodName")],
+        &[Kind::Field(
+            "java.lang.invoke.SerializedLambda",
+            "implMethodName",
+        )],
         Lambda::TracingProviderTest,
     ),
 ];
@@ -541,7 +544,9 @@ pub async fn run(
     captured: &[Captured],
 ) -> Option<Result<Answer, String>> {
     // A `TracingConsumer` keyclaw does not know is a class the server cannot load.
-    if lambda == Lambda::TracingProviderTest && tracing_provider_test::consumer(captured[0].str()).is_none() {
+    if lambda == Lambda::TracingProviderTest
+        && tracing_provider_test::consumer(captured[0].str()).is_none()
+    {
         return None;
     }
     Some(match body(realm, lambda, captured).await {
@@ -761,9 +766,7 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Result<An
         Lambda::ImpersonationNotes => {
             let target = deref(crate::realm::realm(captured[0].str()))?;
             // `getUserSessionsStream(realm, null)` dereferences the user.
-            let user = deref(
-                crate::users::by_id_in(&target.id, captured[1].str()).await?,
-            )?;
+            let user = deref(crate::users::by_id_in(&target.id, captured[1].str()).await?)?;
             let admin = captured[2].str();
             let sessions = crate::oidc::session::user_sessions(&target.id, &user.id, false).await?;
             let session = sessions
@@ -1010,8 +1013,9 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Result<An
             Ok(Answer::Nothing)
         }
         Lambda::TracingProviderTest => {
-            let consumer = tracing_provider_test::consumer(captured[0].str())
-                .ok_or_else(|| Stop::Server(format!("unknown TracingConsumer {}", captured[0].str())))?;
+            let consumer = tracing_provider_test::consumer(captured[0].str()).ok_or_else(|| {
+                Stop::Server(format!("unknown TracingConsumer {}", captured[0].str()))
+            })?;
             Ok(tracing_provider_test::run(consumer).into())
         }
         Lambda::HttpClientFactories => {

@@ -8,9 +8,9 @@
 //! `getAuthenticatedClientSessions().get(clientUuid)` and `getAuthenticatedClientSessionByClient(clientUuid)` — which
 //! answer the same session, or null for none.
 
-use crate::java::jser::Value;
 use super::super::run_on_server::{Answer, Captured, Entry, Kind, Thrown, recognise};
 use super::Stop;
+use crate::java::jser::Value;
 use crate::realm::Realm;
 
 /// The test class, the lambdas' capturing class.

@@ -8,9 +8,9 @@ use serde_json::Value;
 
 use super::auth::AdminAuth;
 use super::clients::{CLIENT_REP, serialize};
-use crate::json::{self, BindError, Class, Json, Shape};
 use super::{NOT_FOUND, SERVER_ERROR, entity_with, error};
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Class, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::saml_metadata::{self, IndexedEndpoint, SpDescription, SpDescriptionError};
 

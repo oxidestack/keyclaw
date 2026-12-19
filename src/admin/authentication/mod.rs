@@ -23,12 +23,12 @@ use serde_json::{Value, json};
 use super::auth::AdminAuth;
 use super::clients::{commit, relative_path};
 use super::events::{AdminEventBuilder, Operation};
-use crate::json::{self, BindError, Class, Json, Shape};
 use super::users::{jbool, jtext, server_error};
 use super::{METHOD_NOT_ALLOWED, NOT_FOUND, entity, error, error_message_in};
 use crate::http1::{Request, Response};
-use crate::main_plane::boxed;
 use crate::json::json_string;
+use crate::json::{self, BindError, Class, Json, Shape};
+use crate::main_plane::boxed;
 use crate::providers::Known;
 use crate::realm::Realm;
 use crate::realm::http::percent_decode;
@@ -320,7 +320,9 @@ fn script_authenticators() -> &'static [ScriptAuthenticator] {
                         kind: Kind::Authenticator,
                         display_name: alias.clone(),
                         configurable: true,
-                        requirement_choices: ["REQUIRED", "ALTERNATIVE", "DISABLED"].map(String::from).to_vec(),
+                        requirement_choices: ["REQUIRED", "ALTERNATIVE", "DISABLED"]
+                            .map(String::from)
+                            .to_vec(),
                         requirement: "DISABLED".into(),
                     },
                     alias,
@@ -491,7 +493,10 @@ impl Model {
         // Each config's own entries, not the whole table.
         for c in &mut configs {
             let entries = backend
-                .select("authenticator_config_entry", &[("authenticator_id", json!(c.id))])
+                .select(
+                    "authenticator_config_entry",
+                    &[("authenticator_id", json!(c.id))],
+                )
                 .await?;
             c.entries = entries
                 .iter()
@@ -1306,7 +1311,11 @@ fn listing(target: &Realm, name: &str) -> Response {
         .collect();
     if name == "authenticator-providers" {
         // Deployed scripts follow in registration order (the oracle's order is a `HashMap`'s, not contract).
-        kept.extend(script_authenticators().iter().map(|s| script_listing_member(&s.id, &s.alias)));
+        kept.extend(
+            script_authenticators()
+                .iter()
+                .map(|s| script_listing_member(&s.id, &s.alias)),
+        );
     }
     entity(
         Some(target),
@@ -2182,7 +2191,9 @@ async fn add_execution_to_flow(
         authenticator_flow: false,
         flow_id: None,
         // `checkConfigForDeployedProvider`: a factory with a deployed config shares it.
-        config: execution_provider.and_then(script_authenticator).map(|s| s.id.clone()),
+        config: execution_provider
+            .and_then(script_authenticator)
+            .map(|s| s.id.clone()),
     };
     let ev = event(
         request,

@@ -185,7 +185,13 @@ pub fn post(
     {
         let mut finished = tab.clone();
         finished.execution = None;
-        let url = crate::oidc::browser::action_url(request, realm, &finished, None, crate::oidc::browser::AUTHENTICATE_PATH);
+        let url = crate::oidc::browser::action_url(
+            request,
+            realm,
+            &finished,
+            None,
+            crate::oidc::browser::AUTHENTICATE_PATH,
+        );
         html = crate::oidc::browser::with_history_replace(&html, &url);
     }
     let mut sorted =

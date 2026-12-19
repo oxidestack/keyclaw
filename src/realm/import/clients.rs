@@ -60,7 +60,11 @@ pub fn set(items: Vec<String>) -> Vec<String> {
 }
 
 /// A client scope's id and protocol by name (`KeycloakModelUtils.getClientScopeByName`).
-pub fn client_scope_by_name(st: &Staging, realm_id: &str, name: &str) -> Option<(String, Option<String>)> {
+pub fn client_scope_by_name(
+    st: &Staging,
+    realm_id: &str,
+    name: &str,
+) -> Option<(String, Option<String>)> {
     st.find("client_scope", &[("realm_id", realm_id), ("name", name)])
         .map(|r| (r.str("id").to_owned(), r.opt("protocol").map(str::to_owned)))
 }
@@ -81,12 +85,23 @@ pub fn attached(st: &Staging, client: &str) -> Vec<(String, bool)> {
     st.rows("client_scope_client")
         .iter()
         .filter(|r| r.str("client_id") == client)
-        .map(|r| (r.str("scope_id").to_owned(), r.value("default_scope").as_bool() == Some(true)))
+        .map(|r| {
+            (
+                r.str("scope_id").to_owned(),
+                r.value("default_scope").as_bool() == Some(true),
+            )
+        })
         .collect()
 }
 
 /// `JpaRealmProvider.addClientScopes`: scopes the client does not hold yet whose protocol it accepts.
-pub fn add_client_scopes(st: &mut Staging, client: &str, protocol: &str, scopes: &[(String, Option<String>)], default: bool) {
+pub fn add_client_scopes(
+    st: &mut Staging,
+    client: &str,
+    protocol: &str,
+    scopes: &[(String, Option<String>)],
+    default: bool,
+) {
     for (id, scope_protocol) in scopes {
         if attached(st, client).iter().any(|(s, _)| s == id) {
             continue;
@@ -112,13 +127,22 @@ pub fn add_client_scopes(st: &mut Staging, client: &str, protocol: &str, scopes:
 }
 
 /// `RealmModel.getDefaultClientScopesStream(default)`: (scope id, protocol).
-fn realm_default_scopes(st: &Staging, realm_id: &str, default: bool) -> Vec<(String, Option<String>)> {
+fn realm_default_scopes(
+    st: &Staging,
+    realm_id: &str,
+    default: bool,
+) -> Vec<(String, Option<String>)> {
     st.rows("default_client_scope")
         .iter()
-        .filter(|r| r.str("realm_id") == realm_id && r.value("default_scope").as_bool() == Some(default))
+        .filter(|r| {
+            r.str("realm_id") == realm_id && r.value("default_scope").as_bool() == Some(default)
+        })
         .filter_map(|r| {
             let id = r.str("scope_id").to_owned();
-            let protocol = st.find("client_scope", &[("id", &id)])?.opt("protocol").map(str::to_owned);
+            let protocol = st
+                .find("client_scope", &[("id", &id)])?
+                .opt("protocol")
+                .map(str::to_owned);
             Some((id, protocol))
         })
         .collect()
@@ -140,8 +164,17 @@ pub fn add_default_client_scopes(st: &mut Staging, realm_id: &str, client: &str,
 }
 
 /// `RepresentationToModel.updateClientScopes` on a new client.
-pub fn update_client_scopes(st: &mut Staging, realm_id: &str, client: &str, protocol: &str, rep: &Value) {
-    let (default, optional) = (field(rep, "defaultClientScopes"), field(rep, "optionalClientScopes"));
+pub fn update_client_scopes(
+    st: &mut Staging,
+    realm_id: &str,
+    client: &str,
+    protocol: &str,
+    rep: &Value,
+) {
+    let (default, optional) = (
+        field(rep, "defaultClientScopes"),
+        field(rep, "optionalClientScopes"),
+    );
     if default.is_none() && optional.is_none() {
         return;
     }
@@ -155,7 +188,10 @@ pub fn update_client_scopes(st: &mut Staging, realm_id: &str, client: &str, prot
             }
         }
     }
-    let names = |st: &Staging, id: &str| st.find("client_scope", &[("id", id)]).map(|r| r.str("name").to_owned());
+    let names = |st: &Staging, id: &str| {
+        st.find("client_scope", &[("id", id)])
+            .map(|r| r.str("name").to_owned())
+    };
     for (scope, is_default) in attached(st, client) {
         let name = names(st, &scope).unwrap_or_default();
         if !wanted.iter().any(|(n, d)| *n == name && *d == is_default)
@@ -175,7 +211,9 @@ pub fn update_client_scopes(st: &mut Staging, realm_id: &str, client: &str, prot
         }
         match client_scope_by_name(st, realm_id, &name) {
             Some(scope) => add_client_scopes(st, client, protocol, &[scope], is_default),
-            None => crate::admin::warn(&format!("Referenced client scope '{name}' doesn't exist. Ignoring")),
+            None => crate::admin::warn(&format!(
+                "Referenced client scope '{name}' doesn't exist. Ignoring"
+            )),
         }
     }
 }
@@ -188,7 +226,12 @@ pub fn add_protocol_mapper(st: &mut Staging, owner_column: &'static str, owner: 
 
 /// `ProtocolMapperContainerModel.addProtocolMapper(RepresentationToModel.toModel(rep))` as `ProtocolMappersResource`
 /// does it: no userinfo migration. Returns the mapper's id.
-pub fn add_protocol_mapper_plain(st: &mut Staging, owner_column: &'static str, owner: &str, rep: &Value) -> String {
+pub fn add_protocol_mapper_plain(
+    st: &mut Staging,
+    owner_column: &'static str,
+    owner: &str,
+    rep: &Value,
+) -> String {
     add_mapper(st, owner_column, owner, rep, false)
 }
 
@@ -201,7 +244,13 @@ pub fn mapper_config(rep: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-fn add_mapper(st: &mut Staging, owner_column: &'static str, owner: &str, rep: &Value, migrate: bool) -> String {
+fn add_mapper(
+    st: &mut Staging,
+    owner_column: &'static str,
+    owner: &str,
+    rep: &Value,
+    migrate: bool,
+) -> String {
     let id = text(field(rep, "id")).unwrap_or_else(crate::crypto::uuid_v4);
     let (client, scope) = if owner_column == "client_id" {
         (json!(owner), Value::Null)
@@ -212,8 +261,14 @@ fn add_mapper(st: &mut Staging, owner_column: &'static str, owner: &str, rep: &V
         "protocol_mapper",
         vec![
             ("id", json!(id)),
-            ("name", text(field(rep, "name")).map_or(Value::Null, Value::String)),
-            ("protocol", text(field(rep, "protocol")).map_or(Value::Null, Value::String)),
+            (
+                "name",
+                text(field(rep, "name")).map_or(Value::Null, Value::String),
+            ),
+            (
+                "protocol",
+                text(field(rep, "protocol")).map_or(Value::Null, Value::String),
+            ),
             (
                 "protocol_mapper_name",
                 text(field(rep, "protocolMapper")).map_or(Value::Null, Value::String),
@@ -244,14 +299,20 @@ fn add_mapper(st: &mut Staging, owner_column: &'static str, owner: &str, rep: &V
 
 /// `ClientAdapter.setAttribute`: a blank value stores nothing; an existing attribute takes the new value.
 pub fn set_attribute(st: &mut Staging, client: &str, name: &str, value: Option<&str>) {
-    let existing = st.position("client_attributes", |r| r.str("client_id") == client && r.str("name") == name);
+    let existing = st.position("client_attributes", |r| {
+        r.str("client_id") == client && r.str("name") == name
+    });
     match (existing, value.filter(|v| !v.trim().is_empty())) {
         (Some(i), Some(v)) => st.set("client_attributes", i, "value", json!(v)),
         (Some(i), None) => st.remove("client_attributes", i),
         (None, Some(v)) => {
             st.insert(
                 "client_attributes",
-                vec![("client_id", json!(client)), ("name", json!(name)), ("value", json!(v))],
+                vec![
+                    ("client_id", json!(client)),
+                    ("name", json!(name)),
+                    ("value", json!(v)),
+                ],
             );
         }
         (None, None) => {}
@@ -272,7 +333,13 @@ pub fn create_client(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<Cr
     let created = create_client_model(st, realm_id, rep)?;
     // `createClients`.
     if st
-        .find("client_attributes", &[("client_id", &created.id), ("name", "post.logout.redirect.uris")])
+        .find(
+            "client_attributes",
+            &[
+                ("client_id", &created.id),
+                ("name", "post.logout.redirect.uris"),
+            ],
+        )
         .is_none()
     {
         set_attribute(st, &created.id, "post.logout.redirect.uris", Some("+"));
@@ -284,28 +351,47 @@ pub fn create_client(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<Cr
 /// algorithms that were the defaults before 26.4.0.
 pub fn saml_encryption_attributes(st: &mut Staging, client: &Created) {
     let encrypts = st
-        .find("client_attributes", &[("client_id", &client.id), ("name", "saml.encrypt")])
+        .find(
+            "client_attributes",
+            &[("client_id", &client.id), ("name", "saml.encrypt")],
+        )
         .is_some_and(|a| a.opt("value") == Some("true"));
     if client.protocol != "saml" || !encrypts {
         return;
     }
     for (name, value) in [
-        ("saml.encryption.algorithm", "http://www.w3.org/2001/04/xmlenc#aes128-cbc"),
-        ("saml.encryption.keyAlgorithm", "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"),
-        ("saml.encryption.digestMethod", "http://www.w3.org/2000/09/xmldsig#sha1"),
+        (
+            "saml.encryption.algorithm",
+            "http://www.w3.org/2001/04/xmlenc#aes128-cbc",
+        ),
+        (
+            "saml.encryption.keyAlgorithm",
+            "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p",
+        ),
+        (
+            "saml.encryption.digestMethod",
+            "http://www.w3.org/2000/09/xmldsig#sha1",
+        ),
     ] {
         set_attribute(st, &client.id, name, Some(value));
     }
 }
 
 /// `RepresentationToModel.createClient`: what an import and `POST clients` (`ClientManager.createClient`) share.
-pub fn create_client_model(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<Created, Failure> {
+pub fn create_client_model(
+    st: &mut Staging,
+    realm_id: &str,
+    rep: &Value,
+) -> Result<Created, Failure> {
     let id = text(field(rep, "id")).unwrap_or_else(crate::crypto::uuid_v4);
     if id.len() > 36 {
-        return Err(Failure::Server("Client ID must not exceed 36 characters".into()));
+        return Err(Failure::Server(
+            "Client ID must not exceed 36 characters".into(),
+        ));
     }
     let client_id = text(field(rep, "clientId")).unwrap_or_else(|| id.clone());
-    if super::roles::client_by_client_id(st, realm_id, &client_id).is_some() || st.find("client", &[("id", &id)]).is_some()
+    if super::roles::client_by_client_id(st, realm_id, &client_id).is_some()
+        || st.find("client", &[("id", &id)]).is_some()
     {
         return Err(Failure::Conflict(Some(super::DUPLICATE_RESOURCE.into())));
     }
@@ -315,7 +401,8 @@ pub fn create_client_model(st: &mut Staging, realm_id: &str, rep: &Value) -> Res
     let bearer = b("bearerOnly", false);
     let consent = b("consentRequired", false);
     let protocol = text(field(rep, "protocol")).unwrap_or_else(|| "openid-connect".into());
-    let authenticator = text(field(rep, "clientAuthenticatorType")).unwrap_or_else(|| "client-secret".into());
+    let authenticator =
+        text(field(rep, "clientAuthenticatorType")).unwrap_or_else(|| "client-secret".into());
     let service_accounts = b("serviceAccountsEnabled", false);
     // `determineNewSecret`.
     let (secret, generated) = if public || bearer {
@@ -333,16 +420,25 @@ pub fn create_client_model(st: &mut Staging, realm_id: &str, rep: &Value) -> Res
             ("enabled", json!(b("enabled", true))),
             ("full_scope_allowed", json!(b("fullScopeAllowed", !consent))),
             ("client_id", json!(client_id)),
-            ("not_before", json!(int(field(rep, "notBefore")).unwrap_or(0))),
+            (
+                "not_before",
+                json!(int(field(rep, "notBefore")).unwrap_or(0)),
+            ),
             ("public_client", json!(public)),
             ("secret", secret.map_or(Value::Null, Value::String)),
             ("base_url", s("baseUrl")),
             ("bearer_only", json!(bearer)),
             ("management_url", s("adminUrl")),
-            ("surrogate_auth_required", json!(b("surrogateAuthRequired", false))),
+            (
+                "surrogate_auth_required",
+                json!(b("surrogateAuthRequired", false)),
+            ),
             ("realm_id", json!(realm_id)),
             ("protocol", json!(protocol)),
-            ("node_rereg_timeout", json!(int(field(rep, "nodeReRegistrationTimeout")).unwrap_or(-1))),
+            (
+                "node_rereg_timeout",
+                json!(int(field(rep, "nodeReRegistrationTimeout")).unwrap_or(-1)),
+            ),
             ("frontchannel_logout", json!(b("frontchannelLogout", false))),
             ("consent_required", json!(consent)),
             ("name", s("name")),
@@ -351,28 +447,55 @@ pub fn create_client_model(st: &mut Staging, realm_id: &str, rep: &Value) -> Res
             ("root_url", s("rootUrl")),
             ("description", s("description")),
             ("registration_token", Value::Null),
-            ("standard_flow_enabled", json!(b("standardFlowEnabled", true))),
-            ("implicit_flow_enabled", json!(b("implicitFlowEnabled", false))),
-            ("direct_access_grants_enabled", json!(b("directAccessGrantsEnabled", false))),
-            ("always_display_in_console", json!(b("alwaysDisplayInConsole", false))),
+            (
+                "standard_flow_enabled",
+                json!(b("standardFlowEnabled", true)),
+            ),
+            (
+                "implicit_flow_enabled",
+                json!(b("implicitFlowEnabled", false)),
+            ),
+            (
+                "direct_access_grants_enabled",
+                json!(b("directAccessGrantsEnabled", false)),
+            ),
+            (
+                "always_display_in_console",
+                json!(b("alwaysDisplayInConsole", false)),
+            ),
         ],
     );
     // `setProtocol` on the new entity fires `ClientProtocolUpdatedEvent`: the realm's default scopes.
     add_default_client_scopes(st, realm_id, &id, &protocol);
     if generated {
-        set_attribute(st, &id, "client.secret.creation.time", Some(&now_secs().to_string()));
+        set_attribute(
+            st,
+            &id,
+            "client.secret.creation.time",
+            Some(&now_secs().to_string()),
+        );
     }
     let redirects = set(strings(field(rep, "redirectUris")));
     for uri in &redirects {
-        st.insert("redirect_uris", vec![("client_id", json!(id)), ("value", json!(uri))]);
+        st.insert(
+            "redirect_uris",
+            vec![("client_id", json!(id)), ("value", json!(uri))],
+        );
     }
     let origins = match field(rep, "webOrigins") {
         Some(_) => set(strings(field(rep, "webOrigins"))),
         // `defaultWebOrigins`.
-        None => set(redirects.iter().filter(|u| u.starts_with("http")).map(|u| origin(u)).collect()),
+        None => set(redirects
+            .iter()
+            .filter(|u| u.starts_with("http"))
+            .map(|u| origin(u))
+            .collect()),
     };
     for o in origins {
-        st.insert("web_origins", vec![("client_id", json!(id)), ("value", json!(o))]);
+        st.insert(
+            "web_origins",
+            vec![("client_id", json!(id)), ("value", json!(o))],
+        );
     }
     for (k, v) in string_map(field(rep, "attributes")) {
         set_attribute(st, &id, &k, v.as_deref());
@@ -396,7 +519,13 @@ pub fn create_client_model(st: &mut Staging, realm_id: &str, rep: &Value) -> Res
 /// service account came with the import is left as it is.
 pub fn enable_service_account(st: &mut Staging, realm_id: &str, client: &Created) {
     if st
-        .find("user_entity", &[("realm_id", realm_id), ("service_account_client_link", &client.id)])
+        .find(
+            "user_entity",
+            &[
+                ("realm_id", realm_id),
+                ("service_account_client_link", &client.id),
+            ],
+        )
         .is_some()
     {
         return;
@@ -405,11 +534,18 @@ pub fn enable_service_account(st: &mut Staging, realm_id: &str, client: &Created
     let user = super::users::add_user(st, realm_id, None, &username, true);
     if let Some(i) = st.position("user_entity", |r| r.str("id") == user) {
         st.set("user_entity", i, "enabled", json!(true));
-        st.set("user_entity", i, "service_account_client_link", json!(client.id));
+        st.set(
+            "user_entity",
+            i,
+            "service_account_client_link",
+            json!(client.id),
+        );
     }
     if let Some(scope) = client_scope_by_name(st, realm_id, "service_account") {
         if let Some(i) = st.position("client_scope_client", |r| {
-            r.str("client_id") == client.id && r.str("scope_id") == scope.0 && r.value("default_scope").as_bool() == Some(false)
+            r.str("client_id") == client.id
+                && r.str("scope_id") == scope.0
+                && r.value("default_scope").as_bool() == Some(false)
         }) {
             st.remove("client_scope_client", i);
         }

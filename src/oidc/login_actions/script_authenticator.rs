@@ -11,11 +11,11 @@
 //! those after it when the challenge is answered. The executions a gate ran are kept in the tab (`done`), so a later
 //! gate skips them.
 
+use super::boxed;
 use super::{
     AuthSession, Client, Cookies, EventBuilder, Headers, Params, Realm, Request, Response, User,
     auth_session, completed_executions, required_actions, save, unmark_challenged,
 };
-use super::boxed;
 use crate::oidc::browser::ATTEMPTED;
 use crate::providers::scripts::{self, Kind, Script};
 use crate::realm::model::Execution;
@@ -214,9 +214,19 @@ pub(super) async fn invoke(
         code: code.clone(),
         // The flow's own endpoint: the reset-credentials flow's actions come back to `reset-credentials`.
         action_url: {
-            let url = super::browser::action_url(request, realm, &at, Some(PLACEHOLDER), super::browser::AUTHENTICATE_PATH);
+            let url = super::browser::action_url(
+                request,
+                realm,
+                &at,
+                Some(PLACEHOLDER),
+                super::browser::AUTHENTICATE_PATH,
+            );
             if request.path().ends_with("/login-actions/reset-credentials") {
-                url.replacen("/login-actions/authenticate?", "/login-actions/reset-credentials?", 1)
+                url.replacen(
+                    "/login-actions/authenticate?",
+                    "/login-actions/reset-credentials?",
+                    1,
+                )
             } else {
                 url
             }
@@ -416,14 +426,17 @@ fn step<'a>(walk: &'a Walk<'a>, e: &'a Execution, done: &'a mut Done) -> Pending
                         completed: &completed,
                         user: walk.facts,
                         configs: walk.configs,
-                        organizations: Some(walk.realm.attribute("organizationsEnabled") == Some("true")),
+                        organizations: Some(
+                            walk.realm.attribute("organizationsEnabled") == Some("true"),
+                        ),
                         redirector: None,
                         organization: None,
                         headers: Some(&walk.request.headers),
                         pass_through: None,
                     };
                     let cell = walk.loa.map(|store| std::cell::RefCell::new(store.clone()));
-                    let runs = crate::oidc::browser::conditional_subflow_runs(e, &ctx, cell.as_ref());
+                    let runs =
+                        crate::oidc::browser::conditional_subflow_runs(e, &ctx, cell.as_ref());
                     drop(cell);
                     if runs == Some(false) {
                         return Flow::Skip;
@@ -550,7 +563,16 @@ pub(crate) async fn stop_page(
                 // The authorization endpoint's error page keeps no history replacement and no execution.
                 tab.execution = None;
                 let response = super::browser::tab_error_page(
-                    request, realm, client, &root.id, &tab, headers, false, 400, message, &[],
+                    request,
+                    realm,
+                    client,
+                    &root.id,
+                    &tab,
+                    headers,
+                    false,
+                    400,
+                    message,
+                    &[],
                 )
                 .await;
                 save(&mut root, tab);
@@ -622,7 +644,9 @@ pub(crate) async fn stop_page(
             required_actions::put_state(&root.id, &clone.tab_id, fresh);
             event.rollback();
             headers.cookies(cookies);
-            let Ok(crate::oidc::browser::Step::Challenge(e, form)) = crate::oidc::browser::start(flow) else {
+            let Ok(crate::oidc::browser::Step::Challenge(e, form)) =
+                crate::oidc::browser::start(flow)
+            else {
                 let response = crate::oidc::browser::unknown_user_page(
                     request, realm, client, &root.id, &clone, headers, true, event,
                 )
@@ -676,19 +700,20 @@ pub(crate) async fn stop_page(
             let mut r = Response::new(response.status);
             if !cookie_headers.iter().any(|(k, _)| *k == "Cache-Control") {
                 // After the login form's post: no cookies, the cache control alone.
-                cookie_headers.insert(0, ("Cache-Control", super::browser::NO_BACK_BUTTON.to_owned()));
+                cookie_headers.insert(
+                    0,
+                    ("Cache-Control", super::browser::NO_BACK_BUTTON.to_owned()),
+                );
             }
             for (k, v) in cookie_headers {
                 r = r.header(k, v);
             }
-            r = r
-                .header("content-length", body.len().to_string())
-                .header(
-                    "Content-Type",
-                    response
-                        .content_type
-                        .unwrap_or_else(|| "application/json;charset=UTF-8".to_owned()),
-                );
+            r = r.header("content-length", body.len().to_string()).header(
+                "Content-Type",
+                response
+                    .content_type
+                    .unwrap_or_else(|| "application/json;charset=UTF-8".to_owned()),
+            );
             r = crate::realm::http::security_headers(r, Some(realm), true);
             r.body = body;
             save(&mut root, tab);
@@ -731,7 +756,18 @@ pub(crate) async fn before_form(
     if !flow_has_scripts(flow) {
         return Ok(Vec::new());
     }
-    let gated = gate(flow, request, realm, client, tab, user, &Params(Vec::new()), &[], None).await;
+    let gated = gate(
+        flow,
+        request,
+        realm,
+        client,
+        tab,
+        user,
+        &Params(Vec::new()),
+        &[],
+        None,
+    )
+    .await;
     match gated.stop {
         Some(stop) => Err((gated.done, stop)),
         None => Ok(gated.done),
@@ -838,7 +874,9 @@ pub(super) async fn run_action(
                         completed: &done,
                         user: None,
                         configs: &configs,
-                        organizations: Some(realm.attribute("organizationsEnabled") == Some("true")),
+                        organizations: Some(
+                            realm.attribute("organizationsEnabled") == Some("true"),
+                        ),
                         redirector: None,
                         organization: None,
                         headers: Some(&request.headers),

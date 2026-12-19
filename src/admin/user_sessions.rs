@@ -12,9 +12,9 @@ use serde_json::json;
 use super::{commit, event, json_string, relative_path, server_error, string_list};
 use crate::admin::auth::AdminAuth;
 use crate::admin::events::Operation;
-use crate::json::{self, BindError, Shape};
 use crate::admin::{FORBIDDEN, SERVER_ERROR, entity, error, error_message_in};
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Shape};
 use crate::oidc::event::EventBuilder;
 use crate::oidc::session::{self, ListedSession};
 use crate::oidc::verify;
@@ -159,7 +159,10 @@ fn consent_client(row: &crate::realm::Row) -> String {
 }
 
 /// The clientId of a consent's or offline session's client: a local client, or a realm's storage client.
-pub(in crate::admin) async fn client_id_of(target: &Realm, internal_id: &str) -> Result<Option<String>, String> {
+pub(in crate::admin) async fn client_id_of(
+    target: &Realm,
+    internal_id: &str,
+) -> Result<Option<String>, String> {
     if let Some(c) = target.client_by_id(internal_id) {
         return Ok(Some(c.client_id.clone()));
     }
@@ -453,7 +456,9 @@ pub(super) async fn logout(
         // `AuthenticationManager.backchannelLogout(.., logoutBroker = true)` of each session, one after the other:
         // the backchannel logout (or admin-URL `k_logout`) requests of its client sessions, then the brokered session
         // at its identity provider.
-        match crate::oidc::logout::backchannel_logout_requests(request, target, &s.session, now).await {
+        match crate::oidc::logout::backchannel_logout_requests(request, target, &s.session, now)
+            .await
+        {
             Ok(requests) => {
                 for r in requests {
                     r.send();

@@ -57,13 +57,21 @@ pub(crate) const DRIVER_MYSQL: &str = "MySQL Connector/J mysql-connector-j-8.3.0
 
 /// `connectionsJpa`'s `databaseDriver` for `vendor`.
 pub(crate) fn driver(vendor: &str) -> &'static str {
-    if vendor == "mysql" { DRIVER_MYSQL } else { DRIVER_MARIADB }
+    if vendor == "mysql" {
+        DRIVER_MYSQL
+    } else {
+        DRIVER_MARIADB
+    }
 }
 
 /// `connectionsJpa`'s `databaseProduct`: the product name and `getDatabaseProductVersion`, the server's `VERSION()`
 /// (`MariaDB 11.8.9-MariaDB-ubu2404`, `MySQL 8.4.13`).
 pub(crate) fn database_product(vendor: &str, version: &str) -> String {
-    let name = if vendor == "mysql" { "MySQL" } else { "MariaDB" };
+    let name = if vendor == "mysql" {
+        "MySQL"
+    } else {
+        "MariaDB"
+    };
     format!("{name} {}", version.trim())
 }
 
@@ -85,13 +93,24 @@ pub(crate) fn metadata_url(ds: &Datasource) -> String {
     }
     const LISTED_FIRST: [&str; 2] = ["useSsl", "connectTimeout"];
     let own: Vec<&str> = ds.query.split('&').filter(|kv| !kv.is_empty()).collect();
-    let name = |kv: &str| kv.split_once('=').map_or(kv.to_owned(), |(k, _)| k.to_owned());
+    let name = |kv: &str| {
+        kv.split_once('=')
+            .map_or(kv.to_owned(), |(k, _)| k.to_owned())
+    };
     for first in LISTED_FIRST {
-        params.extend(own.iter().filter(|kv| name(kv).eq_ignore_ascii_case(first)).map(|kv| (*kv).to_owned()));
+        params.extend(
+            own.iter()
+                .filter(|kv| name(kv).eq_ignore_ascii_case(first))
+                .map(|kv| (*kv).to_owned()),
+        );
     }
     params.extend(
         own.iter()
-            .filter(|kv| !LISTED_FIRST.iter().any(|f| name(kv).eq_ignore_ascii_case(f)))
+            .filter(|kv| {
+                !LISTED_FIRST
+                    .iter()
+                    .any(|f| name(kv).eq_ignore_ascii_case(f))
+            })
             .map(|kv| (*kv).to_owned()),
     );
     format!("{base}?{}", params.join("&"))
@@ -259,12 +278,19 @@ mod tests {
     #[test]
     fn product_and_driver_are_the_oracles() {
         let golden = |v: &str| -> serde_json::Value {
-            let text = std::fs::read_to_string(format!("tests/mysql/serverinfo-{v}.golden.json")).unwrap();
+            let text =
+                std::fs::read_to_string(format!("tests/mysql/serverinfo-{v}.golden.json")).unwrap();
             serde_json::from_str::<serde_json::Value>(&text).unwrap()["providers"]["quarkus"]["operationalInfo"].clone()
         };
         let (m, y) = (golden("mariadb"), golden("mysql"));
-        assert_eq!(super::database_product("mariadb", "11.8.9-MariaDB-ubu2404"), m["databaseProduct"]);
-        assert_eq!(super::database_product("mysql", "8.4.13"), y["databaseProduct"]);
+        assert_eq!(
+            super::database_product("mariadb", "11.8.9-MariaDB-ubu2404"),
+            m["databaseProduct"]
+        );
+        assert_eq!(
+            super::database_product("mysql", "8.4.13"),
+            y["databaseProduct"]
+        );
         assert_eq!(super::driver("mariadb"), m["databaseDriver"]);
         assert_eq!(super::driver("mysql"), y["databaseDriver"]);
     }
@@ -272,11 +298,17 @@ mod tests {
     #[test]
     fn metadata_url_is_the_recorded_one() {
         let golden = |f: &str| -> serde_json::Value {
-            serde_json::from_str(&std::fs::read_to_string(format!("tests/mysql/{f}")).unwrap()).unwrap()
+            serde_json::from_str(&std::fs::read_to_string(format!("tests/mysql/{f}")).unwrap())
+                .unwrap()
         };
         let m = golden("serverinfo-mariadb.golden.json");
         let url = &m["providers"]["quarkus"]["operationalInfo"]["databaseUrl"];
-        let plain = ds("mariadb", "jdbc:mariadb://localhost:3306/oracle1254", "", Some("test"));
+        let plain = ds(
+            "mariadb",
+            "jdbc:mariadb://localhost:3306/oracle1254",
+            "",
+            Some("test"),
+        );
         assert_eq!(super::metadata_url(&plain), url.as_str().unwrap());
         let p = golden("serverinfo-mariadb-params.golden.json");
         let with = ds(
@@ -285,10 +317,23 @@ mod tests {
             "connectTimeout=5000&useSsl=false",
             Some("test"),
         );
-        assert_eq!(super::metadata_url(&with), p["databaseUrl"].as_str().unwrap());
+        assert_eq!(
+            super::metadata_url(&with),
+            p["databaseUrl"].as_str().unwrap()
+        );
         let y = golden("serverinfo-mysql.golden.json");
-        let my = ds("mysql", "jdbc:mysql://localhost:3306/oracle1254", "", Some("test"));
-        assert_eq!(super::metadata_url(&my), y["providers"]["quarkus"]["operationalInfo"]["databaseUrl"].as_str().unwrap());
+        let my = ds(
+            "mysql",
+            "jdbc:mysql://localhost:3306/oracle1254",
+            "",
+            Some("test"),
+        );
+        assert_eq!(
+            super::metadata_url(&my),
+            y["providers"]["quarkus"]["operationalInfo"]["databaseUrl"]
+                .as_str()
+                .unwrap()
+        );
     }
 
     /// Every shape the oracle (26.5.3) answered on a stand for `databaseUrl` (
@@ -297,18 +342,38 @@ mod tests {
     #[test]
     fn metadata_url_equals_every_shape_the_oracle_answered() {
         for vendor in ["mariadb", "mysql"] {
-            let text = std::fs::read_to_string(format!("tests/mysql/serverinfo-shapes-{vendor}.golden.jsonl")).unwrap();
+            let text = std::fs::read_to_string(format!(
+                "tests/mysql/serverinfo-shapes-{vendor}.golden.jsonl"
+            ))
+            .unwrap();
             let mut n = 0;
             for line in text.lines() {
                 let v: serde_json::Value = serde_json::from_str(line).unwrap();
-                let Some(want) = v["info"]["databaseUrl"].as_str() else { continue };
+                let Some(want) = v["info"]["databaseUrl"].as_str() else {
+                    continue;
+                };
                 let port = v["port"].as_str().unwrap();
-                let host = if port == "default" { "127.0.0.1".to_owned() } else { format!("127.0.0.1:{port}") };
+                let host = if port == "default" {
+                    "127.0.0.1".to_owned()
+                } else {
+                    format!("127.0.0.1:{port}")
+                };
                 let query = v["query"].as_str().unwrap();
                 let url = format!("jdbc:{vendor}://{host}/kc1346{query}");
                 let d = ds(vendor, &url, query.trim_start_matches('?'), Some("test"));
-                let sort = |u: &str| if vendor == "mariadb" { super::mariadb_url::sorted_unknown(u) } else { u.to_owned() };
-                assert_eq!(sort(&super::metadata_url(&d)), sort(want), "{vendor} {}", v["name"]);
+                let sort = |u: &str| {
+                    if vendor == "mariadb" {
+                        super::mariadb_url::sorted_unknown(u)
+                    } else {
+                        u.to_owned()
+                    }
+                };
+                assert_eq!(
+                    sort(&super::metadata_url(&d)),
+                    sort(want),
+                    "{vendor} {}",
+                    v["name"]
+                );
                 n += 1;
             }
             assert!(n >= 8, "{vendor}: {n} shapes");

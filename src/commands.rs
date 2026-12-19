@@ -259,9 +259,7 @@ fn bootstrap_admin_line(args: &[String]) -> Result<(Command, AdminArgs, Vec<Stri
         Command::BootstrapUser if admin.username.is_some() && admin.username_env.is_some() => {
             Some("--username=username, --username:env=USERNAME")
         }
-        Command::BootstrapService
-            if admin.client_id.is_some() && admin.client_id_env.is_some() =>
-        {
+        Command::BootstrapService if admin.client_id.is_some() && admin.client_id_env.is_some() => {
             Some("--client-id=id, --client-id:env=ID")
         }
         _ => None,
@@ -313,7 +311,11 @@ fn console_line(kind: &str, default: Option<&str>, password: bool) -> Result<Str
     match read {
         Ok(n) if n > 0 => {
             let line = line.trim_end_matches(['\n', '\r']).to_owned();
-            Ok(if line.is_empty() { default.map(str::to_owned).unwrap_or(line) } else { line })
+            Ok(if line.is_empty() {
+                default.map(str::to_owned).unwrap_or(line)
+            } else {
+                line
+            })
         }
         _ => Err(Failure::Usage(format!("No {kind} provided"))),
     }
@@ -722,9 +724,10 @@ impl<'a> Run<'a> {
                 .get("kc.profile")
                 .cloned()
                 .unwrap_or_else(|| "prod".into()),
-            Command::Export | Command::Import | Command::BootstrapUser | Command::BootstrapService => {
-                NON_SERVER.to_owned()
-            }
+            Command::Export
+            | Command::Import
+            | Command::BootstrapUser
+            | Command::BootstrapService => NON_SERVER.to_owned(),
             _ => "prod".to_owned(),
         };
         self.explicit_profile().unwrap_or(default_profile)
@@ -2090,9 +2093,21 @@ impl<'a> Run<'a> {
         let a = &self.parsed.admin;
         let user = self.command == Command::BootstrapUser;
         let (name_opt, name_env, secret_env, name_kind, secret_kind) = if user {
-            (&a.username, &a.username_env, &a.password_env, "username", "password")
+            (
+                &a.username,
+                &a.username_env,
+                &a.password_env,
+                "username",
+                "password",
+            )
         } else {
-            (&a.client_id, &a.client_id_env, &a.client_secret_env, "client id", "client secret")
+            (
+                &a.client_id,
+                &a.client_id_env,
+                &a.client_secret_env,
+                "client id",
+                "client secret",
+            )
         };
         let default = "temp-admin";
         let from_env = |var: &str| {
@@ -2169,14 +2184,24 @@ impl<'a> Run<'a> {
             &format!("Installed features: {}", settings.installed_features()),
         );
         // `ApplianceBootstrap`: a blank name is `temp-admin`; a taken one is logged and still exit 0.
-        let name = if name.trim().is_empty() { "temp-admin".to_owned() } else { name };
+        let name = if name.trim().is_empty() {
+            "temp-admin".to_owned()
+        } else {
+            name
+        };
         let outcome = runtime.block_on(async {
             if self.command == Command::BootstrapUser {
-                crate::realm::temp_admin::create_user(&BootstrapAdmin { username: name, password: secret })
-                    .await
+                crate::realm::temp_admin::create_user(&BootstrapAdmin {
+                    username: name,
+                    password: secret,
+                })
+                .await
             } else {
-                crate::realm::temp_admin::create_service(&BootstrapClient { client_id: name, secret })
-                    .await
+                crate::realm::temp_admin::create_service(&BootstrapClient {
+                    client_id: name,
+                    secret,
+                })
+                .await
             }
         });
         if let Err(message) = outcome {
@@ -2201,7 +2226,10 @@ impl<'a> Run<'a> {
         crate::logging::info(
             "io.quarkus",
             "Shutdown thread",
-            &format!("Keycloak stopped in {:.3}s", stopping.elapsed().as_secs_f64()),
+            &format!(
+                "Keycloak stopped in {:.3}s",
+                stopping.elapsed().as_secs_f64()
+            ),
         );
         Ok(exit::OK)
     }
@@ -2388,7 +2416,13 @@ fn datasources(config: &Config) -> Vec<String> {
     // Sorted by name, `<default>` as "default": the order the oracle prints (`DatasourcesDistTest`).
     let mut names: Vec<String> = ["<default>".to_owned()].into_iter().chain(named).collect();
     names.sort_by(|a, b| {
-        let key = |n: &str| if n == "<default>" { "default".to_owned() } else { n.to_owned() };
+        let key = |n: &str| {
+            if n == "<default>" {
+                "default".to_owned()
+            } else {
+                n.to_owned()
+            }
+        };
         key(a).cmp(&key(b))
     });
     names

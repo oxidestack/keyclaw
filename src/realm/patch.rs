@@ -244,7 +244,11 @@ impl ClientChanges {
     /// its clients (a client scope's mapper or role mapping, a mapper it does not hold).
     pub fn resolve(&self, realm: &Realm) -> Option<Resolved> {
         let mut ids = self.ids.clone();
-        for m in self.mappers.iter().filter(|m| !self.new_mappers.contains(*m)) {
+        for m in self
+            .mappers
+            .iter()
+            .filter(|m| !self.new_mappers.contains(*m))
+        {
             let owner = realm
                 .clients
                 .iter()
@@ -256,15 +260,19 @@ impl ClientChanges {
                 realm
                     .clients
                     .iter()
-                    .filter(|c| c.scope_mappings.iter().any(|r| self.scope_roles.contains(r)))
+                    .filter(|c| {
+                        c.scope_mappings
+                            .iter()
+                            .any(|r| self.scope_roles.contains(r))
+                    })
                     .map(|c| c.id.clone()),
             );
         }
-        if realm
-            .client_scopes
-            .iter()
-            .any(|s| s.scope_mappings.iter().any(|r| self.client_scope_roles.contains(r)))
-        {
+        if realm.client_scopes.iter().any(|s| {
+            s.scope_mappings
+                .iter()
+                .any(|r| self.client_scope_roles.contains(r))
+        }) {
             return None;
         }
         Some(Resolved {
@@ -276,7 +284,9 @@ impl ClientChanges {
     /// Adds what the client-part write `w` touched; `false` when its shape does not name the clients it reaches.
     fn add(&mut self, w: &Write) -> bool {
         let table = w.table();
-        let changes = |set: &[(&'static str, Value)], cols: &[&str]| set.iter().any(|(c, _)| cols.contains(c));
+        let changes = |set: &[(&'static str, Value)], cols: &[&str]| {
+            set.iter().any(|(c, _)| cols.contains(c))
+        };
         let added = match (table, w) {
             ("client", Write::Insert { values, .. }) => column(values, "id").map(|id| {
                 self.inserted.push(id.clone());
@@ -286,28 +296,53 @@ impl ClientChanges {
             ("client", Write::Update { key, set, .. }) if !changes(set, &["id", "realm_id"]) => {
                 column(key, "id").map(|id| self.ids.insert(id))
             }
-            ("client", Write::Delete { key, .. }) => column(key, "id").map(|id| self.ids.insert(id)),
-            ("client", Write::DeleteIn { column: "id", values, .. }) => {
+            ("client", Write::Delete { key, .. }) => {
+                column(key, "id").map(|id| self.ids.insert(id))
+            }
+            (
+                "client",
+                Write::DeleteIn {
+                    column: "id",
+                    values,
+                    ..
+                },
+            ) => {
                 self.ids.extend(values.iter().cloned());
                 Some(true)
             }
             ("scope_mapping", Write::Delete { key, .. }) if column(key, "client_id").is_none() => {
                 column(key, "role_id").map(|r| self.scope_roles.insert(r))
             }
-            ("scope_mapping", Write::DeleteIn { column: "role_id", values, .. }) => {
+            (
+                "scope_mapping",
+                Write::DeleteIn {
+                    column: "role_id",
+                    values,
+                    ..
+                },
+            ) => {
                 self.scope_roles.extend(values.iter().cloned());
                 Some(true)
             }
             (t, Write::Insert { values, .. }) if CLIENT_SIDE_TABLES.contains(&t) => {
                 column(values, "client_id").map(|id| self.ids.insert(id))
             }
-            (t, Write::Update { key, set, .. }) if CLIENT_SIDE_TABLES.contains(&t) && !changes(set, &["client_id"]) => {
+            (t, Write::Update { key, set, .. })
+                if CLIENT_SIDE_TABLES.contains(&t) && !changes(set, &["client_id"]) =>
+            {
                 column(key, "client_id").map(|id| self.ids.insert(id))
             }
             (t, Write::Delete { key, .. }) if CLIENT_SIDE_TABLES.contains(&t) => {
                 column(key, "client_id").map(|id| self.ids.insert(id))
             }
-            (t, Write::DeleteIn { column: "client_id", values, .. }) if CLIENT_SIDE_TABLES.contains(&t) => {
+            (
+                t,
+                Write::DeleteIn {
+                    column: "client_id",
+                    values,
+                    ..
+                },
+            ) if CLIENT_SIDE_TABLES.contains(&t) => {
                 self.ids.extend(values.iter().cloned());
                 Some(true)
             }
@@ -328,17 +363,42 @@ impl ClientChanges {
             {
                 column(key, "id").map(|id| self.mappers.insert(id))
             }
-            ("protocol_mapper", Write::Delete { key, .. }) => match (column(key, "id"), column(key, "client_id")) {
-                (Some(id), _) => Some(self.mappers.insert(id)),
-                (None, Some(client)) if column(key, "client_scope_id").is_none() => Some(self.ids.insert(client)),
-                _ => None,
-            },
-            ("protocol_mapper", Write::DeleteIn { column: "id", values, .. })
-            | ("protocol_mapper_config", Write::DeleteIn { column: "protocol_mapper_id", values, .. }) => {
+            ("protocol_mapper", Write::Delete { key, .. }) => {
+                match (column(key, "id"), column(key, "client_id")) {
+                    (Some(id), _) => Some(self.mappers.insert(id)),
+                    (None, Some(client)) if column(key, "client_scope_id").is_none() => {
+                        Some(self.ids.insert(client))
+                    }
+                    _ => None,
+                }
+            }
+            (
+                "protocol_mapper",
+                Write::DeleteIn {
+                    column: "id",
+                    values,
+                    ..
+                },
+            )
+            | (
+                "protocol_mapper_config",
+                Write::DeleteIn {
+                    column: "protocol_mapper_id",
+                    values,
+                    ..
+                },
+            ) => {
                 self.mappers.extend(values.iter().cloned());
                 Some(true)
             }
-            ("protocol_mapper", Write::DeleteIn { column: "client_id", values, .. }) => {
+            (
+                "protocol_mapper",
+                Write::DeleteIn {
+                    column: "client_id",
+                    values,
+                    ..
+                },
+            ) => {
                 self.ids.extend(values.iter().cloned());
                 Some(true)
             }
@@ -347,7 +407,9 @@ impl ClientChanges {
             | ("protocol_mapper_config", Write::Delete { key, .. }) => {
                 column(key, "protocol_mapper_id").map(|id| self.mappers.insert(id))
             }
-            ("client_scope_role_mapping", Write::Delete { key, .. }) if column(key, "scope_id").is_none() => {
+            ("client_scope_role_mapping", Write::Delete { key, .. })
+                if column(key, "scope_id").is_none() =>
+            {
                 column(key, "role_id").map(|r| self.client_scope_roles.insert(r))
             }
             _ => None,
@@ -466,12 +528,20 @@ pub async fn client_rows(ids: &BTreeSet<String>) -> Result<Tables, String> {
     let mut out = Tables::default();
     for id in ids {
         select_into(&mut out, "client", "id", id).await?;
-        for table in CLIENT_SIDE_TABLES.iter().copied().chain(["protocol_mapper"]) {
+        for table in CLIENT_SIDE_TABLES
+            .iter()
+            .copied()
+            .chain(["protocol_mapper"])
+        {
             select_into(&mut out, table, "client_id", id).await?;
         }
         select_into(&mut out, "keycloak_role", "client", id).await?;
     }
-    let mappers: Vec<String> = out.rows("protocol_mapper").iter().map(|m| m.str("id").to_owned()).collect();
+    let mappers: Vec<String> = out
+        .rows("protocol_mapper")
+        .iter()
+        .map(|m| m.str("id").to_owned())
+        .collect();
     for m in &mappers {
         select_into(&mut out, "protocol_mapper_config", "protocol_mapper_id", m).await?;
     }
@@ -479,7 +549,12 @@ pub async fn client_rows(ids: &BTreeSet<String>) -> Result<Tables, String> {
 }
 
 /// Appends the store's rows of `table` whose `col` is `value` to `out`.
-async fn select_into(out: &mut Tables, table: &str, col: &'static str, value: &str) -> Result<(), String> {
+async fn select_into(
+    out: &mut Tables,
+    table: &str,
+    col: &'static str,
+    value: &str,
+) -> Result<(), String> {
     let rows = crate::store::backend()
         .select(table, &[(col, Value::String(value.to_owned()))])
         .await?
@@ -516,14 +591,17 @@ pub fn clients(
     let rows: Vec<super::Row> = tables
         .rows("client")
         .into_iter()
-        .filter(|r| r.opt("realm_id") == Some(old.id.as_str()) && resolved.ids.contains(r.str("id")))
+        .filter(|r| {
+            r.opt("realm_id") == Some(old.id.as_str()) && resolved.ids.contains(r.str("id"))
+        })
         .collect();
     let owners: std::collections::HashSet<&str> = rows.iter().map(|r| r.str("id")).collect();
     let mut mappers = model::protocol_mappers(tables, &owners);
-    let mut built: std::collections::HashMap<String, model::Client> = model::clients(tables, &rows, &mut mappers)
-        .into_iter()
-        .map(|c| (c.id.clone(), c))
-        .collect();
+    let mut built: std::collections::HashMap<String, model::Client> =
+        model::clients(tables, &rows, &mut mappers)
+            .into_iter()
+            .map(|c| (c.id.clone(), c))
+            .collect();
     let mut clients = old.clients.clone();
     let mut slots = (*old.client_slots).clone();
     let mut reslot = false;
@@ -947,7 +1025,11 @@ mod tests {
             },
             Write::Insert {
                 table: "client_attributes",
-                values: vec![("client_id", json!("c1")), ("name", json!("a")), ("value", json!("v"))],
+                values: vec![
+                    ("client_id", json!("c1")),
+                    ("name", json!("a")),
+                    ("value", json!("v")),
+                ],
             },
             Write::Insert {
                 table: "client_scope_client",
@@ -1023,7 +1105,10 @@ mod tests {
         assert!(t.clients.inserted.is_empty());
         assert_eq!(t.clients.mappers.iter().collect::<Vec<_>>(), ["m0"]);
         assert_eq!(t.clients.scope_roles.iter().collect::<Vec<_>>(), ["r1"]);
-        assert_eq!(t.clients.client_scope_roles.iter().collect::<Vec<_>>(), ["r1"]);
+        assert_eq!(
+            t.clients.client_scope_roles.iter().collect::<Vec<_>>(),
+            ["r1"]
+        );
     }
 
     /// Client writes whose shape hides the clients they reach, and writes to other parts, still rebuild.
@@ -1062,10 +1147,24 @@ mod tests {
     #[test]
     fn store_names_every_model_table() {
         for t in [
-            "keycloak_role", "composite_role", "client", "client_attributes", "client_auth_flow_bindings",
-            "web_origins", "redirect_uris", "client_scope_client", "scope_mapping", "client_scope",
-            "client_scope_attributes", "client_scope_role_mapping", "protocol_mapper",
-            "protocol_mapper_config", "component", "component_config", "realm", "user_entity",
+            "keycloak_role",
+            "composite_role",
+            "client",
+            "client_attributes",
+            "client_auth_flow_bindings",
+            "web_origins",
+            "redirect_uris",
+            "client_scope_client",
+            "scope_mapping",
+            "client_scope",
+            "client_scope_attributes",
+            "client_scope_role_mapping",
+            "protocol_mapper",
+            "protocol_mapper_config",
+            "component",
+            "component_config",
+            "realm",
+            "user_entity",
         ] {
             assert_eq!(
                 crate::store::MODEL_PART_TABLES.contains(&t),
@@ -1092,7 +1191,13 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     fn a_quiescent_mismatch_fails_the_check() {
-        let found = same_parts("r", &scope_rows(), "r", &super::super::Clients::default(), &[]);
+        let found = same_parts(
+            "r",
+            &scope_rows(),
+            "r",
+            &super::super::Clients::default(),
+            &[],
+        );
         let err = found.clone().unwrap_err();
         assert!(err.contains("kept client scopes"), "{err}");
         assert_eq!(verdict(found, || false), Err(err));
@@ -1103,7 +1208,13 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     fn a_mismatch_in_the_in_flight_window_passes() {
-        let found = same_parts("r", &scope_rows(), "r", &super::super::Clients::default(), &[]);
+        let found = same_parts(
+            "r",
+            &scope_rows(),
+            "r",
+            &super::super::Clients::default(),
+            &[],
+        );
         assert_eq!(verdict(found, || true), Ok(()));
         assert_eq!(verdict(Ok(()), || false), Ok(()));
         // Not asked when equal.

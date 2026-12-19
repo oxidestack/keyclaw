@@ -41,8 +41,17 @@ pub fn rsa_size(provider_id: &str) -> usize {
 /// The client scopes `OIDCLoginProtocolFactory` fills with its builtin mappers (`createDefaultClientScopesImpl`,
 /// `addMicroprofileJWTClientScope`, `addAcrClientScope`, `addBasicClientScope`); `service_account`'s and
 /// `organization`'s mappers are created per realm.
-pub const BUILTIN_MAPPER_SCOPES: [&str; 9] =
-    ["profile", "email", "address", "phone", "roles", "web-origins", "microprofile-jwt", "acr", "basic"];
+pub const BUILTIN_MAPPER_SCOPES: [&str; 9] = [
+    "profile",
+    "email",
+    "address",
+    "phone",
+    "roles",
+    "web-origins",
+    "microprofile-jwt",
+    "acr",
+    "basic",
+];
 
 /// The config entries the process has added to `OIDCLoginProtocolFactory`'s builtin mappers, by mapper name.
 ///
@@ -52,7 +61,8 @@ pub const BUILTIN_MAPPER_SCOPES: [&str; 9] =
 /// `server-spi-private/.../MigrationUtils.java:71`), whose `updateProtocolMapper` clears and refills that map
 /// (`ClientScopeAdapter.java:183-184`) with `userinfo.token.claim` added: every template scope the server creates after
 /// it, in any realm, carries the entry, until the server restarts. Realms stored before keep their rows.
-static BUILTIN_CONFIG: std::sync::Mutex<Vec<(String, String, Value)>> = std::sync::Mutex::new(Vec::new());
+static BUILTIN_CONFIG: std::sync::Mutex<Vec<(String, String, Value)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// `updateProtocolMapper` on a mapper that still shares the builtin `mapper`'s config: the builtin gains `name`.
 pub fn mutate_builtin(mapper: &str, name: &str, value: Value) {
@@ -74,28 +84,40 @@ fn builtin_config(tables: &mut Tables, added: &[(String, String, Value)]) {
         .iter()
         .filter(|s| {
             s.opt("protocol") == Some("openid-connect")
-                && s.opt("name").is_some_and(|n| BUILTIN_MAPPER_SCOPES.contains(&n))
+                && s.opt("name")
+                    .is_some_and(|n| BUILTIN_MAPPER_SCOPES.contains(&n))
         })
         .map(|s| s.str("id").to_owned())
         .collect();
     let mappers: Map<String, String> = tables
         .rows("protocol_mapper")
         .iter()
-        .filter(|m| m.opt("client_scope_id").is_some_and(|s| scopes.iter().any(|x| x == s)))
+        .filter(|m| {
+            m.opt("client_scope_id")
+                .is_some_and(|s| scopes.iter().any(|x| x == s))
+        })
         .map(|m| (m.str("id").to_owned(), m.str("name").to_owned()))
         .collect();
     let Some(t) = tables.table_mut("protocol_mapper_config") else {
         return;
     };
-    let (mapper_id, name, value) = (t.column("protocol_mapper_id"), t.column("name"), t.column("value"));
+    let (mapper_id, name, value) = (
+        t.column("protocol_mapper_id"),
+        t.column("name"),
+        t.column("value"),
+    );
     for (id, mapper) in &mappers {
         for (m, key, v) in added {
             if m != mapper {
                 continue;
             }
-            let rows: Vec<usize> =
-                (0..t.rows.len()).filter(|&i| t.rows[i][mapper_id].as_str() == Some(id.as_str())).collect();
-            if rows.iter().any(|&i| t.rows[i][name].as_str() == Some(key.as_str())) {
+            let rows: Vec<usize> = (0..t.rows.len())
+                .filter(|&i| t.rows[i][mapper_id].as_str() == Some(id.as_str()))
+                .collect();
+            if rows
+                .iter()
+                .any(|&i| t.rows[i][name].as_str() == Some(key.as_str()))
+            {
                 continue;
             }
             let mut row = vec![Value::Null; t.columns.len()];
@@ -139,19 +161,28 @@ pub fn new_realm(name: &str, id: &str, resolve: &Resolve) -> Result<Tables, Stri
             let mut row = Vec::new();
             for v in r.as_array().unwrap() {
                 row.push(match v {
-                    Value::String(s) if seed::is_uuid(s) || ids.contains_key(s) => Value::String(
-                        ids.entry(s.clone())
-                            .or_insert_with(crypto::uuid_v4)
-                            .clone(),
-                    ),
-                    Value::String(s) if s.starts_with("{{") && s.ends_with("}}") && s != "{{generated}}" => {
-                        Value::String(resolve(s).ok_or_else(|| format!("unresolved template reference {s}"))?)
+                    Value::String(s) if seed::is_uuid(s) || ids.contains_key(s) => {
+                        Value::String(ids.entry(s.clone()).or_insert_with(crypto::uuid_v4).clone())
+                    }
+                    Value::String(s)
+                        if s.starts_with("{{") && s.ends_with("}}") && s != "{{generated}}" =>
+                    {
+                        Value::String(
+                            resolve(s)
+                                .ok_or_else(|| format!("unresolved template reference {s}"))?,
+                        )
                     }
                     Value::String(s) => Value::String(
-                        s.replace(&format!("/realms/{template_name}/"), &format!("/realms/{name_path}/"))
-                            .replace(&format!("/admin/{template_name}/"), &format!("/admin/{name_path}/"))
-                            .replace(template_name, name)
-                            .replace(&template_lower, &name_lower),
+                        s.replace(
+                            &format!("/realms/{template_name}/"),
+                            &format!("/realms/{name_path}/"),
+                        )
+                        .replace(
+                            &format!("/admin/{template_name}/"),
+                            &format!("/admin/{name_path}/"),
+                        )
+                        .replace(template_name, name)
+                        .replace(&template_lower, &name_lower),
                     ),
                     other => other.clone(),
                 });
@@ -166,7 +197,10 @@ pub fn new_realm(name: &str, id: &str, resolve: &Resolve) -> Result<Tables, Stri
     }
     let mut tables = Tables(tables);
     feature_executions(&mut tables);
-    let added = BUILTIN_CONFIG.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let added = BUILTIN_CONFIG
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     builtin_config(&mut tables, &added);
     let default = HashMap::new();
     seed::generate_keys(&mut tables, RSA_SIZES.get().unwrap_or(&default))?;
@@ -213,10 +247,16 @@ pub fn new_admin_realm(id: &str) -> Result<Tables, String> {
     let drop = |tables: &mut Tables, table: &str, column: &str, ids: &HashSet<String>| {
         if let Some(t) = tables.table_mut(table) {
             let c = t.column(column);
-            t.rows.retain(|r| !r[c].as_str().is_some_and(|v| ids.contains(v)));
+            t.rows
+                .retain(|r| !r[c].as_str().is_some_and(|v| ids.contains(v)));
         }
     };
-    drop(&mut tables, "protocol_mapper_config", "protocol_mapper_id", &mappers);
+    drop(
+        &mut tables,
+        "protocol_mapper_config",
+        "protocol_mapper_id",
+        &mappers,
+    );
     drop(&mut tables, "protocol_mapper", "id", &mappers);
     for (table, column) in [
         ("composite_role", "composite"),
@@ -259,7 +299,10 @@ pub fn new_admin_realm(id: &str) -> Result<Tables, String> {
                 })
                 .collect()
         };
-        let (admin, create) = (row(&admin_role, "admin"), row(&create_realm, "create-realm"));
+        let (admin, create) = (
+            row(&admin_role, "admin"),
+            row(&create_realm, "create-realm"),
+        );
         let ids = t.column("id");
         let at = t
             .rows
@@ -319,11 +362,16 @@ pub fn feature_executions(tables: &mut Tables) {
     let Some(t) = tables.table_mut("authentication_execution") else {
         return;
     };
-    let (authenticator, flow_id, priority, id) =
-        (t.column("authenticator"), t.column("flow_id"), t.column("priority"), t.column("id"));
+    let (authenticator, flow_id, priority, id) = (
+        t.column("authenticator"),
+        t.column("flow_id"),
+        t.column("priority"),
+        t.column("id"),
+    );
     for flow in flows {
         let Some(x509) = t.rows.iter().position(|r| {
-            r[flow_id].as_str() == Some(flow.as_str()) && r[authenticator].as_str() == Some("client-x509")
+            r[flow_id].as_str() == Some(flow.as_str())
+                && r[authenticator].as_str() == Some("client-x509")
         }) else {
             continue;
         };
@@ -346,9 +394,18 @@ fn credential_offer_create_role(tables: &mut Tables) {
     let Some(t) = tables.table_mut("keycloak_role") else {
         return;
     };
-    let (name, realm_id, client_role) = (t.column("name"), t.column("realm_id"), t.column("client_role"));
-    let realm_role = |r: &Vec<Value>| r[realm_id].as_str() == Some(realm.as_str()) && r[client_role] != Value::Bool(true);
-    if t.rows.iter().any(|r| realm_role(r) && r[name].as_str() == Some(NAME)) {
+    let (name, realm_id, client_role) = (
+        t.column("name"),
+        t.column("realm_id"),
+        t.column("client_role"),
+    );
+    let realm_role = |r: &Vec<Value>| {
+        r[realm_id].as_str() == Some(realm.as_str()) && r[client_role] != Value::Bool(true)
+    };
+    if t.rows
+        .iter()
+        .any(|r| realm_role(r) && r[name].as_str() == Some(NAME))
+    {
         return;
     }
     let row: Vec<Value> = t
@@ -385,7 +442,10 @@ pub const NATURAL_PERSON_SCOPE: &str = "oid4vc_natural_person";
 fn natural_person_scope(tables: &mut Tables) {
     const ATTRIBUTES: [(&str, &str); 14] = [
         ("vc.credential_configuration_id", NATURAL_PERSON_SCOPE),
-        ("vc.credential_build_config.sd_jwt.visible_claims", "id,iat,nbf,exp,jti"),
+        (
+            "vc.credential_build_config.sd_jwt.visible_claims",
+            "id,iat,nbf,exp,jti",
+        ),
         ("vc.credential_contexts", NATURAL_PERSON_SCOPE),
         ("vc.credential_build_config.hash_algorithm", "SHA-256"),
         ("vc.supported_credential_types", NATURAL_PERSON_SCOPE),
@@ -400,14 +460,35 @@ fn natural_person_scope(tables: &mut Tables) {
         ("vc.credential_identifier", NATURAL_PERSON_SCOPE),
     ];
     // OID4VCSubjectIdMapper.create("subject id", "id"), OID4VCUserAttributeMapper.create(name, attribute, claim, false).
-    let user_attribute = |attribute: &'static str, claim: &'static str| -> Vec<(&'static str, &'static str)> {
-        vec![("claim.name", claim), ("userAttribute", attribute), ("aggregateAttributes", "false")]
-    };
+    let user_attribute =
+        |attribute: &'static str, claim: &'static str| -> Vec<(&'static str, &'static str)> {
+            vec![
+                ("claim.name", claim),
+                ("userAttribute", attribute),
+                ("aggregateAttributes", "false"),
+            ]
+        };
     let mappers: [(&str, &str, Vec<(&str, &str)>); 4] = [
-        ("subject id", "oid4vc-subject-id-mapper", vec![("claim.name", "id")]),
-        ("email", "oid4vc-user-attribute-mapper", user_attribute("email", "email")),
-        ("first-name", "oid4vc-user-attribute-mapper", user_attribute("firstName", "firstName")),
-        ("last-name", "oid4vc-user-attribute-mapper", user_attribute("lastName", "familyName")),
+        (
+            "subject id",
+            "oid4vc-subject-id-mapper",
+            vec![("claim.name", "id")],
+        ),
+        (
+            "email",
+            "oid4vc-user-attribute-mapper",
+            user_attribute("email", "email"),
+        ),
+        (
+            "first-name",
+            "oid4vc-user-attribute-mapper",
+            user_attribute("firstName", "firstName"),
+        ),
+        (
+            "last-name",
+            "oid4vc-user-attribute-mapper",
+            user_attribute("lastName", "familyName"),
+        ),
     ];
     let Some(realm) = tables.rows("realm").first().map(|r| r.str("id").to_owned()) else {
         return;
@@ -436,7 +517,12 @@ fn natural_person_scope(tables: &mut Tables) {
     let row = |t: &Table, values: &[(&str, Value)]| -> Vec<Value> {
         t.columns
             .iter()
-            .map(|c| values.iter().find(|(n, _)| n == c).map_or(Value::Null, |(_, v)| v.clone()))
+            .map(|c| {
+                values
+                    .iter()
+                    .find(|(n, _)| n == c)
+                    .map_or(Value::Null, |(_, v)| v.clone())
+            })
             .collect()
     };
     // Rows go after offline_access's last row in `column`, else at the end.
@@ -462,7 +548,10 @@ fn natural_person_scope(tables: &mut Tables) {
             ("id", s(&scope)),
             ("name", s(NATURAL_PERSON_SCOPE)),
             ("realm_id", s(&realm)),
-            ("description", s("OID4VCI Scope, that adds properties required for a natural person.")),
+            (
+                "description",
+                s("OID4VCI Scope, that adds properties required for a natural person."),
+            ),
             ("protocol", s("oid4vc")),
         ]],
     );
@@ -472,14 +561,24 @@ fn natural_person_scope(tables: &mut Tables) {
         "scope_id",
         ATTRIBUTES
             .iter()
-            .map(|(name, value)| vec![("scope_id", s(&scope)), ("name", s(name)), ("value", s(value))])
+            .map(|(name, value)| {
+                vec![
+                    ("scope_id", s(&scope)),
+                    ("name", s(name)),
+                    ("value", s(value)),
+                ]
+            })
             .collect(),
     );
     insert(
         tables,
         "default_client_scope",
         "scope_id",
-        vec![vec![("realm_id", s(&realm)), ("scope_id", s(&scope)), ("default_scope", Value::Bool(true))]],
+        vec![vec![
+            ("realm_id", s(&realm)),
+            ("scope_id", s(&scope)),
+            ("default_scope", Value::Bool(true)),
+        ]],
     );
     // Mappers before the first client scope's mappers (the `saml` and `openid-connect` factories run after).
     let mut mapper_rows = Vec::new();
@@ -494,12 +593,17 @@ fn natural_person_scope(tables: &mut Tables) {
             ("client_scope_id", s(&scope)),
         ]);
         for (key, value) in config {
-            config_rows.push(vec![("protocol_mapper_id", s(&id)), ("name", s(key)), ("value", s(value))]);
+            config_rows.push(vec![
+                ("protocol_mapper_id", s(&id)),
+                ("name", s(key)),
+                ("value", s(value)),
+            ]);
         }
     }
-    for (table, column, rows) in
-        [("protocol_mapper", "id", mapper_rows), ("protocol_mapper_config", "protocol_mapper_id", config_rows)]
-    {
+    for (table, column, rows) in [
+        ("protocol_mapper", "id", mapper_rows),
+        ("protocol_mapper_config", "protocol_mapper_id", config_rows),
+    ] {
         let Some(t) = tables.table_mut(table) else {
             continue;
         };
@@ -533,7 +637,9 @@ fn feature_omissions(tables: &mut Tables) {
     let mut configs: HashSet<String> = HashSet::new();
     let mut executions: HashSet<String> = HashSet::new();
     for e in tables.rows("authentication_execution") {
-        if e.opt("authenticator").is_some_and(|a| authenticators.contains(&a)) {
+        if e.opt("authenticator")
+            .is_some_and(|a| authenticators.contains(&a))
+        {
             executions.insert(e.str("id").to_owned());
             if let Some(c) = e.opt("auth_config") {
                 configs.insert(c.to_owned());
@@ -546,7 +652,11 @@ fn feature_omissions(tables: &mut Tables) {
         for f in tables.rows("authentication_flow") {
             if matches!(
                 f.opt("alias"),
-                Some("Organization" | "Browser - Conditional Organization" | "First Broker Login - Conditional Organization")
+                Some(
+                    "Organization"
+                        | "Browser - Conditional Organization"
+                        | "First Broker Login - Conditional Organization"
+                )
             ) {
                 flows.insert(f.str("id").to_owned());
             }
@@ -598,14 +708,25 @@ fn feature_omissions(tables: &mut Tables) {
         }
         if let Some(t) = tables.table_mut(table) {
             let c = t.column(column);
-            t.rows.retain(|r| !r[c].as_str().is_some_and(|v| ids.contains(v)));
+            t.rows
+                .retain(|r| !r[c].as_str().is_some_and(|v| ids.contains(v)));
         }
     };
     drop(tables, "authentication_execution", "id", &executions);
     drop(tables, "authentication_flow", "id", &flows);
-    drop(tables, "authenticator_config_entry", "authenticator_id", &configs);
+    drop(
+        tables,
+        "authenticator_config_entry",
+        "authenticator_id",
+        &configs,
+    );
     drop(tables, "authenticator_config", "id", &configs);
-    drop(tables, "protocol_mapper_config", "protocol_mapper_id", &mappers);
+    drop(
+        tables,
+        "protocol_mapper_config",
+        "protocol_mapper_id",
+        &mappers,
+    );
     drop(tables, "protocol_mapper", "id", &mappers);
     for (table, column) in [
         ("client_scope_attributes", "scope_id"),
@@ -656,14 +777,21 @@ mod tests {
     fn builtin_config_entries_land_on_the_builtin_scopes_mappers_only() {
         let mut tables = new_realm("b", "b-id", &resolve).unwrap();
         let userinfo = |tables: &Tables, mapper: &str| -> Vec<Option<String>> {
-            let ids: Vec<String> =
-                tables.rows("protocol_mapper").iter().filter(|m| m.str("name") == mapper).map(|m| m.str("id").to_owned()).collect();
+            let ids: Vec<String> = tables
+                .rows("protocol_mapper")
+                .iter()
+                .filter(|m| m.str("name") == mapper)
+                .map(|m| m.str("id").to_owned())
+                .collect();
             ids.iter()
                 .map(|id| {
                     tables
                         .rows("protocol_mapper_config")
                         .iter()
-                        .find(|c| c.str("protocol_mapper_id") == id && c.str("name") == "userinfo.token.claim")
+                        .find(|c| {
+                            c.str("protocol_mapper_id") == id
+                                && c.str("name") == "userinfo.token.claim"
+                        })
                         .map(|c| c.str("value").to_owned())
                 })
                 .collect()
@@ -672,7 +800,13 @@ mod tests {
         assert_eq!(userinfo(&tables, "Client ID"), [None]);
         let added: Vec<(String, String, Value)> = ["auth_time", "groups", "Client ID", "upn"]
             .into_iter()
-            .map(|m| (m.to_owned(), "userinfo.token.claim".to_owned(), Value::String("x".into())))
+            .map(|m| {
+                (
+                    m.to_owned(),
+                    "userinfo.token.claim".to_owned(),
+                    Value::String("x".into()),
+                )
+            })
             .collect();
         builtin_config(&mut tables, &added);
         assert_eq!(userinfo(&tables, "auth_time"), [Some("x".to_owned())]);
@@ -692,9 +826,19 @@ mod tests {
     #[test]
     fn urls_carry_the_encoded_name() {
         let tables = new_realm("Swap Two", "id", &resolve).unwrap();
-        let uris: Vec<String> = tables.rows("redirect_uris").iter().map(|r| r.str("value").to_owned()).collect();
-        assert!(uris.contains(&"/realms/Swap%20Two/account/*".to_owned()), "{uris:?}");
-        assert!(uris.contains(&"/admin/Swap%20Two/console/*".to_owned()), "{uris:?}");
+        let uris: Vec<String> = tables
+            .rows("redirect_uris")
+            .iter()
+            .map(|r| r.str("value").to_owned())
+            .collect();
+        assert!(
+            uris.contains(&"/realms/Swap%20Two/account/*".to_owned()),
+            "{uris:?}"
+        );
+        assert!(
+            uris.contains(&"/admin/Swap%20Two/console/*".to_owned()),
+            "{uris:?}"
+        );
     }
 
     #[test]
@@ -703,12 +847,35 @@ mod tests {
         credential_offer_create_role(&mut tables);
         credential_offer_create_role(&mut tables);
         let roles = tables.rows("keycloak_role");
-        let realm_roles: Vec<&str> = roles.iter().filter(|r| r.opt("client").is_none()).map(|r| r.str("name")).collect();
-        assert_eq!(realm_roles, ["credential-offer-create", "default-roles-vci", "offline_access", "uma_authorization"]);
-        let role = roles.iter().find(|r| r.str("name") == "credential-offer-create").unwrap();
+        let realm_roles: Vec<&str> = roles
+            .iter()
+            .filter(|r| r.opt("client").is_none())
+            .map(|r| r.str("name"))
+            .collect();
+        assert_eq!(
+            realm_roles,
+            [
+                "credential-offer-create",
+                "default-roles-vci",
+                "offline_access",
+                "uma_authorization"
+            ]
+        );
+        let role = roles
+            .iter()
+            .find(|r| r.str("name") == "credential-offer-create")
+            .unwrap();
         assert_eq!(role.str("realm_id"), "vci-id");
-        assert_eq!(role.opt("description"), Some("Allow credential offer creation"));
-        assert!(!tables.rows("composite_role").iter().any(|c| c.str("child_role") == role.str("id")));
+        assert_eq!(
+            role.opt("description"),
+            Some("Allow credential offer creation")
+        );
+        assert!(
+            !tables
+                .rows("composite_role")
+                .iter()
+                .any(|c| c.str("child_role") == role.str("id"))
+        );
     }
 
     #[test]
@@ -717,7 +884,10 @@ mod tests {
         natural_person_scope(&mut tables);
         natural_person_scope(&mut tables);
         let scopes = tables.rows("client_scope");
-        let named: Vec<_> = scopes.iter().filter(|s| s.str("name") == NATURAL_PERSON_SCOPE).collect();
+        let named: Vec<_> = scopes
+            .iter()
+            .filter(|s| s.str("name") == NATURAL_PERSON_SCOPE)
+            .collect();
         assert_eq!(named.len(), 1);
         let id = named[0].str("id").to_owned();
         assert_eq!(named[0].opt("protocol"), Some("oid4vc"));
@@ -728,7 +898,11 @@ mod tests {
             .collect();
         // offline_access (optional) first, then this one, before every other default scope.
         assert_eq!(defaults[1], (id.clone(), Value::Bool(true)));
-        let attributes = tables.rows("client_scope_attributes").iter().filter(|a| a.str("scope_id") == id).count();
+        let attributes = tables
+            .rows("client_scope_attributes")
+            .iter()
+            .filter(|a| a.str("scope_id") == id)
+            .count();
         assert_eq!(attributes, 14);
         let mappers: Vec<&str> = tables
             .rows("protocol_mapper")
@@ -738,7 +912,12 @@ mod tests {
             .collect();
         assert_eq!(mappers, ["subject id", "email", "first-name", "last-name"]);
         // No client gets it.
-        assert!(!tables.rows("client_scope_client").iter().any(|c| c.str("scope_id") == id));
+        assert!(
+            !tables
+                .rows("client_scope_client")
+                .iter()
+                .any(|c| c.str("scope_id") == id)
+        );
     }
 
     #[test]
@@ -749,16 +928,36 @@ mod tests {
             .iter()
             .map(|c| (c.str("client_id").to_owned(), c.str("realm_id").to_owned()))
             .collect();
-        assert!(clients.iter().all(|(_, realm)| realm == "m-id"), "{clients:?}");
+        assert!(
+            clients.iter().all(|(_, realm)| realm == "m-id"),
+            "{clients:?}"
+        );
         assert!(clients.iter().any(|(c, _)| c == "master-realm"));
         assert!(!clients.iter().any(|(c, _)| c == "realm-management"));
         let realm = &tables.rows("realm")[0];
         let master_client = realm.str("master_admin_client").to_owned();
-        assert!(tables.rows("client").iter().any(|c| c.str("id") == master_client && c.str("client_id") == "master-realm"));
+        assert!(
+            tables
+                .rows("client")
+                .iter()
+                .any(|c| c.str("id") == master_client && c.str("client_id") == "master-realm")
+        );
         let roles = tables.rows("keycloak_role");
-        let realm_roles: Vec<&str> = roles.iter().filter(|r| r.opt("client").is_none()).map(|r| r.str("name")).collect();
-        assert_eq!(&realm_roles[..3], ["default-roles-master", "admin", "create-realm"]);
-        let admin = roles.iter().find(|r| r.str("name") == "admin").unwrap().str("id").to_owned();
+        let realm_roles: Vec<&str> = roles
+            .iter()
+            .filter(|r| r.opt("client").is_none())
+            .map(|r| r.str("name"))
+            .collect();
+        assert_eq!(
+            &realm_roles[..3],
+            ["default-roles-master", "admin", "create-realm"]
+        );
+        let admin = roles
+            .iter()
+            .find(|r| r.str("name") == "admin")
+            .unwrap()
+            .str("id")
+            .to_owned();
         let children: Vec<String> = tables
             .rows("composite_role")
             .iter()
@@ -767,7 +966,8 @@ mod tests {
             .collect();
         // create-realm and the 17 admin roles plus impersonation of `master-realm`.
         assert_eq!(children.len(), 19);
-        let text = serde_json::to_string(&tables.0.iter().map(|t| &t.rows).collect::<Vec<_>>()).unwrap();
+        let text =
+            serde_json::to_string(&tables.0.iter().map(|t| &t.rows).collect::<Vec<_>>()).unwrap();
         assert!(!text.contains("{{realm"));
     }
 
@@ -777,7 +977,8 @@ mod tests {
         let realm = &tables.rows("realm")[0];
         assert_eq!(realm.str("id"), "my-id");
         assert_eq!(realm.str("name"), "My-Realm");
-        let text = serde_json::to_string(&tables.0.iter().map(|t| &t.rows).collect::<Vec<_>>()).unwrap();
+        let text =
+            serde_json::to_string(&tables.0.iter().map(|t| &t.rows).collect::<Vec<_>>()).unwrap();
         let template = golden()["name"].as_str().unwrap();
         assert!(!text.contains(template));
         assert!(!text.contains(&template.to_lowercase()));
@@ -792,7 +993,12 @@ mod tests {
         );
         // Two replays share no generated id.
         let again = new_realm("Other", "other-id", &resolve).unwrap();
-        let ids = |t: &Tables| -> Vec<String> { t.rows("client").iter().map(|c| c.str("id").to_owned()).collect() };
+        let ids = |t: &Tables| -> Vec<String> {
+            t.rows("client")
+                .iter()
+                .map(|c| c.str("id").to_owned())
+                .collect()
+        };
         assert!(ids(&tables).iter().all(|i| !ids(&again).contains(i)));
     }
 }

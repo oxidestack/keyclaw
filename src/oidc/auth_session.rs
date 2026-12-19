@@ -29,8 +29,8 @@ use std::sync::{Mutex, OnceLock};
 
 use super::jose;
 
-use crate::json::ObjectWriter;
 use crate::crypto;
+use crate::json::ObjectWriter;
 use crate::realm::{Material, Realm};
 
 /// One tab of a root authentication session (`AuthenticationSessionModel`).
@@ -292,7 +292,9 @@ pub fn after_success(realm: &Realm, root_id: &str, tab_id: &str) {
         return;
     };
     let lifespan = auth_session_lifespan(realm);
-    if realm.column_i64("sso_idle_timeout") < lifespan && realm.column_i64("sso_max_lifespan") < lifespan {
+    if realm.column_i64("sso_idle_timeout") < lifespan
+        && realm.column_i64("sso_max_lifespan") < lifespan
+    {
         all.remove(root_id);
         return;
     }

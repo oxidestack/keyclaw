@@ -14,9 +14,9 @@ use serde_json::{Value, json};
 
 use super::auth::AdminAuth;
 use super::events::{AdminEventBuilder, Operation};
-use crate::json::{BindError, Class, Json, Shape, bind_object, bind_shape};
 use super::{SERVER_ERROR, entity_with, error, error_message_in, log_error, warn};
 use crate::http1::{Request, Response};
+use crate::json::{BindError, Class, Json, Shape, bind_object, bind_shape};
 use crate::realm::Realm;
 use crate::realm::import::{self as model, Failure, field, text};
 use crate::realm::rows::Staging;
@@ -383,10 +383,7 @@ fn results_json(results: &[Outcome]) -> String {
                 format!("\"resourceType\":\"{}\"", r.kind.name()),
             ];
             if let Some(n) = &r.name {
-                parts.push(format!(
-                    "\"resourceName\":{}",
-                    crate::json::json_string(n)
-                ));
+                parts.push(format!("\"resourceName\":{}", crate::json::json_string(n)));
             }
             if let Some(id) = &r.id {
                 parts.push(format!("\"id\":{}", crate::json::json_string(id)));
@@ -690,7 +687,11 @@ fn mysql_duplicate(kind: Dup, realm_id: &str, name: &str) -> Option<String> {
         return None;
     };
     let (table, index, key) = match kind {
-        Dup::Client => ("CLIENT", "UK_B71CJLBENV945RB6GCON438AT", format!("{realm_id}-{name}")),
+        Dup::Client => (
+            "CLIENT",
+            "UK_B71CJLBENV945RB6GCON438AT",
+            format!("{realm_id}-{name}"),
+        ),
         Dup::Idp => (
             "IDENTITY_PROVIDER",
             "UK_2DAELWNIBJI49AVXSRTUF6XJ33",
@@ -710,11 +711,18 @@ fn mysql_duplicate(kind: Dup, realm_id: &str, name: &str) -> Option<String> {
 /// other store.
 fn mssql_duplicate(kind: Dup, realm_id: &str, name: &str) -> Option<String> {
     let backend = store::installed()?;
-    if !matches!(backend, crate::store::Backend::Database(crate::store::Database::MsSql(_))) {
+    if !matches!(
+        backend,
+        crate::store::Backend::Database(crate::store::Database::MsSql(_))
+    ) {
         return None;
     }
     let (table, index, key) = match kind {
-        Dup::Client => ("CLIENT", "UK_B71CJLBENV945RB6GCON438AT", format!("{realm_id}, {name}")),
+        Dup::Client => (
+            "CLIENT",
+            "UK_B71CJLBENV945RB6GCON438AT",
+            format!("{realm_id}, {name}"),
+        ),
         Dup::Idp => (
             "IDENTITY_PROVIDER",
             "UK_2DAELWNIBJI49AVXSRTUF6XJ33",
@@ -3119,10 +3127,7 @@ async fn import_roles(
             message.as_deref().unwrap_or("")
         ));
         let body = match message {
-            Some(m) => format!(
-                r#"{{"errorMessage":{}}}"#,
-                crate::json::json_string(&m)
-            ),
+            Some(m) => format!(r#"{{"errorMessage":{}}}"#, crate::json::json_string(&m)),
             None => "{}".to_owned(),
         };
         return Err(Stop::Answer(error(Some(import.target), 500, body)));

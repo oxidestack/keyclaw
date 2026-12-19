@@ -68,7 +68,8 @@ pub fn init(config: &Config) {
         vendor @ ("mariadb" | "mysql")
             if crate::storage::mysql::url::Datasource::from_config(config, vendor).is_ok() =>
         {
-            let ds = crate::storage::mysql::url::Datasource::from_config(config, vendor).expect("checked");
+            let ds = crate::storage::mysql::url::Datasource::from_config(config, vendor)
+                .expect("checked");
             let url = crate::storage::mysql::metadata_url(&ds);
             let user = ds.user.clone();
             mysql = Some(ds);
@@ -85,9 +86,18 @@ pub fn init(config: &Config) {
             let user = crate::storage::postgres::url::Datasource::from_config(config)
                 .map(|d| d.user)
                 .unwrap_or_default();
-            (Some((crate::storage::postgres::url::jdbc_url(config), user)), true)
+            (
+                Some((crate::storage::postgres::url::jdbc_url(config), user)),
+                true,
+            )
         }
-        _ => (Some((h2_metadata_url(&crate::storage::h2::url(config)), String::new())), false),
+        _ => (
+            Some((
+                h2_metadata_url(&crate::storage::h2::url(config)),
+                String::new(),
+            )),
+            false,
+        ),
     };
     let _ = SETTINGS.set(Settings {
         jpa,
@@ -128,7 +138,10 @@ pub async fn handle(request: &Request) -> Response {
 
 /// `ServerInfoAdminResource` for an authenticated admin.
 async fn server_info(request: &Request, auth: &auth::AdminAuth) -> Response {
-    let rest = request.path().strip_prefix("/admin/serverinfo").unwrap_or("");
+    let rest = request
+        .path()
+        .strip_prefix("/admin/serverinfo")
+        .unwrap_or("");
     if !matches!(rest, "" | "/") {
         return error(None, 404, NOT_FOUND);
     }
@@ -142,8 +155,10 @@ async fn server_info(request: &Request, auth: &auth::AdminAuth) -> Response {
     let mut r = entity(None, body);
     if request.method == "HEAD" {
         // The entity is not written, so neither its length nor a chunked encoding is announced.
-        r.headers
-            .retain(|(n, _)| !n.eq_ignore_ascii_case("content-length") && !n.eq_ignore_ascii_case("transfer-encoding"));
+        r.headers.retain(|(n, _)| {
+            !n.eq_ignore_ascii_case("content-length")
+                && !n.eq_ignore_ascii_case("transfer-encoding")
+        });
     }
     r
 }
@@ -160,7 +175,11 @@ async fn info(system: bool, s: &Settings) -> String {
         ));
     }
     let profile = crate::realm::features::profile();
-    out.push_str(&format!(r#""profileInfo":{},"features":{},"#, profile_info(&profile), feature_reps(&profile)));
+    out.push_str(&format!(
+        r#""profileInfo":{},"features":{},"#,
+        profile_info(&profile),
+        feature_reps(&profile)
+    ));
     use crate::providers::scripts::{Kind, deployed};
     let rest = with_script_policies(&static_info()[1..], deployed(Kind::Policy));
     let rest = if crate::realm::features::enabled("scripts") {
@@ -170,7 +189,11 @@ async fn info(system: bool, s: &Settings) -> String {
     } else {
         rest
     };
-    let rest = if crate::realm::features::enabled("oid4vc-vci") { with_oid4vc(&rest) } else { rest };
+    let rest = if crate::realm::features::enabled("oid4vc-vci") {
+        with_oid4vc(&rest)
+    } else {
+        rest
+    };
     let jpa = jpa_info(s).await;
     out.push_str(&rest.replacen(ORACLE_JPA, &jpa, 1));
     out
@@ -178,8 +201,11 @@ async fn info(system: bool, s: &Settings) -> String {
 
 /// The client-policy executor factories the oracle still lists with `--features-disabled=client-policies` (the rest are
 /// `EnvironmentDependentProviderFactory`s that need the feature).
-const EXECUTORS_WITHOUT_CLIENT_POLICIES: [&str; 3] =
-    ["registration-access-token-rotation-disabled", "suppress-refresh-token-rotation", "use-lightweight-access-token"];
+const EXECUTORS_WITHOUT_CLIENT_POLICIES: [&str; 3] = [
+    "registration-access-token-rotation-disabled",
+    "suppress-refresh-token-rotation",
+    "use-lightweight-access-token",
+];
 
 /// [`STATIC`] for the server's profile: with the `client-policies` feature disabled no condition factory is listed
 /// (neither the `client-policy-condition` SPI nor its component type) and only [`EXECUTORS_WITHOUT_CLIENT_POLICIES`]
@@ -199,22 +225,26 @@ fn without_client_policies(info: &str) -> String {
     };
     let kept = |id: &str| EXECUTORS_WITHOUT_CLIENT_POLICIES.contains(&id);
     for (key, value) in top.iter_mut() {
-        let Json::Object(members) = value else { continue };
+        let Json::Object(members) = value else {
+            continue;
+        };
         match key.as_str() {
             "providers" => {
                 members.retain(|(spi, _)| spi != "client-policy-condition");
-                if let Some((_, Json::Object(spi))) = members.iter_mut().find(|(k, _)| k == "client-policy-executor")
-                    && let Some((_, Json::Object(providers))) = spi.iter_mut().find(|(k, _)| k == "providers")
+                if let Some((_, Json::Object(spi))) = members
+                    .iter_mut()
+                    .find(|(k, _)| k == "client-policy-executor")
+                    && let Some((_, Json::Object(providers))) =
+                        spi.iter_mut().find(|(k, _)| k == "providers")
                 {
                     providers.retain(|(id, _)| kept(id));
                 }
             }
             "componentTypes" => {
                 members.retain(|(t, _)| t != "org.keycloak.services.clientpolicy.condition.ClientPolicyConditionProvider");
-                if let Some((_, Json::Array(types))) = members
-                    .iter_mut()
-                    .find(|(k, _)| k == "org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider")
-                {
+                if let Some((_, Json::Array(types))) = members.iter_mut().find(|(k, _)| {
+                    k == "org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider"
+                }) {
                     types.retain(|t| {
                         t.members()
                             .and_then(|m| m.iter().find(|(k, _)| k == "id"))
@@ -238,7 +268,9 @@ const OID4VC_DELTA: &str = include_str!("golden/serverinfo_oid4vc.json");
 
 fn with_oid4vc(info: &str) -> String {
     use crate::json::{Json, parse};
-    let (Some(Json::Object(mut top)), Some(Json::Object(delta))) = (parse(&format!("{{{info}")), parse(OID4VC_DELTA)) else {
+    let (Some(Json::Object(mut top)), Some(Json::Object(delta))) =
+        (parse(&format!("{{{info}")), parse(OID4VC_DELTA))
+    else {
         return info.to_owned();
     };
     fn member<'a>(members: &'a mut [(String, Json)], key: &str) -> Option<&'a mut Json> {
@@ -246,17 +278,24 @@ fn with_oid4vc(info: &str) -> String {
     }
     fn id_of(j: &Json) -> &str {
         match j {
-            Json::Object(m) => m.iter().find(|(k, _)| k == "id").map_or("", |(_, v)| if let Json::String(s) = v { s } else { "" }),
+            Json::Object(m) => m
+                .iter()
+                .find(|(k, _)| k == "id")
+                .map_or("", |(_, v)| if let Json::String(s) = v { s } else { "" }),
             _ => "",
         }
     }
     for (key, added) in delta {
         if key == "clientTypeProtocol" {
             // The `client-type` condition's `protocol` property lists the `oid4vc` protocol first and defaults to it.
-            let Json::Object(replacement) = &added else { continue };
+            let Json::Object(replacement) = &added else {
+                continue;
+            };
             if let Some(Json::Object(ct)) = member(&mut top, "componentTypes")
-                && let Some(Json::Array(types)) =
-                    member(ct, "org.keycloak.services.clientpolicy.condition.ClientPolicyConditionProvider")
+                && let Some(Json::Array(types)) = member(
+                    ct,
+                    "org.keycloak.services.clientpolicy.condition.ClientPolicyConditionProvider",
+                )
                 && let Some(Json::Object(t)) = types.iter_mut().find(|t| id_of(t) == "client-type")
                 && let Some(Json::Array(props)) = member(t, "properties")
                 && let Some(Json::Object(prop)) = props.first_mut()
@@ -273,12 +312,16 @@ fn with_oid4vc(info: &str) -> String {
             // `allowedProtocolMapperOptions`: options of the client registration policy.
             if let Json::Array(options) = added
                 && let Some(Json::Object(ct)) = member(&mut top, "componentTypes")
-                && let Some(Json::Array(types)) =
-                    member(ct, "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy")
+                && let Some(Json::Array(types)) = member(
+                    ct,
+                    "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy",
+                )
             {
                 for t in types.iter_mut() {
                     let Json::Object(t) = t else { continue };
-                    let Some(Json::Array(props)) = member(t, "properties") else { continue };
+                    let Some(Json::Array(props)) = member(t, "properties") else {
+                        continue;
+                    };
                     for p in props.iter_mut() {
                         let Json::Object(p) = p else { continue };
                         if matches!(member(p, "name"), Some(Json::String(n)) if n == "allowed-protocol-mapper-types")
@@ -292,14 +335,17 @@ fn with_oid4vc(info: &str) -> String {
             }
             continue;
         };
-        let Some(Json::Object(section)) = member(&mut top, &key) else { continue };
+        let Some(Json::Object(section)) = member(&mut top, &key) else {
+            continue;
+        };
         for (name, value) in added_members {
             match (member(section, name), value) {
                 // `providers`: an SPI that exists gets the new provider ids; `componentTypes`: the new types of an
                 // existing key.
                 (Some(Json::Object(spi)), Json::Object(add)) => {
                     if let Some(Json::Object(providers)) = member(spi, "providers")
-                        && let Some((_, Json::Object(add_providers))) = add.iter().find(|(k, _)| k == "providers")
+                        && let Some((_, Json::Object(add_providers))) =
+                            add.iter().find(|(k, _)| k == "providers")
                     {
                         providers.extend(add_providers.iter().cloned());
                     }
@@ -332,7 +378,9 @@ fn with_script_policies<'a>(
     info: &str,
     deployed: impl Iterator<Item = &'a crate::providers::scripts::Script>,
 ) -> String {
-    let added: String = deployed.map(|s| format!(r#"{}:{{"order":0}},"#, json_string(&s.id))).collect();
+    let added: String = deployed
+        .map(|s| format!(r#"{}:{{"order":0}},"#, json_string(&s.id)))
+        .collect();
     info.replacen(POLICY_PROVIDERS, &format!("{POLICY_PROVIDERS}{added}"), 1)
 }
 
@@ -367,11 +415,16 @@ fn with_script_providers(
         members.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
     }
     for (key, value) in top.iter_mut() {
-        let Json::Object(members) = value else { continue };
+        let Json::Object(members) = value else {
+            continue;
+        };
         match key.as_str() {
             "providers" => {
                 for (spi, ids) in [
-                    ("authenticator", authenticators.iter().map(|s| &s.id).collect::<Vec<_>>()),
+                    (
+                        "authenticator",
+                        authenticators.iter().map(|s| &s.id).collect::<Vec<_>>(),
+                    ),
                     ("protocol-mapper", mappers.iter().map(|s| &s.id).collect()),
                 ] {
                     if let Some(Json::Object(spi)) = member(members, spi)
@@ -398,7 +451,9 @@ fn with_script_providers(
                 }
             }
             "componentTypes" => {
-                if let Some(Json::Array(types)) = member(members, "org.keycloak.authentication.Authenticator") {
+                if let Some(Json::Array(types)) =
+                    member(members, "org.keycloak.authentication.Authenticator")
+                {
                     let items: Vec<(String, Json)> = authenticators
                         .iter()
                         .map(|s| {
@@ -412,7 +467,9 @@ fn with_script_providers(
                         .collect();
                     types.extend(items.into_iter().map(|(_, e)| e));
                 }
-                if let Some(Json::Array(types)) = member(members, "org.keycloak.protocol.ProtocolMapper") {
+                if let Some(Json::Array(types)) =
+                    member(members, "org.keycloak.protocol.ProtocolMapper")
+                {
                     let items: Vec<(String, Json)> = mappers
                         .iter()
                         .map(|s| {
@@ -425,19 +482,26 @@ fn with_script_providers(
                         .collect();
                     types.extend(items.into_iter().map(|(_, e)| e));
                 }
-                if let Some(Json::Array(types)) =
-                    member(members, "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy")
-                {
+                if let Some(Json::Array(types)) = member(
+                    members,
+                    "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy",
+                ) {
                     for t in types.iter_mut() {
                         let Json::Object(t) = t else { continue };
-                        let Some(Json::Array(props)) = member(t, "properties") else { continue };
+                        let Some(Json::Array(props)) = member(t, "properties") else {
+                            continue;
+                        };
                         for p in props.iter_mut() {
                             let Json::Object(p) = p else { continue };
-                            if !matches!(member(p, "name"), Some(Json::String(n)) if n == "allowed-protocol-mapper-types") {
+                            if !matches!(member(p, "name"), Some(Json::String(n)) if n == "allowed-protocol-mapper-types")
+                            {
                                 continue;
                             }
                             if let Some(Json::Array(options)) = member(p, "options") {
-                                let items: Vec<(String, Json)> = mappers.iter().map(|s| (s.id.clone(), Json::String(s.id.clone()))).collect();
+                                let items: Vec<(String, Json)> = mappers
+                                    .iter()
+                                    .map(|s| (s.id.clone(), Json::String(s.id.clone())))
+                                    .collect();
                                 options.extend(items.into_iter().map(|(_, e)| e));
                             }
                         }
@@ -472,7 +536,10 @@ async fn jpa_info(s: &Settings) -> String {
         if ds.vendor == "mysql" && !server_user.is_empty() {
             user = server_user;
         }
-        (product, crate::storage::mysql::driver(&ds.vendor).to_owned())
+        (
+            product,
+            crate::storage::mysql::driver(&ds.vendor).to_owned(),
+        )
     } else if let Some(ds) = &s.oracle {
         let read = match ORACLE_PRODUCT.get() {
             Some(p) => Some(p.clone()),
@@ -496,7 +563,10 @@ async fn jpa_info(s: &Settings) -> String {
         };
         (product, crate::storage::mssql::DRIVER.to_owned())
     } else if s.postgres {
-        (format!("PostgreSQL {}", postgres_version().await), POSTGRES_DRIVER.to_owned())
+        (
+            format!("PostgreSQL {}", postgres_version().await),
+            POSTGRES_DRIVER.to_owned(),
+        )
     } else {
         (H2_PRODUCT.to_owned(), H2_DRIVER.to_owned())
     };
@@ -517,7 +587,12 @@ async fn postgres_version() -> String {
     let Some(crate::store::Postgres { client, .. }) = crate::store::backend().postgres() else {
         return String::new();
     };
-    let version = match client.lock().await.query_one("SHOW server_version", &[]).await {
+    let version = match client
+        .lock()
+        .await
+        .query_one("SHOW server_version", &[])
+        .await
+    {
         Ok(row) => row.try_get::<_, String>(0).unwrap_or_default(),
         Err(_) => return String::new(),
     };
@@ -531,14 +606,20 @@ async fn postgres_version() -> String {
 fn profile_info(p: &Profile) -> String {
     let all = catalogue();
     let names = |pick: &dyn Fn(usize) -> bool| -> String {
-        let n: Vec<String> = (0..all.len()).filter(|&i| pick(i)).map(|i| json_string(&all[i].name)).collect();
+        let n: Vec<String> = (0..all.len())
+            .filter(|&i| pick(i))
+            .map(|i| json_string(&all[i].name))
+            .collect();
         format!("[{}]", n.join(","))
     };
     format!(
         r#"{{"name":"{}","disabledFeatures":{},"previewFeatures":{},"experimentalFeatures":{}}}"#,
         if p.preview { "preview" } else { "default" },
         names(&|i| !p.enabled[i]),
-        names(&|i| matches!(all[i].kind.as_str(), "PREVIEW" | "PREVIEW_DISABLED_BY_DEFAULT")),
+        names(&|i| matches!(
+            all[i].kind.as_str(),
+            "PREVIEW" | "PREVIEW_DISABLED_BY_DEFAULT"
+        )),
         names(&|i| all[i].kind == "EXPERIMENTAL"),
     )
 }
@@ -615,7 +696,9 @@ fn format_uptime(millis: i64) -> String {
 /// `java.util.Date.toString` in GMT: `EEE MMM dd HH:mm:ss zzz yyyy`.
 fn date_string(millis: i64) -> String {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     let secs = millis.div_euclid(1000);
     let c = crate::crypto::civil(secs);
     let weekday = (secs.div_euclid(86_400) + 4).rem_euclid(7) as usize;
@@ -670,7 +753,11 @@ fn user_locale() -> Option<String> {
         .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
         .unwrap_or_default();
     let lc = lc.split(['.', '@']).next().unwrap_or("");
-    let lc = if lc.is_empty() || lc == "C" || lc == "POSIX" { "en_US" } else { lc };
+    let lc = if lc.is_empty() || lc == "C" || lc == "POSIX" {
+        "en_US"
+    } else {
+        lc
+    };
     let (language, country) = lc.split_once('_')?;
     Some(format!("{language}_{country}"))
 }
@@ -684,10 +771,20 @@ fn system_info() -> String {
         "aarch64" => "aarch64",
         _ => "x86_64",
     };
-    let user = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "keycloak".into());
-    let dir = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-    let timezone = std::env::var("TZ").ok().filter(|t| !t.is_empty()).unwrap_or_else(|| "GMT".into());
-    let locale = user_locale().map(|l| format!(r#","userLocale":{}"#, json_string(&l))).unwrap_or_default();
+    let user = std::env::var("USER")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "keycloak".into());
+    let dir = std::env::current_dir()
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|_| "/".into());
+    let timezone = std::env::var("TZ")
+        .ok()
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "GMT".into());
+    let locale = user_locale()
+        .map(|l| format!(r#","userLocale":{}"#, json_string(&l)))
+        .unwrap_or_default();
     format!(
         concat!(
             r#"{{"version":"{}","serverTime":{},"uptime":{},"uptimeMillis":{},"javaVersion":"21.0.10","#,
@@ -746,7 +843,12 @@ fn resident() -> Option<i64> {
         .args(["-o", "rss=", "-p", &std::process::id().to_string()])
         .output()
         .ok()
-        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<i64>().ok())
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .parse::<i64>()
+                .ok()
+        })
         .map(|kb| kb * 1024)
 }
 
@@ -785,18 +887,37 @@ mod tests {
         use crate::providers::scripts;
         let deployed = scripts::load(&scripts::tests::testsuite_deployment_jar()).unwrap();
         let of = |k: scripts::Kind| deployed.iter().filter(|s| s.kind == k).collect::<Vec<_>>();
-        let info = with_script_providers(&STATIC[1..], &of(scripts::Kind::Authenticator), &of(scripts::Kind::Mapper));
+        let info = with_script_providers(
+            &STATIC[1..],
+            &of(scripts::Kind::Authenticator),
+            &of(scripts::Kind::Mapper),
+        );
         let info: serde_json::Value = serde_json::from_str(&format!("{{{info}")).unwrap();
         let ids = |v: &serde_json::Value| -> Vec<String> {
-            v.as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap().to_owned()).collect()
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["id"].as_str().unwrap().to_owned())
+                .collect()
         };
         let scripts_in = |spi: &str| {
-            info["providers"][spi]["providers"].as_object().unwrap().keys().filter(|k| k.starts_with("script-")).count()
+            info["providers"][spi]["providers"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .filter(|k| k.starts_with("script-"))
+                .count()
         };
         assert_eq!(scripts_in("authenticator"), 2);
         assert_eq!(scripts_in("protocol-mapper"), 4);
         let types = &info["protocolMapperTypes"]["openid-connect"];
-        assert_eq!(ids(types).iter().filter(|k| k.starts_with("script-")).count(), 4);
+        assert_eq!(
+            ids(types)
+                .iter()
+                .filter(|k| k.starts_with("script-"))
+                .count(),
+            4
+        );
         let mapper = types
             .as_array()
             .unwrap()
@@ -808,8 +929,14 @@ mod tests {
         assert_eq!(mapper["priority"], 50);
         assert_eq!(mapper["properties"].as_array().unwrap().len(), 8);
         let component = |t: &str| ids(&info["componentTypes"][t]);
-        assert!(component("org.keycloak.authentication.Authenticator").contains(&"script-scripts/auth-example.js".to_owned()));
-        assert!(component("org.keycloak.protocol.ProtocolMapper").contains(&"script-scripts/test-script-mapper3.js".to_owned()));
+        assert!(
+            component("org.keycloak.authentication.Authenticator")
+                .contains(&"script-scripts/auth-example.js".to_owned())
+        );
+        assert!(
+            component("org.keycloak.protocol.ProtocolMapper")
+                .contains(&"script-scripts/test-script-mapper3.js".to_owned())
+        );
         let options = info["componentTypes"]["org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"]
             .as_array()
             .unwrap()
@@ -820,7 +947,13 @@ mod tests {
             .as_array()
             .unwrap()
             .clone();
-        assert_eq!(options.iter().filter(|o| o.as_str().unwrap().starts_with("script-")).count(), 4);
+        assert_eq!(
+            options
+                .iter()
+                .filter(|o| o.as_str().unwrap().starts_with("script-"))
+                .count(),
+            4
+        );
         assert_eq!(with_script_providers(&STATIC[1..], &[], &[]), &STATIC[1..]);
     }
 
@@ -830,26 +963,41 @@ mod tests {
         // policy SPI lists its 35 script policies, and nothing else in the answer changes.
         use crate::providers::scripts;
         let deployed = scripts::load(&scripts::tests::testsuite_deployment_jar()).unwrap();
-        let info = with_script_policies(STATIC, deployed.iter().filter(|s| s.kind == scripts::Kind::Policy));
+        let info = with_script_policies(
+            STATIC,
+            deployed.iter().filter(|s| s.kind == scripts::Kind::Policy),
+        );
         let info: serde_json::Value = serde_json::from_str(&info).unwrap();
-        let policy = info["providers"]["policy"]["providers"].as_object().unwrap();
+        let policy = info["providers"]["policy"]["providers"]
+            .as_object()
+            .unwrap();
         assert_eq!(policy.len(), 12 + 35);
-        assert_eq!(policy["script-scripts/only-owner-policy.js"], serde_json::json!({"order": 0}));
-        let authenticators = info["providers"]["authenticator"]["providers"].as_object().unwrap();
+        assert_eq!(
+            policy["script-scripts/only-owner-policy.js"],
+            serde_json::json!({"order": 0})
+        );
+        let authenticators = info["providers"]["authenticator"]["providers"]
+            .as_object()
+            .unwrap();
         assert!(!authenticators.keys().any(|k| k.starts_with("script-")));
         assert_eq!(with_script_policies(STATIC, std::iter::empty()), STATIC);
     }
 
     use super::*;
     use crate::realm::features::CATALOGUE_JSON;
-    use serde_json::Value;
     use crate::realm::model::ProtocolMapper;
+    use serde_json::Value;
 
     /// The oracle's `profileInfo` on the default profile (its lists are `HashSet`s: compared as sets).
     const ORACLE_PROFILE: &str = r#"{"name":"default","disabledFeatures":["PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR","ROLLING_UPDATES_V2","SPIFFE","OID4VC_VCI","DECLARATIVE_UI","SCRIPTS","DOCKER","FIPS","MULTI_SITE","JWT_AUTHORIZATION_GRANT","OPENTELEMETRY_LOGS","TRANSIENT_USERS","KUBERNETES_SERVICE_ACCOUNTS","DB_TIDB","CLUSTERLESS","IPA_TUURA_FEDERATION","CLIENT_ADMIN_API_V2","CLIENT_SECRET_ROTATION","OPENAPI","INSTAGRAM_BROKER","TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2","HTTP_OPTIMIZED_SERIALIZERS","OPENTELEMETRY_METRICS","DYNAMIC_SCOPES","QUICK_THEME","ADMIN_FINE_GRAINED_AUTHZ","WORKFLOWS","CLIENT_AUTH_FEDERATED","CLIENT_TYPES","TOKEN_EXCHANGE","LOGOUT_ALL_SESSIONS_V1","LOGIN_V1"],"previewFeatures":["WORKFLOWS","CLIENT_AUTH_FEDERATED","JWT_AUTHORIZATION_GRANT","ROLLING_UPDATES_V2","OPENTELEMETRY_LOGS","SPIFFE","SCRIPTS","TOKEN_EXCHANGE","CLIENT_SECRET_ROTATION","KUBERNETES_SERVICE_ACCOUNTS","HTTP_OPTIMIZED_SERIALIZERS"],"experimentalFeatures":["DB_TIDB","CLUSTERLESS","IPA_TUURA_FEDERATION","OID4VC_VCI","DECLARATIVE_UI","CLIENT_ADMIN_API_V2","OPENAPI","TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2","OPENTELEMETRY_METRICS","DYNAMIC_SCOPES","QUICK_THEME","TRANSIENT_USERS","CLIENT_TYPES"]}"#;
 
     fn sorted_set(v: &Value, key: &str) -> Vec<String> {
-        let mut s: Vec<String> = v[key].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_owned()).collect();
+        let mut s: Vec<String> = v[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_owned())
+            .collect();
         s.sort();
         s
     }
@@ -861,7 +1009,11 @@ mod tests {
         let ours: Value = serde_json::from_str(&profile_info(&p)).unwrap();
         let oracle: Value = serde_json::from_str(ORACLE_PROFILE).unwrap();
         assert_eq!(ours["name"], oracle["name"]);
-        for key in ["disabledFeatures", "previewFeatures", "experimentalFeatures"] {
+        for key in [
+            "disabledFeatures",
+            "previewFeatures",
+            "experimentalFeatures",
+        ] {
             assert_eq!(sorted_set(&ours, key), sorted_set(&oracle, key), "{key}");
         }
     }
@@ -893,7 +1045,11 @@ mod tests {
         let mut types = 0;
         for (protocol, list) in v["protocolMapperTypes"].as_object().unwrap() {
             for t in list.as_array().unwrap() {
-                assert!(registered(t["id"].as_str().unwrap()), "{protocol} {}", t["id"]);
+                assert!(
+                    registered(t["id"].as_str().unwrap()),
+                    "{protocol} {}",
+                    t["id"]
+                );
                 types += 1;
             }
         }
@@ -916,15 +1072,27 @@ mod tests {
             ),
             "jdbc:h2:file:/opt/keycloak/bin/../data/h2/keycloakdb"
         );
-        assert_eq!(h2_metadata_url("jdbc:h2:mem:keycloakdb"), "jdbc:h2:mem:keycloakdb");
+        assert_eq!(
+            h2_metadata_url("jdbc:h2:mem:keycloakdb"),
+            "jdbc:h2:mem:keycloakdb"
+        );
     }
 
     #[test]
     fn java_formats() {
         assert_eq!(format_uptime(8137), "0 days, 0 hours, 0 minutes, 8 seconds");
-        assert_eq!(format_uptime(90_061_000), "1 day, 1 hour, 1 minute, 1 second");
-        assert_eq!(format_uptime(3_600_000), "0 days, 1 hour, 0 minutes, 0 seconds");
-        assert_eq!(date_string(1_791_103_645_000), "Sun Oct 04 08:47:25 GMT 2026");
+        assert_eq!(
+            format_uptime(90_061_000),
+            "1 day, 1 hour, 1 minute, 1 second"
+        );
+        assert_eq!(
+            format_uptime(3_600_000),
+            "0 days, 1 hour, 0 minutes, 0 seconds"
+        );
+        assert_eq!(
+            date_string(1_791_103_645_000),
+            "Sun Oct 04 08:47:25 GMT 2026"
+        );
         assert_eq!(format_memory(17_616_076_800), "16800 MB");
         assert_eq!(format_memory(2048), "2 kB");
     }

@@ -296,9 +296,10 @@ pub fn resolve<'f>(flow: &'f [Execution], walk: &impl Walk, id: &str) -> Vec<&'f
     } else {
         // No user: the credential based authenticators that do not require one (`!requiresUser()`, the passwordless
         // WebAuthn execution) follow the others.
-        let userless = collected.credential.into_iter().filter(|e| {
-            e.authenticator.as_deref() == Some("webauthn-authenticator-passwordless")
-        });
+        let userless = collected
+            .credential
+            .into_iter()
+            .filter(|e| e.authenticator.as_deref() == Some("webauthn-authenticator-passwordless"));
         collected.other.into_iter().chain(userless).collect()
     }
 }
@@ -442,7 +443,11 @@ pub fn selections<'f>(
         && e.requirement != 2
         && let Some(at) = above.iter().rposition(|a| a.requirement == 2)
     {
-        let level: &[Execution] = if at == 0 { flow } else { &above[at - 1].children };
+        let level: &[Execution] = if at == 0 {
+            flow
+        } else {
+            &above[at - 1].children
+        };
         let first = level
             .iter()
             .filter(|x| x.requirement == 2 && !is_condition(x))
@@ -462,9 +467,10 @@ struct WalkOnly<'a, 'c>(&'a Ctx<'c>);
 
 impl Walk for WalkOnly<'_, '_> {
     fn processed(&self, e: &Execution) -> bool {
-        self.0.completed.iter().any(|c| {
-            *c == e.id.as_str() || c.strip_prefix(super::ATTEMPTED) == Some(e.id.as_str())
-        })
+        self.0
+            .completed
+            .iter()
+            .any(|c| *c == e.id.as_str() || c.strip_prefix(super::ATTEMPTED) == Some(e.id.as_str()))
     }
 
     fn conditional_enabled(&self, e: &Execution) -> Option<bool> {
@@ -478,7 +484,10 @@ impl Walk for WalkOnly<'_, '_> {
 
 /// `addAllExecutionsFromSubflow` over one level of the flow: its credential based options in the flow's order (sub-flows
 /// included), not yet processed.
-pub(super) fn level_credential_options<'f>(ctx: &Ctx<'_>, level: &'f [Execution]) -> Vec<&'f Execution> {
+pub(super) fn level_credential_options<'f>(
+    ctx: &Ctx<'_>,
+    level: &'f [Execution],
+) -> Vec<&'f Execution> {
     let mut collected = Collected::default();
     match add_all(&WalkOnly(ctx), level, &mut collected) {
         Some(_) => collected.credential,

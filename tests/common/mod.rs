@@ -3,8 +3,8 @@
 pub mod canonical;
 pub mod capture;
 pub mod freeze;
-pub mod http_files;
 pub mod http2;
+pub mod http_files;
 pub mod keyclaw_home;
 pub mod ldap;
 pub mod otlp;
@@ -53,7 +53,11 @@ pub fn scaled(base: Duration) -> Duration {
 #[allow(dead_code)]
 pub fn load_note() -> String {
     if let Ok(text) = std::fs::read_to_string("/proc/loadavg") {
-        return text.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+        return text
+            .split_whitespace()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ");
     }
     std::process::Command::new("sysctl")
         .args(["-n", "vm.loadavg"])
@@ -449,12 +453,12 @@ pub async fn send_tls(port: u16, step: &Value) -> Value {
     let config = tls_client_config(step);
     let connector = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config));
     let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
-    let mut stream = match tokio::time::timeout(scaled(STEP_TIMEOUT), connector.connect(name, stream)).await
-    {
-        Ok(Ok(s)) => s,
-        Ok(Err(_)) => return json!({ "error": "tls" }),
-        Err(_) => return json!({ "error": "no response within the step timeout" }),
-    };
+    let mut stream =
+        match tokio::time::timeout(scaled(STEP_TIMEOUT), connector.connect(name, stream)).await {
+            Ok(Ok(s)) => s,
+            Ok(Err(_)) => return json!({ "error": "tls" }),
+            Err(_) => return json!({ "error": "no response within the step timeout" }),
+        };
     if stream.write_all(&raw_request(step, port)).await.is_err() {
         return json!({ "error": "tls" });
     }
@@ -557,7 +561,12 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
         cert: &rustls::pki_types::CertificateDer<'_>,
         dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
     }
 
     fn verify_tls13_signature(
@@ -566,7 +575,12 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
         cert: &rustls::pki_types::CertificateDer<'_>,
         dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
@@ -759,28 +773,46 @@ pub async fn copy_files(container: &str, tag: &str, files: Vec<(String, Vec<u8>)
 #[allow(dead_code)]
 pub async fn put_file_in_container(container: &str, path: &str, content: &[u8]) {
     use tokio::process::Command;
-    let dir = path.rsplit_once('/').map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
+    let dir = path
+        .rsplit_once('/')
+        .map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
     let mkdir = Command::new("docker")
         .args(["exec", "-u", "0", container, "mkdir", "-p", dir])
         .output()
         .await
         .expect("docker exec");
-    assert!(mkdir.status.success(), "mkdir {dir}: {}", String::from_utf8_lossy(&mkdir.stderr));
+    assert!(
+        mkdir.status.success(),
+        "mkdir {dir}: {}",
+        String::from_utf8_lossy(&mkdir.stderr)
+    );
     let local = std::env::temp_dir().join(format!("{container}-put-file"));
     std::fs::write(&local, content).unwrap();
     let cp = Command::new("docker")
-        .args(["cp", &local.to_string_lossy(), &format!("{container}:{path}")])
+        .args([
+            "cp",
+            &local.to_string_lossy(),
+            &format!("{container}:{path}"),
+        ])
         .output()
         .await
         .expect("docker cp");
     let _ = std::fs::remove_file(&local);
-    assert!(cp.status.success(), "docker cp {path}: {}", String::from_utf8_lossy(&cp.stderr));
+    assert!(
+        cp.status.success(),
+        "docker cp {path}: {}",
+        String::from_utf8_lossy(&cp.stderr)
+    );
     let chmod = Command::new("docker")
         .args(["exec", "-u", "0", container, "chmod", "644", path])
         .output()
         .await
         .expect("docker exec");
-    assert!(chmod.status.success(), "chmod {path}: {}", String::from_utf8_lossy(&chmod.stderr));
+    assert!(
+        chmod.status.success(),
+        "chmod {path}: {}",
+        String::from_utf8_lossy(&chmod.stderr)
+    );
 }
 
 /// Replaces `:<port>` with `to` where the port is not the start of a longer number. A plain `replace` also hit
@@ -824,9 +856,17 @@ pub fn all_refused_ports(owner: &Value, results: &[Value]) -> Vec<&'static str> 
         .iter()
         .zip(results)
         .filter(|(s, _)| {
-            ["sleep_ms", "totp", "hotp", "mail", "webauthn", "put_file", "files_requests"]
-                .iter()
-                .all(|k| s.get(k).is_none())
+            [
+                "sleep_ms",
+                "totp",
+                "hotp",
+                "mail",
+                "webauthn",
+                "put_file",
+                "files_requests",
+            ]
+            .iter()
+            .all(|k| s.get(k).is_none())
         })
         .map(|(s, r)| (s["port"].as_str().unwrap_or("http"), r))
         .collect();

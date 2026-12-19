@@ -114,7 +114,10 @@ pub struct Execution {
 
 /// Mappers per owner id (client or client scope), in stored order, for the clients and client scopes `owners` only:
 /// each owner's rows are read through `rows_where` (an index on the live tables), never the whole table.
-pub fn protocol_mappers(tables: &Tables, owners: &HashSet<&str>) -> HashMap<String, Vec<ProtocolMapper>> {
+pub fn protocol_mappers(
+    tables: &Tables,
+    owners: &HashSet<&str>,
+) -> HashMap<String, Vec<ProtocolMapper>> {
     let mut out: HashMap<String, Vec<ProtocolMapper>> = HashMap::new();
     for owner in owners {
         // A mapper belongs to its client scope when it names one, else to its client.
@@ -210,9 +213,15 @@ pub fn clients(
 ) -> Vec<Client> {
     let of = |table: &str, id: &str| tables.rows_where(table, "client_id", id);
     let values = |table: &str, id: &str| -> Vec<String> {
-        of(table, id).iter().map(|o| o.str("value").to_owned()).collect()
+        of(table, id)
+            .iter()
+            .map(|o| o.str("value").to_owned())
+            .collect()
     };
-    let columns = tables.table("client").map(|t| t.columns.clone()).unwrap_or_default();
+    let columns = tables
+        .table("client")
+        .map(|t| t.columns.clone())
+        .unwrap_or_default();
     let b = |r: &super::Row, c: &str| r.get(c).as_bool().unwrap_or(false);
     rows.iter()
         .map(|c| {
@@ -257,7 +266,12 @@ pub fn clients(
                     .collect(),
                 flow_bindings: of("client_auth_flow_bindings", &id)
                     .iter()
-                    .map(|s| (s.str("binding_name").to_owned(), s.str("flow_id").to_owned()))
+                    .map(|s| {
+                        (
+                            s.str("binding_name").to_owned(),
+                            s.str("flow_id").to_owned(),
+                        )
+                    })
                     .collect(),
                 id,
             }
@@ -279,7 +293,11 @@ pub fn required_actions(tables: &Tables, realm_id: &str) -> Vec<RequiredActionPr
         .collect();
     // `RequiredActionProviderModel.RequiredActionComparator`: priority, then name (alias here; names are unique per
     // realm in practice).
-    out.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| a.alias.cmp(&b.alias)));
+    out.sort_by(|a, b| {
+        a.priority
+            .cmp(&b.priority)
+            .then_with(|| a.alias.cmp(&b.alias))
+    });
     out
 }
 
@@ -379,7 +397,10 @@ fn group_path(tables: &Tables, id: &str) -> Option<String> {
     let mut names = Vec::new();
     let mut next = Some(id.to_owned());
     while let Some(gid) = next.take() {
-        let g = tables.rows_where("keycloak_group", "id", &gid).into_iter().next()?;
+        let g = tables
+            .rows_where("keycloak_group", "id", &gid)
+            .into_iter()
+            .next()?;
         names.push(g.str("name").to_owned());
         next = g
             .opt("parent_group")
@@ -396,7 +417,10 @@ fn group_path(tables: &Tables, id: &str) -> Option<String> {
 pub fn realm_rows(tables: &Tables, realm_id: &str, default_role: Option<&str>) -> RealmRows {
     let mine = |table: &str| tables.rows_where(table, "realm_id", realm_id);
     let values = |table: &str| -> Vec<String> {
-        mine(table).iter().map(|r| r.str("value").to_owned()).collect()
+        mine(table)
+            .iter()
+            .map(|r| r.str("value").to_owned())
+            .collect()
     };
     RealmRows {
         attributes: mine("realm_attribute")
@@ -438,7 +462,9 @@ pub fn default_role_brief(tables: &Tables, id: &str) -> Option<RoleBrief> {
                 id: id.to_owned(),
                 name: r.str("name").to_owned(),
                 description: r.opt("description").map(str::to_owned),
-                composite: !tables.rows_where("composite_role", "composite", id).is_empty(),
+                composite: !tables
+                    .rows_where("composite_role", "composite", id)
+                    .is_empty(),
                 client_role,
                 container_id: if client_role {
                     r.str("client").to_owned()

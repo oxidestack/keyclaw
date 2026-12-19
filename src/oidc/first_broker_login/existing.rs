@@ -1056,8 +1056,7 @@ pub(super) async fn otp_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked,
         // `DefaultAuthenticationFlow.processSingleFlowExecutionModel`: a `REQUIRED` form the user has no
         // credential for sets up through `setRequiredActions` (`CONFIGURE_TOTP` on the tab) and succeeds; any other
         // execution (an alternative) throws `CREDENTIAL_SETUP_REQUIRED`, which an alternative catches (attempted).
-        if e.requirement != 2 && !browser::UserFacts::of(run.realm, &user, &[]).otp_setup_disabled
-        {
+        if e.requirement != 2 && !browser::UserFacts::of(run.realm, &user, &[]).otp_setup_disabled {
             if !run
                 .state
                 .required_actions

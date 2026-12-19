@@ -247,10 +247,8 @@ pub async fn lookup_username(realm_id: &str, username: &str) -> Result<Option<Us
     .await?;
     if let Some(r) = rows.first()
         && let loaded = boxed(|| load(&rows, r.str("id"))).await?
-        && let Some(user) = boxed(|| {
-            by_attribute(loaded, |u| u.username.eq_ignore_ascii_case(username))
-        })
-        .await?
+        && let Some(user) =
+            boxed(|| by_attribute(loaded, |u| u.username.eq_ignore_ascii_case(username))).await?
     {
         return Ok(Some(user));
     }
@@ -351,7 +349,12 @@ pub(crate) async fn validate_user(user: User) -> Result<Option<User>, String> {
     // member listings ([`validate_user`]) run it: a by-username lookup answers from the user cache (`custom_storage_import`
     // keeps the removed name's imported user) and a search lists the stored user as it is.
     if let Some(link) = user.federation_link.as_deref()
-        && crate::providers::custom_storage::imported_user_gone(link, &user.realm_id, &user.username).await?
+        && crate::providers::custom_storage::imported_user_gone(
+            link,
+            &user.realm_id,
+            &user.username,
+        )
+        .await?
     {
         Box::pin(remove_invalid(&user)).await?;
         return Ok(None);
@@ -899,7 +902,8 @@ pub fn attribute_row(user_id: &str, name: &str, value: &str) -> Vec<(&'static st
 /// The system property `component.provider.exists.disabled` (`RealmAdapter.COMPONENT_PROVIDER_EXISTS_DISABLED`, which
 /// `BrokenUserStorageTest` sets): the admin components API tolerates a component whose factory is missing while it holds.
 /// Held in the model layer so the admin layer can read it; the test provider sets it.
-static COMPONENT_PROVIDER_EXISTS_DISABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COMPONENT_PROVIDER_EXISTS_DISABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_component_provider_exists_disabled(on: bool) {
     COMPONENT_PROVIDER_EXISTS_DISABLED.store(on, std::sync::atomic::Ordering::SeqCst);

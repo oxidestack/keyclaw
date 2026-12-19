@@ -71,7 +71,9 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
     } else {
         "RS256"
     };
-    let algorithm = get(config, "algorithm").unwrap_or(default_algorithm).to_owned();
+    let algorithm = get(config, "algorithm")
+        .unwrap_or(default_algorithm)
+        .to_owned();
     let path = get(config, "keystore").unwrap_or_default();
     let bytes = std::fs::read(path).map_err(|e| {
         let reason = match e.kind() {
@@ -86,7 +88,10 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
     // "JKS" as the default type for backwards compatibility.
     let type_name = keystore::Format::type_name(get(config, "keystoreType"), path, "JKS");
     // `vault.getStringSecret(...)`: what the vault read throws is no exception `loadKey` catches.
-    let store_password = vault_secret_or_thrown(get(config, "keystorePassword").unwrap_or_default(), realm_name)?;
+    let store_password = vault_secret_or_thrown(
+        get(config, "keystorePassword").unwrap_or_default(),
+        realm_name,
+    )?;
     let store = keystore::load(&type_name, &bytes, &store_password).map_err(wrap)?;
     let alias = get(config, "keyAlias").unwrap_or_default().to_owned();
 
@@ -115,7 +120,8 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
         ))));
     }
     // `checkKeyEntry`
-    let key_password = vault_secret_or_thrown(get(config, "keyPassword").unwrap_or_default(), realm_name)?;
+    let key_password =
+        vault_secret_or_thrown(get(config, "keyPassword").unwrap_or_default(), realm_name)?;
     let entry = store
         .entry(&alias, &key_password)
         .map_err(wrap)?
@@ -124,7 +130,11 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
                 "Alias {alias} does not exists in the keystore."
             )))
         })?;
-    let wanted_class = if matches!(want, Want::Oct(_)) { "SecretKeyEntry" } else { "PrivateKeyEntry" };
+    let wanted_class = if matches!(want, Want::Oct(_)) {
+        "SecretKeyEntry"
+    } else {
+        "PrivateKeyEntry"
+    };
     if entry.class_name() != wanted_class {
         return Err(wrap(Error::UnrecoverableKey(format!(
             "Invalid {algorithm} key for alias {alias}. Key is not {wanted_class}."
@@ -137,8 +147,13 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
         )))
     };
     match entry {
-        Entry::SecretKey { algorithm: name, key } => {
-            let Want::Oct(java) = want else { unreachable!() };
+        Entry::SecretKey {
+            algorithm: name,
+            key,
+        } => {
+            let Want::Oct(java) = want else {
+                unreachable!()
+            };
             if !java.eq_ignore_ascii_case(&name) {
                 return Err(algorithm_is(&name));
             }
@@ -154,20 +169,31 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
         Entry::PrivateKey { key, chain } => {
             let fits = matches!(
                 (&want, key.kind),
-                (Want::Rsa, KeyKind::Rsa) | (Want::Ec, KeyKind::Ec) | (Want::EdDsa, KeyKind::EdEc(_))
+                (Want::Rsa, KeyKind::Rsa)
+                    | (Want::Ec, KeyKind::Ec)
+                    | (Want::EdDsa, KeyKind::EdEc(_))
             );
             if !fits {
                 return Err(algorithm_is(&key.algorithm));
             }
-            let chain: Vec<Certificate> = chain.into_iter().map(|der| Certificate { der }).collect();
+            let chain: Vec<Certificate> =
+                chain.into_iter().map(|der| Certificate { der }).collect();
             let certificate = chain.first().cloned();
             // The public key is the certificate's (`x509Cert.getPublicKey()`).
             let spki = certificate
                 .as_ref()
                 .and_then(Certificate::spki)
-                .ok_or_else(|| wrap(Error::UnrecoverableKey("Invalid null certificate in the entry.".into())))?;
+                .ok_or_else(|| {
+                    wrap(Error::UnrecoverableKey(
+                        "Invalid null certificate in the entry.".into(),
+                    ))
+                })?;
             let kid = Some(crypto::key_id(&spki));
-            let unreadable = || wrap(Error::UnrecoverableKey("Unable to decode the private key.".into()));
+            let unreadable = || {
+                wrap(Error::UnrecoverableKey(
+                    "Unable to decode the private key.".into(),
+                ))
+            };
             let (material, key_type) = match key.kind {
                 KeyKind::Rsa => (
                     Material::Rsa {
@@ -185,7 +211,9 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
                 ),
                 KeyKind::EdEc(curve) => (
                     Material::Okp {
-                        key: Box::new(eddsa::EdKey::from_pkcs8(&key.pkcs8, curve).ok_or_else(unreadable)?),
+                        key: Box::new(
+                            eddsa::EdKey::from_pkcs8(&key.pkcs8, curve).ok_or_else(unreadable)?,
+                        ),
                         certificate,
                     },
                     "OKP",
@@ -210,7 +238,13 @@ pub fn load_key(config: &Config, realm_name: &str) -> Result<Loaded, String> {
 static CACHE: Mutex<Option<HashMap<String, (Config, Key)>>> = Mutex::new(None);
 
 /// `JavaKeystoreKeyProviderFactory.create` on the read path: `None` when the key cannot be loaded.
-pub fn cached(component_id: &str, config: &Config, realm_name: &str, status: KeyStatus, priority: i64) -> Option<Key> {
+pub fn cached(
+    component_id: &str,
+    config: &Config,
+    realm_name: &str,
+    status: KeyStatus,
+    priority: i64,
+) -> Option<Key> {
     let mut cache = CACHE.lock().unwrap();
     let cache = cache.get_or_insert_with(HashMap::new);
     if let Some((c, key)) = cache.get(component_id)
@@ -224,7 +258,11 @@ pub fn cached(component_id: &str, config: &Config, realm_name: &str, status: Key
         .or(loaded.derived_kid)
         .unwrap_or_else(crypto::uuid_v4);
     // `attachKeyNotes`: the earliest notAfter of the chain and the certificate.
-    let expires = loaded.chain.iter().filter_map(|c| c.validity().map(|(_, to)| to)).min();
+    let expires = loaded
+        .chain
+        .iter()
+        .filter_map(|c| c.validity().map(|(_, to)| to))
+        .min();
     let key = Key {
         provider_id: component_id.to_owned(),
         priority,
@@ -245,7 +283,10 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> String {
-        format!("{}/src/crypto/keystore/testdata/{name}", env!("CARGO_MANIFEST_DIR"))
+        format!(
+            "{}/src/crypto/keystore/testdata/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        )
     }
 
     fn config(file: &str, algorithm: &str, extra: &[(&str, &str)]) -> Config {
@@ -266,7 +307,9 @@ mod tests {
     }
 
     fn error(file: &str, algorithm: &str, extra: &[(&str, &str)]) -> String {
-        load_key(&config(file, algorithm, extra), "r").err().unwrap()
+        load_key(&config(file, algorithm, extra), "r")
+            .err()
+            .unwrap()
     }
 
     /// The oracle's answers to the same components (realm master, these fixtures mounted).
@@ -291,7 +334,11 @@ mod tests {
              issues can arise if a bad key is used during decryption."
         );
         assert_eq!(
-            error("bcfks-rsa.bcfks", "RS256", &[("keystorePassword", "invalid")]),
+            error(
+                "bcfks-rsa.bcfks",
+                "RS256",
+                &[("keystorePassword", "invalid")]
+            ),
             "IO error on server. BCFKS KeyStore corrupted: MAC calculation failed"
         );
         assert_eq!(
@@ -299,11 +346,19 @@ mod tests {
             "IO error on server. Keystore was tampered with, or password was incorrect"
         );
         assert_eq!(
-            error("pkcs12-rsa.p12", "RS256", &[("keystorePassword", "invalid")]),
+            error(
+                "pkcs12-rsa.p12",
+                "RS256",
+                &[("keystorePassword", "invalid")]
+            ),
             "IO error on server. keystore password was incorrect"
         );
         assert_eq!(
-            error("pkcs12-hmac.p12", "HS256", &[("keystorePassword", "invalid")]),
+            error(
+                "pkcs12-hmac.p12",
+                "HS256",
+                &[("keystorePassword", "invalid")]
+            ),
             "IO error on server. Integrity check failed: java.security.UnrecoverableKeyException: Failed PKCS12 \
              integrity checking"
         );
@@ -319,7 +374,9 @@ mod tests {
         ] {
             assert_eq!(
                 error(file, alg, &[]),
-                format!("Algorithm not available on server. Invalid {alg} key for alias keyalias. Algorithm is {is}.")
+                format!(
+                    "Algorithm not available on server. Invalid {alg} key for alias keyalias. Algorithm is {is}."
+                )
             );
         }
         assert_eq!(
@@ -338,7 +395,10 @@ mod tests {
             error("bcfks-aes.bcfks", "RS256", &[]),
             "Key in the keystore cannot be recovered. Invalid RS256 key for alias keyalias. Key is not PrivateKeyEntry."
         );
-        assert_eq!(error("jks-rsa.jks", "foo", &[]), "Keys for algorithm foo are not supported.");
+        assert_eq!(
+            error("jks-rsa.jks", "foo", &[]),
+            "Keys for algorithm foo are not supported."
+        );
         assert_eq!(
             error("bcfks-rsa.bcfks", "RS256", &[("keystoreType", "JKS")]),
             "IO error on server. Invalid keystore format"
@@ -354,10 +414,18 @@ mod tests {
         let dir = fixture("");
         let dir = dir.trim_end_matches('/');
         assert_eq!(
-            load_key(&config("x", "RS256", &[("keystore", dir)]), "r").err().unwrap(),
+            load_key(&config("x", "RS256", &[("keystore", dir)]), "r")
+                .err()
+                .unwrap(),
             format!("File not found on server. {dir} (Is a directory)")
         );
-        assert!(load_key(&config("pkcs12-rsa.p12", "RS256", &[("keystoreType", "JKS")]), "r").is_ok());
+        assert!(
+            load_key(
+                &config("pkcs12-rsa.p12", "RS256", &[("keystoreType", "JKS")]),
+                "r"
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -371,8 +439,13 @@ mod tests {
         assert_eq!((l.key_type, l.key_use), ("EC", "ENC"));
         let l = load_key(&config("pkcs12-ed25519.p12", "EdDSA", &[]), "r").unwrap();
         assert_eq!(l.key_type, "OKP");
-        let Material::Okp { key, certificate } = &l.material else { panic!() };
-        assert_eq!((key.curve, key.public.len(), certificate.is_some()), ("Ed25519", 32, true));
+        let Material::Okp { key, certificate } = &l.material else {
+            panic!()
+        };
+        assert_eq!(
+            (key.curve, key.public.len(), certificate.is_some()),
+            ("Ed25519", 32, true)
+        );
         let l = load_key(&config("bcfks-aes.bcfks", "AES", &[]), "r").unwrap();
         assert_eq!((l.key_type, l.key_use, l.derived_kid), ("OCT", "ENC", None));
     }

@@ -544,7 +544,10 @@ impl Lock {
     }
 
     /// The row lock of `namespace` (`DATABASE` or `KEYCLOAK_BOOT`, `DBLockProvider.Namespace`).
-    pub(crate) async fn acquire_namespace(ds: &Datasource, namespace: i32) -> Result<Lock, Failure> {
+    pub(crate) async fn acquire_namespace(
+        ds: &Datasource,
+        namespace: i32,
+    ) -> Result<Lock, Failure> {
         let mut conn = super::connect::open(ds).await?;
         create_tables(&mut conn, ds)
             .await

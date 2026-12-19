@@ -6,7 +6,6 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet as StdSet};
 
-
 use crate::json::{JMap, JValue, ObjectWriter};
 use crate::realm::model::{Client, ProtocolMapper, Role};
 use crate::realm::{ClientScope, Realm};
@@ -101,7 +100,10 @@ pub fn client_scopes<'a>(
 }
 
 /// The distinct items by `key`, first occurrence kept: the membership of a Java `Set` built from them.
-fn distinct_by<T, K: Eq + std::hash::Hash>(items: impl IntoIterator<Item = T>, key: impl Fn(&T) -> K) -> Vec<T> {
+fn distinct_by<T, K: Eq + std::hash::Hash>(
+    items: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<T> {
     let mut seen = StdSet::new();
     items.into_iter().filter(|t| seen.insert(key(t))).collect()
 }
@@ -149,16 +151,23 @@ fn dynamic_regexp(scope: &ClientScope) -> String {
 /// reaches it or not by that iteration order, which is not contract: here it is matched and passes.
 /// Callers answer as the endpoint's catch does (500 for the token grants, the invalid-request page for the
 /// authorization endpoint and PAR).
-pub fn scope_regexp_failure(realm: &Realm, client: &Client, scope_param: Option<&str>) -> Option<String> {
+pub fn scope_regexp_failure(
+    realm: &Realm,
+    client: &Client,
+    scope_param: Option<&str>,
+) -> Option<String> {
     if !dynamic_scopes() {
         return None;
     }
     let param = scope_param?;
     let optional: Vec<&ClientScope> = client_scopes(realm, client, false).into_values().collect();
-    let failure = optional.iter().filter(|s| is_dynamic_scope(s)).find_map(|s| {
-        let regexp = dynamic_regexp(s);
-        crate::java::pattern::error(&regexp)
-    })?;
+    let failure = optional
+        .iter()
+        .filter(|s| is_dynamic_scope(s))
+        .find_map(|s| {
+            let regexp = dynamic_regexp(s);
+            crate::java::pattern::error(&regexp)
+        })?;
     // An empty parameter requests `""` ([`java_split_space`]).
     parse_scope_parameter(param)
         .into_iter()
@@ -198,21 +207,34 @@ fn matching_client_scope<'a>(
 /// `ClientScopeAuthorizationRequestParser.parseScopes`: the optional scopes the scope parameter matches and the
 /// client's static default scopes, distinct by (name, parameter, dynamic) as `IntermediaryScopeRepresentation`'s
 /// equality has it (a `HashSet` upstream, its order not contract).
-pub fn parse_scopes<'a>(realm: &'a Realm, client: &'a Client, scope_param: Option<&str>) -> Vec<ScopeEntry<'a>> {
+pub fn parse_scopes<'a>(
+    realm: &'a Realm,
+    client: &'a Client,
+    scope_param: Option<&str>,
+) -> Vec<ScopeEntry<'a>> {
     let mut keyed: Vec<((String, Option<String>, bool), ScopeEntry<'a>)> = Vec::new();
     if let Some(param) = scope_param {
-        let optional: Vec<&ClientScope> = client_scopes(realm, client, false).into_values().collect();
+        let optional: Vec<&ClientScope> =
+            client_scopes(realm, client, false).into_values().collect();
         for requested in parse_scope_parameter(param) {
             if let Some((scope, parameter, access)) = matching_client_scope(requested, &optional) {
                 let dynamic = is_dynamic_scope(scope) && parameter.is_some();
-                let entry = ScopeEntry { scope, access, parameter: parameter.clone().filter(|_| dynamic) };
+                let entry = ScopeEntry {
+                    scope,
+                    access,
+                    parameter: parameter.clone().filter(|_| dynamic),
+                };
                 keyed.push(((scope.name.clone(), parameter, dynamic), entry));
             }
         }
     }
     for scope in client_scopes(realm, client, true).into_values() {
         if !is_dynamic_scope(scope) {
-            let entry = ScopeEntry { scope, access: scope.name.clone(), parameter: None };
+            let entry = ScopeEntry {
+                scope,
+                access: scope.name.clone(),
+                parameter: None,
+            };
             keyed.push(((scope.name.clone(), None, false), entry));
         }
     }
@@ -227,7 +249,11 @@ pub fn parse_scopes<'a>(realm: &'a Realm, client: &'a Client, scope_param: Optio
 /// The client session context's scopes (`DefaultClientSessionContext.fromClientSessionAndScopeParameter`,
 /// `TokenManager.attachAuthenticationSession`): [`requested_client_scopes`], or with dynamic scopes on
 /// `AuthorizationContextUtil.getClientScopesStreamFromAuthorizationRequestContextWithClient`.
-pub fn session_context_scopes<'a>(realm: &'a Realm, client: &'a Client, scope_param: Option<&str>) -> Vec<Scope<'a>> {
+pub fn session_context_scopes<'a>(
+    realm: &'a Realm,
+    client: &'a Client,
+    scope_param: Option<&str>,
+) -> Vec<Scope<'a>> {
     session_context_scopes_parsed_by(realm, client, scope_param, None)
 }
 
@@ -309,7 +335,10 @@ pub fn is_valid_scope_with(
     if dynamic_scopes() {
         // `isValidScope` with the parser's context (OAuth2GrantTypeBase:244): the entries' requested strings;
         // `client.getDynamicClientScope` is null for every stored client.
-        let names: Vec<String> = parse_scopes(realm, client, Some(param)).into_iter().map(|e| e.access).collect();
+        let names: Vec<String> = parse_scopes(realm, client, Some(param))
+            .into_iter()
+            .map(|e| e.access)
+            .collect();
         return !names.is_empty() && raw.iter().all(|r| names.iter().any(|n| n == r));
     }
     let names: Vec<&str> = requested_client_scopes(realm, client, Some(param))
@@ -403,7 +432,8 @@ pub struct MemberOrganization {
 pub struct MapperInputs {
     pub organizations: Vec<MemberOrganization>,
     /// The realm's executions with an authenticator config, by execution id (`AmrUtils`).
-    pub execution_configs: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    pub execution_configs:
+        std::collections::HashMap<String, std::collections::HashMap<String, String>>,
 }
 
 /// The organization membership mapper's provider id.
@@ -422,7 +452,10 @@ pub async fn load_mapper_inputs(ctx: &mut Context<'_>) -> Result<(), String> {
 }
 
 /// `OrganizationProvider.getByMember`: the realm's organizations whose group the user is in, in membership order.
-async fn member_organizations(realm: &Realm, user_id: &str) -> Result<Vec<MemberOrganization>, String> {
+async fn member_organizations(
+    realm: &Realm,
+    user_id: &str,
+) -> Result<Vec<MemberOrganization>, String> {
     use serde_json::json;
     let backend = crate::store::backend();
     let memberships = backend
@@ -431,7 +464,9 @@ async fn member_organizations(realm: &Realm, user_id: &str) -> Result<Vec<Member
     if memberships.iter().next().is_none() {
         return Ok(Vec::new());
     }
-    let orgs = backend.select("org", &[("realm_id", json!(realm.id))]).await?;
+    let orgs = backend
+        .select("org", &[("realm_id", json!(realm.id))])
+        .await?;
     let realm_enabled = realm
         .attribute("organizationsEnabled")
         .is_some_and(|v| v.eq_ignore_ascii_case("true"));
@@ -442,11 +477,17 @@ async fn member_organizations(realm: &Realm, user_id: &str) -> Result<Vec<Member
         };
         let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
         for r in backend
-            .select("group_attribute", &[("group_id", json!(org.str("group_id")))])
+            .select(
+                "group_attribute",
+                &[("group_id", json!(org.str("group_id")))],
+            )
             .await?
             .iter()
         {
-            let (name, value) = (r.str("name").to_owned(), r.opt("value").unwrap_or("").to_owned());
+            let (name, value) = (
+                r.str("name").to_owned(),
+                r.opt("value").unwrap_or("").to_owned(),
+            );
             match attributes.iter_mut().find(|(n, _)| *n == name) {
                 Some((_, vs)) => vs.push(value),
                 None => attributes.push((name, vec![value])),
@@ -476,7 +517,15 @@ impl<'a> Context<'a> {
         scope_param: Option<&str>,
         grant_shortcut: &'static str,
     ) -> Context<'a> {
-        Self::restricted(realm, client, user, user_role_ids, scope_param, grant_shortcut, None)
+        Self::restricted(
+            realm,
+            client,
+            user,
+            user_role_ids,
+            scope_param,
+            grant_shortcut,
+            None,
+        )
     }
 
     /// [`Context::new`] with `restrictedScopes` (`DefaultClientSessionContext.isAllowed`): only the requested scopes
@@ -490,7 +539,16 @@ impl<'a> Context<'a> {
         grant_shortcut: &'static str,
         restricted: Option<&[String]>,
     ) -> Context<'a> {
-        Self::parsed_by(realm, client, user, user_role_ids, scope_param, grant_shortcut, restricted, None)
+        Self::parsed_by(
+            realm,
+            client,
+            user,
+            user_role_ids,
+            scope_param,
+            grant_shortcut,
+            restricted,
+            None,
+        )
     }
 
     /// [`Context::restricted`] with the session's scope parser bound to `parser` ([`Context::parser`]).
@@ -514,30 +572,30 @@ impl<'a> Context<'a> {
         let requested = session_context_scopes_parsed_by(realm, client, scope_param, parser);
         let user_role_ids: StdSet<&str> = user_roles.iter().map(|r| r.id.as_str()).collect();
         let allowed: Vec<Scope<'a>> = requested
-                .iter()
-                .filter(|s| {
-                    let name = match s {
-                        Scope::Client(c) => c.columns.get("name").and_then(serde_json::Value::as_str),
-                        Scope::Scope(scope) => Some(scope.name.as_str()),
-                    };
-                    restricted.is_none_or(|r| name.is_some_and(|n| r.iter().any(|x| x == n)))
-                })
-                .filter(|s| match s {
-                    Scope::Client(_) => true,
-                    Scope::Scope(scope) => {
-                        let mapped: Vec<&Role> = scope
-                            .scope_mappings
+            .iter()
+            .filter(|s| {
+                let name = match s {
+                    Scope::Client(c) => c.columns.get("name").and_then(serde_json::Value::as_str),
+                    Scope::Scope(scope) => Some(scope.name.as_str()),
+                };
+                restricted.is_none_or(|r| name.is_some_and(|n| r.iter().any(|x| x == n)))
+            })
+            .filter(|s| match s {
+                Scope::Client(_) => true,
+                Scope::Scope(scope) => {
+                    let mapped: Vec<&Role> = scope
+                        .scope_mappings
+                        .iter()
+                        .filter_map(|id| realm.roles.get(id))
+                        .collect();
+                    mapped.is_empty()
+                        || expand(realm, mapped)
                             .iter()
-                            .filter_map(|id| realm.roles.get(id))
-                            .collect();
-                        mapped.is_empty()
-                            || expand(realm, mapped)
-                                .iter()
-                                .any(|r| user_role_ids.contains(r.id.as_str()))
-                    }
-                })
-                .copied()
-                .collect();
+                            .any(|r| user_role_ids.contains(r.id.as_str()))
+                }
+            })
+            .copied()
+            .collect();
         let roles = if client.full_scope_allowed {
             user_roles.clone()
         } else {
@@ -548,7 +606,11 @@ impl<'a> Context<'a> {
                 .collect();
             scope_roles.sort_by(|a, b| a.id.cmp(&b.id));
             for s in &allowed {
-                scope_roles.extend(s.scope_mappings().iter().filter_map(|id| realm.roles.get(id)));
+                scope_roles.extend(
+                    s.scope_mappings()
+                        .iter()
+                        .filter_map(|id| realm.roles.get(id)),
+                );
             }
             let permitted: StdSet<&str> = expand(realm, scope_roles)
                 .into_iter()
@@ -676,7 +738,10 @@ impl<'a> Context<'a> {
                     let Some(app) = self.realm.any_client_by_id(cid) else {
                         continue;
                     };
-                    clients.entry(app.client_id.clone()).or_default().insert(role.name.clone());
+                    clients
+                        .entry(app.client_id.clone())
+                        .or_default()
+                        .insert(role.name.clone());
                 }
             }
         }
@@ -818,7 +883,10 @@ impl Claims {
             .str("at_hash", self.at_hash.as_deref())
             .str("acr", self.acr.as_deref());
         if let Some(origins) = &self.allowed_origins {
-            let list: Vec<String> = origins.iter().map(|o| crate::json::json_string(o)).collect();
+            let list: Vec<String> = origins
+                .iter()
+                .map(|o| crate::json::json_string(o))
+                .collect();
             w.raw("allowed-origins", &format!("[{}]", list.join(",")));
         }
         if let Some(r) = &self.realm_access {
@@ -992,12 +1060,7 @@ const RESPONSE_PROPERTIES: [&str; 9] = [
     "scope",
 ];
 
-fn put_other(
-    map: &mut JMap,
-    path: &[String],
-    value: JValue,
-    multivalued: bool,
-) {
+fn put_other(map: &mut JMap, path: &[String], value: JValue, multivalued: bool) {
     let (head, rest) = path.split_first().expect("non-empty path");
     if rest.is_empty() {
         if !multivalued {
@@ -1060,7 +1123,9 @@ fn included(mapper: &ProtocolMapper, target: Target, lightweight: bool) -> bool 
         // (built after the access token from the same context) sees too, so they run for it as well.
         "oidc-hardcoded-role-mapper" | "oidc-role-name-mapper" => return target != Target::Logout,
         // `AmrProtocolMapper`: an access and ID token mapper only.
-        "oidc-amr-mapper" if matches!(target, Target::UserInfo | Target::Introspection) => return false,
+        "oidc-amr-mapper" if matches!(target, Target::UserInfo | Target::Introspection) => {
+            return false;
+        }
         // `ClaimsParameterTokenMapper`: an ID token and userinfo mapper only.
         "oidc-claims-param-token-mapper" if target == Target::Access => return false,
         // `ClaimsParameterWithValueIdTokenMapper`: an ID token mapper only.
@@ -1162,7 +1227,8 @@ pub fn apply_mappers(
             // `AbstractPairwiseSubMapper`: the subject, in userinfo an other-claim `sub` (which wins over the subject
             // in `generateUserInfoClaims`).
             super::pairwise::MAPPER => {
-                let sub = super::pairwise::subject(mapper, ctx.client, &user.id).ok_or(MapperFailure)?;
+                let sub =
+                    super::pairwise::subject(mapper, ctx.client, &user.id).ok_or(MapperFailure)?;
                 if target == Target::UserInfo {
                     claims.other.insert("sub".into(), JValue::str(sub));
                 } else {
@@ -1174,7 +1240,9 @@ pub fn apply_mappers(
                     continue;
                 };
                 // `Boolean.valueOf(config.get(AGGREGATE_ATTRS))`
-                let aggregate = mapper.config("aggregate.attrs").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+                let aggregate = mapper
+                    .config("aggregate.attrs")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true"));
                 let values = user.resolve_attribute(name, aggregate);
                 if values.is_empty() {
                     continue;
@@ -1182,7 +1250,9 @@ pub fn apply_mappers(
                 map_claim(claims, mapper, Raw::List(values))?;
             }
             "oidc-usermodel-property-mapper" => {
-                let Some(name) = mapper.config("user.attribute").filter(|n| !n.trim().is_empty())
+                let Some(name) = mapper
+                    .config("user.attribute")
+                    .filter(|n| !n.trim().is_empty())
                 else {
                     continue;
                 };
@@ -1273,10 +1343,15 @@ pub fn apply_mappers(
             // `HardcodedRole.setClaim`: the role added to the resolved realm roles, or to a client's for
             // `clientId.role`.
             "oidc-hardcoded-role-mapper" => {
-                let Some(role) = mapper.config("role") else { continue };
+                let Some(role) = mapper.config("role") else {
+                    continue;
+                };
                 match parse_role(role) {
                     (Some(app), name) => {
-                        client_roles.entry(app.to_owned()).or_default().insert(name.to_owned());
+                        client_roles
+                            .entry(app.to_owned())
+                            .or_default()
+                            .insert(name.to_owned());
                     }
                     (None, _) => {
                         realm_roles.insert(role.to_owned());
@@ -1285,12 +1360,15 @@ pub fn apply_mappers(
             }
             // `RoleNameMapper.setClaim`: a resolved role renamed, or moved to another client's roles.
             "oidc-role-name-mapper" => {
-                let (Some(role), Some(new_name)) = (mapper.config("role"), mapper.config("new.role.name"))
+                let (Some(role), Some(new_name)) =
+                    (mapper.config("role"), mapper.config("new.role.name"))
                 else {
                     continue;
                 };
                 let removed = match parse_role(role) {
-                    (Some(app), name) => client_roles.get_mut(app).is_some_and(|set| set.remove(name)),
+                    (Some(app), name) => client_roles
+                        .get_mut(app)
+                        .is_some_and(|set| set.remove(name)),
                     (None, name) => realm_roles.remove(name),
                 };
                 if !removed {
@@ -1298,7 +1376,10 @@ pub fn apply_mappers(
                 }
                 match parse_role(new_name) {
                     (Some(app), name) => {
-                        client_roles.entry(app.to_owned()).or_default().insert(name.to_owned());
+                        client_roles
+                            .entry(app.to_owned())
+                            .or_default()
+                            .insert(name.to_owned());
                     }
                     (None, name) => {
                         realm_roles.insert(name.to_owned());
@@ -1307,7 +1388,10 @@ pub fn apply_mappers(
             }
             "oidc-amr-mapper" => {
                 let refs = amr(ctx)?;
-                claims.other.insert("amr".into(), JValue::List(refs.into_iter().map(JValue::str).collect()));
+                claims.other.insert(
+                    "amr".into(),
+                    JValue::List(refs.into_iter().map(JValue::str).collect()),
+                );
             }
             // `SessionStateMapper`: the user session's id as `session_state`.
             "oidc-session-state-mapper" => {
@@ -1321,7 +1405,9 @@ pub fn apply_mappers(
                 claims.nonce = ctx.client_session_notes.get("nonce").cloned();
             }
             "oidc-claims-param-token-mapper" => claims_parameter_token(ctx, claims)?,
-            "oidc-claims-param-value-idtoken-mapper" => claims_parameter_value(ctx, claims, mapper)?,
+            "oidc-claims-param-value-idtoken-mapper" => {
+                claims_parameter_value(ctx, claims, mapper)?
+            }
             ORGANIZATION_MAPPER => organization_membership(ctx, claims, mapper)?,
             "oidc-hardcoded-claim-mapper" => {
                 if let Some(v) = mapper.config("claim.value") {
@@ -1382,7 +1468,9 @@ fn script_claim(id: &str, mapper: &ProtocolMapper, ctx: &Context<'_>) -> Option<
         Js::Null => return None,
         Js::List(items) => Raw::List(items.iter().map(text).collect()),
         // A mirror is no `Collection`: `JSON` maps it to the object itself, the other types to its string.
-        Js::Object { json, .. } if mapper.config("jsonType.label") == Some("JSON") => Raw::Str(Some(json.clone())),
+        Js::Object { json, .. } if mapper.config("jsonType.label") == Some("JSON") => {
+            Raw::Str(Some(json.clone()))
+        }
         other => Raw::Str(text(other)),
     })
 }
@@ -1403,7 +1491,9 @@ fn full_name(claims: &mut Claims, user: &User) {
         .filter(|s| !s.is_empty())
         .collect();
     if !parts.is_empty() {
-        claims.other.insert("name".into(), JValue::str(parts.join(" ")));
+        claims
+            .other
+            .insert("name".into(), JValue::str(parts.join(" ")));
     }
 }
 
@@ -1414,7 +1504,10 @@ fn synthetic_mapper(mapper: &str, config: &[(&str, &str)]) -> ProtocolMapper {
         name: String::new(),
         protocol: "openid-connect".into(),
         mapper: mapper.into(),
-        config: config.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+        config: config
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
     }
 }
 
@@ -1446,7 +1539,10 @@ fn amr(ctx: &Context<'_>) -> Result<Vec<String>, MapperFailure> {
         if completed + i64::from(max_age) < now {
             continue;
         }
-        if let Some(reference) = config.get("default.reference.value").filter(|r| !r.is_empty()) {
+        if let Some(reference) = config
+            .get("default.reference.value")
+            .filter(|r| !r.is_empty())
+        {
             out.push(reference.clone());
         }
     }
@@ -1462,12 +1558,22 @@ fn claims_parameter_token(ctx: &Context<'_>, claims: &mut Claims) -> Result<(), 
     let Ok(params) = serde_json::from_str::<Value>(raw) else {
         return Ok(());
     };
-    let key = if claims.typ.as_deref() == Some("ID") { "id_token" } else { "userinfo" };
+    let key = if claims.typ.as_deref() == Some("ID") {
+        "id_token"
+    } else {
+        "userinfo"
+    };
     let Some(node) = params.get(key) else {
         return Ok(());
     };
     // `OIDCWellKnownProvider.DEFAULT_CLAIMS_SUPPORTED`, of which these five are acted on.
-    for name in ["name", "given_name", "family_name", "preferred_username", "email"] {
+    for name in [
+        "name",
+        "given_name",
+        "family_name",
+        "preferred_username",
+        "email",
+    ] {
         let essential = node
             .get(name)
             .and_then(|c| c.get("essential"))
@@ -1509,14 +1615,21 @@ fn claims_parameter_value(
     if claims.typ.as_deref() != Some("ID") {
         return Ok(());
     }
-    let (Some(raw), Some(name)) = (ctx.client_session_notes.get("claims"), mapper.config("claim.name")) else {
+    let (Some(raw), Some(name)) = (
+        ctx.client_session_notes.get("claims"),
+        mapper.config("claim.name"),
+    ) else {
         return Ok(());
     };
     let Ok(params) = serde_json::from_str::<Value>(raw) else {
         return Ok(());
     };
     // `isPresent` and not `isPresentAsNullClaim`.
-    let Some(claim) = params.get("id_token").and_then(|n| n.get(name)).filter(|c| !c.is_null()) else {
+    let Some(claim) = params
+        .get("id_token")
+        .and_then(|n| n.get(name))
+        .filter(|c| !c.is_null())
+    else {
         return Ok(());
     };
     if claim.get("essential").and_then(Value::as_bool) != Some(true) {
@@ -1536,15 +1649,20 @@ fn claims_parameter_value(
 
 /// `OrganizationMembershipMapper.getEffectiveModel`.
 fn organization_model(mapper: &ProtocolMapper) -> ProtocolMapper {
-    let parse_bool = |m: &ProtocolMapper, k: &str| m.config(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let parse_bool =
+        |m: &ProtocolMapper, k: &str| m.config(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let mut model = mapper.clone();
     model
         .config
         .entry("jsonType.label".into())
         .or_insert_with(|| "String".into());
     if !model.flag("multivalued") {
-        model.config.insert("addOrganizationAttributes".into(), "false".into());
-        model.config.insert("addOrganizationId".into(), "false".into());
+        model
+            .config
+            .insert("addOrganizationAttributes".into(), "false".into());
+        model
+            .config
+            .insert("addOrganizationId".into(), "false".into());
     }
     if parse_bool(&model, "addOrganizationAttributes") || parse_bool(&model, "addOrganizationId") {
         model.config.insert("jsonType.label".into(), "JSON".into());
@@ -1596,12 +1714,14 @@ fn organizations_from_scopes<'c>(ctx: &'c Context<'_>) -> Vec<&'c MemberOrganiza
         .into_iter()
         .filter(|s| organization_scope(ctx, s).is_some())
         .collect();
-    let kind = scopes.iter().find_map(|s| match organization_scope_value(ctx, s) {
-        Some("*") => Some("*"),
-        Some(v) if !v.trim().is_empty() => Some("single"),
-        Some("") => Some(""),
-        _ => None,
-    });
+    let kind = scopes
+        .iter()
+        .find_map(|s| match organization_scope_value(ctx, s) {
+            Some("*") => Some("*"),
+            Some(v) if !v.trim().is_empty() => Some("single"),
+            Some("") => Some(""),
+            _ => None,
+        });
     let orgs = &ctx.inputs.organizations;
     let resolved: Vec<&MemberOrganization> = match kind {
         None => return Vec::new(),
@@ -1627,7 +1747,12 @@ fn organization_membership(
     mapper: &ProtocolMapper,
 ) -> Result<(), MapperFailure> {
     let organizations: Vec<&MemberOrganization> = match ctx.client_session_notes.get("kc.org") {
-        Some(id) => ctx.inputs.organizations.iter().filter(|o| o.id == *id).collect(),
+        Some(id) => ctx
+            .inputs
+            .organizations
+            .iter()
+            .filter(|o| o.id == *id)
+            .collect(),
         None => organizations_from_scopes(ctx),
     };
     let model = organization_model(mapper);
@@ -1664,7 +1789,11 @@ fn organization_membership(
         put_claim(claims, &model, JValue::Json(Value::Object(value)));
         return Ok(());
     }
-    map_claim(claims, &model, Raw::List(value.keys().cloned().map(Some).collect()))
+    map_claim(
+        claims,
+        &model,
+        Raw::List(value.keys().cloned().map(Some).collect()),
+    )
 }
 
 /// `AcrProtocolMapper.getAcr` from the client session's notes (a context without them, as a password grant's before
@@ -1688,10 +1817,7 @@ fn set_role_claim(
     } else {
         distinct_by(names.iter().map(|n| format!("{prefix}{n}")), String::clone)
     };
-    let value = map_attribute_value(
-        mapper,
-        Raw::List(names.into_iter().map(Some).collect()),
-    )?;
+    let value = map_attribute_value(mapper, Raw::List(names.into_iter().map(Some).collect()))?;
     let Some(value) = value else { return Ok(()) };
     let Some(mut claim) = mapper.config("claim.name").map(str::to_owned) else {
         return Ok(());
@@ -1718,7 +1844,10 @@ fn set_role_claim(
             })
             .collect();
         if split.len() == 2 && split[0] == "realm_access" && split[1] == "roles" {
-            claims.realm_access.get_or_insert_with(BTreeSet::new).extend(names);
+            claims
+                .realm_access
+                .get_or_insert_with(BTreeSet::new)
+                .extend(names);
             return Ok(());
         }
         if split.len() == 3 && split[0] == "resource_access" && split[2] == "roles" {
@@ -1767,7 +1896,10 @@ mod tests {
         assert_eq!(java_split_space("a"), ["a"]);
         assert_eq!(java_split_space("a  b"), ["a", "", "b"]);
         assert_eq!(parse_scope_parameter(""), [""]);
-        assert_eq!(parse_scope_parameter("openid email openid"), ["openid", "email"]);
+        assert_eq!(
+            parse_scope_parameter("openid email openid"),
+            ["openid", "email"]
+        );
         assert!(is_oidc_request(Some("email openid")));
         assert!(!is_oidc_request(Some("openidx")));
         assert_eq!(attach_oidc_scope(""), "openid");
@@ -1777,7 +1909,10 @@ mod tests {
     #[test]
     fn claim_paths_split_on_unescaped_dots() {
         assert_eq!(split_claim_path(r"a.b\.c"), ["a", "b.c"]);
-        assert_eq!(split_claim_path("resource_access.${client_id}.roles").len(), 3);
+        assert_eq!(
+            split_claim_path("resource_access.${client_id}.roles").len(),
+            3
+        );
     }
 
     #[test]
@@ -1808,7 +1943,10 @@ mod tests {
 
     #[test]
     fn web_origins_expand_plus_from_redirect_uris() {
-        assert_eq!(origin_of("https://app.example:8443/cb?x"), Some("https://app.example:8443".into()));
+        assert_eq!(
+            origin_of("https://app.example:8443/cb?x"),
+            Some("https://app.example:8443".into())
+        );
         assert_eq!(origin_of("/relative"), None);
     }
 }

@@ -13,9 +13,9 @@
 
 use base64::Engine;
 
-use crate::java::jser::{self, ReadError, Value};
 use super::timeoffset::json;
 use crate::http1::{Request, Response};
+use crate::java::jser::{self, ReadError, Value};
 use crate::realm::Realm;
 
 pub const ID: &str = "testing-run-on-server";
@@ -23,7 +23,8 @@ pub const ID: &str = "testing-run-on-server";
 const REALM_NOT_FOUND: &str = r#"{"error":"Realm does not exist"}"#;
 const NOT_FOUND: &str = r#"{"error":"HTTP 404 Not Found"}"#;
 const METHOD_NOT_ALLOWED: &str = r#"{"error":"HTTP 405 Method Not Allowed"}"#;
-const UNSUPPORTED: &str = r#"{"error":"The content-type header value did not match the value in @Consumes"}"#;
+const UNSUPPORTED: &str =
+    r#"{"error":"The content-type header value did not match the value in @Consumes"}"#;
 
 // `SerializationUtil.encodeException` of, in order: `new RuntimeException(new ClassNotFoundException(s))`,
 // `new NullPointerException()`, `new RuntimeException(new EOFException())`,
@@ -37,8 +38,13 @@ const ILLEGAL_ARGUMENT: &str = "rO0ABXNyACJqYXZhLmxhbmcuSWxsZWdhbEFyZ3VtZW50RXhj
 
 /// One of the templates above, filled with `text`, as the provider's answer body.
 pub(super) fn exception(template: &str, text: &str) -> String {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(template).expect("template");
-    format!("EXCEPTION:{}", base64::engine::general_purpose::STANDARD.encode(jser::fill(&bytes, text)))
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(template)
+        .expect("template");
+    format!(
+        "EXCEPTION:{}",
+        base64::engine::general_purpose::STANDARD.encode(jser::fill(&bytes, text))
+    )
 }
 
 /// `Base64.getMimeDecoder().decode`: characters outside the alphabet are skipped, decoding stops at padding.
@@ -77,7 +83,9 @@ fn on_server_class_path(class: &str) -> bool {
         _ if class.starts_with('[') => return true,
         _ => element,
     };
-    ["java.", "javax.", "jdk.", "sun."].iter().any(|p| name.starts_with(p))
+    ["java.", "javax.", "jdk.", "sun."]
+        .iter()
+        .any(|p| name.starts_with(p))
         || name.starts_with("org.keycloak.testframework.remote.providers.")
         || (name.starts_with("org.keycloak.")
             && !name.starts_with("org.keycloak.tests.")
@@ -156,12 +164,14 @@ impl Thrown {
             Thrown::Assertion(m) => exception(ASSERTION, m),
             Thrown::AssertionNoMessage => exception(ASSERTION_NO_MESSAGE, ""),
             Thrown::NullPointer => exception(NULL_POINTER, ""),
-            Thrown::IndexOutOfBounds { index, length } => {
-                exception(ARRAY_INDEX, &format!("Index {index} out of bounds for length {length}"))
-            }
-            Thrown::ListIndexOutOfBounds { index, length } => {
-                exception(INDEX_OUT_OF_BOUNDS, &format!("Index {index} out of bounds for length {length}"))
-            }
+            Thrown::IndexOutOfBounds { index, length } => exception(
+                ARRAY_INDEX,
+                &format!("Index {index} out of bounds for length {length}"),
+            ),
+            Thrown::ListIndexOutOfBounds { index, length } => exception(
+                INDEX_OUT_OF_BOUNDS,
+                &format!("Index {index} out of bounds for length {length}"),
+            ),
             Thrown::ComponentValidation(m) => exception(COMPONENT_VALIDATION, m),
             Thrown::ModelDuplicateUsername(m) => exception(MODEL_DUPLICATE_USERNAME, m),
             Thrown::NoValuePresent => exception(NO_SUCH_ELEMENT, "No value present"),
@@ -250,7 +260,9 @@ impl Captured {
             },
             Kind::StrList => match v {
                 // `ArrayList.writeObject`: the `size` field, then the capacity and each element after it.
-                Value::Object { class, annotations, .. } if class == "java.util.ArrayList" => annotations
+                Value::Object {
+                    class, annotations, ..
+                } if class == "java.util.ArrayList" => annotations
                     .iter()
                     .filter(|a| !matches!(a, Value::Block(_)))
                     .map(|a| a.as_str().map(str::to_owned))
@@ -260,9 +272,9 @@ impl Captured {
             },
             Kind::IntMap => match v {
                 // `HashMap.writeObject`: the capacity and size as block data, then each key and its value.
-                Value::Object { class, annotations, .. }
-                    if class == "java.util.LinkedHashMap" || class == "java.util.HashMap" =>
-                {
+                Value::Object {
+                    class, annotations, ..
+                } if class == "java.util.LinkedHashMap" || class == "java.util.HashMap" => {
                     let items: Vec<&Value> = annotations
                         .iter()
                         .filter(|a| !matches!(a, Value::Block(_)))
@@ -328,7 +340,10 @@ impl Captured {
 
 /// A serialized `java.time.Duration` (`java.time.Ser`, type 1: seconds as a long, nanos as an int), in seconds.
 fn duration_seconds(v: &Value) -> Option<i64> {
-    let Value::Object { class, annotations, .. } = v else {
+    let Value::Object {
+        class, annotations, ..
+    } = v
+    else {
         return None;
     };
     if class != "java.time.Ser" {
@@ -365,11 +380,18 @@ pub fn recognise<'t, L>(
     method: &str,
     args: &[Value],
 ) -> Option<(&'t L, Vec<Captured>)> {
-    let entry = table.iter().find(|e| e.class == class && e.method == method)?;
+    let entry = table
+        .iter()
+        .find(|e| e.class == class && e.method == method)?;
     if entry.args.len() != args.len() {
         return None;
     }
-    let captured = entry.args.iter().zip(args).map(|(k, v)| Captured::decode(*k, v)).collect::<Option<Vec<_>>>()?;
+    let captured = entry
+        .args
+        .iter()
+        .zip(args)
+        .map(|(k, v)| Captured::decode(*k, v))
+        .collect::<Option<Vec<_>>>()?;
     Some((&entry.lambda, captured))
 }
 
@@ -383,8 +405,10 @@ enum Helper {
     RemoveExpiredInitialAccess,
 }
 
-const INTERNAL_COMPONENT: (&str, &str) =
-    ("org.keycloak.tests.utils.runonserver.RunHelpers$2", "lambda$getRunOnServer$1d82218$1");
+const INTERNAL_COMPONENT: (&str, &str) = (
+    "org.keycloak.tests.utils.runonserver.RunHelpers$2",
+    "lambda$getRunOnServer$1d82218$1",
+);
 
 const HELPERS: &[Entry<Helper>] = &[
     Entry {
@@ -408,7 +432,12 @@ pub(super) async fn internal_component(realm: &Realm, id: &str) -> Result<Answer
         .map(|r| r.map_or(Answer::Thrown(Thrown::NullPointer), Answer::Json))
 }
 
-async fn run_helper(realm: &Realm, helper: Helper, captured: &[Captured], args: &[Value]) -> Option<Result<Answer, String>> {
+async fn run_helper(
+    realm: &Realm,
+    helper: Helper,
+    captured: &[Captured],
+    args: &[Value],
+) -> Option<Result<Answer, String>> {
     match helper {
         Helper::InternalComponent => Some(internal_component(realm, captured[0].str()).await),
         Helper::RemoveExpiredInitialAccess => {
@@ -433,11 +462,16 @@ async fn run_known(realm: &Realm, lambda: &Value) -> Option<Result<Outcome, Stri
     };
     let answer = if let Some((helper, captured)) = recognise(HELPERS, capturing, method, args) {
         run_helper(realm, *helper, &captured, args).await?
-    } else if let Some(answer) = super::dummy_federation::run_known(realm, capturing, method, args).await {
-        answer
-    } else if let Some((l, captured)) =
-        recognise(crate::workflows::run_on_server::TABLE, capturing, method, args)
+    } else if let Some(answer) =
+        super::dummy_federation::run_known(realm, capturing, method, args).await
     {
+        answer
+    } else if let Some((l, captured)) = recognise(
+        crate::workflows::run_on_server::TABLE,
+        capturing,
+        method,
+        args,
+    ) {
         crate::workflows::run_on_server::run(realm, *l, &captured).await?
     } else if let Some((l, captured)) = recognise(super::lambdas::TABLE, capturing, method, args) {
         super::lambdas::run(realm, *l, &captured).await?
@@ -463,7 +497,9 @@ async fn run(request: &Request, realm: &Realm) -> Result<Outcome, String> {
             let message = format!("invalid stream header: {magic:04X}{version:04X}");
             return Ok(Outcome::Exception(exception(STREAM_CORRUPTED, &message)));
         }
-        Err(ReadError::Corrupted(message)) => return Ok(Outcome::Exception(exception(STREAM_CORRUPTED, &message))),
+        Err(ReadError::Corrupted(message)) => {
+            return Ok(Outcome::Exception(exception(STREAM_CORRUPTED, &message)));
+        }
     };
     let lambda = &stream.contents[0];
     // A `@TestOnServer` method (`RunTestOnServer`) whose body keyclaw ports; any other falls through to
@@ -471,21 +507,28 @@ async fn run(request: &Request, realm: &Realm) -> Result<Outcome, String> {
     if let Some((class, method)) = super::test_on_server::test_of(lambda)
         && let Some(test) = super::test_on_server::recognise(class, method)
     {
-        return super::test_on_server::run(test).await.map(|r| r.map_or(Outcome::Nothing, Outcome::Exception));
+        return super::test_on_server::run(test)
+            .await
+            .map(|r| r.map_or(Outcome::Nothing, Outcome::Exception));
     }
     if let Some(outcome) = run_known(realm, lambda).await {
         return outcome;
     }
     // The first class the server cannot load fails the read; a lambda's own capturing class at the latest.
-    let missing = stream.classes.iter().find(|c| !on_server_class_path(c)).cloned().or_else(|| match lambda {
-        Value::Object { class, .. } if class == "java.lang.invoke.SerializedLambda" => {
-            match lambda.field("capturingClass") {
-                Some(Value::Class(c)) => Some(c.clone()),
-                _ => None,
+    let missing = stream
+        .classes
+        .iter()
+        .find(|c| !on_server_class_path(c))
+        .cloned()
+        .or_else(|| match lambda {
+            Value::Object { class, .. } if class == "java.lang.invoke.SerializedLambda" => {
+                match lambda.field("capturingClass") {
+                    Some(Value::Class(c)) => Some(c.clone()),
+                    _ => None,
+                }
             }
-        }
-        _ => None,
-    });
+            _ => None,
+        });
     Ok(Outcome::Exception(match missing {
         Some(class) => exception(CLASS_NOT_FOUND, &class),
         // A serialized `null`: `o.getClass()` in the provider's last branch.
@@ -498,7 +541,10 @@ async fn run(request: &Request, realm: &Realm) -> Result<Outcome, String> {
                 Value::Enum { class, .. } => class.clone(),
                 _ => "java.lang.Object".into(),
             };
-            exception(ILLEGAL_ARGUMENT, &format!("Can't handle serialized class: {class}"))
+            exception(
+                ILLEGAL_ARGUMENT,
+                &format!("Can't handle serialized class: {class}"),
+            )
         }
     }))
 }
@@ -532,7 +578,11 @@ pub async fn handle(request: &Request, realm: &str, sub: &str) -> Response {
 
 /// The resource's answer for a lambda's outcome: 200 `text/plain` with the result or exception text, 204 for none,
 /// 500 for a server failure.
-pub(super) fn respond(request: &Request, realm: &Realm, outcome: Result<Outcome, String>) -> Response {
+pub(super) fn respond(
+    request: &Request,
+    realm: &Realm,
+    outcome: Result<Outcome, String>,
+) -> Response {
     match outcome {
         Ok(Outcome::Result(body) | Outcome::Exception(body)) => {
             let r = Response::new(200)
@@ -554,16 +604,27 @@ pub mod junit {
     use std::fmt::Display;
 
     fn fail(message: Option<&str>, reason: &str) -> Thrown {
-        let prefix = message.filter(|m| !m.trim().is_empty()).map(|m| format!("{m} ==> ")).unwrap_or_default();
+        let prefix = message
+            .filter(|m| !m.trim().is_empty())
+            .map(|m| format!("{m} ==> "))
+            .unwrap_or_default();
         Thrown::AssertionFailed(format!("{prefix}{reason}"))
     }
 
     pub fn assert_true(condition: bool, message: Option<&str>) -> Result<(), Thrown> {
-        if condition { Ok(()) } else { Err(fail(message, "expected: <true> but was: <false>")) }
+        if condition {
+            Ok(())
+        } else {
+            Err(fail(message, "expected: <true> but was: <false>"))
+        }
     }
 
     pub fn assert_false(condition: bool, message: Option<&str>) -> Result<(), Thrown> {
-        if condition { Err(fail(message, "expected: <false> but was: <true>")) } else { Ok(()) }
+        if condition {
+            Err(fail(message, "expected: <false> but was: <true>"))
+        } else {
+            Ok(())
+        }
     }
 
     /// `assertNull(actual)`: `actual` is the value's `toString()`, `None` for null.
@@ -575,34 +636,58 @@ pub mod junit {
     }
 
     pub fn assert_not_null(present: bool, message: Option<&str>) -> Result<(), Thrown> {
-        if present { Ok(()) } else { Err(fail(message, "expected: not <null>")) }
+        if present {
+            Ok(())
+        } else {
+            Err(fail(message, "expected: not <null>"))
+        }
     }
 
     /// `assertEquals(expected, actual)` for values of one type whose `toString()` is their `Display`.
-    pub fn assert_equals<T: PartialEq + Display>(expected: T, actual: T, message: Option<&str>) -> Result<(), Thrown> {
+    pub fn assert_equals<T: PartialEq + Display>(
+        expected: T,
+        actual: T,
+        message: Option<&str>,
+    ) -> Result<(), Thrown> {
         if expected == actual {
             Ok(())
         } else {
-            Err(fail(message, &format!("expected: <{expected}> but was: <{actual}>")))
+            Err(fail(
+                message,
+                &format!("expected: <{expected}> but was: <{actual}>"),
+            ))
         }
     }
 
     /// `assertNotEquals(unexpected, actual)` for values of one type whose `toString()` is their `Display`.
-    pub fn assert_not_equals<T: PartialEq + Display>(unexpected: T, actual: T, message: Option<&str>) -> Result<(), Thrown> {
+    pub fn assert_not_equals<T: PartialEq + Display>(
+        unexpected: T,
+        actual: T,
+        message: Option<&str>,
+    ) -> Result<(), Thrown> {
         if unexpected != actual {
             Ok(())
         } else {
-            Err(fail(message, &format!("expected: not equal but was: <{actual}>")))
+            Err(fail(
+                message,
+                &format!("expected: not equal but was: <{actual}>"),
+            ))
         }
     }
 
     /// `assertThrows(expected, executable)` when the executable returns normally.
     pub fn nothing_thrown(expected: &str) -> Thrown {
-        Thrown::AssertionFailed(format!("Expected {expected} to be thrown, but nothing was thrown."))
+        Thrown::AssertionFailed(format!(
+            "Expected {expected} to be thrown, but nothing was thrown."
+        ))
     }
 
     /// `assertEquals(String expected, String actual)`, either side possibly null.
-    pub fn assert_equals_str(expected: Option<&str>, actual: Option<&str>, message: Option<&str>) -> Result<(), Thrown> {
+    pub fn assert_equals_str(
+        expected: Option<&str>,
+        actual: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<(), Thrown> {
         if expected == actual {
             Ok(())
         } else {
@@ -619,7 +704,9 @@ pub mod hamcrest {
     use super::Thrown;
 
     fn fail(reason: &str, description: &str, mismatch: &str) -> Thrown {
-        Thrown::Assertion(format!("{reason}\nExpected: {description}\n     but: {mismatch}"))
+        Thrown::Assertion(format!(
+            "{reason}\nExpected: {description}\n     but: {mismatch}"
+        ))
     }
 
     /// `BaseDescription.appendValue` of a `String`: Java syntax in double quotes.
@@ -650,7 +737,11 @@ pub mod hamcrest {
         if size == n {
             return Ok(());
         }
-        Err(fail(reason, &format!("a collection with size <{n}>"), &format!("collection size was <{size}>")))
+        Err(fail(
+            reason,
+            &format!("a collection with size <{n}>"),
+            &format!("collection size was <{size}>"),
+        ))
     }
 
     /// `is(expected)` over a string, possibly null.
@@ -659,12 +750,20 @@ pub mod hamcrest {
             return Ok(());
         }
         let was = actual.map_or_else(|| "null".to_owned(), quoted);
-        Err(fail(reason, &format!("is {}", quoted(expected)), &format!("was {was}")))
+        Err(fail(
+            reason,
+            &format!("is {}", quoted(expected)),
+            &format!("was {was}"),
+        ))
     }
 
     /// `notNullValue()`.
     pub fn not_null_value(reason: &str, present: bool) -> Result<(), Thrown> {
-        if present { Ok(()) } else { Err(fail(reason, "not null", "was null")) }
+        if present {
+            Ok(())
+        } else {
+            Err(fail(reason, "not null", "was null"))
+        }
     }
 
     /// `is(expected)` over `Long`s.
@@ -672,7 +771,11 @@ pub mod hamcrest {
         if actual == expected {
             return Ok(());
         }
-        Err(fail(reason, &format!("is <{expected}L>"), &format!("was <{actual}L>")))
+        Err(fail(
+            reason,
+            &format!("is <{expected}L>"),
+            &format!("was <{actual}L>"),
+        ))
     }
 
     /// `is(expected)` over `Boolean`s.
@@ -680,7 +783,11 @@ pub mod hamcrest {
         if actual == expected {
             return Ok(());
         }
-        Err(fail(reason, &format!("is <{expected}>"), &format!("was <{actual}>")))
+        Err(fail(
+            reason,
+            &format!("is <{expected}>"),
+            &format!("was <{actual}>"),
+        ))
     }
 
     /// `greaterThan(expected)` over `Long`s.
@@ -688,7 +795,11 @@ pub mod hamcrest {
         if actual > expected {
             return Ok(());
         }
-        let relation = if actual == expected { "equal to" } else { "less than" };
+        let relation = if actual == expected {
+            "equal to"
+        } else {
+            "less than"
+        };
         Err(fail(
             reason,
             &format!("a value greater than <{expected}L>"),
@@ -697,10 +808,18 @@ pub mod hamcrest {
     }
 
     /// `containsInAnyOrder(expected...)` (equality matchers) over a list of strings, possibly null.
-    pub fn contains_in_any_order(reason: &str, actual: Option<&[String]>, expected: &[&str]) -> Result<(), Thrown> {
+    pub fn contains_in_any_order(
+        reason: &str,
+        actual: Option<&[String]>,
+        expected: &[&str],
+    ) -> Result<(), Thrown> {
         let description = format!(
             "iterable with items [{}] in any order",
-            expected.iter().map(|e| quoted(e)).collect::<Vec<_>>().join(", ")
+            expected
+                .iter()
+                .map(|e| quoted(e))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
         let Some(actual) = actual else {
             return Err(fail(reason, &description, "was null"));
@@ -708,13 +827,23 @@ pub mod hamcrest {
         let mut remaining: Vec<&str> = expected.to_vec();
         for item in actual {
             if remaining.is_empty() {
-                return Err(fail(reason, &description, &format!("no match for: {}", quoted(item))));
+                return Err(fail(
+                    reason,
+                    &description,
+                    &format!("no match for: {}", quoted(item)),
+                ));
             }
             match remaining.iter().position(|e| e == item) {
                 Some(i) => {
                     remaining.remove(i);
                 }
-                None => return Err(fail(reason, &description, &format!("not matched: {}", quoted(item)))),
+                None => {
+                    return Err(fail(
+                        reason,
+                        &description,
+                        &format!("not matched: {}", quoted(item)),
+                    ));
+                }
             }
         }
         if remaining.is_empty() {
@@ -725,8 +854,16 @@ pub mod hamcrest {
             &description,
             &format!(
                 "no item matches: {} in [{}]",
-                remaining.iter().map(|e| quoted(e)).collect::<Vec<_>>().join(", "),
-                actual.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(", ")
+                remaining
+                    .iter()
+                    .map(|e| quoted(e))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                actual
+                    .iter()
+                    .map(|a| quoted(a))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         ))
     }
@@ -735,20 +872,38 @@ pub mod hamcrest {
     pub fn contains(reason: &str, actual: &[String], expected: &[&str]) -> Result<(), Thrown> {
         let description = format!(
             "iterable containing [{}]",
-            expected.iter().map(|e| quoted(e)).collect::<Vec<_>>().join(", ")
+            expected
+                .iter()
+                .map(|e| quoted(e))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
         for (i, item) in actual.iter().enumerate() {
             match expected.get(i) {
-                None => return Err(fail(reason, &description, &format!("not matched: {}", quoted(item)))),
+                None => {
+                    return Err(fail(
+                        reason,
+                        &description,
+                        &format!("not matched: {}", quoted(item)),
+                    ));
+                }
                 Some(e) if e != item => {
-                    return Err(fail(reason, &description, &format!("item {i}: was {}", quoted(item))));
+                    return Err(fail(
+                        reason,
+                        &description,
+                        &format!("item {i}: was {}", quoted(item)),
+                    ));
                 }
                 Some(_) => {}
             }
         }
         match expected.get(actual.len()) {
             None => Ok(()),
-            Some(e) => Err(fail(reason, &description, &format!("no item was {}", quoted(e)))),
+            Some(e) => Err(fail(
+                reason,
+                &description,
+                &format!("no item was {}", quoted(e)),
+            )),
         }
     }
 
@@ -764,7 +919,11 @@ pub mod hamcrest {
     pub fn has_items(reason: &str, actual: &[String], expected: &[&str]) -> Result<(), Thrown> {
         let description = format!(
             "({})",
-            expected.iter().map(|e| format!("a collection containing {}", quoted(e))).collect::<Vec<_>>().join(" and ")
+            expected
+                .iter()
+                .map(|e| format!("a collection containing {}", quoted(e)))
+                .collect::<Vec<_>>()
+                .join(" and ")
         );
         for e in expected {
             if actual.iter().any(|a| a == e) {
@@ -775,10 +934,18 @@ pub mod hamcrest {
             } else {
                 format!(
                     "mismatches were: [{}]",
-                    actual.iter().map(|a| format!("was {}", quoted(a))).collect::<Vec<_>>().join(", ")
+                    actual
+                        .iter()
+                        .map(|a| format!("was {}", quoted(a)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             };
-            return Err(fail(reason, &description, &format!("a collection containing {} {mismatch}", quoted(e))));
+            return Err(fail(
+                reason,
+                &description,
+                &format!("a collection containing {} {mismatch}", quoted(e)),
+            ));
         }
         Ok(())
     }
@@ -789,12 +956,15 @@ mod tests {
     use super::*;
 
     fn decode(body: &str) -> Vec<u8> {
-        base64::engine::general_purpose::STANDARD.decode(body.strip_prefix("EXCEPTION:").unwrap()).unwrap()
+        base64::engine::general_purpose::STANDARD
+            .decode(body.strip_prefix("EXCEPTION:").unwrap())
+            .unwrap()
     }
 
     #[test]
     fn class_not_found_carries_the_class_in_both_messages() {
-        let stream = jser::read(&decode(&exception(CLASS_NOT_FOUND, "org.example.Test$1"))).unwrap();
+        let stream =
+            jser::read(&decode(&exception(CLASS_NOT_FOUND, "org.example.Test$1"))).unwrap();
         let e = &stream.contents[0];
         assert!(matches!(e, Value::Object { class, .. } if class == "java.lang.RuntimeException"));
         assert_eq!(
@@ -802,7 +972,10 @@ mod tests {
             Some("java.lang.ClassNotFoundException: org.example.Test$1")
         );
         let cause = e.field("cause").unwrap();
-        assert_eq!(cause.field("detailMessage").and_then(Value::as_str), Some("org.example.Test$1"));
+        assert_eq!(
+            cause.field("detailMessage").and_then(Value::as_str),
+            Some("org.example.Test$1")
+        );
     }
 
     #[test]
@@ -816,10 +989,18 @@ mod tests {
         assert!(on_server_class_path("java.lang.invoke.SerializedLambda"));
         assert!(on_server_class_path("[Ljava.lang.Object;"));
         assert!(on_server_class_path("[I"));
-        assert!(on_server_class_path("org.keycloak.models.utils.ModelToRepresentation"));
-        assert!(on_server_class_path("org.keycloak.testframework.remote.providers.runonserver.FetchOnServer"));
-        assert!(!on_server_class_path("org.keycloak.tests.utils.runonserver.RunHelpers$2"));
-        assert!(!on_server_class_path("org.keycloak.testframework.realm.ManagedRealm"));
+        assert!(on_server_class_path(
+            "org.keycloak.models.utils.ModelToRepresentation"
+        ));
+        assert!(on_server_class_path(
+            "org.keycloak.testframework.remote.providers.runonserver.FetchOnServer"
+        ));
+        assert!(!on_server_class_path(
+            "org.keycloak.tests.utils.runonserver.RunHelpers$2"
+        ));
+        assert!(!on_server_class_path(
+            "org.keycloak.testframework.realm.ManagedRealm"
+        ));
         assert!(!on_server_class_path("[Lorg.keycloak.tests.Foo;"));
     }
 
@@ -829,14 +1010,20 @@ mod tests {
     const RESTART_LAMBDA: &str = "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyAA5qYXZhLmxhbmcuTG9uZzuL5JDMjyPfAgABSgAFdmFsdWV4cgAQamF2YS5sYW5nLk51bWJlcoaslR0LlOCLAgAAeHAAAAGZtksdAHZyADBvcmcua2V5Y2xvYWsudGVzdHMud29ya2Zsb3cuc3RlcC5SZXN0YXJ0U3RlcFRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0ADBvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvc3RlcC9SZXN0YXJ0U3RlcFRlc3R0AClsYW1iZGEkdGVzdFJlc3RhcnRGcm9tUG9zaXRpb24kYTNkNDg3MzIkMXQAOChMamF2YS9sYW5nL0xvbmc7TG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AA4=";
 
     fn lambda_of(encoded: &str) -> (String, String, Vec<Value>) {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
         let stream = jser::read(&bytes).unwrap();
         let l = &stream.contents[0];
         let class = match l.field("capturingClass") {
             Some(Value::Class(c)) => c.clone(),
             _ => String::new(),
         };
-        let method = l.field("implMethodName").and_then(Value::as_str).unwrap_or("").to_owned();
+        let method = l
+            .field("implMethodName")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
         let args = match l.field("capturedArgs") {
             Some(Value::Array { items, .. }) => items.clone(),
             _ => Vec::new(),
@@ -847,30 +1034,60 @@ mod tests {
     #[test]
     fn captured_arguments_are_decoded_by_their_declared_types() {
         let (class, method, args) = lambda_of(EXPRESSION_LAMBDA);
-        let (lambda, captured) =
-            recognise(crate::workflows::run_on_server::TABLE, &class, &method, &args).expect("recognised");
-        assert_eq!(*lambda, crate::workflows::run_on_server::Lambda::NotifiedThenLogout);
-        assert_eq!(captured, [Captured::Str("nobody".into()), Captured::Bool(true)]);
+        let (lambda, captured) = recognise(
+            crate::workflows::run_on_server::TABLE,
+            &class,
+            &method,
+            &args,
+        )
+        .expect("recognised");
+        assert_eq!(
+            *lambda,
+            crate::workflows::run_on_server::Lambda::NotifiedThenLogout
+        );
+        assert_eq!(
+            captured,
+            [Captured::Str("nobody".into()), Captured::Bool(true)]
+        );
 
         let (class, method, args) = lambda_of(RESTART_LAMBDA);
-        let (_, captured) =
-            recognise(crate::workflows::run_on_server::TABLE, &class, &method, &args).expect("recognised");
+        let (_, captured) = recognise(
+            crate::workflows::run_on_server::TABLE,
+            &class,
+            &method,
+            &args,
+        )
+        .expect("recognised");
         assert_eq!(captured, [Captured::Long(1_759_700_000_000)]);
         // The wrong types are not this lambda.
-        assert!(recognise(crate::workflows::run_on_server::TABLE, &class, &method, &[Value::Str("x".into())]).is_none());
+        assert!(
+            recognise(
+                crate::workflows::run_on_server::TABLE,
+                &class,
+                &method,
+                &[Value::Str("x".into())]
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn helpers_keep_their_keys() {
         let (class, method, args) = {
-            let bytes = base64::engine::general_purpose::STANDARD.decode(jser::tests::INTERNAL_COMPONENT).unwrap();
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(jser::tests::INTERNAL_COMPONENT)
+                .unwrap();
             let stream = jser::read(&bytes).unwrap();
             let l = stream.contents[0].clone();
             let class = match l.field("capturingClass") {
                 Some(Value::Class(c)) => c.clone(),
                 _ => String::new(),
             };
-            let method = l.field("implMethodName").and_then(Value::as_str).unwrap_or("").to_owned();
+            let method = l
+                .field("implMethodName")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let args = match l.field("capturedArgs") {
                 Some(Value::Array { items, .. }) => items.clone(),
                 _ => Vec::new(),
@@ -889,8 +1106,15 @@ mod tests {
         let mut block = vec![1u8];
         block.extend_from_slice(&518_400i64.to_be_bytes());
         block.extend_from_slice(&0i32.to_be_bytes());
-        let v = Value::Object { class: "java.time.Ser".into(), fields: Vec::new(), annotations: vec![Value::Block(block)] };
-        assert_eq!(Captured::decode(Kind::Duration, &v), Some(Captured::Duration(518_400)));
+        let v = Value::Object {
+            class: "java.time.Ser".into(),
+            fields: Vec::new(),
+            annotations: vec![Value::Block(block)],
+        };
+        assert_eq!(
+            Captured::decode(Kind::Duration, &v),
+            Some(Captured::Duration(518_400))
+        );
     }
 
     #[test]
@@ -901,24 +1125,46 @@ mod tests {
             annotations: Vec::new(),
         };
         let kind = Kind::Field("a.Test", "id");
-        assert_eq!(Captured::decode(kind, &this(Value::Str("c1".into()))), Some(Captured::Str("c1".into())));
-        assert_eq!(Captured::decode(kind, &this(Value::Null)), Some(Captured::Str(String::new())));
-        assert_eq!(Captured::decode(Kind::Field("b.Other", "id"), &this(Value::Null)), None);
+        assert_eq!(
+            Captured::decode(kind, &this(Value::Str("c1".into()))),
+            Some(Captured::Str("c1".into()))
+        );
+        assert_eq!(
+            Captured::decode(kind, &this(Value::Null)),
+            Some(Captured::Str(String::new()))
+        );
+        assert_eq!(
+            Captured::decode(Kind::Field("b.Other", "id"), &this(Value::Null)),
+            None
+        );
     }
 
     #[test]
     fn assertion_failures_carry_class_and_message() {
-        let body = Thrown::AssertionFailed("nobody not found ==> expected: not <null>".into()).body();
+        let body =
+            Thrown::AssertionFailed("nobody not found ==> expected: not <null>".into()).body();
         let stream = jser::read(&decode(&body)).unwrap();
         let e = &stream.contents[0];
-        assert!(matches!(e, Value::Object { class, .. } if class == "org.opentest4j.AssertionFailedError"));
-        assert_eq!(e.field("detailMessage").and_then(Value::as_str), Some("nobody not found ==> expected: not <null>"));
+        assert!(
+            matches!(e, Value::Object { class, .. } if class == "org.opentest4j.AssertionFailedError")
+        );
+        assert_eq!(
+            e.field("detailMessage").and_then(Value::as_str),
+            Some("nobody not found ==> expected: not <null>")
+        );
         let body = Thrown::Assertion("\nExpected: null\n     but: was <[first]>".into()).body();
         let e = &jser::read(&decode(&body)).unwrap().contents[0];
         assert!(matches!(e, Value::Object { class, .. } if class == "java.lang.AssertionError"));
-        let body = Thrown::IndexOutOfBounds { index: 0, length: 0 }.body();
+        let body = Thrown::IndexOutOfBounds {
+            index: 0,
+            length: 0,
+        }
+        .body();
         let e = &jser::read(&decode(&body)).unwrap().contents[0];
-        assert_eq!(e.field("detailMessage").and_then(Value::as_str), Some("Index 0 out of bounds for length 0"));
+        assert_eq!(
+            e.field("detailMessage").and_then(Value::as_str),
+            Some("Index 0 out of bounds for length 0")
+        );
     }
 
     // Messages as JUnit 5.13.4 and Hamcrest 2.2 build them (run on a JDK).
@@ -928,17 +1174,47 @@ mod tests {
             Err(Thrown::AssertionFailed(m)) => m,
             other => panic!("{other:?}"),
         };
-        assert_eq!(m(junit::assert_true(false, None)), "expected: <true> but was: <false>");
-        assert_eq!(m(junit::assert_true(false, Some("m"))), "m ==> expected: <true> but was: <false>");
-        assert_eq!(m(junit::assert_false(true, Some("m"))), "m ==> expected: <false> but was: <true>");
-        assert_eq!(m(junit::assert_null(Some("[message]"), None)), "expected: <null> but was: <[message]>");
-        assert_eq!(m(junit::assert_not_null(false, None)), "expected: not <null>");
-        assert_eq!(m(junit::assert_not_null(false, Some("m"))), "m ==> expected: not <null>");
-        assert_eq!(m(junit::assert_equals(1, 2, None)), "expected: <1> but was: <2>");
-        assert_eq!(m(junit::assert_equals_str(Some("a"), Some("b"), Some("m"))), "m ==> expected: <a> but was: <b>");
-        assert_eq!(m(junit::assert_equals_str(Some("a"), None, Some("m"))), "m ==> expected: <a> but was: <null>");
+        assert_eq!(
+            m(junit::assert_true(false, None)),
+            "expected: <true> but was: <false>"
+        );
+        assert_eq!(
+            m(junit::assert_true(false, Some("m"))),
+            "m ==> expected: <true> but was: <false>"
+        );
+        assert_eq!(
+            m(junit::assert_false(true, Some("m"))),
+            "m ==> expected: <false> but was: <true>"
+        );
+        assert_eq!(
+            m(junit::assert_null(Some("[message]"), None)),
+            "expected: <null> but was: <[message]>"
+        );
+        assert_eq!(
+            m(junit::assert_not_null(false, None)),
+            "expected: not <null>"
+        );
+        assert_eq!(
+            m(junit::assert_not_null(false, Some("m"))),
+            "m ==> expected: not <null>"
+        );
+        assert_eq!(
+            m(junit::assert_equals(1, 2, None)),
+            "expected: <1> but was: <2>"
+        );
+        assert_eq!(
+            m(junit::assert_equals_str(Some("a"), Some("b"), Some("m"))),
+            "m ==> expected: <a> but was: <b>"
+        );
+        assert_eq!(
+            m(junit::assert_equals_str(Some("a"), None, Some("m"))),
+            "m ==> expected: <a> but was: <null>"
+        );
         assert!(junit::assert_true(true, None).is_ok());
-        assert_eq!(m(junit::assert_not_equals("foo", "foo", None)), "expected: not equal but was: <foo>");
+        assert_eq!(
+            m(junit::assert_not_equals("foo", "foo", None)),
+            "expected: not equal but was: <foo>"
+        );
         assert!(junit::assert_not_equals(1234, 10, None).is_ok());
     }
 
@@ -949,9 +1225,18 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        assert_eq!(m(hamcrest::has_size("", 3, 10)), "\nExpected: a collection with size <10>\n     but: collection size was <3>");
-        assert_eq!(m(hamcrest::is_str("", Some("x"), "attr1")), "\nExpected: is \"attr1\"\n     but: was \"x\"");
-        assert_eq!(m(hamcrest::is_str("", None, "attr1")), "\nExpected: is \"attr1\"\n     but: was null");
+        assert_eq!(
+            m(hamcrest::has_size("", 3, 10)),
+            "\nExpected: a collection with size <10>\n     but: collection size was <3>"
+        );
+        assert_eq!(
+            m(hamcrest::is_str("", Some("x"), "attr1")),
+            "\nExpected: is \"attr1\"\n     but: was \"x\""
+        );
+        assert_eq!(
+            m(hamcrest::is_str("", None, "attr1")),
+            "\nExpected: is \"attr1\"\n     but: was null"
+        );
         assert_eq!(
             m(hamcrest::greater_than("reason", 3, 5)),
             "reason\nExpected: a value greater than <5L>\n     but: <3L> was less than <5L>"
@@ -961,10 +1246,24 @@ mod tests {
             "reason\nExpected: a value greater than <5L>\n     but: <5L> was equal to <5L>"
         );
         let cio = "\nExpected: iterable with items [\"first\"] in any order\n     but: ";
-        assert_eq!(m(hamcrest::contains_in_any_order("", None, &["first"])), format!("{cio}was null"));
-        assert_eq!(m(hamcrest::contains_in_any_order("", Some(&s(&["x"])), &["first"])), format!("{cio}not matched: \"x\""));
         assert_eq!(
-            m(hamcrest::contains_in_any_order("", Some(&s(&["first", "y"])), &["first"])),
+            m(hamcrest::contains_in_any_order("", None, &["first"])),
+            format!("{cio}was null")
+        );
+        assert_eq!(
+            m(hamcrest::contains_in_any_order(
+                "",
+                Some(&s(&["x"])),
+                &["first"]
+            )),
+            format!("{cio}not matched: \"x\"")
+        );
+        assert_eq!(
+            m(hamcrest::contains_in_any_order(
+                "",
+                Some(&s(&["first", "y"])),
+                &["first"]
+            )),
             format!("{cio}no match for: \"y\"")
         );
         assert_eq!(
@@ -972,28 +1271,56 @@ mod tests {
             format!("{cio}no item matches: \"first\" in []")
         );
         assert_eq!(
-            m(hamcrest::contains_in_any_order("", Some(&s(&["a", "b"])), &["a", "c", "d"])),
+            m(hamcrest::contains_in_any_order(
+                "",
+                Some(&s(&["a", "b"])),
+                &["a", "c", "d"]
+            )),
             "\nExpected: iterable with items [\"a\", \"c\", \"d\"] in any order\n     but: not matched: \"b\""
         );
-        assert_eq!(m(hamcrest::null_value("", Some(&s(&["first"])))), "\nExpected: null\n     but: was <[first]>");
+        assert_eq!(
+            m(hamcrest::null_value("", Some(&s(&["first"])))),
+            "\nExpected: null\n     but: was <[first]>"
+        );
         let items = "\nExpected: (a collection containing \"workflowOne\" and a collection containing \"workflowTwo\")\n     but: ";
         assert_eq!(
-            m(hamcrest::has_items("", &s(&["username", "workflowOne"]), &["workflowOne", "workflowTwo"])),
-            format!("{items}a collection containing \"workflowTwo\" mismatches were: [was \"username\", was \"workflowOne\"]")
+            m(hamcrest::has_items(
+                "",
+                &s(&["username", "workflowOne"]),
+                &["workflowOne", "workflowTwo"]
+            )),
+            format!(
+                "{items}a collection containing \"workflowTwo\" mismatches were: [was \"username\", was \"workflowOne\"]"
+            )
         );
         assert_eq!(
-            m(hamcrest::has_items("", &[], &["workflowOne", "workflowTwo"])),
+            m(hamcrest::has_items(
+                "",
+                &[],
+                &["workflowOne", "workflowTwo"]
+            )),
             format!("{items}a collection containing \"workflowOne\" was empty")
         );
         assert!(hamcrest::contains_in_any_order("", Some(&s(&["b", "a"])), &["a", "b"]).is_ok());
-        assert_eq!(m(hamcrest::not_null_value("r", false)), "r\nExpected: not null\n     but: was null");
-        assert_eq!(m(hamcrest::is_long("r", 1, 0)), "r\nExpected: is <0L>\n     but: was <1L>");
-        assert_eq!(m(hamcrest::is_bool("r", false, true)), "r\nExpected: is <true>\n     but: was <false>");
+        assert_eq!(
+            m(hamcrest::not_null_value("r", false)),
+            "r\nExpected: not null\n     but: was null"
+        );
+        assert_eq!(
+            m(hamcrest::is_long("r", 1, 0)),
+            "r\nExpected: is <0L>\n     but: was <1L>"
+        );
+        assert_eq!(
+            m(hamcrest::is_bool("r", false, true)),
+            "r\nExpected: is <true>\n     but: was <false>"
+        );
     }
 
     #[test]
     fn the_internal_component_lambda_is_recognised() {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(jser::tests::INTERNAL_COMPONENT).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(jser::tests::INTERNAL_COMPONENT)
+            .unwrap();
         let stream = jser::read(&bytes).unwrap();
         let lambda = &stream.contents[0];
         assert_eq!(
@@ -1002,7 +1329,10 @@ mod tests {
                     Some(Value::Class(c)) => c.as_str(),
                     _ => "",
                 },
-                lambda.field("implMethodName").and_then(Value::as_str).unwrap_or("")
+                lambda
+                    .field("implMethodName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
             ),
             INTERNAL_COMPONENT
         );

@@ -76,7 +76,10 @@ pub fn uuid_v4() -> String {
 /// `SecretGenerator.generateSecureUUID`: `new UUID(msb, lsb)` from 16 random bytes, so version and variant nibbles are
 /// random too.
 pub fn secure_uuid() -> String {
-    let hex: String = random_bytes(16).iter().map(|x| format!("{x:02x}")).collect();
+    let hex: String = random_bytes(16)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect();
     format!(
         "{}-{}-{}-{}-{}",
         &hex[0..8],
@@ -116,7 +119,10 @@ pub struct RsaKey {
 
 impl RsaKey {
     fn new(private: RsaPrivateKey) -> RsaKey {
-        RsaKey { private, ring: Default::default() }
+        RsaKey {
+            private,
+            ring: Default::default(),
+        }
     }
 
     fn ring_pair(&self) -> Option<&ring::signature::RsaKeyPair> {
@@ -129,10 +135,20 @@ impl RsaKey {
     }
 
     /// RSASSA-PKCS1-v1_5 over `data` on ring (it hashes `data` itself); `None` when ring cannot load the key or sign.
-    fn ring_sign(&self, padding: &'static dyn ring::signature::RsaEncoding, data: &[u8]) -> Option<Vec<u8>> {
+    fn ring_sign(
+        &self,
+        padding: &'static dyn ring::signature::RsaEncoding,
+        data: &[u8],
+    ) -> Option<Vec<u8>> {
         let pair = self.ring_pair()?;
         let mut signature = vec![0u8; pair.public().modulus_len()];
-        pair.sign(padding, &ring::rand::SystemRandom::new(), data, &mut signature).ok()?;
+        pair.sign(
+            padding,
+            &ring::rand::SystemRandom::new(),
+            data,
+            &mut signature,
+        )
+        .ok()?;
         Some(signature)
     }
 
@@ -213,11 +229,23 @@ impl RsaKey {
         let mut rng = rand::rngs::OsRng;
         let signed = match alg {
             "RS256" => self.private.sign(Pkcs1v15Sign::new::<Sha256>(), &digest),
-            "RS384" => self.private.sign(Pkcs1v15Sign::new::<sha2::Sha384>(), &digest),
-            "RS512" => self.private.sign(Pkcs1v15Sign::new::<sha2::Sha512>(), &digest),
-            "PS256" => self.private.sign_with_rng(&mut rng, rsa::Pss::new::<Sha256>(), &digest),
-            "PS384" => self.private.sign_with_rng(&mut rng, rsa::Pss::new::<sha2::Sha384>(), &digest),
-            "PS512" => self.private.sign_with_rng(&mut rng, rsa::Pss::new::<sha2::Sha512>(), &digest),
+            "RS384" => self
+                .private
+                .sign(Pkcs1v15Sign::new::<sha2::Sha384>(), &digest),
+            "RS512" => self
+                .private
+                .sign(Pkcs1v15Sign::new::<sha2::Sha512>(), &digest),
+            "PS256" => self
+                .private
+                .sign_with_rng(&mut rng, rsa::Pss::new::<Sha256>(), &digest),
+            "PS384" => {
+                self.private
+                    .sign_with_rng(&mut rng, rsa::Pss::new::<sha2::Sha384>(), &digest)
+            }
+            "PS512" => {
+                self.private
+                    .sign_with_rng(&mut rng, rsa::Pss::new::<sha2::Sha512>(), &digest)
+            }
             _ => return None,
         };
         signed.ok()
@@ -244,7 +272,10 @@ impl RsaKey {
     /// `SHA1withRSA` (RSASSA-PKCS1-v1_5 over SHA-1), as XML signatures with `rsa-sha1` sign.
     pub fn sign_sha1(&self, data: &[u8]) -> Option<Vec<u8>> {
         // The DER `DigestInfo` prefix of a SHA-1 digest (RFC 8017 9.2, note 1).
-        const PREFIX: [u8; 15] = [0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14];
+        const PREFIX: [u8; 15] = [
+            0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04,
+            0x14,
+        ];
         let scheme = Pkcs1v15Sign {
             hash_len: Some(20),
             prefix: Box::new(PREFIX),
@@ -266,14 +297,26 @@ impl RsaKey {
     /// on (UTC), signed SHA256withRSA; DER.
     pub fn self_signed_v1(&self, subject: &str, now_millis: i64) -> Vec<u8> {
         let algorithm = der::sequence(&[der::oid(der::OID_SHA256_WITH_RSA), der::null()]);
-        self_signed_v1(&self.spki_der(), algorithm, &|tbs| self.sign_sha256(tbs), subject, now_millis)
+        self_signed_v1(
+            &self.spki_der(),
+            algorithm,
+            &|tbs| self.sign_sha256(tbs),
+            subject,
+            now_millis,
+        )
     }
 }
 
 /// The EC flavour of [`RsaKey::self_signed_v1`]: `SHA256WithECDSA` (no algorithm parameters), whatever the curve.
 pub fn ec_self_signed_v1(key: &ec::EcKey, subject: &str, now_millis: i64) -> Vec<u8> {
     let algorithm = der::sequence(&[der::oid(ec::OID_ECDSA_WITH_SHA256)]);
-    self_signed_v1(&key.spki_der(), algorithm, &|tbs| key.sign_sha256_der(tbs), subject, now_millis)
+    self_signed_v1(
+        &key.spki_der(),
+        algorithm,
+        &|tbs| key.sign_sha256_der(tbs),
+        subject,
+        now_millis,
+    )
 }
 
 /// BouncyCastle's `X509v1CertificateBuilder` as `CertificateUtils.generateV1SelfSignedCertificate` drives it.
@@ -285,7 +328,10 @@ fn self_signed_v1(
     now_millis: i64,
 ) -> Vec<u8> {
     use der::*;
-    let name = sequence(&[set(&[sequence(&[oid(OID_COMMON_NAME), utf8_string(subject)])])]);
+    let name = sequence(&[set(&[sequence(&[
+        oid(OID_COMMON_NAME),
+        utf8_string(subject),
+    ])])]);
     let not_before = time(&civil((now_millis - 100_000).div_euclid(1000)));
     let mut end = civil(now_millis.div_euclid(1000));
     end.year += 10;
@@ -424,7 +470,10 @@ fn parse_time(tag: u8, content: &[u8]) -> Option<i64> {
     let (month, day, hour, minute) = (num(0..2)?, num(2..4)?, num(4..6)?, num(6..8)?);
     let second = num(8..10).unwrap_or(0);
     let days = days_from_civil(year, month, day);
-    Some(((days * 86_400) + i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second)) * 1000)
+    Some(
+        ((days * 86_400) + i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second))
+            * 1000,
+    )
 }
 
 /// BouncyCastle's `Time`: UTCTime for 1950-2049, GeneralizedTime otherwise.
@@ -482,12 +531,19 @@ mod tests {
             for data in [&b""[..], b"eyJhbGciOiJSUzI1NiJ9.e30", &[7u8; 5000]] {
                 assert!(key.ring_pair().is_some());
                 let via_ring = key.sign_jws(alg, data).unwrap();
-                assert_eq!(via_ring, key.sign_jws_rsa_crate(alg, data).unwrap(), "{alg}");
+                assert_eq!(
+                    via_ring,
+                    key.sign_jws_rsa_crate(alg, data).unwrap(),
+                    "{alg}"
+                );
             }
         }
         let tbs = b"tbs";
         let digest = sha256(tbs);
-        let expected = key.private.sign(Pkcs1v15Sign::new::<Sha256>(), &digest).unwrap();
+        let expected = key
+            .private
+            .sign(Pkcs1v15Sign::new::<Sha256>(), &digest)
+            .unwrap();
         assert_eq!(key.sign_sha256(tbs), expected);
     }
 
@@ -542,7 +598,9 @@ mod tests {
     #[test]
     fn generated_ec_keys_and_certificates_have_the_oracles_layout() {
         let oracle = b64_decode(ORACLE_EC_CERT).unwrap();
-        let cert = Certificate { der: oracle.clone() };
+        let cert = Certificate {
+            der: oracle.clone(),
+        };
         let (from, to) = cert.validity().unwrap();
         // Serial 0x01a104774920 is the creation time; notBefore is 100 seconds earlier (second precision).
         let serial = 0x01a1_0477_4920i64;
@@ -559,11 +617,18 @@ mod tests {
         let key = ec::EcKey::generate(curve);
         let der = ec_self_signed_v1(&key, "t32", serial);
         let head = 2 + 2 + 3 + 8 + 12 + 16 + 32 + 16 + 4 + 21 + 4;
-        assert_eq!(der[4..head - 2], oracle[4..head - 2], "v1 layout up to the public point");
+        assert_eq!(
+            der[4..head - 2],
+            oracle[4..head - 2],
+            "v1 layout up to the public point"
+        );
         assert_eq!(der::certificate_spki(&der).unwrap(), key.spki_der());
         assert!(b64(&key.spki_der()).starts_with("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"));
         let back = ec::EcKey::from_pkcs8(&key.pkcs8_der()).unwrap();
-        assert_eq!((back.x.clone(), back.y.clone()), (key.x.clone(), key.y.clone()));
+        assert_eq!(
+            (back.x.clone(), back.y.clone()),
+            (key.x.clone(), key.y.clone())
+        );
         let p384 = ec::EcKey::generate(ec::Curve::named("P-384").unwrap());
         assert!(b64(&p384.spki_der()).starts_with("MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE"));
         let p521 = ec::EcKey::generate(ec::Curve::named("P-521").unwrap());

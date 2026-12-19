@@ -96,7 +96,8 @@ pub fn peek_names(request_uri: &str) -> Option<Vec<String>> {
     let now = system_millis();
     let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     map.retain(|_, p| p.expires_ms > now);
-    map.get(key).map(|p| p.params.iter().map(|(k, _)| k.clone()).collect())
+    map.get(key)
+        .map(|p| p.params.iter().map(|(k, _)| k.clone()).collect())
 }
 
 /// One pushed parameter of a PAR `request_uri` without taking it (`singleUseStore.get(key).get(name)`).
@@ -105,13 +106,20 @@ pub fn peek_param(request_uri: &str, name: &str) -> Option<String> {
     let now = system_millis();
     let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     map.retain(|_, p| p.expires_ms > now);
-    map.get(key)?.params.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+    map.get(key)?
+        .params
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.clone())
 }
 
 /// `singleUseStore.remove(key)`: drops the pushed request of a PAR `request_uri`.
 pub fn remove(request_uri: &str) {
     let key = &request_uri[REQUEST_URI_PREFIX.len().min(request_uri.len())..];
-    store().lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+    store()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(key);
 }
 
 /// `AuthorizationEndpointRequestParserProcessor.getRequestUriType`: a PAR `request_uri` (prefix compared ignoring
@@ -422,8 +430,9 @@ async fn push(request: &Request, realm: &Realm, event: &mut EventBuilder) -> Opt
     // `triggerOnEvent(new PushedAuthorizationRequestContext(...))`: a refusal answers 400 with the policy's error.
     {
         let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
-        let mut trigger =
-            crate::realm::client_policies::Trigger::new(crate::realm::client_policies::Event::PushedAuthorizationRequest);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::PushedAuthorizationRequest,
+        );
         trigger.client = Some(&facts);
         trigger.client_assertion = params.first("client_assertion");
         trigger.client_assertion_type = params.first("client_assertion_type");
@@ -443,7 +452,10 @@ async fn push(request: &Request, realm: &Realm, event: &mut EventBuilder) -> Opt
                     r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#,
                 ));
             }
-            Err(crate::realm::client_policies::Refusal::Policy { error: code, detail }) => {
+            Err(crate::realm::client_policies::Refusal::Policy {
+                error: code,
+                detail,
+            }) => {
                 event
                     .detail(details::REASON, Some(details::CLIENT_POLICY_ERROR))
                     .detail(details::CLIENT_POLICY_ERROR, Some(&code))

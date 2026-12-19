@@ -302,7 +302,8 @@ impl Target {
                     pid: child.id(),
                     http_port: self.http,
                     // Only a bound management interface is worth probing: plain `start-dev` has none.
-                    management_port: (!self.unbound.contains(&self.management)).then_some(self.management),
+                    management_port: (!self.unbound.contains(&self.management))
+                        .then_some(self.management),
                     stdout,
                     stderr,
                 })
@@ -1024,11 +1025,11 @@ fn normalise(result: &mut Value, target: &Target, scenario: &Value) {
     }
     let saml = &scenario["decode_saml"];
     if saml.as_bool() == Some(true) || saml.is_object() {
-        let names: Vec<String> = saml["mask"]
-            .as_array()
-            .map_or_else(Vec::new, |a| {
-                a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
-            });
+        let names: Vec<String> = saml["mask"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        });
         let key = saml["decrypt"].as_str().map(|path| {
             common::saml::load_key(&fixture_bytes("decode_saml.decrypt", path))
                 .unwrap_or_else(|e| panic!("decode_saml.decrypt {path}: {e}"))
@@ -1359,7 +1360,10 @@ async fn run(
         None
     };
     // `http_files` (scenario): a static-file responder, reached as the SMTP sink is.
-    let (files_responder, files_address) = match scenario.get("http_files").and_then(Value::as_object) {
+    let (files_responder, files_address) = match scenario
+        .get("http_files")
+        .and_then(Value::as_object)
+    {
         Some(served) => {
             let served = served
                 .iter()
@@ -1525,7 +1529,8 @@ async fn run(
             let parts: Vec<&str> = token.split('.').collect();
             assert_eq!(parts.len(), 3, "jwt_claims {into}: not a compact JWS");
             let mut claims: Value = serde_json::from_slice(
-                &b64.decode(parts[1]).expect("jwt_claims: payload is base64url"),
+                &b64.decode(parts[1])
+                    .expect("jwt_claims: payload is base64url"),
             )
             .expect("jwt_claims: payload is JSON");
             for (k, v) in spec["set"].as_object().expect("jwt_claims: \"set\"") {
@@ -1582,7 +1587,9 @@ async fn run(
         if let Some(retry) = step.get("retry_until") {
             // Awaitility's `untilAsserted` (timeout, poll interval): the step is sent again until its
             // answer has the status, and only the last answer is the step's result.
-            let status = retry["status"].as_u64().expect("`retry_until.status` is a number");
+            let status = retry["status"]
+                .as_u64()
+                .expect("`retry_until.status` is a number");
             let timeout = retry["timeout_ms"].as_u64().unwrap_or(15_000);
             let poll = retry["poll_ms"].as_u64().unwrap_or(1_000);
             let start = std::time::Instant::now();
@@ -1598,10 +1605,9 @@ async fn run(
         {
             stalls.push((results.len(), report));
         }
-        if let (Some(directory), Some((realm, id))) = (
-            &directory,
-            step["path"].as_str().and_then(sync_step_target),
-        ) {
+        if let (Some(directory), Some((realm, id))) =
+            (&directory, step["path"].as_str().and_then(sync_step_target))
+        {
             // The component as the admin API holds it, read with the step's own bearer (a read, after the answer).
             let read = json!({
                 "method": "GET",
@@ -1914,9 +1920,11 @@ async fn refused_by_forwarding(
 /// the cause; `None` when spans came or none were expected.
 fn silent_sink(scenario: &Value, received: usize) -> Option<String> {
     let expects = scenario["steps"].as_array().is_some_and(|steps| {
-        steps
-            .iter()
-            .any(|s| s.get("spans").and_then(Value::as_u64).is_some_and(|n| n > 0))
+        steps.iter().any(|s| {
+            s.get("spans")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0)
+        })
     });
     (expects && received == 0).then(|| {
         "the OTLP sink received no span (of any scope) while the scenario expects spans: the oracle did not reach \
@@ -2390,8 +2398,14 @@ fn null_host_header_sends_no_host() {
         .unwrap()
     };
     assert_eq!(with(json!({ "Host": null })), "GET / HTTP/1.0\r\n\r\n");
-    assert_eq!(with(json!({ "host": null, "A": "b" })), "GET / HTTP/1.0\r\nA: b\r\n\r\n");
-    assert_eq!(with(json!({ "A": "b" })), "GET / HTTP/1.0\r\nHost: localhost:1\r\nA: b\r\n\r\n");
+    assert_eq!(
+        with(json!({ "host": null, "A": "b" })),
+        "GET / HTTP/1.0\r\nA: b\r\n\r\n"
+    );
+    assert_eq!(
+        with(json!({ "A": "b" })),
+        "GET / HTTP/1.0\r\nHost: localhost:1\r\nA: b\r\n\r\n"
+    );
     assert!(std::panic::catch_unwind(|| with(json!({ "A": null }))).is_err());
 }
 
@@ -2401,8 +2415,13 @@ fn step_version_is_the_request_line_version() {
         common::raw_request(&json!({ "path": "/", "version": "HTTP/1.0" }), 1),
         b"GET / HTTP/1.0\r\nHost: localhost:1\r\n\r\n"
     );
-    assert_eq!(common::step_version(&json!({ "version": "HTTP/1.1" })), "HTTP/1.1");
-    assert!(std::panic::catch_unwind(|| common::step_version(&json!({ "version": "HTTP/2" }))).is_err());
+    assert_eq!(
+        common::step_version(&json!({ "version": "HTTP/1.1" })),
+        "HTTP/1.1"
+    );
+    assert!(
+        std::panic::catch_unwind(|| common::step_version(&json!({ "version": "HTTP/2" }))).is_err()
+    );
 }
 
 #[test]
@@ -2686,7 +2705,10 @@ async fn a_differing_ldap_sync_step_prints_the_sync_state() {
     ] {
         assert!(message.contains(part), "{part:?} missing from:\n{message}");
     }
-    assert_eq!(with_sync_state("other".to_owned(), &run.sync_states, 0), "other");
+    assert_eq!(
+        with_sync_state("other".to_owned(), &run.sync_states, 0),
+        "other"
+    );
     eprintln!("{message}");
 }
 
@@ -2707,7 +2729,11 @@ fn an_admin_token_near_its_expiry_is_refreshed_before_a_step_that_uses_it() {
     use base64::Engine;
     let jwt = |exp: u64| {
         let enc = |v: Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
-        format!("{}.{}.sig", enc(json!({ "alg": "none" })), enc(json!({ "exp": exp })))
+        format!(
+            "{}.{}.sig",
+            enc(json!({ "alg": "none" })),
+            enc(json!({ "exp": exp }))
+        )
     };
     let login = json!({
         "method": "POST",
@@ -2736,7 +2762,9 @@ fn an_admin_token_near_its_expiry_is_refreshed_before_a_step_that_uses_it() {
     assert!(admin_token_needs_refresh(&step, "token", &vars, 1_000));
     assert!(admin_token_needs_refresh(&step, "token", &vars, 970));
     assert!(!admin_token_needs_refresh(&step, "token", &vars, 960));
-    assert!(!admin_token_needs_refresh(&unrelated, "token", &vars, 1_000));
+    assert!(!admin_token_needs_refresh(
+        &unrelated, "token", &vars, 1_000
+    ));
     // the token as the subject of an OIDC endpoint is never replaced.
     let userinfo = json!({
         "path": "/realms/master/protocol/openid-connect/userinfo",

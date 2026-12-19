@@ -329,7 +329,11 @@ pub(crate) fn set_failed(user: &str, provider: Option<&str>) {
 
 /// The provider name when the user's last validation failed ([`set_failed`]).
 pub(crate) fn failed(user: &str) -> Option<String> {
-    FAILED.lock().unwrap_or_else(|e| e.into_inner()).get(user).cloned()
+    FAILED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(user)
+        .cloned()
 }
 
 /// `UserCache.clear()`.

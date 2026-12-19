@@ -356,7 +356,11 @@ fn imported_policy_rep(st: &Staging, rs: &str, policy: &mut Value) {
             .collect();
         policy["config"]["applyPolicies"] = json!(write_strings(&dedup(ids)));
     }
-    for (member, key) in [("resources", "resources"), ("scopes", "scopes"), ("policies", "applyPolicies")] {
+    for (member, key) in [
+        ("resources", "resources"),
+        ("scopes", "scopes"),
+        ("policies", "applyPolicies"),
+    ] {
         if field(policy, member).is_some() {
             continue;
         }
@@ -953,7 +957,11 @@ pub fn insert_policy(
 /// ` 00:00:00`; the six numbers are read from the start of the text (trailing text is ignored, as `parse` does).
 fn parse_policy_date(text: &str) -> Option<[i64; 6]> {
     let trimmed = text.trim();
-    let text = if trimmed.chars().count() == 10 { format!("{trimmed} 00:00:00") } else { text.to_owned() };
+    let text = if trimmed.chars().count() == 10 {
+        format!("{trimmed} 00:00:00")
+    } else {
+        text.to_owned()
+    };
     let mut out = [0i64; 6];
     let seps = ['-', '-', ' ', ':', ':'];
     let mut rest = text.as_str();
@@ -977,7 +985,9 @@ fn validate_time_format(not_before: &str, not_on_or_after: &str) -> Result<()> {
     let nbf = parse_policy_date(not_before).ok_or_else(|| bad(not_before))?;
     let noa = parse_policy_date(not_on_or_after).ok_or_else(|| bad(not_on_or_after))?;
     if noa < nbf {
-        return Err(Error::BadRequest("Expire time can't be set to a date before start time".into()));
+        return Err(Error::BadRequest(
+            "Expire time can't be set to a date before start time".into(),
+        ));
     }
     Ok(())
 }
@@ -1215,7 +1225,8 @@ pub fn policy_to_model_in(
     update_associated_policies(st, rs, id, policies)?;
     // A deployed script policy (`DeployedScriptPolicyFactory`, from a provider JAR's `keycloak-scripts.json`) is a
     // policy type too; its `onImport` does not throw (`isDeployed`).
-    if !POLICY_TYPES.contains(&kind.as_str()) && crate::providers::scripts::policy(&kind).is_none() {
+    if !POLICY_TYPES.contains(&kind.as_str()) && crate::providers::scripts::policy(&kind).is_none()
+    {
         return Err(server(format!(
             "Couldn't find policy provider with type [{kind}]"
         )));
@@ -1248,7 +1259,10 @@ fn update_resources(
                 .find("resource_server_resource", &[("id", rid)])
                 .map(|r| r.s("name").to_owned())
                 .unwrap_or_default();
-            if crate::authz::admin_permissions::RESOURCE_TYPES.iter().any(|(t, _)| *t == name) {
+            if crate::authz::admin_permissions::RESOURCE_TYPES
+                .iter()
+                .any(|(t, _)| *t == name)
+            {
                 return;
             }
             let users: Vec<String> = st
@@ -1260,10 +1274,14 @@ fn update_resources(
             if users.len() == 1 && users[0] == policy {
                 delete_resource(st, rs, rid, false);
             } else {
-                remove_where(st, "resource_policy", |r| r.s("policy_id") == policy && r.s("resource_id") == rid);
+                remove_where(st, "resource_policy", |r| {
+                    r.s("policy_id") == policy && r.s("resource_id") == rid
+                });
             }
         }
-        None => remove_where(st, "resource_policy", |r| r.s("policy_id") == policy && r.s("resource_id") == rid),
+        None => remove_where(st, "resource_policy", |r| {
+            r.s("policy_id") == policy && r.s("resource_id") == rid
+        }),
     };
     if ids.is_empty() {
         let linked: Vec<String> = st
@@ -1281,8 +1299,14 @@ fn update_resources(
         Some((realm_id, resource_type)) => ids
             .into_iter()
             .map(|i| {
-                crate::authz::admin_permissions::get_or_create_resource(st, realm_id, rs, resource_type.unwrap_or(""), &i)
-                    .unwrap_or(i)
+                crate::authz::admin_permissions::get_or_create_resource(
+                    st,
+                    realm_id,
+                    rs,
+                    resource_type.unwrap_or(""),
+                    &i,
+                )
+                .unwrap_or(i)
             })
             .collect(),
         None => ids,
@@ -1568,7 +1592,12 @@ fn update_client_scopes(
             updated.push((id, required));
         }
     }
-    put_config(st, policy, "clientScopes", Some(&write_definitions(&updated)));
+    put_config(
+        st,
+        policy,
+        "clientScopes",
+        Some(&write_definitions(&updated)),
+    );
     Ok(())
 }
 
@@ -1802,8 +1831,9 @@ fn on_change(
             update_roles(st, realm_id, id, roles)
         }
         "client-scope" => {
-            let scopes: Option<Vec<(String, bool)>> =
-                field(rep, "clientScopes").and_then(Value::as_array).map(|items| {
+            let scopes: Option<Vec<(String, bool)>> = field(rep, "clientScopes")
+                .and_then(Value::as_array)
+                .map(|items| {
                     items
                         .iter()
                         .map(|d| {
@@ -1828,7 +1858,10 @@ fn on_change(
         "time" => {
             // `TimePolicyProviderFactory.updatePolicy`: the dates are checked when both are given, then every time
             // key takes the representation's value or is removed (`config.compute(key, … null)`).
-            let (nbf, noa) = (text(field(rep, "notBefore")), text(field(rep, "notOnOrAfter")));
+            let (nbf, noa) = (
+                text(field(rep, "notBefore")),
+                text(field(rep, "notOnOrAfter")),
+            );
             if let (Some(nbf), Some(noa)) = (&nbf, &noa) {
                 validate_time_format(nbf, noa)?;
             }
@@ -2072,10 +2105,13 @@ pub fn typed_identities(st: &Staging, policy: &str, kind: &str, raw: Option<&str
         .map(|c| c.s("realm_id").to_owned())
         .unwrap_or_default();
     let member = |item: &Json, name: &str| match item {
-        Json::Object(m) => m.iter().find(|(k, _)| k == name).and_then(|(_, v)| match v {
-            Json::String(s) => Some(s.clone()),
-            _ => None,
-        }),
+        Json::Object(m) => m
+            .iter()
+            .find(|(k, _)| k == name)
+            .and_then(|(_, v)| match v {
+                Json::String(s) => Some(s.clone()),
+                _ => None,
+            }),
         _ => None,
     };
     let mut kept: Vec<Json> = items

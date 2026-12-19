@@ -3,8 +3,8 @@
 //! (`AccountRestService.updateAccount`), which validates and writes the posted representation in that context.
 
 use super::{Auth, MANAGE_ACCOUNT, VIEW_PROFILE};
-use crate::json::{self, BindError, Class, Json, Shape};
 use crate::http1::{Request, Response};
+use crate::json::{self, BindError, Class, Json, Shape};
 use crate::store::Write;
 use crate::user_profile::{self as up, Profile};
 use crate::users::User;
@@ -41,7 +41,10 @@ pub(super) async fn account_profile<'a>(
             .find(|(id, _)| id == link)
             .map(|(_, factory)| factory),
     };
-    Ok(Profile::account(realm, user, attributes, storage.as_deref())?.with_requested_scopes(scopes))
+    Ok(
+        Profile::account(realm, user, attributes, storage.as_deref())?
+            .with_requested_scopes(scopes),
+    )
 }
 
 /// `DefaultUserProfile.toRepresentation` outside the admin contexts: a plain `UserRepresentation` with the readable,
@@ -136,7 +139,8 @@ static USER_REP: Class = Class {
     ],
 };
 
-pub(super) const UNSUPPORTED: &str = "The content-type header value did not match the value in @Consumes";
+pub(super) const UNSUPPORTED: &str =
+    "The content-type header value did not match the value in @Consumes";
 
 /// A JSON answer with a computed body: the REST security headers, then the CORS headers.
 fn answer(auth: &Auth<'_>, status: u16, body: String) -> Response {
@@ -149,10 +153,13 @@ fn answer(auth: &Auth<'_>, status: u16, body: String) -> Response {
 /// `@Consumes(APPLICATION_JSON)` of `updateAccount`: another media type is a 415 before the method (and so before
 /// its role check); a missing `Content-Type` is not refused.
 pub(super) fn consumes_json(request: &Request) -> bool {
-    let Some(essence) = request
-        .header("Content-Type")
-        .map(|c| c.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
-    else {
+    let Some(essence) = request.header("Content-Type").map(|c| {
+        c.split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase()
+    }) else {
         return true;
     };
     let Some((ty, sub)) = essence.split_once('/') else {
@@ -250,8 +257,15 @@ pub(super) async fn update(request: &Request, auth: &Auth<'_>) -> Result<Respons
         .await?;
     let mut lookup = up::Lookup::of_users(&users);
     // `OrganizationMemberValidator` (ACCOUNT context): a managed member's email stays within its home brokers' domains.
-    lookup.organization = crate::oidc::organization::member_email_check(auth.realm, &auth.user).await?;
-    let profile = account_profile_with(auth.realm, &auth.user, raw_attributes(&rep), auth.scopes.clone()).await?;
+    lookup.organization =
+        crate::oidc::organization::member_email_check(auth.realm, &auth.user).await?;
+    let profile = account_profile_with(
+        auth.realm,
+        &auth.user,
+        raw_attributes(&rep),
+        auth.scopes.clone(),
+    )
+    .await?;
     let errors = profile.validate(&lookup);
     if let Some(e) = lookup.thrown() {
         return Err(format!("org.keycloak.models.ModelException: {e}"));
@@ -324,10 +338,12 @@ fn validation_failure(
     // `ValidationException.getErrors()` walks a `HashMap` keyed by message; its order is not contract, the
     // errors are written in the profile's own order.
     let ordered: Vec<&up::ValidationError> = errors.iter().collect();
-    let status = if ordered
-        .iter()
-        .any(|e| matches!(e.message.as_str(), "emailExistsMessage" | "usernameExistsMessage"))
-    {
+    let status = if ordered.iter().any(|e| {
+        matches!(
+            e.message.as_str(),
+            "emailExistsMessage" | "usernameExistsMessage"
+        )
+    }) {
         409
     } else {
         400
@@ -366,16 +382,16 @@ fn validation_failure(
     let items: Vec<String> = ordered.iter().map(item).collect();
     let body = if items.len() == 1 {
         let inner = &items[0];
-        format!(
-            "{},\"errors\":[{}]}}",
-            &inner[..inner.len() - 1],
-            inner
-        )
+        format!("{},\"errors\":[{}]}}", &inner[..inner.len() - 1], inner)
     } else {
         format!(r#"{{"errors":[{}]}}"#, items.join(","))
     };
     let r = answer(auth, status, body);
-    Ok(if status == 409 { r.reason("Conflict") } else { r })
+    Ok(if status == 409 {
+        r.reason("Conflict")
+    } else {
+        r
+    })
 }
 
 /// `create(ACCOUNT, attributes, user)`.
@@ -393,7 +409,10 @@ async fn account_profile_with<'a>(
             .find(|(id, _)| id == link)
             .map(|(_, factory)| factory),
     };
-    Ok(Profile::account(realm, user, attributes, storage.as_deref())?.with_requested_scopes(scopes))
+    Ok(
+        Profile::account(realm, user, attributes, storage.as_deref())?
+            .with_requested_scopes(scopes),
+    )
 }
 
 /// `DefaultUserProfile.updateInternal(user, true, EventAuditingAttributeChangeListener)`: the writable attributes by

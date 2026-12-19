@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use super::super::auth::AdminAuth;
 use super::super::clients::commit;
 use super::super::events::Operation;
-use crate::json::{Class, Json, Shape};
 use super::super::users::{jtext, server_error};
 use super::super::{entity, error};
 use super::{
@@ -24,6 +23,7 @@ use super::{
 };
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{Class, Json, Shape};
 use crate::providers::{self, Known};
 use crate::realm::Realm;
 use crate::store::{self, Write};
@@ -135,7 +135,10 @@ fn factories() -> impl Iterator<Item = &'static Factory> {
     } else {
         &[]
     };
-    builtin().iter().filter(|f| supported(&f.id)).chain(custom.iter())
+    builtin()
+        .iter()
+        .filter(|f| supported(&f.id))
+        .chain(custom.iter())
 }
 
 /// `isSupported` of the feature-dependent factories: `UpdateEmail` (`update-email`), `RecoveryAuthnCodesAction`
@@ -285,7 +288,10 @@ pub(crate) async fn load(realm_id: &str) -> Result<Vec<Action>, String> {
     // Each action's own config, not the whole table.
     for a in &mut actions {
         let entries = backend
-            .select("required_action_config", &[("required_action_id", json!(a.id))])
+            .select(
+                "required_action_config",
+                &[("required_action_id", json!(a.id))],
+            )
             .await?;
         a.config = entries
             .iter()
@@ -586,7 +592,10 @@ async fn register(request: &Request, auth: &AdminAuth, target: &Realm) -> Respon
         return r;
     }
     let Some(data) = body else {
-        return internal_error(&super::super::null_pointer("java.util.Map.get(Object)", "data"));
+        return internal_error(&super::super::null_pointer(
+            "java.util.Map.get(Object)",
+            "data",
+        ));
     };
     let text = |k: &str| member(&data, k).and_then(jtext);
     let Some(f) = text("providerId").and_then(|id| factory(&id)) else {

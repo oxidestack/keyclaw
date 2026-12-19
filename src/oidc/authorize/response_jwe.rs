@@ -36,7 +36,13 @@ pub fn encode_and_encrypt(
     client: &Client,
     signed: String,
 ) -> Result<String, String> {
-    encrypt_by(realm_id, client, &AUTHORIZATION_RESPONSE, Some("JWT"), signed)
+    encrypt_by(
+        realm_id,
+        client,
+        &AUTHORIZATION_RESPONSE,
+        Some("JWT"),
+        signed,
+    )
 }
 
 /// What differs between the `TokenCategory`s `DefaultTokenManager` encrypts: the client attributes

@@ -9,7 +9,10 @@ const KEY_PROTECTOR_OID: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0x2a, 0x02, 0x1
 
 enum Stored {
     /// The protected key (`EncryptedPrivateKeyInfo` DER) and the chain.
-    Key { protected: Vec<u8>, chain: Vec<Vec<u8>> },
+    Key {
+        protected: Vec<u8>,
+        chain: Vec<Vec<u8>>,
+    },
     Certificate(Vec<u8>),
 }
 
@@ -57,7 +60,10 @@ impl<'a> Cursor<'a> {
 
 /// The password as `KeyProtector` and the integrity check use it: each `char` as two big-endian bytes.
 fn password_bytes(password: &str) -> Vec<u8> {
-    super::utf16(password).iter().flat_map(|c| c.to_be_bytes()).collect()
+    super::utf16(password)
+        .iter()
+        .flat_map(|c| c.to_be_bytes())
+        .collect()
 }
 
 /// `JavaKeyStore.engineLoad(stream, password)`.
@@ -103,7 +109,11 @@ fn load_with(bytes: &[u8], password: Option<&str>) -> Result<Store, Error> {
                 }
                 Stored::Certificate(c.blob()?)
             }
-            _ => return Err(Error::Io("Unrecognized keystore entry: ".to_owned() + &tag.to_string())),
+            _ => {
+                return Err(Error::Io(
+                    "Unrecognized keystore entry: ".to_owned() + &tag.to_string(),
+                ));
+            }
         };
         entries.push((alias, stored));
     }
@@ -117,7 +127,9 @@ fn load_with(bytes: &[u8], password: Option<&str>) -> Result<Store, Error> {
     sha.update(b"Mighty Aphrodite");
     sha.update(&bytes[..end]);
     if sha.finalize().as_slice() != digest {
-        return Err(Error::Io("Keystore was tampered with, or password was incorrect".into()));
+        return Err(Error::Io(
+            "Keystore was tampered with, or password was incorrect".into(),
+        ));
     }
     Ok(Store { entries })
 }
@@ -130,7 +142,11 @@ pub fn load_bouncy(bytes: &[u8], password: &str) -> Result<Store, Error> {
     let Some(end) = bytes.len().checked_sub(20) else {
         return Err(Error::Runtime {
             class: "java.lang.ArrayIndexOutOfBoundsException",
-            message: format!("arraycopy: source index {} out of bounds for byte[{}]", bytes.len() as i64 - 20, bytes.len()),
+            message: format!(
+                "arraycopy: source index {} out of bounds for byte[{}]",
+                bytes.len() as i64 - 20,
+                bytes.len()
+            ),
         });
     };
     let mut sha = Sha1::new();
@@ -141,8 +157,14 @@ pub fn load_bouncy(bytes: &[u8], password: &str) -> Result<Store, Error> {
         return Err(tampered());
     }
     let store = load(bytes, password)?;
-    if store.entries.iter().any(|(_, s)| matches!(s, Stored::Key { .. })) {
-        return Err(Error::Io("BC JKS store is read-only and only supports certificate entries".into()));
+    if store
+        .entries
+        .iter()
+        .any(|(_, s)| matches!(s, Stored::Key { .. }))
+    {
+        return Err(Error::Io(
+            "BC JKS store is read-only and only supports certificate entries".into(),
+        ));
     }
     Ok(store)
 }
@@ -151,7 +173,12 @@ impl Store {
     /// `engineGetCertificate(alias)`: chains are stored in the clear.
     pub fn certificate(&self, alias: &str) -> Option<Vec<u8>> {
         let alias = alias.to_lowercase();
-        match &self.entries.iter().find(|(a, _)| a.to_lowercase() == alias)?.1 {
+        match &self
+            .entries
+            .iter()
+            .find(|(a, _)| a.to_lowercase() == alias)?
+            .1
+        {
             Stored::Certificate(c) => Some(c.clone()),
             Stored::Key { chain, .. } => chain.first().cloned(),
         }
@@ -170,8 +197,9 @@ impl Store {
             Stored::Certificate(c) => Entry::TrustedCertificate(c.clone()),
             Stored::Key { protected, chain } => {
                 let pkcs8 = recover(protected, password)?;
-                let key = private_key(pkcs8, false)
-                    .ok_or_else(|| Error::UnrecoverableKey("Recovered key is not a valid PKCS#8 key".into()))?;
+                let key = private_key(pkcs8, false).ok_or_else(|| {
+                    Error::UnrecoverableKey("Recovered key is not a valid PKCS#8 key".into())
+                })?;
                 Entry::PrivateKey {
                     key,
                     chain: chain.clone(),
@@ -184,7 +212,9 @@ impl Store {
 /// `KeyProtector.recover`: the PKCS#8 key inside a protected key.
 fn recover(protected: &[u8], password: &str) -> Result<Vec<u8>, Error> {
     let unsupported = || Error::UnrecoverableKey("Unsupported key protection algorithm".into());
-    let info = ber::parse(protected).and_then(|n| n.sequence()).ok_or_else(unsupported)?;
+    let info = ber::parse(protected)
+        .and_then(|n| n.sequence())
+        .ok_or_else(unsupported)?;
     let oid = info
         .first()
         .and_then(|a| a.sequence())
@@ -193,7 +223,10 @@ fn recover(protected: &[u8], password: &str) -> Result<Vec<u8>, Error> {
     if oid != KEY_PROTECTOR_OID {
         return Err(unsupported());
     }
-    let data = info.get(1).and_then(|d| d.octets()).ok_or_else(unsupported)?;
+    let data = info
+        .get(1)
+        .and_then(|d| d.octets())
+        .ok_or_else(unsupported)?;
     if data.len() < 40 {
         return Err(Error::UnrecoverableKey("Cannot recover key".into()));
     }
@@ -229,7 +262,9 @@ mod tests {
         let bytes = fixtures::bytes("jks-rsa-keypw.jks");
         assert_eq!(
             load(&bytes, "nope").err(),
-            Some(Error::Io("Keystore was tampered with, or password was incorrect".into()))
+            Some(Error::Io(
+                "Keystore was tampered with, or password was incorrect".into()
+            ))
         );
         let store = load(&bytes, "password").unwrap();
         assert_eq!(

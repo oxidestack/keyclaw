@@ -103,7 +103,9 @@ struct Container(String);
 
 impl Drop for Container {
     fn drop(&mut self) {
-        let _ = Command::new("docker").args(["rm", "-f", "-v", &self.0]).output();
+        let _ = Command::new("docker")
+            .args(["rm", "-f", "-v", &self.0])
+            .output();
     }
 }
 
@@ -111,7 +113,9 @@ struct Network(String);
 
 impl Drop for Network {
     fn drop(&mut self) {
-        let _ = Command::new("docker").args(["network", "rm", &self.0]).output();
+        let _ = Command::new("docker")
+            .args(["network", "rm", &self.0])
+            .output();
     }
 }
 
@@ -138,7 +142,13 @@ fn oracle_image() -> &'static str {
                 "oracle build: {}",
                 String::from_utf8_lossy(&out.stdout)
             );
-            docker_ok(&["commit", "-c", r#"CMD ["start","--optimized"]"#, &builder.0, ORACLE_IMAGE]);
+            docker_ok(&[
+                "commit",
+                "-c",
+                r#"CMD ["start","--optimized"]"#,
+                &builder.0,
+                ORACLE_IMAGE,
+            ]);
         }
         *built = true;
     }
@@ -164,7 +174,9 @@ struct RsProcess {
 
 impl Drop for RsProcess {
     fn drop(&mut self) {
-        let _ = Command::new("kill").args(["-TERM", &self.child.id().to_string()]).status();
+        let _ = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status();
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline && self.child.try_wait().ok().flatten().is_none() {
             std::thread::sleep(Duration::from_millis(100));
@@ -192,7 +204,11 @@ impl Node {
         match &self.process {
             Process::Oracle(c) => {
                 let out = docker(&["logs", &c.0]);
-                format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                )
             }
             Process::Rs(_) => self.stdout.lock().unwrap().clone(),
         }
@@ -238,8 +254,21 @@ impl Cluster {
         let password = format!("POSTGRES_PASSWORD={DB_PASSWORD}");
         let db = format!("POSTGRES_DB={DB_NAME}");
         docker_ok(&[
-            "run", "-d", "--name", &pg_name, "--network", &cluster.net.0, "-p", "127.0.0.1::5432", "-e", &user,
-            "-e", &password, "-e", &db, &image,
+            "run",
+            "-d",
+            "--name",
+            &pg_name,
+            "--network",
+            &cluster.net.0,
+            "-p",
+            "127.0.0.1::5432",
+            "-e",
+            &user,
+            "-e",
+            &password,
+            "-e",
+            &db,
+            &image,
         ]);
         cluster.wait_database();
         cluster.pg_port = published(&pg_name, "5432/tcp");
@@ -259,13 +288,30 @@ impl Cluster {
         let deadline = Instant::now() + Duration::from_secs(300);
         loop {
             let out = docker(&[
-                "exec", "-e", &format!("PGPASSWORD={DB_PASSWORD}"), &self.pg.0, "psql", "-h", &self.pg.0, "-U",
-                DB_USER, "-d", DB_NAME, "-X", "-q", "-At", "-c", "SELECT 1",
+                "exec",
+                "-e",
+                &format!("PGPASSWORD={DB_PASSWORD}"),
+                &self.pg.0,
+                "psql",
+                "-h",
+                &self.pg.0,
+                "-U",
+                DB_USER,
+                "-d",
+                DB_NAME,
+                "-X",
+                "-q",
+                "-At",
+                "-c",
+                "SELECT 1",
             ]);
             if out.status.success() {
                 return;
             }
-            assert!(Instant::now() < deadline, "postgres did not accept a session in 300 s");
+            assert!(
+                Instant::now() < deadline,
+                "postgres did not accept a session in 300 s"
+            );
             std::thread::sleep(Duration::from_millis(500));
         }
     }
@@ -279,10 +325,31 @@ impl Cluster {
         let db_pass = format!("--db-password={DB_PASSWORD}");
         let hostname = format!("--hostname={HOSTNAME}");
         docker_ok(&[
-            "run", "-d", "--name", &name, "--hostname", &name, "--network", &self.net.0, "-p", "127.0.0.1::8080",
-            "-p", "127.0.0.1::9000", "-e", "KC_BOOTSTRAP_ADMIN_USERNAME=admin", "-e",
-            "KC_BOOTSTRAP_ADMIN_PASSWORD=admin", image, "start", "--optimized", "--http-enabled=true", &hostname,
-            &db_host, "--db-url-database=keycloak", &db_user, &db_pass,
+            "run",
+            "-d",
+            "--name",
+            &name,
+            "--hostname",
+            &name,
+            "--network",
+            &self.net.0,
+            "-p",
+            "127.0.0.1::8080",
+            "-p",
+            "127.0.0.1::9000",
+            "-e",
+            "KC_BOOTSTRAP_ADMIN_USERNAME=admin",
+            "-e",
+            "KC_BOOTSTRAP_ADMIN_PASSWORD=admin",
+            image,
+            "start",
+            "--optimized",
+            "--http-enabled=true",
+            &hostname,
+            &db_host,
+            "--db-url-database=keycloak",
+            &db_user,
+            &db_pass,
         ]);
         let deadline = Instant::now() + startup_timeout();
         loop {
@@ -297,7 +364,10 @@ impl Cluster {
                 String::from_utf8_lossy(&logs.stdout),
                 String::from_utf8_lossy(&logs.stderr)
             );
-            assert!(Instant::now() < deadline, "oracle node {index} did not start in time");
+            assert!(
+                Instant::now() < deadline,
+                "oracle node {index} did not start in time"
+            );
             std::thread::sleep(Duration::from_millis(500));
         }
         Node {
@@ -332,7 +402,11 @@ impl Cluster {
                 .arg(format!("--hostname={HOSTNAME}"))
                 .args(["--db=postgres", "--db-url-host=127.0.0.1"])
                 .arg(format!("--db-url-port={}", self.pg_port))
-                .args(["--db-url-database=keycloak", "--db-username=keycloak", "--db-password=password"])
+                .args([
+                    "--db-url-database=keycloak",
+                    "--db-username=keycloak",
+                    "--db-password=password",
+                ])
                 .env_clear()
                 .env("KC_RUN_IN_CONTAINER", "true")
                 .env("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
@@ -344,7 +418,11 @@ impl Cluster {
         )
         .expect("spawn keyclaw");
         // From here the handle owns the child, the home and the ports file.
-        let mut process = RsProcess { child, home, ports_file };
+        let mut process = RsProcess {
+            child,
+            home,
+            ports_file,
+        };
         let stdout = Arc::new(Mutex::new(String::new()));
         let drain = |stream: Box<dyn Read + Send>, sink: Arc<Mutex<String>>| {
             std::thread::spawn(move || {
@@ -355,8 +433,14 @@ impl Cluster {
                 }
             })
         };
-        drain(Box::new(process.child.stdout.take().unwrap()), stdout.clone());
-        drain(Box::new(process.child.stderr.take().unwrap()), stdout.clone());
+        drain(
+            Box::new(process.child.stdout.take().unwrap()),
+            stdout.clone(),
+        );
+        drain(
+            Box::new(process.child.stderr.take().unwrap()),
+            stdout.clone(),
+        );
         let deadline = Instant::now() + startup_timeout();
         loop {
             if stdout.lock().unwrap().contains(" started in ") {
@@ -367,10 +451,14 @@ impl Cluster {
                 "keycloak-rs node {index} exited before it started:\n{}",
                 stdout.lock().unwrap()
             );
-            assert!(Instant::now() < deadline, "keycloak-rs node {index} did not start in time");
+            assert!(
+                Instant::now() < deadline,
+                "keycloak-rs node {index} did not start in time"
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
-        let ports = std::fs::read_to_string(&process.ports_file).expect("keyclaw reports its bound ports");
+        let ports =
+            std::fs::read_to_string(&process.ports_file).expect("keyclaw reports its bound ports");
         // The management listener is bound only when something is served on it (health, metrics): 0 when absent.
         let port = |key: &str| -> u16 {
             ports
@@ -398,8 +486,24 @@ impl Cluster {
     /// `psql -At -F'|'` over `docker exec`; rows as lines.
     pub fn sql(&self, query: &str) -> Vec<String> {
         let out = docker_ok(&[
-            "exec", "-e", &format!("PGPASSWORD={DB_PASSWORD}"), &self.pg.0, "psql", "-h", "127.0.0.1", "-U", DB_USER,
-            "-d", DB_NAME, "-X", "-q", "-At", "-F", "|", "-c", query,
+            "exec",
+            "-e",
+            &format!("PGPASSWORD={DB_PASSWORD}"),
+            &self.pg.0,
+            "psql",
+            "-h",
+            "127.0.0.1",
+            "-U",
+            DB_USER,
+            "-d",
+            DB_NAME,
+            "-X",
+            "-q",
+            "-At",
+            "-F",
+            "|",
+            "-c",
+            query,
         ]);
         out.lines().map(str::to_owned).collect()
     }
@@ -435,7 +539,9 @@ impl Cluster {
             let rows = self.jgroups_rows();
             let rows_ok = rows.len() == size && rows.iter().filter(|r| r.1).count() == 1;
             let logs_ok = self.nodes.iter().all(|n| {
-                n.log().lines().any(|l| l.contains(marker) && l.contains(&view))
+                n.log()
+                    .lines()
+                    .any(|l| l.contains(marker) && l.contains(&view))
             });
             let health_ok = self.nodes.iter().all(|n| {
                 let r = n.management("/health/ready");
@@ -456,7 +562,9 @@ impl Cluster {
 fn cluster_check_up(health: &Value) -> bool {
     health["status"] == "UP"
         && health["checks"].as_array().is_some_and(|checks| {
-            checks.iter().any(|c| c["name"] == "Keycloak cluster health check" && c["status"] == "UP")
+            checks
+                .iter()
+                .any(|c| c["name"] == "Keycloak cluster health check" && c["status"] == "UP")
         })
 }
 
@@ -478,13 +586,21 @@ pub fn http(port: u16, method: &str, path: &str, form: &[(&str, &str)]) -> Reply
     fn enc(s: &str) -> String {
         s.bytes()
             .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
                 _ => format!("%{b:02X}"),
             })
             .collect()
     }
-    let body = form.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&");
-    let mut request = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: */*\r\n");
+    let body = form
+        .iter()
+        .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: */*\r\n"
+    );
     if method == "POST" {
         request.push_str(&format!(
             "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n",
@@ -494,7 +610,9 @@ pub fn http(port: u16, method: &str, path: &str, form: &[(&str, &str)]) -> Reply
     request.push_str("\r\n");
     request.push_str(&body);
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
-    stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
     stream.write_all(request.as_bytes()).expect("write");
     let mut raw = Vec::new();
     let _ = stream.read_to_end(&mut raw);
@@ -505,8 +623,14 @@ pub fn http(port: u16, method: &str, path: &str, form: &[(&str, &str)]) -> Reply
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(|| panic!("no status line in {head:?}"));
-    let chunked = head.to_ascii_lowercase().contains("transfer-encoding: chunked");
-    let body = if chunked { dechunk(rest) } else { rest.to_owned() };
+    let chunked = head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked");
+    let body = if chunked {
+        dechunk(rest)
+    } else {
+        rest.to_owned()
+    };
     Reply { status, body }
 }
 
@@ -544,7 +668,11 @@ pub fn session_flow(a: &Node, b: &Node) -> Value {
             entry["token_type"] = t.into();
             // The scope is a set: Keycloak orders it by a hash set, so it differs between runs (collection order is
             // not contract), and it is compared sorted.
-            let mut scope: Vec<String> = field("scope").unwrap_or_default().split(' ').map(str::to_owned).collect();
+            let mut scope: Vec<String> = field("scope")
+                .unwrap_or_default()
+                .split(' ')
+                .map(str::to_owned)
+                .collect();
             scope.sort();
             entry["scope"] = scope.join(" ").into();
             entry["has_access_token"] = field("access_token").is_some().into();
@@ -561,37 +689,63 @@ pub fn session_flow(a: &Node, b: &Node) -> Value {
     let grant = a.request(
         "POST",
         TOKEN,
-        &[("grant_type", "password"), ("client_id", "admin-cli"), ("username", "admin"), ("password", "admin")],
+        &[
+            ("grant_type", "password"),
+            ("client_id", "admin-cli"),
+            ("username", "admin"),
+            ("password", "admin"),
+        ],
     );
     let first = record("password grant", "A", &grant, &mut session).unwrap_or_default();
     let refresh = |node: &Node, token: &str| {
         node.request(
             "POST",
             TOKEN,
-            &[("grant_type", "refresh_token"), ("client_id", "admin-cli"), ("refresh_token", token)],
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", "admin-cli"),
+                ("refresh_token", token),
+            ],
         )
     };
     let second = refresh(b, &first);
     let rotated = record("refresh with A's token", "B", &second, &mut session).unwrap_or_default();
-    let logout = b.request("POST", LOGOUT, &[("client_id", "admin-cli"), ("refresh_token", &rotated)]);
+    let logout = b.request(
+        "POST",
+        LOGOUT,
+        &[("client_id", "admin-cli"), ("refresh_token", &rotated)],
+    );
     record("logout", "B", &logout, &mut session);
     let after = refresh(a, &rotated);
-    record("refresh with the rotated token after the logout", "A", &after, &mut session);
+    record(
+        "refresh with the rotated token after the logout",
+        "A",
+        &after,
+        &mut session,
+    );
     let old = refresh(a, &first);
-    record("refresh with the first token after the logout", "A", &old, &mut session);
+    record(
+        "refresh with the first token after the logout",
+        "A",
+        &old,
+        &mut session,
+    );
     Value::Array(steps)
 }
 
 /// The golden of the flow: `tests/cluster/<name>.golden.json`. `KEYCLOAK_RS_RECORD=1` writes it (from the two-oracle
 /// run); otherwise `actual` must equal it.
 pub fn check_golden(name: &str, actual: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cluster").join(format!("{name}.golden.json"));
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/cluster")
+        .join(format!("{name}.golden.json"));
     let text = serde_json::to_string_pretty(actual).unwrap() + "\n";
     if std::env::var_os("KEYCLOAK_RS_RECORD").is_some() {
         std::fs::write(&path, text).unwrap();
         return;
     }
-    let golden = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e} (KEYCLOAK_RS_RECORD=1 records it)", path.display()));
+    let golden = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (KEYCLOAK_RS_RECORD=1 records it)", path.display()));
     let golden: Value = serde_json::from_str(&golden).unwrap();
     assert_eq!(
         &golden,

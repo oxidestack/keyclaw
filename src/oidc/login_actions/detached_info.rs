@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::super::cookies::{self, Cookies};
 use super::super::jose;
-use crate::json::ObjectWriter;
 use crate::http1::{Request, Response};
+use crate::json::ObjectWriter;
 use crate::realm::Realm;
 use crate::realm::http::percent_decode;
 use crate::theme::login_forms::{MessageType, Page};

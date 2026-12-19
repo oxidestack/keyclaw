@@ -133,14 +133,18 @@ pub fn verify(token: &str, key: &Key) -> Option<(Value, Value)> {
     let input = format!("{h}.{p}");
     let alg = header.get("alg")?.as_str()?;
     let ok = match &key.material {
-        Material::Secret(secret) => hmac(alg, secret, input.as_bytes()).is_some_and(|m| m == signature),
+        Material::Secret(secret) => {
+            hmac(alg, secret, input.as_bytes()).is_some_and(|m| m == signature)
+        }
         Material::Rsa { key, .. } => key.verify_jws(alg, input.as_bytes(), &signature),
         Material::Ec { key, .. } => {
             es_size(alg) == Some(key.curve.size)
-                && crypto::jws_digest(alg, input.as_bytes()).is_some_and(|d| key.verify_jws(&d, &signature))
+                && crypto::jws_digest(alg, input.as_bytes())
+                    .is_some_and(|d| key.verify_jws(&d, &signature))
         }
         Material::Okp { key, .. } => {
-            alg == "EdDSA" && crypto::eddsa::verify(key.curve, &key.public, input.as_bytes(), &signature)
+            alg == "EdDSA"
+                && crypto::eddsa::verify(key.curve, &key.public, input.as_bytes(), &signature)
         }
     };
     if !ok {
@@ -218,7 +222,11 @@ mod tests {
         let h = token.split('.').next().unwrap();
         assert_eq!(
             String::from_utf8(crypto::b64url_decode(h).unwrap()).unwrap(),
-            header("RS256", "JWT", "ClJzjnOwQUXu2e3WRZgMuSwEUPUAQTvHiNyJpzdC4qQ")
+            header(
+                "RS256",
+                "JWT",
+                "ClJzjnOwQUXu2e3WRZgMuSwEUPUAQTvHiNyJpzdC4qQ"
+            )
         );
         assert_eq!(oidc_hash(token).len(), 22);
     }
@@ -230,7 +238,10 @@ mod tests {
         let sha512 = "3a81oZNherrMQXNJriBBMRLm-k6JqX6iCp7u5ktV05o";
         assert_eq!(oidc_hash_on("EdDSA", Some("Ed25519"), "abc"), sha512);
         assert_eq!(oidc_hash_on("EdDSA", None, "abc"), sha512);
-        assert_eq!(oidc_hash_on("EdDSA", Some("Ed448"), "abc"), "SDNmYBNgqHccaGMIDMQRTY20RTD48eHuT5TqN-eLVzk");
+        assert_eq!(
+            oidc_hash_on("EdDSA", Some("Ed448"), "abc"),
+            "SDNmYBNgqHccaGMIDMQRTY20RTD48eHuT5TqN-eLVzk"
+        );
         assert_eq!(oidc_hash_on("RS512", None, "abc"), sha512);
     }
 
@@ -286,12 +297,22 @@ mod tests {
         }
         for (alg, crv) in [("ES256", "P-256"), ("ES384", "P-384"), ("ES512", "P-521")] {
             let ec = key_of(Material::Ec {
-                key: Box::new(crypto::ec::EcKey::generate(crypto::ec::Curve::named(crv).unwrap())),
+                key: Box::new(crypto::ec::EcKey::generate(
+                    crypto::ec::Curve::named(crv).unwrap(),
+                )),
                 certificate: None,
             });
             let t = sign(&ec, alg, "JWT", "{}").unwrap();
             assert!(verify(&t, &ec).is_some(), "{alg}");
-            assert!(sign(&ec, if alg == "ES256" { "ES384" } else { "ES256" }, "JWT", "{}").is_none());
+            assert!(
+                sign(
+                    &ec,
+                    if alg == "ES256" { "ES384" } else { "ES256" },
+                    "JWT",
+                    "{}"
+                )
+                .is_none()
+            );
         }
     }
 
@@ -299,13 +320,19 @@ mod tests {
     fn object_writer_skips_nulls() {
         let mut other = JMap::new();
         other.insert("name".to_owned(), JValue::str("A"));
-        other.insert("email_verified".to_owned(), JValue::Json(Value::Bool(false)));
+        other.insert(
+            "email_verified".to_owned(),
+            JValue::Json(Value::Bool(false)),
+        );
         let s = ObjectWriter::new()
             .num("exp", Some(1))
             .num("nbf", None)
             .str("jti", Some("x"))
             .any(&other)
             .finish();
-        assert_eq!(s, r#"{"exp":1,"jti":"x","email_verified":false,"name":"A"}"#);
+        assert_eq!(
+            s,
+            r#"{"exp":1,"jti":"x","email_verified":false,"name":"A"}"#
+        );
     }
 }

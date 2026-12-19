@@ -152,11 +152,13 @@ pub async fn revoke_and_persist(jti: &str, now: i64, lifespan: i64) -> Result<()
         .select("revoked_token", &[("id", Value::from(jti))])
         .await?;
     let write = match rows.iter().next() {
-        Some(r) if r.value("expire").as_i64().unwrap_or(0) < expire => crate::store::Write::Update {
-            table: "revoked_token",
-            key: vec![("id", Value::from(jti))],
-            set: vec![("expire", Value::from(expire))],
-        },
+        Some(r) if r.value("expire").as_i64().unwrap_or(0) < expire => {
+            crate::store::Write::Update {
+                table: "revoked_token",
+                key: vec![("id", Value::from(jti))],
+                set: vec![("expire", Value::from(expire))],
+            }
+        }
         Some(_) => return Ok(()),
         None => crate::store::Write::Insert {
             table: "revoked_token",
@@ -275,8 +277,14 @@ fn session_lookup(jti: &str) -> Lookup {
 /// one after the realm turns remember me off (scenarios `session_listings_remember_me_off`,
 /// `testsuite_remove_user_session_remember_me_off`, `testsuite_session_load_remember_me_off`).
 pub fn is_session_valid(realm: &Realm, s: &StoredSession, now_ms: i64) -> bool {
-    if let Some(alias) = s.notes.get(super::broker::IDENTITY_PROVIDER_NOTE).and_then(Value::as_str)
-        && !realm.identity_providers.iter().any(|i| i.alias.as_deref() == Some(alias))
+    if let Some(alias) = s
+        .notes
+        .get(super::broker::IDENTITY_PROVIDER_NOTE)
+        .and_then(Value::as_str)
+        && !realm
+            .identity_providers
+            .iter()
+            .any(|i| i.alias.as_deref() == Some(alias))
     {
         return false;
     }
@@ -359,7 +367,9 @@ pub async fn find_valid_session_or_invalid(
         code,
         session: None,
     };
-    let Lookup { online, offline, .. } = lookup;
+    let Lookup {
+        online, offline, ..
+    } = lookup;
     let Some(sid) = token.text("sid") else {
         if lookup.transient {
             let transient = transient_session(realm, token, client, now_ms).await?;
@@ -485,7 +495,8 @@ pub fn offline_access_granted(
     user: &crate::users::User,
     role_ids: &[String],
 ) -> bool {
-    let ctx = super::tokens::Context::new(realm, client, user, role_ids, Some("offline_access"), "rt");
+    let ctx =
+        super::tokens::Context::new(realm, client, user, role_ids, Some("offline_access"), "rt");
     realm
         .client_scope_by_name("offline_access")
         .is_some_and(|o| ctx.allowed.iter().any(|s| s.id() == o.id))

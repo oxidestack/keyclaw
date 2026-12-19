@@ -96,7 +96,10 @@ async fn process<'a>(
     // `attachAuthenticationSession` on success). Nothing reads the tab's protocol and `iss`/`scope` notes here.
     let mut root = super::auth_session::create_root(realm);
     let tab = super::auth_session::create_tab(&mut root, &client.id, &client.client_id);
-    let answer = issue(request, realm, client, params, event, &user, scope, &root.id).await;
+    let answer = issue(
+        request, realm, client, params, event, &user, scope, &root.id,
+    )
+    .await;
     super::auth_session::remove_tab(&root.id, &tab.tab_id);
     answer
 }
@@ -118,7 +121,8 @@ async fn issue<'a>(
     // `triggerOnEvent(new ServiceAccountTokenRequestContext(formParams, clientSession))`, once the (transient or
     // persistent) user session exists: a refusal names it on the event, and is always a 400.
     let facts = client_policies::ClientFacts::of(realm, client);
-    let mut trigger = client_policies::Trigger::new(client_policies::Event::ServiceAccountTokenRequest);
+    let mut trigger =
+        client_policies::Trigger::new(client_policies::Event::ServiceAccountTokenRequest);
     trigger.client = Some(&facts);
     trigger.scope_param = scope;
     trigger.client_assertion = params.first("client_assertion");

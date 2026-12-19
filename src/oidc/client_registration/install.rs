@@ -10,14 +10,30 @@ use crate::json::json_string;
 use crate::realm::Realm;
 use crate::realm::model::Client;
 
-pub(super) async fn route(cx: &mut Cx<'_>, segments: &[String], method: &str) -> Result<Response, Fail> {
+pub(super) async fn route(
+    cx: &mut Cx<'_>,
+    segments: &[String],
+    method: &str,
+) -> Result<Response, Fail> {
     match (segments, method) {
         // No `@OPTIONS` method: RESTEasy's automatic answer.
-        ([_], "OPTIONS") => Ok(crate::admin::automatic_options(cx.request, Some(cx.realm), "HEAD, GET, OPTIONS")),
+        ([_], "OPTIONS") => Ok(crate::admin::automatic_options(
+            cx.request,
+            Some(cx.realm),
+            "HEAD, GET, OPTIONS",
+        )),
         ([id], "GET") => get(cx, id).await,
         // A path with a resource but not for the method is 405; one without any resource is 404.
-        ([_], _) => Ok(crate::admin::error(Some(cx.realm), 405, crate::admin::METHOD_NOT_ALLOWED)),
-        _ => Ok(crate::admin::error(Some(cx.realm), 404, crate::admin::NOT_FOUND)),
+        ([_], _) => Ok(crate::admin::error(
+            Some(cx.realm),
+            405,
+            crate::admin::METHOD_NOT_ALLOWED,
+        )),
+        _ => Ok(crate::admin::error(
+            Some(cx.realm),
+            404,
+            crate::admin::NOT_FOUND,
+        )),
     }
 }
 
@@ -30,8 +46,12 @@ async fn get(cx: &mut Cx<'_>, client_id: &str) -> Result<Response, Fail> {
         return Err(Fail::Server("client is null".into()));
     };
     // `getBaseUri().toString()` (route has answered 500 where it throws).
-    let base = crate::hostname::try_base_uri(cx.request, Some(cx.realm), crate::hostname::UrlType::Frontend)
-        .map_err(|e| Fail::Server(e.exception()))?;
+    let base = crate::hostname::try_base_uri(
+        cx.request,
+        Some(cx.realm),
+        crate::hostname::UrlType::Frontend,
+    )
+    .map_err(|e| Fail::Server(e.exception()))?;
     let body = installation(cx.realm, &client, &base)?;
     cx.event.client(Some(&client.client_id)).success();
     Ok(super::json_answer(cx.realm, 200, None, body, &[]))
@@ -47,14 +67,22 @@ fn installation(realm: &Realm, client: &Client, base: &str) -> Result<String, Fa
         .and_then(Value::as_str)
         .unwrap_or("external")
         .to_lowercase();
-    let has_roles = realm.roles.values().any(|r| r.client.as_deref() == Some(client.id.as_str()));
+    let has_roles = realm
+        .roles
+        .values()
+        .any(|r| r.client.as_deref() == Some(client.id.as_str()));
     let node_re_registration_timeout = client
         .columns
         .get("node_rereg_timeout")
         .and_then(Value::as_i64)
         .unwrap_or(-1);
-    let show_credentials = !client.public_client && !(client.bearer_only && node_re_registration_timeout <= 0);
-    let credentials = if show_credentials { Some(adapter_configuration(client)?) } else { None };
+    let show_credentials =
+        !client.public_client && !(client.bearer_only && node_re_registration_timeout <= 0);
+    let credentials = if show_credentials {
+        Some(adapter_configuration(client)?)
+    } else {
+        None
+    };
     let mut parts: Vec<String> = vec![format!(r#""realm":{}"#, json_string(&realm.name))];
     if client.bearer_only {
         parts.push(r#""bearer-only":true"#.into());

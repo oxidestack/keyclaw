@@ -51,37 +51,126 @@ pub fn save_by_default(event_type: &str) -> bool {
 
 /// Every `EventType` in declaration order (`EventType.values()`, server-spi-private/.../events/EventType.java).
 pub const EVENT_TYPES: [&str; 120] = [
-    "LOGIN", "LOGIN_ERROR", "REGISTER", "REGISTER_ERROR", "LOGOUT", "LOGOUT_ERROR", "CODE_TO_TOKEN",
-    "CODE_TO_TOKEN_ERROR", "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR", "REFRESH_TOKEN", "REFRESH_TOKEN_ERROR",
-    "VALIDATE_ACCESS_TOKEN", "VALIDATE_ACCESS_TOKEN_ERROR", "INTROSPECT_TOKEN", "INTROSPECT_TOKEN_ERROR",
-    "FEDERATED_IDENTITY_LINK", "FEDERATED_IDENTITY_LINK_ERROR", "REMOVE_FEDERATED_IDENTITY",
-    "REMOVE_FEDERATED_IDENTITY_ERROR", "UPDATE_EMAIL", "UPDATE_EMAIL_ERROR", "UPDATE_PROFILE",
-    "UPDATE_PROFILE_ERROR", "UPDATE_PASSWORD", "UPDATE_PASSWORD_ERROR", "UPDATE_TOTP", "UPDATE_TOTP_ERROR",
-    "VERIFY_EMAIL", "VERIFY_EMAIL_ERROR", "VERIFY_PROFILE", "VERIFY_PROFILE_ERROR", "REMOVE_TOTP",
-    "REMOVE_TOTP_ERROR", "GRANT_CONSENT", "GRANT_CONSENT_ERROR", "UPDATE_CONSENT", "UPDATE_CONSENT_ERROR",
-    "REVOKE_GRANT", "REVOKE_GRANT_ERROR", "SEND_VERIFY_EMAIL", "SEND_VERIFY_EMAIL_ERROR", "SEND_RESET_PASSWORD",
-    "SEND_RESET_PASSWORD_ERROR", "SEND_IDENTITY_PROVIDER_LINK", "SEND_IDENTITY_PROVIDER_LINK_ERROR",
-    "RESET_PASSWORD", "RESET_PASSWORD_ERROR", "RESTART_AUTHENTICATION", "RESTART_AUTHENTICATION_ERROR",
-    "INVALID_SIGNATURE", "INVALID_SIGNATURE_ERROR", "REGISTER_NODE", "REGISTER_NODE_ERROR", "UNREGISTER_NODE",
-    "UNREGISTER_NODE_ERROR", "USER_INFO_REQUEST", "USER_INFO_REQUEST_ERROR", "IDENTITY_PROVIDER_LINK_ACCOUNT",
-    "IDENTITY_PROVIDER_LINK_ACCOUNT_ERROR", "IDENTITY_PROVIDER_LOGIN", "IDENTITY_PROVIDER_LOGIN_ERROR",
-    "IDENTITY_PROVIDER_FIRST_LOGIN", "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR", "IDENTITY_PROVIDER_POST_LOGIN",
-    "IDENTITY_PROVIDER_POST_LOGIN_ERROR", "IDENTITY_PROVIDER_RESPONSE", "IDENTITY_PROVIDER_RESPONSE_ERROR",
-    "IDENTITY_PROVIDER_RETRIEVE_TOKEN", "IDENTITY_PROVIDER_RETRIEVE_TOKEN_ERROR", "IMPERSONATE",
-    "IMPERSONATE_ERROR", "CUSTOM_REQUIRED_ACTION", "CUSTOM_REQUIRED_ACTION_ERROR", "EXECUTE_ACTIONS",
-    "EXECUTE_ACTIONS_ERROR", "EXECUTE_ACTION_TOKEN", "EXECUTE_ACTION_TOKEN_ERROR", "CLIENT_INFO",
-    "CLIENT_INFO_ERROR", "CLIENT_REGISTER", "CLIENT_REGISTER_ERROR", "CLIENT_UPDATE", "CLIENT_UPDATE_ERROR",
-    "CLIENT_DELETE", "CLIENT_DELETE_ERROR", "CLIENT_INITIATED_ACCOUNT_LINKING",
-    "CLIENT_INITIATED_ACCOUNT_LINKING_ERROR", "TOKEN_EXCHANGE", "TOKEN_EXCHANGE_ERROR", "OAUTH2_DEVICE_AUTH",
-    "OAUTH2_DEVICE_AUTH_ERROR", "OAUTH2_DEVICE_VERIFY_USER_CODE", "OAUTH2_DEVICE_VERIFY_USER_CODE_ERROR",
-    "OAUTH2_DEVICE_CODE_TO_TOKEN", "OAUTH2_DEVICE_CODE_TO_TOKEN_ERROR", "AUTHREQID_TO_TOKEN",
-    "AUTHREQID_TO_TOKEN_ERROR", "PERMISSION_TOKEN", "PERMISSION_TOKEN_ERROR", "DELETE_ACCOUNT",
-    "DELETE_ACCOUNT_ERROR", "PUSHED_AUTHORIZATION_REQUEST", "PUSHED_AUTHORIZATION_REQUEST_ERROR",
-    "USER_DISABLED_BY_PERMANENT_LOCKOUT", "USER_DISABLED_BY_PERMANENT_LOCKOUT_ERROR",
-    "USER_DISABLED_BY_TEMPORARY_LOCKOUT", "USER_DISABLED_BY_TEMPORARY_LOCKOUT_ERROR", "OAUTH2_EXTENSION_GRANT",
-    "OAUTH2_EXTENSION_GRANT_ERROR", "FEDERATED_IDENTITY_OVERRIDE_LINK", "FEDERATED_IDENTITY_OVERRIDE_LINK_ERROR",
-    "UPDATE_CREDENTIAL", "UPDATE_CREDENTIAL_ERROR", "REMOVE_CREDENTIAL", "REMOVE_CREDENTIAL_ERROR", "INVITE_ORG",
-    "INVITE_ORG_ERROR", "USER_SESSION_DELETED", "USER_SESSION_DELETED_ERROR",
+    "LOGIN",
+    "LOGIN_ERROR",
+    "REGISTER",
+    "REGISTER_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN",
+    "CODE_TO_TOKEN_ERROR",
+    "CLIENT_LOGIN",
+    "CLIENT_LOGIN_ERROR",
+    "REFRESH_TOKEN",
+    "REFRESH_TOKEN_ERROR",
+    "VALIDATE_ACCESS_TOKEN",
+    "VALIDATE_ACCESS_TOKEN_ERROR",
+    "INTROSPECT_TOKEN",
+    "INTROSPECT_TOKEN_ERROR",
+    "FEDERATED_IDENTITY_LINK",
+    "FEDERATED_IDENTITY_LINK_ERROR",
+    "REMOVE_FEDERATED_IDENTITY",
+    "REMOVE_FEDERATED_IDENTITY_ERROR",
+    "UPDATE_EMAIL",
+    "UPDATE_EMAIL_ERROR",
+    "UPDATE_PROFILE",
+    "UPDATE_PROFILE_ERROR",
+    "UPDATE_PASSWORD",
+    "UPDATE_PASSWORD_ERROR",
+    "UPDATE_TOTP",
+    "UPDATE_TOTP_ERROR",
+    "VERIFY_EMAIL",
+    "VERIFY_EMAIL_ERROR",
+    "VERIFY_PROFILE",
+    "VERIFY_PROFILE_ERROR",
+    "REMOVE_TOTP",
+    "REMOVE_TOTP_ERROR",
+    "GRANT_CONSENT",
+    "GRANT_CONSENT_ERROR",
+    "UPDATE_CONSENT",
+    "UPDATE_CONSENT_ERROR",
+    "REVOKE_GRANT",
+    "REVOKE_GRANT_ERROR",
+    "SEND_VERIFY_EMAIL",
+    "SEND_VERIFY_EMAIL_ERROR",
+    "SEND_RESET_PASSWORD",
+    "SEND_RESET_PASSWORD_ERROR",
+    "SEND_IDENTITY_PROVIDER_LINK",
+    "SEND_IDENTITY_PROVIDER_LINK_ERROR",
+    "RESET_PASSWORD",
+    "RESET_PASSWORD_ERROR",
+    "RESTART_AUTHENTICATION",
+    "RESTART_AUTHENTICATION_ERROR",
+    "INVALID_SIGNATURE",
+    "INVALID_SIGNATURE_ERROR",
+    "REGISTER_NODE",
+    "REGISTER_NODE_ERROR",
+    "UNREGISTER_NODE",
+    "UNREGISTER_NODE_ERROR",
+    "USER_INFO_REQUEST",
+    "USER_INFO_REQUEST_ERROR",
+    "IDENTITY_PROVIDER_LINK_ACCOUNT",
+    "IDENTITY_PROVIDER_LINK_ACCOUNT_ERROR",
+    "IDENTITY_PROVIDER_LOGIN",
+    "IDENTITY_PROVIDER_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_FIRST_LOGIN",
+    "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_POST_LOGIN",
+    "IDENTITY_PROVIDER_POST_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_RESPONSE",
+    "IDENTITY_PROVIDER_RESPONSE_ERROR",
+    "IDENTITY_PROVIDER_RETRIEVE_TOKEN",
+    "IDENTITY_PROVIDER_RETRIEVE_TOKEN_ERROR",
+    "IMPERSONATE",
+    "IMPERSONATE_ERROR",
+    "CUSTOM_REQUIRED_ACTION",
+    "CUSTOM_REQUIRED_ACTION_ERROR",
+    "EXECUTE_ACTIONS",
+    "EXECUTE_ACTIONS_ERROR",
+    "EXECUTE_ACTION_TOKEN",
+    "EXECUTE_ACTION_TOKEN_ERROR",
+    "CLIENT_INFO",
+    "CLIENT_INFO_ERROR",
+    "CLIENT_REGISTER",
+    "CLIENT_REGISTER_ERROR",
+    "CLIENT_UPDATE",
+    "CLIENT_UPDATE_ERROR",
+    "CLIENT_DELETE",
+    "CLIENT_DELETE_ERROR",
+    "CLIENT_INITIATED_ACCOUNT_LINKING",
+    "CLIENT_INITIATED_ACCOUNT_LINKING_ERROR",
+    "TOKEN_EXCHANGE",
+    "TOKEN_EXCHANGE_ERROR",
+    "OAUTH2_DEVICE_AUTH",
+    "OAUTH2_DEVICE_AUTH_ERROR",
+    "OAUTH2_DEVICE_VERIFY_USER_CODE",
+    "OAUTH2_DEVICE_VERIFY_USER_CODE_ERROR",
+    "OAUTH2_DEVICE_CODE_TO_TOKEN",
+    "OAUTH2_DEVICE_CODE_TO_TOKEN_ERROR",
+    "AUTHREQID_TO_TOKEN",
+    "AUTHREQID_TO_TOKEN_ERROR",
+    "PERMISSION_TOKEN",
+    "PERMISSION_TOKEN_ERROR",
+    "DELETE_ACCOUNT",
+    "DELETE_ACCOUNT_ERROR",
+    "PUSHED_AUTHORIZATION_REQUEST",
+    "PUSHED_AUTHORIZATION_REQUEST_ERROR",
+    "USER_DISABLED_BY_PERMANENT_LOCKOUT",
+    "USER_DISABLED_BY_PERMANENT_LOCKOUT_ERROR",
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT_ERROR",
+    "OAUTH2_EXTENSION_GRANT",
+    "OAUTH2_EXTENSION_GRANT_ERROR",
+    "FEDERATED_IDENTITY_OVERRIDE_LINK",
+    "FEDERATED_IDENTITY_OVERRIDE_LINK_ERROR",
+    "UPDATE_CREDENTIAL",
+    "UPDATE_CREDENTIAL_ERROR",
+    "REMOVE_CREDENTIAL",
+    "REMOVE_CREDENTIAL_ERROR",
+    "INVITE_ORG",
+    "INVITE_ORG_ERROR",
+    "USER_SESSION_DELETED",
+    "USER_SESSION_DELETED_ERROR",
 ];
 
 /// The types `RealmAdminResource.getRealmEventsConfig` names when the realm has no `enabledEventTypes`:
@@ -279,19 +368,28 @@ impl EventBuilder {
         EventBuilder {
             store: realm.column_bool("events_enabled"),
             enabled_types: realm.rows.enabled_event_types.clone(),
-            logging: realm.rows.events_listeners.iter().any(|l| l == "jboss-logging"),
+            logging: realm
+                .rows
+                .events_listeners
+                .iter()
+                .any(|l| l == "jboss-logging"),
             email: realm
                 .rows
                 .events_listeners
                 .iter()
                 .any(|l| l == "email")
-                .then(|| crate::email::SmtpConfig::from_pairs(realm.rows.smtp.iter().map(|(k, v)| (k, v)))),
+                .then(|| {
+                    crate::email::SmtpConfig::from_pairs(
+                        realm.rows.smtp.iter().map(|(k, v)| (k, v)),
+                    )
+                }),
             locale_headers: if realm.rows.events_listeners.iter().any(|l| l == "email") {
                 request
                     .headers
                     .iter()
                     .filter(|(k, _)| {
-                        k.eq_ignore_ascii_case("Cookie") || k.eq_ignore_ascii_case("Accept-Language")
+                        k.eq_ignore_ascii_case("Cookie")
+                            || k.eq_ignore_ascii_case("Accept-Language")
                     })
                     .cloned()
                     .collect()
@@ -493,7 +591,11 @@ impl EventBuilder {
         if !writes.is_empty()
             && let Err(e) = store::backend().execute(&writes).await
         {
-            log(crate::logging::Level::Error, "org.keycloak.events.EventBuilder", &format!("Failed to store events: {e}"));
+            log(
+                crate::logging::Level::Error,
+                "org.keycloak.events.EventBuilder",
+                &format!("Failed to store events: {e}"),
+            );
         }
         if self.logging {
             for e in &events {
@@ -505,7 +607,11 @@ impl EventBuilder {
         self.logged.clear();
         // The transactional listeners below (`EventListenerTransaction`, enlisted after completion) see an error
         // whatever becomes of the request and a success only when it commits ([`Self::delivered`]).
-        let delivered: Vec<Event> = events.iter().filter(|e| self.delivered(e)).cloned().collect();
+        let delivered: Vec<Event> = events
+            .iter()
+            .filter(|e| self.delivered(e))
+            .cloned()
+            .collect();
         if let Some(smtp) = &self.email {
             for e in &delivered {
                 send_event_mail(smtp, &self.locale_headers, e).await;
@@ -515,9 +621,17 @@ impl EventBuilder {
         for e in &delivered {
             if let Some(t) = e.event_type.as_deref() {
                 let idp = e.details.as_ref().and_then(|d| {
-                    d.iter().find(|(k, _)| k == "identity_provider").map(|(_, v)| v.as_str())
+                    d.iter()
+                        .find(|(k, _)| k == "identity_provider")
+                        .map(|(_, v)| v.as_str())
                 });
-                crate::metrics::user_event(t, e.error.as_deref(), &e.realm_name, idp, e.client_id.as_deref());
+                crate::metrics::user_event(
+                    t,
+                    e.error.as_deref(),
+                    &e.realm_name,
+                    idp,
+                    e.client_id.as_deref(),
+                );
             }
         }
         // `TestEventsListenerProvider`, transactional too.
@@ -591,7 +705,12 @@ impl EventBuilder {
 
     /// `logEvent`'s line for `e`: the event's fields, the request context's authentication session, and with `trace`
     /// the request's URI and cookies.
-    fn line(&self, e: &Event, options: &crate::logging::event_listener::Options, trace: bool) -> String {
+    fn line(
+        &self,
+        e: &Event,
+        options: &crate::logging::event_listener::Options,
+        trace: bool,
+    ) -> String {
         let mut line = e.log_line(options);
         // An error's line is logged from a session of its own, whose context has the realm and client but no
         // authentication session (`runJobInTransaction` -> `cloneContextRealmClientToSession`).
@@ -647,8 +766,14 @@ tokio::task_local! {
 /// `root_id` / `tab_id` from now on, whichever builder logs them. Outside such a request it does nothing.
 pub fn set_context_auth_session(root_id: &str, tab_id: &str) {
     // `DefaultKeycloakContext.trace(AuthenticationSessionModel)`.
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::AUTH_SESSION_ID, root_id);
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::AUTH_TAB_ID, tab_id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::AUTH_SESSION_ID,
+        root_id,
+    );
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::AUTH_TAB_ID,
+        tab_id,
+    );
     let _ = CONTEXT_AUTH_SESSION
         .try_with(|c| *c.borrow_mut() = Some((root_id.to_owned(), tab_id.to_owned())));
 }
@@ -686,14 +811,21 @@ async fn send_event_mail(
     let (Some(event_type), Some(user_id)) = (e.event_type.as_deref(), e.user_id.as_deref()) else {
         return;
     };
-    if !crate::email::event::configured().iter().any(|t| t == event_type) {
+    if !crate::email::event::configured()
+        .iter()
+        .any(|t| t == event_type)
+    {
         return;
     }
     let user = match crate::users::by_id_in(&e.realm_id, user_id).await {
         Ok(Some(u)) => u,
         Ok(_) => return,
         Err(err) => {
-            log(crate::logging::Level::Error, "org.keycloak.events.email.EmailEventListenerProvider", &err);
+            log(
+                crate::logging::Level::Error,
+                "org.keycloak.events.email.EmailEventListenerProvider",
+                &err,
+            );
             return;
         }
     };
@@ -707,7 +839,11 @@ async fn send_event_mail(
     let view = match crate::email::templates::realm_view(&cached).await {
         Ok(v) => v,
         Err(err) => {
-            log(crate::logging::Level::Error, "org.keycloak.events.email.EmailEventListenerProvider", &err);
+            log(
+                crate::logging::Level::Error,
+                "org.keycloak.events.email.EmailEventListenerProvider",
+                &err,
+            );
             return;
         }
     };
@@ -720,9 +856,9 @@ async fn send_event_mail(
         peer: None,
         forwarded_for: None,
     };
-    let locale = crate::email::templates::Locale::for_language_tag(&crate::admin::console::resolve_locale(
-        &cached, &user, &request,
-    ));
+    let locale = crate::email::templates::Locale::for_language_tag(
+        &crate::admin::console::resolve_locale(&cached, &user, &request),
+    );
     let event = crate::email::templates::EmailEvent {
         event_type: event_type.to_owned(),
         time: e.time,
@@ -752,7 +888,14 @@ async fn send_event_mail(
         name: &e.realm_name,
     };
     let sent = crate::outgoing::blocking(|| {
-        crate::email::send_traced(smtp, &realm, address, &mail.subject, Some(&mail.text), Some(&mail.html))
+        crate::email::send_traced(
+            smtp,
+            &realm,
+            address,
+            &mail.subject,
+            Some(&mail.text),
+            Some(&mail.html),
+        )
     });
     if let Err(failure) = sent {
         // The `EmailException` and the exception chain the provider wrapped, as `Caused by:` lines.
@@ -822,7 +965,8 @@ mod tests {
     #[test]
     fn errors_gain_the_error_suffix_once_and_successes_keep_the_type() {
         let mut b = builder(true, &[]);
-        b.event("CLIENT_LOGIN").detail("grant_type", Some("client_credentials"));
+        b.event("CLIENT_LOGIN")
+            .detail("grant_type", Some("client_credentials"));
         b.error("invalid_client_credentials");
         b.error("client_not_found");
         assert_eq!(b.sent[0].event_type.as_deref(), Some("CLIENT_LOGIN_ERROR"));
@@ -843,7 +987,9 @@ mod tests {
         let mut b = builder(true, &[]);
         b.detail("a", None).detail("b", Some(""));
         assert!(b.event.details.is_none());
-        b.detail("a", Some("1")).detail("a", Some("2")).detail("c", Some("x\"y"));
+        b.detail("a", Some("1"))
+            .detail("a", Some("2"))
+            .detail("c", Some("x\"y"));
         assert!(b.has_detail("a"));
         assert_eq!(b.event.details_json().unwrap(), r#"{"a":"2","c":"x\"y"}"#);
     }
@@ -880,12 +1026,18 @@ mod tests {
     #[test]
     fn the_row_uses_the_long_value_column_for_details() {
         let mut b = builder(true, &[]);
-        b.event("LOGIN").client(Some("app")).user(Some("u")).session(Some("s"));
+        b.event("LOGIN")
+            .client(Some("app"))
+            .user(Some("u"))
+            .session(Some("s"));
         b.detail("username", Some("alice"));
         b.success();
         let w = b.sent[0].row();
         assert!(column(&w, "details_json").is_null());
-        assert_eq!(column(&w, "details_json_long_value"), r#"{"username":"alice"}"#);
+        assert_eq!(
+            column(&w, "details_json_long_value"),
+            r#"{"username":"alice"}"#
+        );
         assert_eq!(column(&w, "type"), "LOGIN");
         assert_eq!(column(&w, "client_id"), "app");
         assert_eq!(column(&w, "ip_address"), "127.0.0.1");
@@ -896,7 +1048,10 @@ mod tests {
     #[test]
     fn the_jboss_logging_line_follows_the_listener_options() {
         let mut b = builder(false, &[]);
-        b.event("LOGIN").client(Some("app")).user(None).session(Some("s"));
+        b.event("LOGIN")
+            .client(Some("app"))
+            .user(None)
+            .session(Some("s"));
         b.detail("user\nname", Some("it's \"x\"\ty"));
         b.error("invalid_user_credentials");
         let e = &b.sent[0];
@@ -971,11 +1126,19 @@ mod tests {
             let before = b.line(&b.sent[0], &o, false);
             set_context_auth_session("root", "tab");
             b.event("LOGIN").error("invalid_user_credentials");
-            (before, b.line(&b.sent[0], &o, false), b.line(&b.sent[1], &o, false))
+            (
+                before,
+                b.line(&b.sent[0], &o, false),
+                b.line(&b.sent[1], &o, false),
+            )
         })
         .await;
         assert!(lines.0.ends_with(", ipAddress=127.0.0.1"));
-        assert!(lines.1.ends_with(", authSessionParentId=root, authSessionTabId=tab"));
+        assert!(
+            lines
+                .1
+                .ends_with(", authSessionParentId=root, authSessionTabId=tab")
+        );
         assert!(lines.2.ends_with(", error=invalid_user_credentials"));
         // Outside a browser request nothing is recorded.
         set_context_auth_session("root", "tab");

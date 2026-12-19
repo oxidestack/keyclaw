@@ -46,7 +46,10 @@ pub async fn example(
         if tokens::apply_mappers(&ctx, &mut info, Target::UserInfo).is_err() {
             return Err("mapper failure".into());
         }
-        return Ok((super::userinfo::user_info_claims(&info, &user.id), Vec::new()));
+        return Ok((
+            super::userinfo::user_info_claims(&info, &user.id),
+            Vec::new(),
+        ));
     }
     let issuer = super::verify::realm_url(request, realm);
     let now_ms = crate::clock::current_time_millis();

@@ -2043,5 +2043,8 @@ pub fn register_bound_ports(bound: Vec<(&'static str, u16)>) {
 
 /// The port the `role` listener bound, `None` before the server is up or without that listener.
 pub fn bound_port(role: &str) -> Option<u16> {
-    BOUND_PORTS.get()?.iter().find_map(|(r, p)| (*r == role).then_some(*p))
+    BOUND_PORTS
+        .get()?
+        .iter()
+        .find_map(|(r, p)| (*r == role).then_some(*p))
 }

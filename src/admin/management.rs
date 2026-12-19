@@ -209,7 +209,15 @@ pub(crate) fn logout_action_payload(
     not_before: i64,
     keycloak_session_ids: Option<&[String]>,
 ) -> String {
-    let list = |l: &[String]| format!("[{}]", l.iter().map(|i| json_string(i)).collect::<Vec<_>>().join(","));
+    let list = |l: &[String]| {
+        format!(
+            "[{}]",
+            l.iter()
+                .map(|i| json_string(i))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
     let mut json = action_payload(resource, "LOGOUT", None);
     json.pop();
     if let Some(ids) = adapter_session_ids {
@@ -427,7 +435,12 @@ mod tests {
     /// The members and their order as the oracle sent them.
     #[test]
     fn logout_actions_serialise_as_the_oracle_sends_them() {
-        let payload = logout_action_payload("app", Some(&["abc".into()]), 0, Some(&["CTluZ6rFpLYZuzoS8kSZZSAN".into()]));
+        let payload = logout_action_payload(
+            "app",
+            Some(&["abc".into()]),
+            0,
+            Some(&["CTluZ6rFpLYZuzoS8kSZZSAN".into()]),
+        );
         let tail = payload.split_once(r#","resource""#).unwrap().1;
         assert_eq!(
             tail,
@@ -435,7 +448,10 @@ mod tests {
         );
         assert!(payload.starts_with(r#"{"id":""#) && payload.contains(r#"","expiration":"#));
         let all = logout_action_payload("app", None, 7, None);
-        assert!(all.ends_with(r#""resource":"app","action":"LOGOUT","notBefore":7}"#), "{all}");
+        assert!(
+            all.ends_with(r#""resource":"app","action":"LOGOUT","notBefore":7}"#),
+            "{all}"
+        );
     }
 
     #[test]

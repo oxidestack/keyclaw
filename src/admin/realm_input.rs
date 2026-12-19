@@ -119,12 +119,18 @@ const PROPERTIES: &[(&str, Kind)] = &[
     ("webAuthnPolicyPasswordlessRpEntityName", Str),
     ("webAuthnPolicyPasswordlessSignatureAlgorithms", List),
     ("webAuthnPolicyPasswordlessRpId", Str),
-    ("webAuthnPolicyPasswordlessAttestationConveyancePreference", Str),
+    (
+        "webAuthnPolicyPasswordlessAttestationConveyancePreference",
+        Str,
+    ),
     ("webAuthnPolicyPasswordlessAuthenticatorAttachment", Str),
     ("webAuthnPolicyPasswordlessRequireResidentKey", Str),
     ("webAuthnPolicyPasswordlessUserVerificationRequirement", Str),
     ("webAuthnPolicyPasswordlessCreateTimeout", Int),
-    ("webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister", Bool),
+    (
+        "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister",
+        Bool,
+    ),
     ("webAuthnPolicyPasswordlessAcceptableAaguids", List),
     ("webAuthnPolicyPasswordlessExtraOrigins", List),
     ("webAuthnPolicyPasswordlessPasskeysEnabled", Bool),
@@ -335,7 +341,10 @@ fn binds(kind: Kind, v: &Value) -> bool {
         Bool => match v {
             Value::Bool(_) => true,
             Value::Number(n) => n.is_i64() || n.is_u64(),
-            Value::String(s) => matches!(s.trim(), "" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE"),
+            Value::String(s) => matches!(
+                s.trim(),
+                "" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE"
+            ),
             _ => false,
         },
         Int | Long => {
@@ -688,59 +697,164 @@ const SCALARS: &[(&str, Target)] = &[
     ("displayName", Target::Attribute("displayName")),
     ("displayNameHtml", Target::Attribute("displayNameHtml")),
     ("enabled", Target::Column("enabled")),
-    ("userManagedAccessAllowed", Target::Column("allow_user_managed_access")),
-    ("bruteForceProtected", Target::Attribute("bruteForceProtected")),
+    (
+        "userManagedAccessAllowed",
+        Target::Column("allow_user_managed_access"),
+    ),
+    (
+        "bruteForceProtected",
+        Target::Attribute("bruteForceProtected"),
+    ),
     ("permanentLockout", Target::Attribute("permanentLockout")),
-    ("maxTemporaryLockouts", Target::Attribute("maxTemporaryLockouts")),
-    ("bruteForceStrategy", Target::Attribute("bruteForceStrategy")),
-    ("maxFailureWaitSeconds", Target::Attribute("maxFailureWaitSeconds")),
-    ("minimumQuickLoginWaitSeconds", Target::Attribute("minimumQuickLoginWaitSeconds")),
-    ("waitIncrementSeconds", Target::Attribute("waitIncrementSeconds")),
-    ("quickLoginCheckMilliSeconds", Target::Attribute("quickLoginCheckMilliSeconds")),
-    ("maxDeltaTimeSeconds", Target::Attribute("maxDeltaTimeSeconds")),
+    (
+        "maxTemporaryLockouts",
+        Target::Attribute("maxTemporaryLockouts"),
+    ),
+    (
+        "bruteForceStrategy",
+        Target::Attribute("bruteForceStrategy"),
+    ),
+    (
+        "maxFailureWaitSeconds",
+        Target::Attribute("maxFailureWaitSeconds"),
+    ),
+    (
+        "minimumQuickLoginWaitSeconds",
+        Target::Attribute("minimumQuickLoginWaitSeconds"),
+    ),
+    (
+        "waitIncrementSeconds",
+        Target::Attribute("waitIncrementSeconds"),
+    ),
+    (
+        "quickLoginCheckMilliSeconds",
+        Target::Attribute("quickLoginCheckMilliSeconds"),
+    ),
+    (
+        "maxDeltaTimeSeconds",
+        Target::Attribute("maxDeltaTimeSeconds"),
+    ),
     ("failureFactor", Target::Attribute("failureFactor")),
     ("eventsEnabled", Target::Column("events_enabled")),
     ("eventsExpiration", Target::Column("events_expiration")),
     ("adminEventsEnabled", Target::Column("admin_events_enabled")),
-    ("adminEventsDetailsEnabled", Target::Column("admin_events_details_enabled")),
+    (
+        "adminEventsDetailsEnabled",
+        Target::Column("admin_events_details_enabled"),
+    ),
     ("notBefore", Target::Column("not_before")),
-    ("defaultSignatureAlgorithm", Target::Attribute("defaultSignatureAlgorithm")),
+    (
+        "defaultSignatureAlgorithm",
+        Target::Attribute("defaultSignatureAlgorithm"),
+    ),
     ("revokeRefreshToken", Target::Column("revoke_refresh_token")),
-    ("refreshTokenMaxReuse", Target::Column("refresh_token_max_reuse")),
-    ("accessTokenLifespan", Target::Column("access_token_lifespan")),
-    ("accessTokenLifespanForImplicitFlow", Target::Column("access_token_life_implicit")),
+    (
+        "refreshTokenMaxReuse",
+        Target::Column("refresh_token_max_reuse"),
+    ),
+    (
+        "accessTokenLifespan",
+        Target::Column("access_token_lifespan"),
+    ),
+    (
+        "accessTokenLifespanForImplicitFlow",
+        Target::Column("access_token_life_implicit"),
+    ),
     ("ssoSessionIdleTimeout", Target::Column("sso_idle_timeout")),
     ("ssoSessionMaxLifespan", Target::Column("sso_max_lifespan")),
-    ("ssoSessionMaxLifespanRememberMe", Target::Column("sso_max_lifespan_remember_me")),
-    ("ssoSessionIdleTimeoutRememberMe", Target::Column("sso_idle_timeout_remember_me")),
-    ("offlineSessionIdleTimeout", Target::Column("offline_session_idle_timeout")),
-    ("offlineSessionMaxLifespanEnabled", Target::Attribute("offlineSessionMaxLifespanEnabled")),
-    ("offlineSessionMaxLifespan", Target::Attribute("offlineSessionMaxLifespan")),
-    ("clientSessionIdleTimeout", Target::Attribute("clientSessionIdleTimeout")),
-    ("clientSessionMaxLifespan", Target::Attribute("clientSessionMaxLifespan")),
-    ("clientOfflineSessionIdleTimeout", Target::Attribute("clientOfflineSessionIdleTimeout")),
-    ("clientOfflineSessionMaxLifespan", Target::Attribute("clientOfflineSessionMaxLifespan")),
+    (
+        "ssoSessionMaxLifespanRememberMe",
+        Target::Column("sso_max_lifespan_remember_me"),
+    ),
+    (
+        "ssoSessionIdleTimeoutRememberMe",
+        Target::Column("sso_idle_timeout_remember_me"),
+    ),
+    (
+        "offlineSessionIdleTimeout",
+        Target::Column("offline_session_idle_timeout"),
+    ),
+    (
+        "offlineSessionMaxLifespanEnabled",
+        Target::Attribute("offlineSessionMaxLifespanEnabled"),
+    ),
+    (
+        "offlineSessionMaxLifespan",
+        Target::Attribute("offlineSessionMaxLifespan"),
+    ),
+    (
+        "clientSessionIdleTimeout",
+        Target::Attribute("clientSessionIdleTimeout"),
+    ),
+    (
+        "clientSessionMaxLifespan",
+        Target::Attribute("clientSessionMaxLifespan"),
+    ),
+    (
+        "clientOfflineSessionIdleTimeout",
+        Target::Attribute("clientOfflineSessionIdleTimeout"),
+    ),
+    (
+        "clientOfflineSessionMaxLifespan",
+        Target::Attribute("clientOfflineSessionMaxLifespan"),
+    ),
     ("accessCodeLifespan", Target::Column("access_code_lifespan")),
-    ("accessCodeLifespanUserAction", Target::Column("user_action_lifespan")),
+    (
+        "accessCodeLifespanUserAction",
+        Target::Column("user_action_lifespan"),
+    ),
     ("accessCodeLifespanLogin", Target::Column("login_lifespan")),
-    ("actionTokenGeneratedByAdminLifespan", Target::Attribute("actionTokenGeneratedByAdminLifespan")),
-    ("actionTokenGeneratedByUserLifespan", Target::Attribute("actionTokenGeneratedByUserLifespan")),
-    ("oauth2DeviceCodeLifespan", Target::Attribute("oauth2DeviceCodeLifespan")),
-    ("oauth2DevicePollingInterval", Target::Attribute("oauth2DevicePollingInterval")),
+    (
+        "actionTokenGeneratedByAdminLifespan",
+        Target::Attribute("actionTokenGeneratedByAdminLifespan"),
+    ),
+    (
+        "actionTokenGeneratedByUserLifespan",
+        Target::Attribute("actionTokenGeneratedByUserLifespan"),
+    ),
+    (
+        "oauth2DeviceCodeLifespan",
+        Target::Attribute("oauth2DeviceCodeLifespan"),
+    ),
+    (
+        "oauth2DevicePollingInterval",
+        Target::Attribute("oauth2DevicePollingInterval"),
+    ),
     ("sslRequired", Target::Column("ssl_required")),
-    ("registrationAllowed", Target::Column("registration_allowed")),
-    ("registrationEmailAsUsername", Target::Column("reg_email_as_username")),
+    (
+        "registrationAllowed",
+        Target::Column("registration_allowed"),
+    ),
+    (
+        "registrationEmailAsUsername",
+        Target::Column("reg_email_as_username"),
+    ),
     ("rememberMe", Target::Column("remember_me")),
     ("verifyEmail", Target::Column("verify_email")),
-    ("loginWithEmailAllowed", Target::Column("login_with_email_allowed")),
-    ("duplicateEmailsAllowed", Target::Column("duplicate_emails_allowed")),
-    ("resetPasswordAllowed", Target::Column("reset_password_allowed")),
-    ("editUsernameAllowed", Target::Column("edit_username_allowed")),
+    (
+        "loginWithEmailAllowed",
+        Target::Column("login_with_email_allowed"),
+    ),
+    (
+        "duplicateEmailsAllowed",
+        Target::Column("duplicate_emails_allowed"),
+    ),
+    (
+        "resetPasswordAllowed",
+        Target::Column("reset_password_allowed"),
+    ),
+    (
+        "editUsernameAllowed",
+        Target::Column("edit_username_allowed"),
+    ),
     ("loginTheme", Target::Column("login_theme")),
     ("accountTheme", Target::Column("account_theme")),
     ("adminTheme", Target::Column("admin_theme")),
     ("emailTheme", Target::Column("email_theme")),
-    ("internationalizationEnabled", Target::Column("internationalization_enabled")),
+    (
+        "internationalizationEnabled",
+        Target::Column("internationalization_enabled"),
+    ),
     ("defaultLocale", Target::Column("default_locale")),
 ];
 
@@ -748,9 +862,15 @@ const SCALARS: &[(&str, Target)] = &[
 const NON_NEGATIVE: &[(&str, &str)] = &[
     ("maxTemporaryLockouts", "Maximum temporary lockouts"),
     ("maxFailureWaitSeconds", "Maximum failure wait seconds"),
-    ("minimumQuickLoginWaitSeconds", "Minimum quick login wait seconds"),
+    (
+        "minimumQuickLoginWaitSeconds",
+        "Minimum quick login wait seconds",
+    ),
     ("waitIncrementSeconds", "Wait increment seconds"),
-    ("quickLoginCheckMilliSeconds", "Quick login check milliseconds"),
+    (
+        "quickLoginCheckMilliSeconds",
+        "Quick login check milliseconds",
+    ),
     ("maxDeltaTimeSeconds", "Maximum delta time seconds"),
     ("failureFactor", "Failure factor"),
 ];
@@ -762,7 +882,9 @@ impl RealmInput {
 
     /// The trimmed-empty-is-absent id (`importRealm`'s `id == null || id.trim().isEmpty()`).
     pub fn id(&self) -> Option<String> {
-        self.get("id").and_then(text).filter(|s| !s.trim().is_empty())
+        self.get("id")
+            .and_then(text)
+            .filter(|s| !s.trim().is_empty())
     }
 
     pub fn realm(&self) -> Option<String> {
@@ -781,9 +903,12 @@ impl RealmInput {
                 || IGNORED.contains(&k.as_str())
                 || SCALARS.iter().any(|(n, _)| n == k)
                 || IMPORTED.contains(&k.as_str())
-                || k == "attributes" && v.as_object().is_some_and(|m| m.values().all(|x| !x.is_object() && !x.is_array()))
+                || k == "attributes"
+                    && v.as_object()
+                        .is_some_and(|m| m.values().all(|x| !x.is_object() && !x.is_array()))
                 || NO_OP_WHEN_EMPTY.contains(&k.as_str())
-                    && (v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(Map::is_empty))
+                    && (v.as_array().is_some_and(Vec::is_empty)
+                        || v.as_object().is_some_and(Map::is_empty))
             {
                 None
             } else {
@@ -797,9 +922,15 @@ impl RealmInput {
         for (field, message) in NON_NEGATIVE {
             if let Some(n) = self.get(field).and_then(int) {
                 // `getQuickLoginCheckMilliSeconds().intValue()`.
-                let n = if *field == "quickLoginCheckMilliSeconds" { n as i32 as i64 } else { n };
+                let n = if *field == "quickLoginCheckMilliSeconds" {
+                    n as i32 as i64
+                } else {
+                    n
+                };
                 if n < 0 {
-                    return Err(ImportError::Model(format!("{message} may not be a negative value")));
+                    return Err(ImportError::Model(format!(
+                        "{message} may not be a negative value"
+                    )));
                 }
             }
         }
@@ -841,7 +972,14 @@ impl RealmInput {
                         Some(Bool) => boolean(v).map(|b| b.to_string()),
                         Some(Int | Long) => int(v).map(|n| n.to_string()),
                         Some(Strategy) => match v {
-                            Value::Number(n) => Some(if n.as_u64() == Some(0) { "LINEAR" } else { "MULTIPLE" }.to_owned()),
+                            Value::Number(n) => Some(
+                                if n.as_u64() == Some(0) {
+                                    "LINEAR"
+                                } else {
+                                    "MULTIPLE"
+                                }
+                                .to_owned(),
+                            ),
                             other => text(other).filter(|s| !s.is_empty()),
                         },
                         _ => text(v),
@@ -874,13 +1012,22 @@ impl RealmInput {
         }
         // `RepresentationToModel.importRealm`: a null `actionTokenGeneratedByUserLifespan` takes the realm's
         // `accessCodeLifespanUserAction`, not the template's 300.
-        if self.get("actionTokenGeneratedByUserLifespan").and_then(int).is_none() {
+        if self
+            .get("actionTokenGeneratedByUserLifespan")
+            .and_then(int)
+            .is_none()
+        {
             let user_action = tables.table("realm").and_then(|t| {
                 let i = t.column("user_action_lifespan");
                 t.rows.first().and_then(|row| row[i].as_i64())
             });
             if let Some(n) = user_action {
-                set_attribute(tables, realm_id, "actionTokenGeneratedByUserLifespan", Some(&n.to_string()));
+                set_attribute(
+                    tables,
+                    realm_id,
+                    "actionTokenGeneratedByUserLifespan",
+                    Some(&n.to_string()),
+                );
             }
         }
         if let Some(Value::Object(attributes)) = self.get("attributes") {
@@ -966,16 +1113,28 @@ mod tests {
             p(r#"{"realm":"a","users":[],"enabled":true,"attributes":{"x":"1"}}"#),
             None
         );
-        assert_eq!(p(r#"{"realm":"a","users":[{}],"passwordPolicy":"length(8)"}"#), None);
-        assert_eq!(p(r#"{"realm":"a","federatedUsers":[{"username":"o"}]}"#), None);
+        assert_eq!(
+            p(r#"{"realm":"a","users":[{}],"passwordPolicy":"length(8)"}"#),
+            None
+        );
+        assert_eq!(
+            p(r#"{"realm":"a","federatedUsers":[{"username":"o"}]}"#),
+            None
+        );
         assert_eq!(p(r#"{"realm":"a","keycloakVersion":"8.0.2"}"#), None);
         assert_eq!(p(r#"{"realm":"a","clientScopes":[{"name":"s"}]}"#), None);
         assert_eq!(
             p(r#"{"realm":"a","clients":[{"clientId":"admin-cli"}]}"#),
             None
         );
-        assert_eq!(p(r#"{"realm":"a","clients":[{"clientId":"account"}]}"#), None);
-        assert_eq!(p(r#"{"realm":"a","applications":[{"name":"x","claims":{"name":true}}]}"#), None);
+        assert_eq!(
+            p(r#"{"realm":"a","clients":[{"clientId":"account"}]}"#),
+            None
+        );
+        assert_eq!(
+            p(r#"{"realm":"a","applications":[{"name":"x","claims":{"name":true}}]}"#),
+            None
+        );
         assert_eq!(p(r#"{"realm":"a","passwordPolicy":null}"#), None);
     }
 

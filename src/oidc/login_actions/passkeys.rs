@@ -213,7 +213,11 @@ fn policy<'r>(realm: &'r Realm, passwordless: bool, name: &str) -> Option<&'r st
 
 /// `WebAuthnCredentialModel.TYPE_TWOFACTOR` / `TYPE_PASSWORDLESS`.
 pub fn credential_type(passwordless: bool) -> &'static str {
-    if passwordless { PASSWORDLESS } else { "webauthn" }
+    if passwordless {
+        PASSWORDLESS
+    } else {
+        "webauthn"
+    }
 }
 
 /// `WebAuthnAuthenticator.getRpID`: the policy's, else the host of the base URI.
@@ -309,7 +313,16 @@ pub async fn passwordless_action(
     } else if posted.first("userHandle").is_none() {
         return Ok(Action::Attempted);
     }
-    let outcome = assertion(request, realm, state, posted, event, true, flow_user.clone()).await?;
+    let outcome = assertion(
+        request,
+        realm,
+        state,
+        posted,
+        event,
+        true,
+        flow_user.clone(),
+    )
+    .await?;
     Ok(match (outcome, flow_user) {
         (Action::Failed(case), Some(user)) => Action::FailedUser(case, Box::new(user)),
         (other, _) => other,

@@ -7,9 +7,9 @@
 use serde_json::{Value, json};
 
 use super::{Auth, MANAGE_ACCOUNT, NOT_FOUND, sessions};
-use crate::json::{self, BindError, Class, Shape};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
+use crate::json::{self, BindError, Class, Shape};
 use crate::realm::Realm;
 use crate::realm::model::Client;
 use crate::store::{self, Write};
@@ -597,7 +597,8 @@ async fn upsert(request: &Request, auth: &Auth<'_>, client_id: &str) -> Result<R
             event.event("GRANT_CONSENT");
             let id = crate::crypto::uuid_v4();
             writes.extend(
-                crate::users::consent_insert(&realm.id, &auth.user.id, &id, &client.id, now).await?,
+                crate::users::consent_insert(&realm.id, &auth.user.id, &id, &client.id, now)
+                    .await?,
             );
             for new in &granted {
                 writes.push(Write::Insert {

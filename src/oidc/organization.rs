@@ -510,7 +510,11 @@ pub async fn member_email_check(
         let aliases = home_brokers(realm, user).await?;
         let linked: Vec<&IdentityProvider> = brokers(realm, &org)
             .into_iter()
-            .filter(|b| b.alias.as_deref().is_some_and(|a| aliases.iter().any(|x| x == a)))
+            .filter(|b| {
+                b.alias
+                    .as_deref()
+                    .is_some_and(|a| aliases.iter().any(|x| x == a))
+            })
             .collect();
         expected = broker_domains(&org, &linked).await?;
     }
@@ -987,7 +991,11 @@ pub async fn linked_login_providers(
         realm
             .identity_providers
             .iter()
-            .filter(|idp| idp.alias.as_deref().is_some_and(|a| aliases.iter().any(|x| x == a)))
+            .filter(|idp| {
+                idp.alias
+                    .as_deref()
+                    .is_some_and(|a| aliases.iter().any(|x| x == a))
+            })
             .filter(|idp| idp.enabled)
             .filter(|idp| idp.link_only != Some(true) && idp.hide_on_login() != Some(true))
             .filter(|idp| {

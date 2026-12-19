@@ -41,10 +41,18 @@ fn metadata(target: &Realm) -> String {
             format!("\"algorithm\":{}", json_string(&key.algorithm)),
         ];
         let okp = crate::realm::keys::okp_public(key);
-        if let Some(public) = key.public_key_der().or_else(|| okp.as_ref().map(|o| o.spki.clone())) {
-            fields.push(format!("\"publicKey\":{}", json_string(&crypto::b64(&public))));
+        if let Some(public) = key
+            .public_key_der()
+            .or_else(|| okp.as_ref().map(|o| o.spki.clone()))
+        {
+            fields.push(format!(
+                "\"publicKey\":{}",
+                json_string(&crypto::b64(&public))
+            ));
         }
-        let certificate = key.certificate().or_else(|| okp.as_ref().and_then(|o| o.certificate.as_ref()));
+        let certificate = key
+            .certificate()
+            .or_else(|| okp.as_ref().and_then(|o| o.certificate.as_ref()));
         if let Some(c) = certificate {
             fields.push(format!("\"certificate\":{}", json_string(&c.stored())));
         }

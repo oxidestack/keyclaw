@@ -684,19 +684,21 @@ pub(super) async fn answer_exception(
         )),
     };
     let client = realm.any_client_by_id(&tab_at_start.client_uuid).cloned();
-    Some(boxed(|| {
-        tab_error_page_replacing(
-            request,
-            realm,
-            client.as_ref(),
-            root_at_start,
-            tab_at_start,
-            400,
-            &messages,
-            url.as_deref(),
-        )
-    })
-    .await)
+    Some(
+        boxed(|| {
+            tab_error_page_replacing(
+                request,
+                realm,
+                client.as_ref(),
+                root_at_start,
+                tab_at_start,
+                400,
+                &messages,
+                url.as_deref(),
+            )
+        })
+        .await,
+    )
 }
 
 /// `brokerLoginFlow` once the authentication session is found: `checksForCode` (the session code of an action
@@ -2447,7 +2449,9 @@ async fn after_with(
                 Err(super::broker_mappers::Failure::Store(e)) => return Err(e),
                 // A mapper threw: the user and the link stay (committed before), the login ends in the error page.
                 Err(super::broker_mappers::Failure::Mapper(e)) => {
-                    return Ok(mapper_failure(request, realm, &client, &root, &tab, event, &e).await);
+                    return Ok(
+                        mapper_failure(request, realm, &client, &root, &tab, event, &e).await,
+                    );
                 }
             }
         } else if let Some(idp) = provider(realm, &alias) {
@@ -2463,7 +2467,9 @@ async fn after_with(
                 Ok(writes) => writes,
                 Err(super::broker_mappers::Failure::Store(e)) => return Err(e),
                 Err(super::broker_mappers::Failure::Mapper(e)) => {
-                    return Ok(mapper_failure(request, realm, &client, &root, &tab, event, &e).await);
+                    return Ok(
+                        mapper_failure(request, realm, &client, &root, &tab, event, &e).await,
+                    );
                 }
             }
         } else {
@@ -2600,7 +2606,10 @@ async fn finish(
     // An `oauth2` provider's context data holds the access token alone.
     let oauth2_token = context
         .json
-        .pointer(&format!("/contextData/{}", super::broker::FEDERATED_ACCESS_TOKEN))
+        .pointer(&format!(
+            "/contextData/{}",
+            super::broker::FEDERATED_ACCESS_TOKEN
+        ))
         .and_then(Value::as_str)
         .map(str::to_owned);
     match saml {

@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::authz::evaluation::{self as fgap, Evaluator, Snapshot, Subject, Target};
+use crate::authz::evaluation_v1::V1;
 use crate::http1::Request;
 use crate::oidc::jose;
 use crate::oidc::tokens::Context;
@@ -14,8 +16,6 @@ use crate::realm::http::percent_decode;
 use crate::realm::model::Client;
 use crate::realm::{self, KeyStatus, Realm};
 use crate::store;
-use crate::authz::evaluation::{self as fgap, Evaluator, Snapshot, Subject, Target};
-use crate::authz::evaluation_v1::V1;
 use crate::users::{self, User};
 
 mod caller;
@@ -80,7 +80,10 @@ impl ClientRoles {
         Arc::make_mut(&mut self.0).insert(client_id, roles)
     }
 
-    pub fn entry(&mut self, client_id: String) -> std::collections::hash_map::Entry<'_, String, HashSet<String>> {
+    pub fn entry(
+        &mut self,
+        client_id: String,
+    ) -> std::collections::hash_map::Entry<'_, String, HashSet<String>> {
         Arc::make_mut(&mut self.0).entry(client_id)
     }
 }
@@ -106,7 +109,11 @@ impl Identity {
         let names = |v: &Value| -> HashSet<String> {
             v["roles"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|r| r.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default()
         };
         Identity {
@@ -207,14 +214,20 @@ async fn load_fgap(
     let snapshot = Snapshot::from_tables(server, &tables);
     let mut group_roles: HashMap<String, Vec<String>> = HashMap::new();
     let impersonated = snapshot.policies.iter().any(|p| {
-        p.name == crate::authz::evaluation_v1::USER_IMPERSONATED_PERMISSION && !p.associated.is_empty()
+        p.name == crate::authz::evaluation_v1::USER_IMPERSONATED_PERMISSION
+            && !p.associated.is_empty()
     });
     if is_v1 && impersonated {
         // By group of the realm, not the whole table.
         for group in snapshot.groups.keys() {
-            let rows = store::backend().select("group_role_mapping", &[("group_id", json!(group))]).await?;
+            let rows = store::backend()
+                .select("group_role_mapping", &[("group_id", json!(group))])
+                .await?;
             if !rows.is_empty() {
-                group_roles.insert(group.clone(), rows.iter().map(|r| r.str("role_id").to_owned()).collect());
+                group_roles.insert(
+                    group.clone(),
+                    rows.iter().map(|r| r.str("role_id").to_owned()).collect(),
+                );
             }
         }
     }
@@ -249,7 +262,9 @@ fn now() -> i64 {
 /// `AppAuthManager.extractAuthorizationHeaderToken`: `Bearer` (any case) or `DPoP`, exactly two words.
 /// The scheme is `DPoP` (case-sensitive: the spec's) or `Bearer`; the first is returned as `true`.
 fn bearer(request: &Request) -> Result<(bool, &str), Failure> {
-    let header = request.header("Authorization").ok_or(Failure::UNAUTHORIZED)?;
+    let header = request
+        .header("Authorization")
+        .ok_or(Failure::UNAUTHORIZED)?;
     let parts: Vec<&str> = header.split_whitespace().collect();
     match parts.as_slice() {
         [scheme, token] if scheme.eq_ignore_ascii_case("Bearer") => Ok((false, token)),
@@ -279,7 +294,11 @@ pub async fn authenticate(request: &Request) -> Result<AdminAuth, Failure> {
     let realm = realm::realm(&name).ok_or(Failure::UNAUTHORIZED)?;
     // `session.getContext().setRealm(realm)`: the token's realm (`AdminRoot.java:200`).
     crate::logging::mdc_request_put("realmName", Some(&realm.name));
-    crate::tracing_provider::trace_attribute_at("AdminRoot", crate::tracing_provider::attributes::REALM_NAME, &realm.name);
+    crate::tracing_provider::trace_attribute_at(
+        "AdminRoot",
+        crate::tracing_provider::attributes::REALM_NAME,
+        &realm.name,
+    );
     verify(request, &realm, dpop_scheme, token_string, &header, &token)?;
     let mut expired = Vec::new();
     let found = caller(&realm, &token, Some((request, &mut expired)))
@@ -309,12 +328,25 @@ pub async fn authenticate(request: &Request) -> Result<AdminAuth, Failure> {
         )
     });
     if let Some(sid) = token["sid"].as_str() {
-        crate::tracing_provider::trace_attribute_at("AdminRoot", crate::tracing_provider::attributes::SESSION_ID, sid);
+        crate::tracing_provider::trace_attribute_at(
+            "AdminRoot",
+            crate::tracing_provider::attributes::SESSION_ID,
+            sid,
+        );
     }
     if let Some((session_id, root_id, tab_id)) = &transient {
-        crate::tracing_provider::trace_transient_session_at("AdminRoot", root_id, tab_id, session_id);
+        crate::tracing_provider::trace_transient_session_at(
+            "AdminRoot",
+            root_id,
+            tab_id,
+            session_id,
+        );
     }
-    crate::tracing_provider::trace_attribute_at("AdminRoot", crate::tracing_provider::attributes::CLIENT_ID, &client.client_id);
+    crate::tracing_provider::trace_attribute_at(
+        "AdminRoot",
+        crate::tracing_provider::attributes::CLIENT_ID,
+        &client.client_id,
+    );
     if let Some((session_id, root_id, tab_id)) = &transient {
         crate::logging::mdc_request_put("authenticationSessionId", Some(root_id));
         crate::logging::mdc_request_put("authenticationTabId", Some(tab_id));
@@ -325,12 +357,14 @@ pub async fn authenticate(request: &Request) -> Result<AdminAuth, Failure> {
     // `MgmtPermissions.initIdentity`: the admin API and server info build it; the console's `whoAmI` authenticates the
     // bearer token only.
     let path = request.path();
-    let builds_permissions = path.starts_with("/admin/realms") || path.starts_with("/admin/serverinfo");
+    let builds_permissions =
+        path.starts_with("/admin/realms") || path.starts_with("/admin/serverinfo");
     if builds_permissions && let Some(m) = lightweight_parser_failure(&realm, &client, &token) {
         super::log_uncaught(&format!("java.util.regex.PatternSyntaxException: {m}"));
         return Err(Failure::ServerError);
     }
-    let (session_identity, scoped_role_ids) = session_roles(&realm, &user, &mapped_role_ids, &client, &token);
+    let (session_identity, scoped_role_ids) =
+        session_roles(&realm, &user, &mapped_role_ids, &client, &token);
     let jti = token["jti"].as_str().unwrap_or_default();
     let lightweight = jti.get(2..4) == Some("lt");
     let identity = if lightweight || token.get("sub").is_none_or(Value::is_null) {
@@ -340,7 +374,9 @@ pub async fn authenticate(request: &Request) -> Result<AdminAuth, Failure> {
     };
     // A master-realm admin's v1 permissions are evaluated against the resource server of the realm the request is
     // about (`AdminPermissions.evaluator(session, realm, auth)` builds `MgmtPermissions` for that realm).
-    let target = if realm.name == realm::seed::ADMIN_REALM && crate::authz::admin_permissions_v1::enabled() {
+    let target = if realm.name == realm::seed::ADMIN_REALM
+        && crate::authz::admin_permissions_v1::enabled()
+    {
         request
             .path()
             .strip_prefix("/admin/realms/")
@@ -351,9 +387,16 @@ pub async fn authenticate(request: &Request) -> Result<AdminAuth, Failure> {
     } else {
         None
     };
-    let fgap = load_fgap(&realm, target.as_deref().unwrap_or(&realm), &user, &mapped_role_ids, &client, &identity)
-        .await
-        .map_err(|_| Failure::ServerError)?;
+    let fgap = load_fgap(
+        &realm,
+        target.as_deref().unwrap_or(&realm),
+        &user,
+        &mapped_role_ids,
+        &client,
+        &identity,
+    )
+    .await
+    .map_err(|_| Failure::ServerError)?;
     Ok(AdminAuth {
         realm,
         user,
@@ -379,7 +422,12 @@ fn session_roles(
     // count; the answer is kept until this realm's model is rebuilt.
     let mut sorted = role_ids.to_vec();
     sorted.sort();
-    let key = (realm.serial, client.id.clone(), sorted, token["scope"].as_str().map(str::to_owned));
+    let key = (
+        realm.serial,
+        client.id.clone(),
+        sorted,
+        token["scope"].as_str().map(str::to_owned),
+    );
     {
         let cache = SESSION_ROLES.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(hit) = cache.get(&key) {
@@ -398,12 +446,19 @@ fn session_roles(
 /// [`session_roles`]' cache: the answers by realm build ([`Realm::serial`]), client, sorted role ids and scope. Entries
 /// of older builds are dropped when the cache fills.
 #[allow(clippy::type_complexity)]
-static SESSION_ROLES: std::sync::LazyLock<std::sync::Mutex<HashMap<SessionRolesKey, (Identity, Arc<HashSet<String>>)>>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+static SESSION_ROLES: std::sync::LazyLock<
+    std::sync::Mutex<HashMap<SessionRolesKey, (Identity, Arc<HashSet<String>>)>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
 type SessionRolesKey = (u64, String, Vec<String>, Option<String>);
 
-fn expand_session_roles(realm: &Realm, user: &User, client: &Client, role_ids: &[String], token: &Value) -> (Identity, Arc<HashSet<String>>) {
+fn expand_session_roles(
+    realm: &Realm,
+    user: &User,
+    client: &Client,
+    role_ids: &[String],
+    token: &Value,
+) -> (Identity, Arc<HashSet<String>>) {
     let ctx = Context::new(realm, client, user, role_ids, token["scope"].as_str(), "ro");
     let scoped: HashSet<String> = ctx.roles.iter().map(|r| r.id.clone()).collect();
     let mut identity = Identity::default();
@@ -430,12 +485,17 @@ fn expand_session_roles(realm: &Realm, user: &User, client: &Client, role_ids: &
 /// leaves them on the token: resolved from the token's valid user session for a lightweight token, a token without
 /// subject, or one without session and role claims; the token's own claims otherwise (or when no session is found).
 pub(crate) async fn token_identity(realm: &Realm, token: &Value) -> Result<Identity, String> {
-    if realm.client_by_client_id(token["azp"].as_str().unwrap_or_default()).is_none() {
+    if realm
+        .client_by_client_id(token["azp"].as_str().unwrap_or_default())
+        .is_none()
+    {
         return Ok(Identity::from_claims(token));
     }
     let lightweight = token["jti"].as_str().unwrap_or_default().get(2..4) == Some("lt");
     let without_claims = token.get("sid").is_none_or(Value::is_null)
-        && token["resource_access"].as_object().is_none_or(|m| m.is_empty())
+        && token["resource_access"]
+            .as_object()
+            .is_none_or(|m| m.is_empty())
         && token["realm_access"].is_null();
     if (lightweight || token.get("sub").is_none_or(Value::is_null) || without_claims)
         && let Some(c) = caller(realm, token, None).await?
@@ -457,7 +517,9 @@ pub(crate) async fn token_identity(realm: &Realm, token: &Value) -> Result<Ident
 fn lightweight_parser_failure(realm: &Realm, client: &Client, token: &Value) -> Option<String> {
     let lightweight = token["jti"].as_str().unwrap_or_default().get(2..4) == Some("lt");
     let without_claims = token.get("sid").is_none_or(Value::is_null)
-        && token["resource_access"].as_object().is_none_or(|m| m.is_empty())
+        && token["resource_access"]
+            .as_object()
+            .is_none_or(|m| m.is_empty())
         && token["realm_access"].is_null();
     if !(lightweight || token.get("sub").is_none_or(Value::is_null) || without_claims) {
         return None;
@@ -488,7 +550,13 @@ fn verify(
 }
 
 /// The signature, issuer, type and activity checks before the DPoP ones.
-fn verify_token(request: &Request, realm: &Realm, raw: &str, header: &Value, token: &Value) -> Option<()> {
+fn verify_token(
+    request: &Request,
+    realm: &Realm,
+    raw: &str,
+    header: &Value,
+    token: &Value,
+) -> Option<()> {
     let now = now();
     // `Urls.realmIssuer(getBaseUri())`: the realm `frontendUrl` query and fragment included (oracle: an `iss` of
     // `.../realms/fs?r=/fs` names realm `fs` and passes).
@@ -496,7 +564,10 @@ fn verify_token(request: &Request, realm: &Realm, raw: &str, header: &Value, tok
     if token["iss"].as_str() != Some(expected.as_str()) {
         return None;
     }
-    if !token["typ"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("Bearer") || t.eq_ignore_ascii_case("DPoP")) {
+    if !token["typ"]
+        .as_str()
+        .is_some_and(|t| t.eq_ignore_ascii_case("Bearer") || t.eq_ignore_ascii_case("DPoP"))
+    {
         return None;
     }
     // `JsonWebToken.isActive`: not expired (`exp` 0 or absent never expires) and not before `nbf`.
@@ -524,8 +595,13 @@ fn verify_token(request: &Request, realm: &Realm, raw: &str, header: &Value, tok
 }
 
 /// `UserSessionUtil.findValidSessionForAccessToken`, `isClientValid` and `TokenManager.isUserValid`.
-pub(crate) async fn session_and_user(realm: &Realm, token: &Value) -> Result<Option<(User, Client)>, String> {
-    Ok(caller(realm, token, None).await?.map(|c| (c.user, c.client)))
+pub(crate) async fn session_and_user(
+    realm: &Realm,
+    token: &Value,
+) -> Result<Option<(User, Client)>, String> {
+    Ok(caller(realm, token, None)
+        .await?
+        .map(|c| (c.user, c.client)))
 }
 
 /// A verified token's user and client, with the role ids `user.hasRole` starts from (the user's mappings, then its
@@ -630,7 +706,10 @@ async fn caller(
     }
     // `UserSessionValidationResult.validSession`: the context's user session (the MDC's `userId`, `sessionId` and
     // `ipAddress`), before the client and the user are checked.
-    if ["userId", "sessionId", "ipAddress"].into_iter().any(crate::logging::mdc_wants) {
+    if ["userId", "sessionId", "ipAddress"]
+        .into_iter()
+        .any(crate::logging::mdc_wants)
+    {
         let ip = session
             .data
             .as_deref()
@@ -650,7 +729,10 @@ async fn caller(
     else {
         return Ok(None);
     };
-    if user.realm_id != realm.id || iat < user.not_before || !crate::oidc::verify::user_enabled(realm, &user).await? {
+    if user.realm_id != realm.id
+        || iat < user.not_before
+        || !crate::oidc::verify::user_enabled(realm, &user).await?
+    {
         return Ok(None);
     }
     Ok(Some(Caller {
@@ -684,7 +766,11 @@ fn session_valid_beyond_timeouts(realm: &Realm, session: &caller::SessionRow) ->
 
 /// `TokenManager.lookupUserFromStatelessToken` (by `sub`, else by `preferred_username`), `isClientValid` and
 /// `isUserValid` for a token of a transient session.
-async fn transient_user(realm: &Realm, client: &Client, token: &Value) -> Result<Option<Caller>, String> {
+async fn transient_user(
+    realm: &Realm,
+    client: &Client,
+    token: &Value,
+) -> Result<Option<Caller>, String> {
     let mut user = match token["sub"].as_str() {
         Some(sub) => caller::user(sub)
             .await?
@@ -787,7 +873,9 @@ impl AdminAuth {
 
 /// [`Permissions::store`]'s report: the authorization store cache, when admin fine-grained authz v1 or v2 is on.
 fn authz_store() {
-    if crate::authz::admin_permissions::v2_enabled() || crate::authz::admin_permissions_v1::enabled() {
+    if crate::authz::admin_permissions::v2_enabled()
+        || crate::authz::admin_permissions_v1::enabled()
+    {
         crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::AuthzStoreCache);
     }
 }
@@ -892,14 +980,16 @@ impl Permissions<'_> {
 
     /// v1 `ClientPermissions`: the client permission `<prefix><client>` granting `scope`, for an admin of the realm.
     fn v1_client(&self, client: &str, prefix: &str, scope: &str) -> bool {
-        self.v1().is_some_and(|v| v.client_permission(client, prefix, scope))
+        self.v1()
+            .is_some_and(|v| v.client_permission(client, prefix, scope))
     }
 
     /// v1 `RolePermissions`: the role permission `<prefix><role>` granting `scope` (`isAdminSameRealm` is the
     /// caller's).
     pub fn v1_role(&self, role: &str, prefix: &str, scope: &str) -> bool {
         self.store();
-        self.v1_any_realm().is_some_and(|v| v.role_permission(role, prefix, scope))
+        self.v1_any_realm()
+            .is_some_and(|v| v.role_permission(role, prefix, scope))
     }
 
     /// Whether the v1 evaluation applies (`ADMIN_FINE_GRAINED_AUTHZ` v1 on and the realm resource server present).
@@ -965,14 +1055,18 @@ impl Permissions<'_> {
     /// server.
     pub fn client_ids_by_scope(&self, scope: &str) -> HashSet<String> {
         self.store();
-        self.v1().map(|v| v.client_ids_with(scope)).unwrap_or_default()
+        self.v1()
+            .map(|v| v.client_ids_with(scope))
+            .unwrap_or_default()
     }
 
     /// v1 `RolePermissions.getRoleIdsByScope(scope)`: empty for an admin of another realm or without a resource
     /// server.
     pub fn role_ids_by_scope(&self, scope: &str) -> HashSet<String> {
         self.store();
-        self.v1().map(|v| v.role_ids_with(scope)).unwrap_or_default()
+        self.v1()
+            .map(|v| v.role_ids_with(scope))
+            .unwrap_or_default()
     }
 
     /// v1 `UserPermissions.hasPermission(scopes)` on the `Users` resource.
@@ -1010,7 +1104,8 @@ impl Permissions<'_> {
 
     /// `eval.hasPermission(record, null, scope)`.
     fn eval(&self, target: Target, scope: &str) -> bool {
-        self.fgap().is_some_and(|e| e.has_permission(&target, scope, None))
+        self.fgap()
+            .is_some_and(|e| e.has_permission(&target, scope, None))
     }
 
     fn user_target<'u>(user: &'u User, groups: &'u [String]) -> Target<'u> {
@@ -1036,7 +1131,8 @@ impl Permissions<'_> {
                 || self.v1_by_group(user, &["view-members", "manage-members"]);
         }
         let groups = Self::user_groups(user);
-        self.has(&["manage-users", "view-users"]) || self.eval(Self::user_target(user, &groups), "view")
+        self.has(&["manage-users", "view-users"])
+            || self.eval(Self::user_target(user, &groups), "view")
     }
 
     /// `UserPermissionsV2.canManage(user)`; v1 `canManage() || canManageByGroup(user)`.
@@ -1064,7 +1160,8 @@ impl Permissions<'_> {
     pub fn can_manage_group_membership(&self, user: &User) -> bool {
         self.store();
         if self.v1().is_some() {
-            return self.can_manage_user(user) || self.v1_users(&["manage-group-membership"], false);
+            return self.can_manage_user(user)
+                || self.v1_users(&["manage-group-membership"], false);
         }
         let groups = Self::user_groups(user);
         self.has(&["manage-users"])
@@ -1107,7 +1204,10 @@ impl Permissions<'_> {
             ("view", self.can_view_user(user)),
             ("manage", self.can_manage_user(user)),
             ("mapRoles", self.can_map_user_roles(user)),
-            ("manageGroupMembership", self.can_manage_group_membership(user)),
+            (
+                "manageGroupMembership",
+                self.can_manage_group_membership(user),
+            ),
             ("impersonate", self.can_impersonate_user(user)),
             ("resetPassword", self.can_reset_password(user)),
         ]
@@ -1134,9 +1234,11 @@ impl Permissions<'_> {
     pub fn can_view_members(&self, group: &str) -> bool {
         self.store();
         if self.v1().is_some() {
-            return self.can_view_users() || self.v1_group(group, &["view-members", "manage-members"]);
+            return self.can_view_users()
+                || self.v1_group(group, &["view-members", "manage-members"]);
         }
-        self.has(&["view-users", "manage-users"]) || self.eval(Target::one(fgap::GROUPS, group), "view-members")
+        self.has(&["view-users", "manage-users"])
+            || self.eval(Target::one(fgap::GROUPS, group), "view-members")
     }
 
     /// `GroupPermissionsV2.canManageMembers(group)`; v1 `users().canManage()` or `manage-members` on the group's
@@ -1156,7 +1258,8 @@ impl Permissions<'_> {
         if self.v1().is_some() {
             return self.can_manage_group(group) || self.v1_group(group, &["manage-membership"]);
         }
-        self.has(&["manage-users"]) || self.eval(Target::one(fgap::GROUPS, group), "manage-membership")
+        self.has(&["manage-users"])
+            || self.eval(Target::one(fgap::GROUPS, group), "manage-membership")
     }
 
     /// The users listing filter of partial evaluation (`PartialEvaluator.getPredicates` for `USERS`): `None` when no
@@ -1179,7 +1282,9 @@ impl Permissions<'_> {
         } else {
             &["view-users", "manage-users"]
         };
-        if (resource_type == fgap::CLIENTS || resource_type == fgap::GROUPS) && self.skip_partial(roles) {
+        if (resource_type == fgap::CLIENTS || resource_type == fgap::GROUPS)
+            && self.skip_partial(roles)
+        {
             return None;
         }
         Some(e.id_filter(resource_type))
@@ -1208,7 +1313,10 @@ impl Permissions<'_> {
                     && f.subject.effective_roles.contains(&r.id)
             })
         };
-        roles.iter().any(|r| holds(r)) || !["query-clients", "query-groups", "query-users"].iter().any(|r| holds(r))
+        roles.iter().any(|r| holds(r))
+            || !["query-clients", "query-groups", "query-users"]
+                .iter()
+                .any(|r| holds(r))
     }
 
     /// `Ok` when `allowed`, otherwise the 403 answer (`ForbiddenException`).
@@ -1282,7 +1390,8 @@ impl Permissions<'_> {
     /// `ClientPermissionsV2.canView()`.
     pub fn can_view_clients(&self) -> bool {
         self.store();
-        self.has(&["manage-clients", "view-clients"]) || self.eval(Target::all(fgap::CLIENTS), "view")
+        self.has(&["manage-clients", "view-clients"])
+            || self.eval(Target::all(fgap::CLIENTS), "view")
     }
 
     /// `ClientPermissionsV2.canManage()`.
@@ -1313,16 +1422,17 @@ impl Permissions<'_> {
     /// `ClientPermissionsV2` redirects it to `canManage(client)`.
     pub fn can_configure_client(&self, client: &str) -> bool {
         self.store();
-        self.can_manage_client(client) || self.v1_client(client, "configure.permission.client.", "configure")
+        self.can_manage_client(client)
+            || self.v1_client(client, "configure.permission.client.", "configure")
     }
 
     /// `ClientPermissionsV2.canMapRoles(client)`; v1 the client's map-roles permission.
     pub fn can_map_client_roles(&self, client: &str) -> bool {
         self.store();
         self.eval(Target::one(fgap::CLIENTS, client), "map-roles")
-            || self
-                .v1_any_realm()
-                .is_some_and(|v| v.client_permission(client, "map-roles.permission.client.", "map-roles"))
+            || self.v1_any_realm().is_some_and(|v| {
+                v.client_permission(client, "map-roles.permission.client.", "map-roles")
+            })
     }
 
     /// `ClientPermissionsV2.canMapCompositeRoles(client)`; v1 the client's map-roles-composite permission.
@@ -1330,7 +1440,11 @@ impl Permissions<'_> {
         self.store();
         self.eval(Target::one(fgap::CLIENTS, client), "map-roles-composite")
             || self.v1_any_realm().is_some_and(|v| {
-                v.client_permission(client, "map-roles-composite.permission.client.", "map-roles-composite")
+                v.client_permission(
+                    client,
+                    "map-roles-composite.permission.client.",
+                    "map-roles-composite",
+                )
             })
     }
 
@@ -1339,7 +1453,11 @@ impl Permissions<'_> {
         self.store();
         self.eval(Target::one(fgap::CLIENTS, client), "map-roles-client-scope")
             || self.v1_any_realm().is_some_and(|v| {
-                v.client_permission(client, "map-roles-client-scope.permission.client.", "map-roles-client-scope")
+                v.client_permission(
+                    client,
+                    "map-roles-client-scope.permission.client.",
+                    "map-roles-client-scope",
+                )
             })
     }
 

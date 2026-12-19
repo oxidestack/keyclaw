@@ -100,7 +100,11 @@ const BASE_HANDLE: u32 = 0x7e_0000;
 
 impl Reader<'_> {
     fn bytes(&mut self, n: usize) -> Result<&[u8], ReadError> {
-        let end = self.i.checked_add(n).filter(|&e| e <= self.b.len()).ok_or(ReadError::Eof)?;
+        let end = self
+            .i
+            .checked_add(n)
+            .filter(|&e| e <= self.b.len())
+            .ok_or(ReadError::Eof)?;
         let s = &self.b[self.i..end];
         self.i = end;
         Ok(s)
@@ -111,20 +115,31 @@ impl Reader<'_> {
     }
 
     fn u16(&mut self) -> Result<u16, ReadError> {
-        Ok(u16::from_be_bytes(self.bytes(2)?.try_into().expect("2 bytes")))
+        Ok(u16::from_be_bytes(
+            self.bytes(2)?.try_into().expect("2 bytes"),
+        ))
     }
 
     fn u32(&mut self) -> Result<u32, ReadError> {
-        Ok(u32::from_be_bytes(self.bytes(4)?.try_into().expect("4 bytes")))
+        Ok(u32::from_be_bytes(
+            self.bytes(4)?.try_into().expect("4 bytes"),
+        ))
     }
 
     fn u64(&mut self) -> Result<u64, ReadError> {
-        Ok(u64::from_be_bytes(self.bytes(8)?.try_into().expect("8 bytes")))
+        Ok(u64::from_be_bytes(
+            self.bytes(8)?.try_into().expect("8 bytes"),
+        ))
     }
 
     fn utf(&mut self, long: bool) -> Result<String, ReadError> {
-        let len = if long { usize::try_from(self.u64()?).map_err(|_| ReadError::Eof)? } else { usize::from(self.u16()?) };
-        decode_modified_utf8(self.bytes(len)?).ok_or_else(|| ReadError::Corrupted("malformed UTF".into()))
+        let len = if long {
+            usize::try_from(self.u64()?).map_err(|_| ReadError::Eof)?
+        } else {
+            usize::from(self.u16()?)
+        };
+        decode_modified_utf8(self.bytes(len)?)
+            .ok_or_else(|| ReadError::Corrupted("malformed UTF".into()))
     }
 
     fn peek(&self) -> Result<u8, ReadError> {
@@ -149,7 +164,9 @@ impl Reader<'_> {
             0x70 => Ok(None),
             0x71 => match self.handle()? {
                 Handle::Desc(d) => Ok(Some(d.clone())),
-                Handle::Value(_) => Err(ReadError::Corrupted("reference to a non-descriptor".into())),
+                Handle::Value(_) => {
+                    Err(ReadError::Corrupted("reference to a non-descriptor".into()))
+                }
             },
             0x72 => {
                 let name = self.utf(false)?;
@@ -235,7 +252,11 @@ impl Reader<'_> {
             b'S' => Value::Int(i64::from(self.u16()? as i16)),
             b'Z' => Value::Bool(self.u8()? != 0),
             b'L' | b'[' => self.content()?,
-            c => return Err(ReadError::Corrupted(format!("invalid field type code: {c:02X}"))),
+            c => {
+                return Err(ReadError::Corrupted(format!(
+                    "invalid field type code: {c:02X}"
+                )));
+            }
         })
     }
 
@@ -259,7 +280,9 @@ impl Reader<'_> {
             }
             0x73 => {
                 self.i += 1;
-                let desc = self.class_desc()?.ok_or_else(|| ReadError::Corrupted("object of null class".into()))?;
+                let desc = self
+                    .class_desc()?
+                    .ok_or_else(|| ReadError::Corrupted("object of null class".into()))?;
                 let at = self.new_handle(Handle::Value(Value::Pending(desc.name.clone())));
                 let mut chain = Vec::new();
                 let mut d = Some(&desc);
@@ -272,7 +295,10 @@ impl Reader<'_> {
                 for c in chain.iter().rev() {
                     if c.flags & SC_EXTERNALIZABLE != 0 {
                         if c.flags & SC_BLOCK_DATA == 0 {
-                            return Err(ReadError::Corrupted(format!("externalizable {} without block data", c.name)));
+                            return Err(ReadError::Corrupted(format!(
+                                "externalizable {} without block data",
+                                c.name
+                            )));
                         }
                         annotations.extend(self.annotations()?);
                         continue;
@@ -304,10 +330,13 @@ impl Reader<'_> {
             }
             0x75 => {
                 self.i += 1;
-                let desc = self.class_desc()?.ok_or_else(|| ReadError::Corrupted("array of null class".into()))?;
+                let desc = self
+                    .class_desc()?
+                    .ok_or_else(|| ReadError::Corrupted("array of null class".into()))?;
                 let at = self.new_handle(Handle::Value(Value::Pending(desc.name.clone())));
                 let size = self.u32()? as i32;
-                let size = usize::try_from(size).map_err(|_| ReadError::Corrupted(format!("Array length is negative")))?;
+                let size = usize::try_from(size)
+                    .map_err(|_| ReadError::Corrupted(format!("Array length is negative")))?;
                 let code = desc.name.as_bytes().get(1).copied().unwrap_or(b'L');
                 let mut items = Vec::with_capacity(size.min(4096));
                 for _ in 0..size {
@@ -329,7 +358,9 @@ impl Reader<'_> {
             }
             0x7e => {
                 self.i += 1;
-                let desc = self.class_desc()?.ok_or_else(|| ReadError::Corrupted("enum of null class".into()))?;
+                let desc = self
+                    .class_desc()?
+                    .ok_or_else(|| ReadError::Corrupted("enum of null class".into()))?;
                 let at = self.new_handle(Handle::Value(Value::Pending(desc.name.clone())));
                 let name = match self.content()? {
                     Value::Str(s) => s,
@@ -375,7 +406,10 @@ fn decode_modified_utf8(b: &[u8]) -> Option<String> {
             ((u16::from(c & 0x1F) << 6) | u16::from(c2 & 0x3F), 2)
         } else if c & 0xF0 == 0xE0 {
             let (c2, c3) = (*b.get(i + 1)?, *b.get(i + 2)?);
-            ((u16::from(c & 0x0F) << 12) | (u16::from(c2 & 0x3F) << 6) | u16::from(c3 & 0x3F), 3)
+            (
+                (u16::from(c & 0x0F) << 12) | (u16::from(c2 & 0x3F) << 6) | u16::from(c3 & 0x3F),
+                3,
+            )
         } else {
             return None;
         };
@@ -441,7 +475,8 @@ pub fn fill(template: &[u8], text: &str) -> Vec<u8> {
 /// `texts[0]`, `@@1@@` takes `texts[1]`, and so on, wherever they sit inside a string (one string may hold several).
 /// A placeholder with no text is left as it is.
 pub fn fill_all(template: &[u8], texts: &[&str]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(template.len() + texts.iter().map(|t| t.len() * 2).sum::<usize>());
+    let mut out =
+        Vec::with_capacity(template.len() + texts.iter().map(|t| t.len() * 2).sum::<usize>());
     let mut i = 0;
     while i < template.len() {
         // A TC_STRING (short form) whose content holds a placeholder.
@@ -476,7 +511,10 @@ fn substitute(content: &[u8], texts: &[&str]) -> Option<Vec<u8>> {
     let mut i = 0;
     while i < content.len() {
         if content[i..].starts_with(b"@@") {
-            let digits = content[i + 2..].iter().take_while(|b| b.is_ascii_digit()).count();
+            let digits = content[i + 2..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
             let end = i + 2 + digits;
             if digits > 0
                 && content[end..].starts_with(b"@@")
@@ -508,7 +546,9 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_a_serialized_lambda() {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(INTERNAL_COMPONENT).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(INTERNAL_COMPONENT)
+            .unwrap();
         let stream = read(&bytes).expect("stream");
         assert_eq!(
             stream.classes,
@@ -522,7 +562,9 @@ pub(crate) mod tests {
         assert_eq!(lambda.field("implMethodKind"), Some(&Value::Int(6)));
         assert_eq!(
             lambda.field("capturingClass"),
-            Some(&Value::Class("org.keycloak.tests.utils.runonserver.RunHelpers$2".into()))
+            Some(&Value::Class(
+                "org.keycloak.tests.utils.runonserver.RunHelpers$2".into()
+            ))
         );
         assert_eq!(
             lambda.field("implMethodName").and_then(Value::as_str),
@@ -530,7 +572,9 @@ pub(crate) mod tests {
         );
         // The last field is a back reference to the functional interface method signature string.
         assert_eq!(
-            lambda.field("instantiatedMethodType").and_then(Value::as_str),
+            lambda
+                .field("instantiatedMethodType")
+                .and_then(Value::as_str),
             Some("(Lorg/keycloak/models/KeycloakSession;)Ljava/lang/Object;")
         );
         assert_eq!(
@@ -545,8 +589,13 @@ pub(crate) mod tests {
     #[test]
     fn header_and_truncation_errors_are_the_jvms() {
         assert_eq!(read(&[0, 0, 0]).unwrap_err(), ReadError::Eof);
-        assert_eq!(read(&[0x09, 0xA9, 0xE7, 0xA2, 0]).unwrap_err(), ReadError::InvalidHeader(0x09A9, 0xE7A2));
-        let bytes = base64::engine::general_purpose::STANDARD.decode(INTERNAL_COMPONENT).unwrap();
+        assert_eq!(
+            read(&[0x09, 0xA9, 0xE7, 0xA2, 0]).unwrap_err(),
+            ReadError::InvalidHeader(0x09A9, 0xE7A2)
+        );
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(INTERNAL_COMPONENT)
+            .unwrap();
         assert_eq!(read(&bytes[..100]).unwrap_err(), ReadError::Eof);
     }
 
@@ -554,9 +603,18 @@ pub(crate) mod tests {
     fn fill_reencodes_placeholder_strings() {
         // TC_STRING "x@@0@@y", then a byte that must stay.
         let template = [0x74, 0, 7, b'x', b'@', b'@', b'0', b'@', b'@', b'y', 0x78];
-        assert_eq!(fill(&template, "\0é"), [0x74, 0, 6, b'x', 0xC0, 0x80, 0xC3, 0xA9, b'y', 0x78]);
-        assert_eq!(decode_modified_utf8(&[0xC0, 0x80, 0xC3, 0xA9]).as_deref(), Some("\0é"));
-        assert_eq!(encode_modified_utf8("😀"), [0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]);
+        assert_eq!(
+            fill(&template, "\0é"),
+            [0x74, 0, 6, b'x', 0xC0, 0x80, 0xC3, 0xA9, b'y', 0x78]
+        );
+        assert_eq!(
+            decode_modified_utf8(&[0xC0, 0x80, 0xC3, 0xA9]).as_deref(),
+            Some("\0é")
+        );
+        assert_eq!(
+            encode_modified_utf8("😀"),
+            [0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]
+        );
     }
 
     #[test]

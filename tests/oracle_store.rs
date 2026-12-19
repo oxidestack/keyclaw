@@ -49,7 +49,12 @@ const SECRET_COLUMNS: [&str; 3] = ["SECRET", "CREATED_TIMESTAMP", "NOT_BEFORE"];
 impl Db {
     fn run_with(&self, env: &[(&str, &str)], during: &mut dyn FnMut(u16)) -> Run {
         let jar = stub_driver_jar();
-        run_rs_in_bytes(&self.args(), env, &[("providers/ojdbc17.jar", &jar)], during)
+        run_rs_in_bytes(
+            &self.args(),
+            env,
+            &[("providers/ojdbc17.jar", &jar)],
+            during,
+        )
     }
 
     /// The master realm's rows of the tables the ticket names, one line per row, values masked, rows sorted.
@@ -87,7 +92,11 @@ impl Db {
                 .collect();
             out.push_str(&format!(
                 "-- {table}: {}\n",
-                columns.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(",")
+                columns
+                    .iter()
+                    .map(|c| c.0.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
             ));
             let rows = conn
                 .query(&format!("SELECT {} FROM {table}", select.join(", ")), &[])
@@ -160,7 +169,11 @@ fn first_difference(a: &str, b: &str) -> String {
             return format!("line {}:\n  keyclaw: {x}\n  oracle:  {y}", n + 1);
         }
     }
-    format!("lengths {} vs {} lines", a.lines().count(), b.lines().count())
+    format!(
+        "lengths {} vs {} lines",
+        a.lines().count(),
+        b.lines().count()
+    )
 }
 
 fn golden_path() -> std::path::PathBuf {
@@ -190,7 +203,13 @@ fn start_serves_the_master_realm_from_the_database() {
     let mut served = None;
     let run = db.run_with(&ADMIN, &mut |p| {
         let (status, body) = http(p, "GET", "/admin/realms", &bearer(p), None);
-        let (wk, _) = http(p, "GET", "/realms/master/.well-known/openid-configuration", &[], None);
+        let (wk, _) = http(
+            p,
+            "GET",
+            "/realms/master/.well-known/openid-configuration",
+            &[],
+            None,
+        );
         served = Some((status, body, wk));
     });
     assert!(run.started, "start: {}", run.lines().join("\n"));
@@ -209,9 +228,16 @@ fn start_serves_the_master_realm_from_the_database() {
         .replace("\r\n", "\n");
     let got = db.master_rows();
     if let Some(dir) = std::env::var_os("KEYCLOAK_RS_DUMP") {
-        let _ = std::fs::write(std::path::Path::new(&dir).join("master-rows.actual.txt"), &got);
+        let _ = std::fs::write(
+            std::path::Path::new(&dir).join("master-rows.actual.txt"),
+            &got,
+        );
     }
-    assert!(got == want, "master rows differ: {}", first_difference(&got, &want));
+    assert!(
+        got == want,
+        "master rows differ: {}",
+        first_difference(&got, &want)
+    );
 }
 
 /// A realm created over the admin API, then keyclaw restarted on the same schema: the realm is served again.
@@ -231,7 +257,12 @@ fn a_created_realm_survives_a_restart() {
     });
     assert!(first.started, "first start: {}", first.lines().join("\n"));
     let (status, body) = created.expect("served");
-    assert_eq!(status, 201, "create realm: {body}\n{}", first.lines().join("\n"));
+    assert_eq!(
+        status,
+        201,
+        "create realm: {body}\n{}",
+        first.lines().join("\n")
+    );
     let mut names = db.rows("SELECT NAME FROM REALM");
     names.sort();
     assert_eq!(names, ["master", "survivor"]);
@@ -239,14 +270,21 @@ fn a_created_realm_survives_a_restart() {
     let second = db.run_with(&[], &mut |p| {
         served = Some(http(p, "GET", "/admin/realms/survivor", &bearer(p), None));
     });
-    assert!(second.started, "second start: {}", second.lines().join("\n"));
+    assert!(
+        second.started,
+        "second start: {}",
+        second.lines().join("\n")
+    );
     let (status, body) = served.expect("served");
     assert_eq!(status, 200, "the realm after a restart: {body}");
     let realm: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(realm["realm"], "survivor");
     assert_eq!(realm["displayName"], "Survivor");
     assert!(
-        !second.lines().iter().any(|l| l.contains("Initializing master realm")),
+        !second
+            .lines()
+            .iter()
+            .any(|l| l.contains("Initializing master realm")),
         "the second start found its master realm"
     );
 }
@@ -262,7 +300,12 @@ fn two_simultaneous_first_starts_create_one_master_realm() {
             let args = db.args();
             std::thread::spawn(move || {
                 let jar = stub_driver_jar();
-                run_rs_in_bytes(&args, &ADMIN, &[("providers/ojdbc17.jar", &jar)], &mut |_| {})
+                run_rs_in_bytes(
+                    &args,
+                    &ADMIN,
+                    &[("providers/ojdbc17.jar", &jar)],
+                    &mut |_| {},
+                )
             })
         })
         .collect();
@@ -270,7 +313,11 @@ fn two_simultaneous_first_starts_create_one_master_realm() {
     for (i, run) in runs.iter().enumerate() {
         assert!(run.started, "start {i}: {}", run.lines().join("\n"));
     }
-    assert_eq!(db.rows("SELECT NAME FROM REALM ORDER BY NAME"), ["master"], "one master realm");
+    assert_eq!(
+        db.rows("SELECT NAME FROM REALM ORDER BY NAME"),
+        ["master"],
+        "one master realm"
+    );
 }
 
 /// Duplicate creates answer as the oracle does on Oracle (`tests/oracle/duplicates.golden.json`, recorded from Keycloak 26.5.3
@@ -300,12 +347,16 @@ fn duplicate_creates_answer_as_the_oracle_does() {
             let want = &create["second"];
             let got: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
             if status as u64 != want["status"].as_u64().unwrap() || got != want["answer"] {
-                failures.push(format!("{path} second create: {status} {answer}, want {want}"));
+                failures.push(format!(
+                    "{path} second create: {status} {answer}, want {want}"
+                ));
             }
         }
         let (status, answer) = post("/admin/realms", &serde_json::json!({"realm": "master"}));
         let got: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
-        if status as u64 != golden["realm"]["status"].as_u64().unwrap() || got != golden["realm"]["answer"] {
+        if status as u64 != golden["realm"]["status"].as_u64().unwrap()
+            || got != golden["realm"]["answer"]
+        {
             failures.push(format!("duplicate realm: {status} {answer}"));
         }
         let import = &golden["partial_import"];
@@ -319,7 +370,9 @@ fn duplicate_creates_answer_as_the_oracle_does() {
     });
     assert!(run.started, "start: {}", run.lines().join("\n"));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    let realm_id = db.rows("SELECT ID FROM REALM WHERE NAME = 'master'").remove(0);
+    let realm_id = db
+        .rows("SELECT ID FROM REALM WHERE NAME = 'master'")
+        .remove(0);
     let log = run.lines().join("\n");
     for (kind, template) in golden["partial_import"]["caused_by"].as_object().unwrap() {
         let template = template
@@ -327,10 +380,14 @@ fn duplicate_creates_answer_as_the_oracle_does() {
             .unwrap()
             .replace("<realm>", &realm_id)
             .replace("<schema>", &db.name.to_uppercase());
-        let found = log
-            .lines()
-            .any(|l| l.strip_prefix("Caused by: ").is_some_and(|rest| rest == template));
-        assert!(found, "{kind}: no `Caused by: {template}` in the log:\n{log}");
+        let found = log.lines().any(|l| {
+            l.strip_prefix("Caused by: ")
+                .is_some_and(|rest| rest == template)
+        });
+        assert!(
+            found,
+            "{kind}: no `Caused by: {template}` in the log:\n{log}"
+        );
         // The driver's detail line (ORA-03301) follows it, naming the row's key values.
         let detail = golden["partial_import"]["detail"][kind]
             .as_str()
@@ -339,9 +396,16 @@ fn duplicate_creates_answer_as_the_oracle_does() {
         let lines: Vec<&str> = log.lines().collect();
         let at = lines
             .iter()
-            .position(|l| l.strip_prefix("Caused by: ").is_some_and(|rest| rest == template))
+            .position(|l| {
+                l.strip_prefix("Caused by: ")
+                    .is_some_and(|rest| rest == template)
+            })
             .unwrap();
-        assert_eq!(lines.get(at + 1), Some(&detail.as_str()), "{kind}: the detail line");
+        assert_eq!(
+            lines.get(at + 1),
+            Some(&detail.as_str()),
+            "{kind}: the detail line"
+        );
     }
 }
 
@@ -364,7 +428,10 @@ fn exchange_10(
         head.push_str(&format!("{k}: {v}\r\n"));
     }
     if let Some(b) = body {
-        head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
+        head.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            b.len()
+        ));
     }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes()).unwrap();
@@ -420,10 +487,13 @@ fn lists_answer_in_the_oracles_order() {
     let run = db.run_with(&ADMIN, &mut |p| {
         let mut creates = golden["creates"].as_array().unwrap().iter();
         let mut post = |path: &str, body: serde_json::Value, failures: &mut Vec<String>| {
-            let (status, answer) = exchange_10(p, "POST", path, &bearer(p), Some(&body.to_string()));
+            let (status, answer) =
+                exchange_10(p, "POST", path, &bearer(p), Some(&body.to_string()));
             let want = creates.next().unwrap();
             if want["path"] != path || status as u64 != want["status"].as_u64().unwrap() {
-                failures.push(format!("POST {path} {body}: {status} {answer}, oracle {want}"));
+                failures.push(format!(
+                    "POST {path} {body}: {status} {answer}, oracle {want}"
+                ));
             }
         };
         // Created in descending id order: Oracle's scan of `REALM` returns the rows as they were inserted, so the list's order
@@ -449,7 +519,11 @@ fn lists_answer_in_the_oracles_order() {
             );
         }
         for g in golden["groups"].as_array().unwrap() {
-            post("/admin/realms/sorting/groups", serde_json::json!({"name": g}), &mut failures);
+            post(
+                "/admin/realms/sorting/groups",
+                serde_json::json!({"name": g}),
+                &mut failures,
+            );
         }
         for c in golden["clients"].as_array().unwrap() {
             post(
@@ -462,26 +536,39 @@ fn lists_answer_in_the_oracles_order() {
             let path = q["path"].as_str().unwrap();
             let key = q["key"].as_str().unwrap();
             let (status, answer) = exchange_10(p, "GET", path, &bearer(p), None);
-            let got: Vec<serde_json::Value> = serde_json::from_str::<Vec<serde_json::Value>>(&answer)
-                .unwrap_or_default()
-                .iter()
-                .map(|x| x[key].clone())
-                .collect();
+            let got: Vec<serde_json::Value> =
+                serde_json::from_str::<Vec<serde_json::Value>>(&answer)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|x| x[key].clone())
+                    .collect();
             if q["order"] == "database" {
                 // `select realm.id from RealmEntity realm` has no ORDER BY: the order is Oracle's plan for it, the order
                 // `SELECT ID FROM REALM` returns on the same database; the golden holds the names as a set.
-                let mut sorted: Vec<String> =
-                    got.iter().map(|x| x.as_str().unwrap_or("").to_owned()).collect();
+                let mut sorted: Vec<String> = got
+                    .iter()
+                    .map(|x| x.as_str().unwrap_or("").to_owned())
+                    .collect();
                 let listed = sorted.clone();
                 sorted.sort();
-                if status as u64 != q["status"].as_u64().unwrap() || serde_json::json!(sorted) != q["names"] {
-                    failures.push(format!("GET {path}: {status} {listed:?}, oracle's realms {}", q["names"]));
+                if status as u64 != q["status"].as_u64().unwrap()
+                    || serde_json::json!(sorted) != q["names"]
+                {
+                    failures.push(format!(
+                        "GET {path}: {status} {listed:?}, oracle's realms {}",
+                        q["names"]
+                    ));
                 }
                 scan = Some((path.to_owned(), listed));
                 continue;
             }
-            if status as u64 != q["status"].as_u64().unwrap() || serde_json::Value::Array(got.clone()) != q["names"] {
-                failures.push(format!("GET {path}: {status} {got:?}, oracle {}", q["names"]));
+            if status as u64 != q["status"].as_u64().unwrap()
+                || serde_json::Value::Array(got.clone()) != q["names"]
+            {
+                failures.push(format!(
+                    "GET {path}: {status} {got:?}, oracle {}",
+                    q["names"]
+                ));
             }
         }
     });
@@ -492,9 +579,15 @@ fn lists_answer_in_the_oracles_order() {
             .into_iter()
             .filter_map(|r| r.split_once('|').map(|(i, n)| (i.to_owned(), n.to_owned())))
             .collect();
-        let scanned: Vec<String> = db.rows("SELECT ID FROM REALM").iter().map(|i| names[i].clone()).collect();
+        let scanned: Vec<String> = db
+            .rows("SELECT ID FROM REALM")
+            .iter()
+            .map(|i| names[i].clone())
+            .collect();
         if listed != scanned {
-            failures.push(format!("GET {path}: {listed:?}, SELECT ID FROM REALM scans {scanned:?}"));
+            failures.push(format!(
+                "GET {path}: {listed:?}, SELECT ID FROM REALM scans {scanned:?}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -510,24 +603,39 @@ fn a_write_reloads_only_the_realms_it_touched() {
     let mut args = db.args();
     args.push("--log-level=INFO,org.hibernate.SQL:debug".into());
     let jar = stub_driver_jar();
-    let run = run_rs_in_bytes(&args, &ADMIN, &[("providers/ojdbc17.jar", &jar)], &mut |p| {
-        let post = |path: &str, body: &str| {
-            let (status, answer) = exchange_10(p, "POST", path, &bearer(p), Some(body));
-            assert_eq!(status, 201, "POST {path}: {answer}");
-        };
-        for r in ["r1", "r2", "r3"] {
-            post("/admin/realms", &format!(r#"{{"realm":"{r}","enabled":true}}"#));
-        }
-        post("/admin/realms/r1/groups", r#"{"name":"g"}"#);
-        post("/admin/realms/r2/clients", r#"{"clientId":"c"}"#);
-        post("/admin/realms/r3/users", r#"{"username":"uuu","enabled":true}"#);
-    });
+    let run = run_rs_in_bytes(
+        &args,
+        &ADMIN,
+        &[("providers/ojdbc17.jar", &jar)],
+        &mut |p| {
+            let post = |path: &str, body: &str| {
+                let (status, answer) = exchange_10(p, "POST", path, &bearer(p), Some(body));
+                assert_eq!(status, 201, "POST {path}: {answer}");
+            };
+            for r in ["r1", "r2", "r3"] {
+                post(
+                    "/admin/realms",
+                    &format!(r#"{{"realm":"{r}","enabled":true}}"#),
+                );
+            }
+            post("/admin/realms/r1/groups", r#"{"name":"g"}"#);
+            post("/admin/realms/r2/clients", r#"{"clientId":"c"}"#);
+            post(
+                "/admin/realms/r3/users",
+                r#"{"username":"uuu","enabled":true}"#,
+            );
+        },
+    );
     assert!(run.started, "start: {}", run.lines().join("\n"));
     let log = run.lines();
     let statements = |table: &str, scoped: bool| {
         let from = format!("FROM \"{table}\"");
         log.iter()
-            .filter(|l| l.contains("org.hibernate.SQL") && l.contains(&from) && l.contains(" WHERE ") == scoped)
+            .filter(|l| {
+                l.contains("org.hibernate.SQL")
+                    && l.contains(&from)
+                    && l.contains(" WHERE ") == scoped
+            })
             .count()
     };
     for table in ["REALM", "CLIENT", "KEYCLOAK_ROLE", "COMPONENT"] {
@@ -539,7 +647,11 @@ fn a_write_reloads_only_the_realms_it_touched() {
         );
     }
     // The three realm creations each reload their realm (and master's); a role-only write patches the model instead.
-    assert!(statements("REALM", true) >= 3, "scoped realm reloads: {}", statements("REALM", true));
+    assert!(
+        statements("REALM", true) >= 3,
+        "scoped realm reloads: {}",
+        statements("REALM", true)
+    );
 }
 
 /// Concurrent requests use several sessions: 24 threads send 8 admin reads each (a users search and the
@@ -618,10 +730,26 @@ fn a_realm_put_keeps_the_clients_a_reload_builds() {
         &[ADMIN[0], ADMIN[1], ("KEYCLOAK_RS_CHECK_SCOPED", "1")],
         &mut |p| {
             for (method, path, body) in [
-                ("POST", "/admin/realms", r#"{"realm":"kept","enabled":true}"#),
-                ("PUT", "/admin/realms/kept", r#"{"realm":"kept","displayName":"Kept"}"#),
-                ("POST", "/admin/realms/kept/clients", r#"{"clientId":"probe"}"#),
-                ("PUT", "/admin/realms/kept", r#"{"realm":"kept","displayName":"Again"}"#),
+                (
+                    "POST",
+                    "/admin/realms",
+                    r#"{"realm":"kept","enabled":true}"#,
+                ),
+                (
+                    "PUT",
+                    "/admin/realms/kept",
+                    r#"{"realm":"kept","displayName":"Kept"}"#,
+                ),
+                (
+                    "POST",
+                    "/admin/realms/kept/clients",
+                    r#"{"clientId":"probe"}"#,
+                ),
+                (
+                    "PUT",
+                    "/admin/realms/kept",
+                    r#"{"realm":"kept","displayName":"Again"}"#,
+                ),
             ] {
                 // A token per call: the admin token lives 60 s, and a debug build's checked reloads over a tunnel are slow.
                 let (status, answer) = exchange_10(p, method, path, &bearer(p), Some(body));

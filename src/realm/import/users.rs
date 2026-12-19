@@ -25,7 +25,13 @@ const REQUIRED_ACTIONS: [&str; 8] = [
 
 /// `JpaUserProvider.addUser`: the entity (lower-cased username, creation time, a generated email constraint), and
 /// with `defaults` the realm's default role, default groups and default required actions.
-pub fn add_user(st: &mut Staging, realm_id: &str, id: Option<String>, username: &str, defaults: bool) -> String {
+pub fn add_user(
+    st: &mut Staging,
+    realm_id: &str,
+    id: Option<String>,
+    username: &str,
+    defaults: bool,
+) -> String {
     let id = id.unwrap_or_else(crate::crypto::uuid_v4);
     st.insert(
         "user_entity",
@@ -80,14 +86,26 @@ pub fn add_user(st: &mut Staging, realm_id: &str, id: Option<String>, username: 
 
 /// `UserAdapter.grantRole`.
 pub fn grant_role(st: &mut Staging, user: &str, role: &str) {
-    if st.find("user_role_mapping", &[("user_id", user), ("role_id", role)]).is_none() {
-        st.insert("user_role_mapping", vec![("role_id", json!(role)), ("user_id", json!(user))]);
+    if st
+        .find("user_role_mapping", &[("user_id", user), ("role_id", role)])
+        .is_none()
+    {
+        st.insert(
+            "user_role_mapping",
+            vec![("role_id", json!(role)), ("user_id", json!(user))],
+        );
     }
 }
 
 /// `UserAdapter.joinGroup`.
 pub fn join_group(st: &mut Staging, user: &str, group: &str) {
-    if st.find("user_group_membership", &[("user_id", user), ("group_id", group)]).is_none() {
+    if st
+        .find(
+            "user_group_membership",
+            &[("user_id", user), ("group_id", group)],
+        )
+        .is_none()
+    {
         st.insert(
             "user_group_membership",
             vec![
@@ -101,7 +119,13 @@ pub fn join_group(st: &mut Staging, user: &str, group: &str) {
 
 /// `UserAdapter.addRequiredAction`.
 pub fn add_required_action(st: &mut Staging, user: &str, action: &str) {
-    if st.find("user_required_action", &[("user_id", user), ("required_action", action)]).is_none() {
+    if st
+        .find(
+            "user_required_action",
+            &[("user_id", user), ("required_action", action)],
+        )
+        .is_none()
+    {
         st.insert(
             "user_required_action",
             vec![("user_id", json!(user)), ("required_action", json!(action))],
@@ -117,7 +141,9 @@ fn set_user(st: &mut Staging, user: &str, column: &'static str, value: Value) {
 
 /// `UserAdapter.setEmail`: lower-cased; the constraint is the email unless duplicates are allowed.
 fn set_email(st: &mut Staging, realm_id: &str, user: &str, email: Option<String>) {
-    let email = email.filter(|e| !e.trim().is_empty()).map(|e| crate::user_profile::java_lower(&e));
+    let email = email
+        .filter(|e| !e.trim().is_empty())
+        .map(|e| crate::user_profile::java_lower(&e));
     let duplicates = st
         .find("realm", &[("id", realm_id)])
         .is_some_and(|r| r.value("duplicate_emails_allowed").as_bool() == Some(true));
@@ -164,17 +190,35 @@ fn set_attribute(
     values: &[String],
 ) {
     match name {
-        "firstName" => set_user(st, user, "first_name", first.map_or(Value::Null, Value::String)),
-        "lastName" => set_user(st, user, "last_name", first.map_or(Value::Null, Value::String)),
+        "firstName" => set_user(
+            st,
+            user,
+            "first_name",
+            first.map_or(Value::Null, Value::String),
+        ),
+        "lastName" => set_user(
+            st,
+            user,
+            "last_name",
+            first.map_or(Value::Null, Value::String),
+        ),
         "email" => set_email(st, realm_id, user, first),
         "username" => {
             if let Some(u) = first {
-                set_user(st, user, "username", json!(crate::user_profile::java_lower(&u)));
+                set_user(
+                    st,
+                    user,
+                    "username",
+                    json!(crate::user_profile::java_lower(&u)),
+                );
             }
         }
         _ => {
             for v in values {
-                st.insert("user_attribute", crate::admin::users::attribute_row(user, name, v));
+                st.insert(
+                    "user_attribute",
+                    crate::admin::users::attribute_row(user, name, v),
+                );
             }
         }
     }
@@ -229,8 +273,18 @@ fn kerberos_read_only(st: &Staging, link: Option<&str>) -> bool {
 
 /// `PasswordCredentialProvider.createCredential` over an existing password: `JpaUserCredentialStore.updateCredential`'s
 /// columns from the new credential, the id and priority kept, the entity's `@Version` bumped.
-fn update_password(st: &mut Staging, i: usize, created: Value, label: Value, secret: Value, data: Value) {
-    let version = st.rows("credential")[i].value("version").as_i64().unwrap_or(0);
+fn update_password(
+    st: &mut Staging,
+    i: usize,
+    created: Value,
+    label: Value,
+    secret: Value,
+    data: Value,
+) {
+    let version = st.rows("credential")[i]
+        .value("version")
+        .as_i64()
+        .unwrap_or(0);
     st.set("credential", i, "created_date", created);
     st.set("credential", i, "user_label", label);
     st.set("credential", i, "type", json!("password"));
@@ -262,7 +316,12 @@ fn staged_credentials(st: &Staging, user: &str) -> Vec<crate::users::Credential>
 
 /// `PasswordCredentialProvider.createCredential` after the password in `before` (the user's credentials before the
 /// update) was replaced: [`crate::admin::users::password_history_writes`] applied to the staging.
-fn keep_history(st: &mut Staging, realm: &crate::realm::Realm, user: &str, before: &[crate::users::Credential]) {
+fn keep_history(
+    st: &mut Staging,
+    realm: &crate::realm::Realm,
+    user: &str,
+    before: &[crate::users::Credential],
+) {
     let Some(old) = before.iter().find(|c| c.kind == "password") else {
         return;
     };
@@ -274,7 +333,11 @@ fn keep_history(st: &mut Staging, realm: &crate::realm::Realm, user: &str, befor
                 st.insert(table, values);
             }
             crate::store::Write::Update { table, key, set } => {
-                let id = key.iter().find(|(c, _)| *c == "id").and_then(|(_, v)| v.as_str()).unwrap_or_default();
+                let id = key
+                    .iter()
+                    .find(|(c, _)| *c == "id")
+                    .and_then(|(_, v)| v.as_str())
+                    .unwrap_or_default();
                 if let Some(i) = st.position(table, |r| r.str("id") == id) {
                     for (column, value) in set {
                         st.set(table, i, column, value);
@@ -282,7 +345,11 @@ fn keep_history(st: &mut Staging, realm: &crate::realm::Realm, user: &str, befor
                 }
             }
             crate::store::Write::Delete { table, key } => {
-                let id = key.iter().find(|(c, _)| *c == "id").and_then(|(_, v)| v.as_str()).unwrap_or_default();
+                let id = key
+                    .iter()
+                    .find(|(c, _)| *c == "id")
+                    .and_then(|(_, v)| v.as_str())
+                    .unwrap_or_default();
                 if let Some(i) = st.position(table, |r| r.str("id") == id) {
                     st.remove(table, i);
                 }
@@ -317,7 +384,8 @@ pub(crate) fn convert_deprecated_credential(
     text: &dyn Fn(&str) -> Option<String>,
     int: &dyn Fn(&str) -> Option<i64>,
 ) -> Result<DeprecatedCredential, String> {
-    if (text("credentialData").is_some() && text("secretData").is_some()) || text("value").is_some() {
+    if (text("credentialData").is_some() && text("secretData").is_some()) || text("value").is_some()
+    {
         return Ok(DeprecatedCredential::Kept);
     }
     let thread = super::log_thread();
@@ -342,7 +410,8 @@ pub(crate) fn convert_deprecated_credential(
         })
     };
     let quoted = |v: &str| serde_json::to_string(v).expect("a string serializes");
-    let algorithm = text("algorithm").map_or_else(String::new, |a| format!(",\"algorithm\":{}", quoted(&a)));
+    let algorithm =
+        text("algorithm").map_or_else(String::new, |a| format!(",\"algorithm\":{}", quoted(&a)));
     let kind = text("type");
     match kind.as_deref() {
         Some(k @ ("password" | "password-history")) => {
@@ -374,8 +443,10 @@ pub(crate) fn convert_deprecated_credential(
                     counter as i32,
                     period as i32
                 ),
-                secret_data: text("hashedSaltedValue")
-                    .map_or_else(|| "{}".to_owned(), |v| format!("{{\"value\":{}}}", quoted(&v))),
+                secret_data: text("hashedSaltedValue").map_or_else(
+                    || "{}".to_owned(),
+                    |v| format!("{{\"value\":{}}}", quoted(&v)),
+                ),
             })
         }
         _ => Ok(DeprecatedCredential::Kept),
@@ -383,17 +454,19 @@ pub(crate) fn convert_deprecated_credential(
 }
 
 /// [`convert_deprecated_credential`] over every credential of a user representation, before any is stored.
-fn convert_deprecated_credentials(rep: &Value, credentials: &[Value]) -> Result<Vec<Value>, Failure> {
+fn convert_deprecated_credentials(
+    rep: &Value,
+    credentials: &[Value],
+) -> Result<Vec<Value>, Failure> {
     let username = text(field(rep, "username"));
     credentials
         .iter()
         .map(|c| {
-            let converted = convert_deprecated_credential(
-                username.as_deref(),
-                &|k| text(field(c, k)),
-                &|k| int(field(c, k)),
-            )
-            .map_err(Failure::Server)?;
+            let converted =
+                convert_deprecated_credential(username.as_deref(), &|k| text(field(c, k)), &|k| {
+                    int(field(c, k))
+                })
+                .map_err(Failure::Server)?;
             let mut c = c.clone();
             if let (
                 DeprecatedCredential::Converted {
@@ -427,11 +500,14 @@ fn create_credentials(
         return Ok(());
     };
     let credentials = convert_deprecated_credentials(rep, credentials)?;
-    let values_refused = credential_updates_refused(st, text(field(rep, "federationLink")).as_deref());
+    let values_refused =
+        credential_updates_refused(st, text(field(rep, "federationLink")).as_deref());
     for c in &credentials {
         // A credential whose id the user already has is skipped (`getStoredCredentialById`).
         if let Some(id) = text(field(c, "id"))
-            && st.find("credential", &[("id", id.as_str()), ("user_id", user)]).is_some()
+            && st
+                .find("credential", &[("id", id.as_str()), ("user_id", user)])
+                .is_some()
         {
             continue;
         }
@@ -455,15 +531,20 @@ fn create_credentials(
                 ));
             }
             let stored = staged_credentials(st, user);
-            if let Some((key, _)) = crate::admin::users::password_policy_error(realm, username, email, &stored, &value) {
+            if let Some((key, _)) =
+                crate::admin::users::password_policy_error(realm, username, email, &stored, &value)
+            {
                 return Err(Failure::PasswordPolicy {
                     user: username.to_owned(),
                     key,
                 });
             }
-            let policy = crate::credential::PasswordPolicy::parse(realm.column_str("password_policy"));
+            let policy =
+                crate::credential::PasswordPolicy::parse(realm.column_str("password_policy"));
             let (secret, data) = crate::credential::encode(&policy, &value);
-            match st.position("credential", |r| r.str("user_id") == user && r.str("type") == "password") {
+            match st.position("credential", |r| {
+                r.str("user_id") == user && r.str("type") == "password"
+            }) {
                 Some(i) => {
                     update_password(
                         st,
@@ -494,13 +575,23 @@ fn create_credentials(
                 }
             }
         } else if text(field(c, "type")).as_deref() == Some("password")
-            && let Some(i) = st.position("credential", |r| r.str("user_id") == user && r.str("type") == "password")
+            && let Some(i) = st.position("credential", |r| {
+                r.str("user_id") == user && r.str("type") == "password"
+            })
         {
             // `PasswordCredentialProvider.createCredential`: a password exists, so it is updated in place.
             let s = |k: &str| text(field(c, k)).map_or(Value::Null, Value::String);
-            let created = int(field(c, "createdDate")).map_or_else(|| json!(now_millis()), Value::from);
+            let created =
+                int(field(c, "createdDate")).map_or_else(|| json!(now_millis()), Value::from);
             let stored = staged_credentials(st, user);
-            update_password(st, i, created, s("userLabel"), s("secretData"), s("credentialData"));
+            update_password(
+                st,
+                i,
+                created,
+                s("userLabel"),
+                s("secretData"),
+                s("credentialData"),
+            );
             keep_history(st, realm, user, &stored);
         } else if text(field(c, "type")).as_deref() == Some(crate::admin::users::PASSWORD_HISTORY) {
             // `createCredentialThroughProvider`: no `CredentialProvider` supports the type, so nothing is stored.
@@ -511,15 +602,20 @@ fn create_credentials(
             st.insert(
                 "credential",
                 vec![
-                    ("id", text(field(c, "id")).map_or_else(|| json!(crate::crypto::uuid_v4()), Value::String)),
+                    (
+                        "id",
+                        text(field(c, "id"))
+                            .map_or_else(|| json!(crate::crypto::uuid_v4()), Value::String),
+                    ),
                     ("type", s("type")),
                     ("user_id", json!(user)),
                     (
                         "created_date",
                         match int(field(c, "createdDate")) {
                             Some(t) => Value::from(t),
-                            None if text(field(c, "type"))
-                                .is_some_and(|t| crate::admin::users::CREATED_DATE_STAMPED.contains(&t.as_str())) =>
+                            None if text(field(c, "type")).is_some_and(|t| {
+                                crate::admin::users::CREATED_DATE_STAMPED.contains(&t.as_str())
+                            }) =>
                             {
                                 json!(now_millis())
                             }
@@ -556,12 +652,24 @@ pub fn group_by_path(st: &Staging, realm_id: &str, path: &str) -> Option<String>
 }
 
 /// `DefaultExportImportManager.createUser`.
-pub fn create_user(st: &mut Staging, realm: &crate::realm::Realm, rep: &Value) -> Result<String, Failure> {
+pub fn create_user(
+    st: &mut Staging,
+    realm: &crate::realm::Realm,
+    rep: &Value,
+) -> Result<String, Failure> {
     let realm_id = realm.id.as_str();
-    let username = text(field(rep, "username"))
-        .ok_or_else(|| Failure::Server("Cannot invoke \"String.toLowerCase()\" because \"username\" is null".into()))?;
+    let username = text(field(rep, "username")).ok_or_else(|| {
+        Failure::Server(
+            "Cannot invoke \"String.toLowerCase()\" because \"username\" is null".into(),
+        )
+    })?;
     let user = add_user(st, realm_id, text(field(rep, "id")), &username, false);
-    set_user(st, &user, "enabled", json!(boolean(field(rep, "enabled")) == Some(true)));
+    set_user(
+        st,
+        &user,
+        "enabled",
+        json!(boolean(field(rep, "enabled")) == Some(true)),
+    );
     if let Some(t) = int(field(rep, "createdTimestamp")) {
         set_user(st, &user, "created_timestamp", json!(t));
     }
@@ -570,9 +678,24 @@ pub fn create_user(st: &mut Staging, realm: &crate::realm::Realm, rep: &Value) -
     if let Some(v) = boolean(field(rep, "emailVerified")) {
         set_user(st, &user, "email_verified", json!(v));
     }
-    set_user(st, &user, "first_name", text(field(rep, "firstName")).map_or(Value::Null, Value::String));
-    set_user(st, &user, "last_name", text(field(rep, "lastName")).map_or(Value::Null, Value::String));
-    set_user(st, &user, "federation_link", text(field(rep, "federationLink")).map_or(Value::Null, Value::String));
+    set_user(
+        st,
+        &user,
+        "first_name",
+        text(field(rep, "firstName")).map_or(Value::Null, Value::String),
+    );
+    set_user(
+        st,
+        &user,
+        "last_name",
+        text(field(rep, "lastName")).map_or(Value::Null, Value::String),
+    );
+    set_user(
+        st,
+        &user,
+        "federation_link",
+        text(field(rep, "federationLink")).map_or(Value::Null, Value::String),
+    );
     // Sorted by name (`Map.Entry.comparingByKey`).
     let mut attributes = user_attributes(field(rep, "attributes"));
     attributes.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
@@ -581,23 +704,43 @@ pub fn create_user(st: &mut Staging, realm: &crate::realm::Realm, rep: &Value) -
     }
     for action in strings(field(rep, "requiredActions")) {
         let upper = action.to_uppercase();
-        let action = if REQUIRED_ACTIONS.contains(&upper.as_str()) { upper } else { action };
+        let action = if REQUIRED_ACTIONS.contains(&upper.as_str()) {
+            upper
+        } else {
+            action
+        };
         add_required_action(st, &user, &action);
     }
     let stored_username = username.to_lowercase();
     let stored_email = st
         .find("user_entity", &[("id", &user)])
         .and_then(|r| r.opt("email").map(str::to_owned));
-    create_credentials(st, realm, &user, &stored_username, stored_email.as_deref(), rep)?;
+    create_credentials(
+        st,
+        realm,
+        &user,
+        &stored_username,
+        stored_email.as_deref(),
+        rep,
+    )?;
     if let Some(Value::Array(identities)) = field(rep, "federatedIdentities") {
         for i in identities {
             st.insert(
                 "federated_identity",
                 vec![
-                    ("identity_provider", text(field(i, "identityProvider")).map_or(Value::Null, Value::String)),
+                    (
+                        "identity_provider",
+                        text(field(i, "identityProvider")).map_or(Value::Null, Value::String),
+                    ),
                     ("realm_id", json!(realm_id)),
-                    ("federated_user_id", text(field(i, "userId")).map_or(Value::Null, Value::String)),
-                    ("federated_username", text(field(i, "userName")).map_or(Value::Null, Value::String)),
+                    (
+                        "federated_user_id",
+                        text(field(i, "userId")).map_or(Value::Null, Value::String),
+                    ),
+                    (
+                        "federated_username",
+                        text(field(i, "userName")).map_or(Value::Null, Value::String),
+                    ),
                     ("token", Value::Null),
                     ("user_id", json!(user)),
                 ],
@@ -610,8 +753,11 @@ pub fn create_user(st: &mut Staging, realm: &crate::realm::Realm, rep: &Value) -
         grant_role(st, &user, &role);
     }
     for (client_id, names) in string_lists(field(rep, "clientRoles")) {
-        let client = roles::client_by_client_id(st, realm_id, &client_id)
-            .ok_or_else(|| Failure::Server(format!("Unable to find client role mappings for client: {client_id}")))?;
+        let client = roles::client_by_client_id(st, realm_id, &client_id).ok_or_else(|| {
+            Failure::Server(format!(
+                "Unable to find client role mappings for client: {client_id}"
+            ))
+        })?;
         for name in names {
             let role = roles::client_role_or_add(st, realm_id, &client, name.trim())?;
             grant_role(st, &user, &role);
@@ -629,8 +775,9 @@ pub fn create_user(st: &mut Staging, realm: &crate::realm::Realm, rep: &Value) -
         set_user(st, &user, "service_account_client_link", json!(client));
     }
     for path in strings(field(rep, "groups")) {
-        let group = group_by_path(st, realm_id, &path)
-            .ok_or_else(|| Failure::Server(format!("Unable to find group specified by path: {path}")))?;
+        let group = group_by_path(st, realm_id, &path).ok_or_else(|| {
+            Failure::Server(format!("Unable to find group specified by path: {path}"))
+        })?;
         join_group(st, &user, &group);
     }
     Ok(user)
@@ -639,7 +786,11 @@ pub fn create_user(st: &mut Staging, realm: &crate::realm::Realm, rep: &Value) -
 /// `RepresentationToModel.toModel(realm, UserConsentRepresentation)`: the consent's client (by `clientId`) and granted
 /// scopes (by name as a client scope, else as a client's clientId; then the client's optional `offline_access` scope
 /// when `grantedRealmRoles` holds `offline_access`).
-pub fn resolve_consent(st: &Staging, realm_id: &str, consent: &Value) -> Result<(String, Vec<String>), Failure> {
+pub fn resolve_consent(
+    st: &Staging,
+    realm_id: &str,
+    consent: &Value,
+) -> Result<(String, Vec<String>), Failure> {
     let client_id = text(field(consent, "clientId"));
     let client = client_id
         .as_deref()

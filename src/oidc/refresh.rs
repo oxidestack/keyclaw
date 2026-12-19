@@ -14,14 +14,14 @@ use serde_json::Value;
 
 use super::event::{EventBuilder, details};
 use super::jose;
-use crate::json::JValue;
 use super::password::{self, now_millis};
 use super::session::{self, StoredSession};
-use super::verify;
 use super::tokens::{self, Claims, Context};
+use super::verify;
 use super::{Answer, CorsMode, Params};
 use crate::crypto;
 use crate::http1::Request;
+use crate::json::JValue;
 use crate::realm::model::Client;
 use crate::realm::{Key, Realm};
 use crate::store;
@@ -228,7 +228,9 @@ async fn process<'a>(
     let policy_lightweight;
     {
         let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
-        let mut trigger = crate::realm::client_policies::Trigger::new(crate::realm::client_policies::Event::TokenRefresh);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::TokenRefresh,
+        );
         trigger.client = Some(&facts);
         trigger.realm = Some(realm);
         trigger.presented_token = Some(encoded);
@@ -245,7 +247,9 @@ async fn process<'a>(
             }
             Err(crate::realm::client_policies::Refusal::Runtime(m)) => return Err(m),
             Err(crate::realm::client_policies::Refusal::Policy { error, detail }) => {
-                return Ok(super::password::client_policy_error(event, &error, &detail, cors));
+                return Ok(super::password::client_policy_error(
+                    event, &error, &detail, cors,
+                ));
             }
         }
     }
@@ -264,7 +268,12 @@ async fn process<'a>(
         Err(description) if description == super::mtls::CERT_VERIFY_ERROR_DESC => {
             event.detail(details::REASON, Some(&description));
             event.error("not_allowed");
-            return Ok(Answer::error(401, "unauthorized_client", &description, cors));
+            return Ok(Answer::error(
+                401,
+                "unauthorized_client",
+                &description,
+                cors,
+            ));
         }
         Err(description) => return invalid_grant(event, &description),
     };
@@ -291,11 +300,14 @@ async fn process<'a>(
         let _ = super::session_cache::get(realm, &sid, offline, stored.clone());
     }
     let Some(stored) = stored else {
-        return invalid_grant(event, if offline {
-            "Offline user session not found"
-        } else {
-            "Session not active"
-        });
+        return invalid_grant(
+            event,
+            if offline {
+                "Offline user session not found"
+            } else {
+                "Session not active"
+            },
+        );
     };
     // The session loader resolves the user (`PersistentUserSessionProvider.wrap`): a user that can no longer be
     // loaded (removed, or dropped by its storage's validation) removes the session, which then reads as absent.
@@ -303,11 +315,14 @@ async fn process<'a>(
         store::backend()
             .execute(&session::remove_user_session_writes(&stored.id, offline))
             .await?;
-        return invalid_grant(event, if offline {
-            "Offline user session not found"
-        } else {
-            "Session not active"
-        });
+        return invalid_grant(
+            event,
+            if offline {
+                "Offline user session not found"
+            } else {
+                "Session not active"
+            },
+        );
     };
     if !verify::is_session_valid(realm, &stored, now_ms) {
         // `revokeOfflineUserSession` / `backchannelLogout`: the expired session goes. No client is told: the oracle's
@@ -316,17 +331,23 @@ async fn process<'a>(
         store::backend()
             .execute(&session::remove_user_session_writes(&stored.id, offline))
             .await?;
-        return invalid_grant(event, if offline {
-            "Offline session not active"
-        } else {
-            "Session not active"
-        });
+        return invalid_grant(
+            event,
+            if offline {
+                "Offline session not active"
+            } else {
+                "Session not active"
+            },
+        );
     }
     if !verify::user_enabled(realm, &user).await? {
         return invalid_grant(event, "User disabled");
     }
     if issued_before(&token, stored.started) {
-        return invalid_grant(event, "Refresh token issued before the user session started");
+        return invalid_grant(
+            event,
+            "Refresh token issued before the user session started",
+        );
     }
     let Some(client_session) = stored.client.clone() else {
         return invalid_grant(event, "Session doesn't have required client");
@@ -339,14 +360,20 @@ async fn process<'a>(
         return invalid_grant(event, "Client session not active");
     }
     if issued_before(&token, client_session.started()) {
-        return invalid_grant(event, "refresh token issued before the client session started");
+        return invalid_grant(
+            event,
+            "refresh token issued before the client session started",
+        );
     }
     if token.iat < verify::client_not_before(realm, client) || token.iat < user.not_before {
         return invalid_grant(event, "Stale token");
     }
     let role_ids = verify::user_role_ids(&user).await?;
     if stored.offline && !verify::offline_access_granted(realm, client, &user, &role_ids) {
-        return invalid_grant(event, "Offline session invalid because offline access not granted anymore");
+        return invalid_grant(
+            event,
+            "Offline session invalid because offline access not granted anymore",
+        );
     }
     if context_scope.is_none() && offline {
         // `MigrationUtils.migrateOldOfflineToken` is not ported; the scope it settles on is.
@@ -354,7 +381,11 @@ async fn process<'a>(
     }
     // `DefaultClientSessionContext.fromClientSessionAndScopeParameter(clientSession, oldTokenScope)`
     // (`TokenManager.java:240`): with dynamic scopes on it parses the old token's scope, which may throw.
-    let old_token_scope = if old_scope.is_none() && offline { Some("offline_access") } else { old_scope.as_deref() };
+    let old_token_scope = if old_scope.is_none() && offline {
+        Some("offline_access")
+    } else {
+        old_scope.as_deref()
+    };
     if let Some(m) = tokens::scope_regexp_failure(realm, client, old_token_scope) {
         return Err(format!("java.util.regex.PatternSyntaxException: {m}"));
     }
@@ -378,7 +409,10 @@ async fn process<'a>(
     }
     // `refreshAccessToken`: the validated user session becomes the context's (`TokenManager.java:323`).
     stored.set_context();
-    crate::tracing_provider::trace_attribute(crate::tracing_provider::attributes::SESSION_ID, &stored.id);
+    crate::tracing_provider::trace_attribute(
+        crate::tracing_provider::attributes::SESSION_ID,
+        &stored.id,
+    );
     event.user(Some(&user.id));
 
     // `validateTokenReuseForRefresh`: with rotation on, the client session's notes count the uses of the token
@@ -395,8 +429,14 @@ async fn process<'a>(
             return invalid_grant(event, description);
         }
         let count = use_count(&n, &key);
-        n.insert(format!("{REFRESH_TOKEN_USE_PREFIX}{key}"), Value::String((count + 1).to_string()));
-        n.insert(format!("{REFRESH_TOKEN_LAST_REFRESH_PREFIX}{key}"), Value::String(now.to_string()));
+        n.insert(
+            format!("{REFRESH_TOKEN_USE_PREFIX}{key}"),
+            Value::String((count + 1).to_string()),
+        );
+        n.insert(
+            format!("{REFRESH_TOKEN_LAST_REFRESH_PREFIX}{key}"),
+            Value::String(now.to_string()),
+        );
         notes = Some(n);
     }
 
@@ -417,7 +457,11 @@ async fn process<'a>(
         stored.remember_me,
     );
     let mtls_bound = super::mtls::bound_client(client);
-    let mtls_x5t = if mtls_bound { super::mtls::thumbprint() } else { None };
+    let mtls_x5t = if mtls_bound {
+        super::mtls::thumbprint()
+    } else {
+        None
+    };
     let (access, mut access_token, token_type) = password::access_token_mtls(
         &ctx,
         &issuer,
@@ -432,7 +476,9 @@ async fn process<'a>(
     // token, which is signed again with it, and below into the new refresh token.
     // Written as the grant writes it (`Authorization`'s Jackson member order).
     let authorization = token.authorization.as_ref().map(|a| {
-        crate::authz::entitlement::authorization_json(&crate::authz::entitlement::token_permissions(a))
+        crate::authz::entitlement::authorization_json(
+            &crate::authz::entitlement::token_permissions(a),
+        )
     });
     if let Some(authorization) = authorization.as_deref() {
         let alg = password::signature_algorithm(realm, client, "access.token.signed.response.alg");
@@ -482,7 +528,12 @@ async fn process<'a>(
                 let description = "Offline tokens not allowed for the user or client";
                 event.detail(details::REASON, Some(description));
                 event.error("not_allowed");
-                return Ok(Answer::error(400, "not_allowed", description, CorsMode::None));
+                return Ok(Answer::error(
+                    400,
+                    "not_allowed",
+                    description,
+                    CorsMode::None,
+                ));
             }
             if realm.attribute("offlineSessionMaxLifespanEnabled") == Some("true") {
                 refresh.exp = Some(password::refresh_expiration(
@@ -506,7 +557,11 @@ async fn process<'a>(
                 stored.remember_me,
             ));
         }
-        if let Some(reuse) = token.reuse_id.as_ref().filter(|_| realm.column_bool("revoke_refresh_token")) {
+        if let Some(reuse) = token
+            .reuse_id
+            .as_ref()
+            .filter(|_| realm.column_bool("revoke_refresh_token"))
+        {
             refresh
                 .other
                 .insert("reuse_id".into(), JValue::Json(reuse.clone()));
@@ -551,8 +606,16 @@ async fn process<'a>(
             details::ACCESS_TOKEN_EXPIRATION_TIME,
             Some(&(access.exp.unwrap_or(0) - iat).to_string()),
         )
-        .detail(details::AGE_OF_REFRESH_TOKEN, Some(&(iat - token.iat).to_string()));
-    password::token_details(event, &access, refresh_jti.as_deref(), refresh_typ.as_deref());
+        .detail(
+            details::AGE_OF_REFRESH_TOKEN,
+            Some(&(iat - token.iat).to_string()),
+        );
+    password::token_details(
+        event,
+        &access,
+        refresh_jti.as_deref(),
+        refresh_typ.as_deref(),
+    );
     event.success();
 
     Ok(Answer {
@@ -609,7 +672,10 @@ pub const CLIENT_SESSION_HOST: &str = "client_session_host";
 
 /// `OAuth2GrantTypeBase.updateClientSession`: with a `client_session_state` form parameter, it and
 /// `client_session_host` (removed when absent) become client session notes. True when a note changed.
-pub(super) fn update_client_session(params: &Params, notes: &mut serde_json::Map<String, Value>) -> bool {
+pub(super) fn update_client_session(
+    params: &Params,
+    notes: &mut serde_json::Map<String, Value>,
+) -> bool {
     let Some(state) = params.first(CLIENT_SESSION_STATE) else {
         return false;
     };
@@ -652,7 +718,10 @@ pub fn validate_token_reuse(
     refresh: bool,
 ) -> Result<(), &'static str> {
     let id_note = format!("{REFRESH_TOKEN_PREFIX}{key}");
-    let recorded = notes.get(&id_note).and_then(Value::as_str).map(str::to_owned);
+    let recorded = notes
+        .get(&id_note)
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let last_refresh = note_int(notes, &format!("{REFRESH_TOKEN_LAST_REFRESH_PREFIX}{key}"));
     if recorded.as_deref().is_some_and(|r| r != jti)
         && iat < last_refresh
@@ -665,7 +734,10 @@ pub fn validate_token_reuse(
             return Ok(());
         }
         notes.insert(id_note, Value::String(jti.to_owned()));
-        notes.insert(format!("{REFRESH_TOKEN_USE_PREFIX}{key}"), Value::String("0".into()));
+        notes.insert(
+            format!("{REFRESH_TOKEN_USE_PREFIX}{key}"),
+            Value::String("0".into()),
+        );
     }
     if use_count(notes, key) > realm.column_i64("refresh_token_max_reuse") {
         return Err("Maximum allowed refresh token reuse exceeded");

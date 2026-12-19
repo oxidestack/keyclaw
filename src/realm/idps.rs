@@ -43,7 +43,12 @@ const PROVIDERS: [Provider; 19] = [
     ("oidc", None, Kind::Oidc, &OIDC_TYPES),
     ("keycloak-oidc", None, Kind::Oidc, &OIDC_TYPES),
     ("saml", None, Kind::Saml, &[USER_AUTHENTICATION]),
-    ("oauth2", None, Kind::OAuth2, &[USER_AUTHENTICATION, EXCHANGE_EXTERNAL_TOKEN]),
+    (
+        "oauth2",
+        None,
+        Kind::OAuth2,
+        &[USER_AUTHENTICATION, EXCHANGE_EXTERNAL_TOKEN],
+    ),
     ("google", None, Kind::Oidc, &[]),
     ("github", None, Kind::OAuth2Social, &[]),
     ("facebook", None, Kind::OAuth2Social, &[]),
@@ -55,13 +60,33 @@ const PROVIDERS: [Provider; 19] = [
     ("bitbucket", None, Kind::OAuth2Social, &[]),
     ("paypal", None, Kind::OAuth2Social, &[]),
     ("openshift-v4", None, Kind::OAuth2Social, &[]),
-    ("instagram", Some("instagram-broker"), Kind::OAuth2Social, &[]),
+    (
+        "instagram",
+        Some("instagram-broker"),
+        Kind::OAuth2Social,
+        &[],
+    ),
     ("spiffe", Some("spiffe"), Kind::Spiffe, &[CLIENT_ASSERTION]),
-    ("kubernetes", Some("kubernetes-service-accounts"), Kind::Kubernetes, &[CLIENT_ASSERTION]),
-    ("jwt-authorization-grant", Some("jwt-authorization-grant"), Kind::JwtGrant, &[JWT_AUTHORIZATION_GRANT]),
+    (
+        "kubernetes",
+        Some("kubernetes-service-accounts"),
+        Kind::Kubernetes,
+        &[CLIENT_ASSERTION],
+    ),
+    (
+        "jwt-authorization-grant",
+        Some("jwt-authorization-grant"),
+        Kind::JwtGrant,
+        &[JWT_AUTHORIZATION_GRANT],
+    ),
 ];
 
-const OIDC_TYPES: [&str; 4] = [USER_AUTHENTICATION, CLIENT_ASSERTION, EXCHANGE_EXTERNAL_TOKEN, JWT_AUTHORIZATION_GRANT];
+const OIDC_TYPES: [&str; 4] = [
+    USER_AUTHENTICATION,
+    CLIENT_ASSERTION,
+    EXCHANGE_EXTERNAL_TOKEN,
+    JWT_AUTHORIZATION_GRANT,
+];
 
 /// `OverwrittenMappersTestIdentityProviderFactory.PROVIDER_ID` of `keycloak-tests-custom-providers`: the `oidc`
 /// factory under another id (its `OIDCIdentityProviderConfig`, the same types), whose provider offers `keycloak-oidc`'s
@@ -101,9 +126,9 @@ fn provider(provider_id: &str) -> Option<&'static Provider> {
         return crate::providers::idp_factory_enabled(provider_id)
             .then_some(&TEST_KEYCLOAK_OIDC_FACTORY);
     }
-    PROVIDERS
-        .iter()
-        .find(|(id, feature, _, _)| *id == provider_id && feature.is_none_or(super::features::enabled))
+    PROVIDERS.iter().find(|(id, feature, _, _)| {
+        *id == provider_id && feature.is_none_or(super::features::enabled)
+    })
 }
 
 /// Whether an identity provider factory with this id is deployed.
@@ -145,11 +170,15 @@ pub struct IdentityProvider {
 
 impl IdentityProvider {
     pub fn config(&self, key: &str) -> Option<&str> {
-        self.config.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.config
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     fn config_true(&self, key: &str) -> bool {
-        self.config(key).is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        self.config(key)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
     }
 
     fn set_config(&mut self, key: &str, value: String) {
@@ -230,8 +259,15 @@ pub fn from_tables(tables: &Tables, realm_id: &str) -> (Vec<IdentityProvider>, V
         })
         .collect();
     for idp in &mut idps {
-        for c in tables.rows_where("identity_provider_config", "identity_provider_id", &idp.internal_id) {
-            idp.config.push((c.str("name").to_owned(), c.opt("value").unwrap_or_default().to_owned()));
+        for c in tables.rows_where(
+            "identity_provider_config",
+            "identity_provider_id",
+            &idp.internal_id,
+        ) {
+            idp.config.push((
+                c.str("name").to_owned(),
+                c.opt("value").unwrap_or_default().to_owned(),
+            ));
         }
     }
     sort_by_alias(&mut idps);
@@ -248,7 +284,10 @@ pub fn from_tables(tables: &Tables, realm_id: &str) -> (Vec<IdentityProvider>, V
         .collect();
     for m in &mut mappers {
         for c in tables.rows_where("idp_mapper_config", "idp_mapper_id", &m.id) {
-            m.config.push((c.str("name").to_owned(), c.opt("value").unwrap_or_default().to_owned()));
+            m.config.push((
+                c.str("name").to_owned(),
+                c.opt("value").unwrap_or_default().to_owned(),
+            ));
         }
     }
     mappers.sort_by(|a, b| a.id.cmp(&b.id));
@@ -372,9 +411,11 @@ pub fn to_model(
     let flow = |name: &str| -> Result<Option<String>, Invalid> {
         match text(field(rep, name)).filter(|a| !a.trim().is_empty()) {
             None => Ok(None),
-            Some(alias) => flow_by_alias(&alias)
-                .map(Some)
-                .ok_or_else(|| Invalid::Model(format!("No available authentication flow with alias: {alias}"))),
+            Some(alias) => flow_by_alias(&alias).map(Some).ok_or_else(|| {
+                Invalid::Model(format!(
+                    "No available authentication flow with alias: {alias}"
+                ))
+            }),
         }
     };
     model.first_broker_login_flow_id = flow("firstBrokerLoginFlowAlias")?;
@@ -451,8 +492,9 @@ fn validate(m: &IdentityProvider, kind: Kind, ssl_required: &str) -> Result<(), 
         Kind::Spiffe => {
             let domain_ok = m.config("trustDomain").is_some_and(|d| {
                 d.strip_prefix("spiffe://").is_some_and(|rest| {
-                    rest.chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
+                    rest.chars().all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_')
+                    })
                 })
             });
             if !domain_ok {
@@ -478,15 +520,25 @@ fn validate(m: &IdentityProvider, kind: Kind, ssl_required: &str) -> Result<(), 
             }
             if m.config_true("useMetadataDescriptorUrl") && blank("metadataDescriptorUrl") {
                 return Err(Invalid::Argument(
-                    "useMetadataDescriptorUrl needs a non-empty URL for metadataDescriptorUrl".into(),
+                    "useMetadataDescriptorUrl needs a non-empty URL for metadataDescriptorUrl"
+                        .into(),
                 ));
             }
             if !blank("artifactResolutionServiceUrl") {
-                url("artifactResolutionServiceUrl", "artifactResolutionServiceUrl")?;
+                url(
+                    "artifactResolutionServiceUrl",
+                    "artifactResolutionServiceUrl",
+                )?;
             }
             // `SamlPrincipalType.from(value, SUBJECT)`: an unknown name is the default.
-            let subject = !matches!(m.config("principalType"), Some("ATTRIBUTE" | "FRIENDLY_ATTRIBUTE"));
-            if m.config("nameIDPolicyFormat") == Some("urn:oasis:names:tc:SAML:2.0:nameid-format:transient") && subject {
+            let subject = !matches!(
+                m.config("principalType"),
+                Some("ATTRIBUTE" | "FRIENDLY_ATTRIBUTE")
+            );
+            if m.config("nameIDPolicyFormat")
+                == Some("urn:oasis:names:tc:SAML:2.0:nameid-format:transient")
+                && subject
+            {
                 return Err(Invalid::Argument(
                     "Can not have Transient NameID Policy Format together with SUBJECT Principal Type".into(),
                 ));
@@ -507,16 +559,25 @@ pub fn check_url(ssl_required: &str, url: Option<&str>, name: &str) -> Result<()
     let scheme = scheme.trim_start().to_ascii_lowercase();
     if scheme.is_empty()
         || !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        || !matches!(scheme.as_str(), "http" | "https" | "ftp" | "file" | "jar" | "mailto" | "jrt")
+        || !scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        || !matches!(
+            scheme.as_str(),
+            "http" | "https" | "ftp" | "file" | "jar" | "mailto" | "jrt"
+        )
     {
         return Err(malformed());
     }
     if scheme != "http" && scheme != "https" {
-        return Err(Invalid::Argument(format!("Invalid protocol/scheme for url [{name}]")));
+        return Err(Invalid::Argument(format!(
+            "Invalid protocol/scheme for url [{name}]"
+        )));
     }
     if scheme != "https" && ssl_is_required(ssl_required, &url_host(rest)) {
-        return Err(Invalid::Argument(format!("The url [{name}] requires secure connections")));
+        return Err(Invalid::Argument(format!(
+            "The url [{name}] requires secure connections"
+        )));
     }
     Ok(())
 }
@@ -563,7 +624,8 @@ fn is_local(host: &str) -> bool {
                 || (first & 0xffc0) == 0xfe80
                 || (first & 0xffc0) == 0xfec0
                 || (first & 0xfe00) == 0xfc00
-                || a.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_private() || v4.is_link_local())
+                || a.to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_private() || v4.is_link_local())
         }
     }
 }
@@ -572,7 +634,12 @@ fn is_local(host: &str) -> bool {
 pub type Rows = (Vec<(&'static str, Value)>, Vec<Vec<(&'static str, Value)>>);
 
 /// A provider factory: id, gating feature, config class, `IdentityProviderType`s.
-type Provider = (&'static str, Option<&'static str>, Kind, &'static [&'static str]);
+type Provider = (
+    &'static str,
+    Option<&'static str>,
+    Kind,
+    &'static [&'static str],
+);
 
 /// The `IDENTITY_PROVIDER` row `JpaIdentityProviderStorageProvider.create` persists (every column) and its config rows.
 pub fn rows(m: &IdentityProvider, realm_id: &str) -> Rows {
@@ -584,12 +651,21 @@ pub fn rows(m: &IdentityProvider, realm_id: &str) -> Rows {
         ("provider_alias", opt(&m.alias)),
         ("provider_id", json!(m.provider_id)),
         ("store_token", opt_bool(m.store_token)),
-        ("authenticate_by_default", opt_bool(m.authenticate_by_default)),
+        (
+            "authenticate_by_default",
+            opt_bool(m.authenticate_by_default),
+        ),
         ("realm_id", json!(realm_id)),
         ("add_token_role", opt_bool(m.add_read_token_role_on_create)),
         ("trust_email", opt_bool(m.trust_email)),
-        ("first_broker_login_flow_id", opt(&m.first_broker_login_flow_id)),
-        ("post_broker_login_flow_id", opt(&m.post_broker_login_flow_id)),
+        (
+            "first_broker_login_flow_id",
+            opt(&m.first_broker_login_flow_id),
+        ),
+        (
+            "post_broker_login_flow_id",
+            opt(&m.post_broker_login_flow_id),
+        ),
         ("provider_display_name", opt(&m.display_name)),
         ("link_only", opt_bool(m.link_only)),
         ("organization_id", opt(&m.organization_id)),
@@ -622,7 +698,13 @@ pub fn mapper_rows(m: &IdpMapper, realm_id: &str) -> Rows {
     let config = m
         .config
         .iter()
-        .map(|(k, v)| vec![("idp_mapper_id", json!(m.id)), ("value", json!(v)), ("name", json!(k))])
+        .map(|(k, v)| {
+            vec![
+                ("idp_mapper_id", json!(m.id)),
+                ("value", json!(v)),
+                ("name", json!(k)),
+            ]
+        })
         .collect();
     (row, config)
 }
@@ -650,7 +732,11 @@ pub fn mask_non_vault(v: &str) -> String {
         .strip_prefix("${vault.")
         .and_then(|r| r.strip_suffix('}'))
         .is_some_and(|inner| !inner.is_empty());
-    if vault { v.to_owned() } else { SECRET_VALUE.to_owned() }
+    if vault {
+        v.to_owned()
+    } else {
+        SECRET_VALUE.to_owned()
+    }
 }
 
 /// A `Map<String, String>` as Jackson writes it (null values as `null`).
@@ -708,7 +794,10 @@ pub fn brief_representation(m: &IdentityProvider) -> String {
 
 /// `toRepresentation(session, realm, model)` then `StripSecretsUtils.stripSecrets`; flows are named by `flow_alias`.
 /// `Err` is the `ModelException` for a flow that no longer exists.
-pub fn representation(m: &IdentityProvider, flow_alias: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+pub fn representation(
+    m: &IdentityProvider,
+    flow_alias: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
     let flow = |id: &Option<String>| -> Result<Option<String>, String> {
         match id {
             None => Ok(None),
@@ -717,8 +806,15 @@ pub fn representation(m: &IdentityProvider, flow_alias: &dyn Fn(&str) -> Option<
                 .ok_or_else(|| format!("Couldn't find authentication flow with id {id}")),
         }
     };
-    let config: Vec<(String, Option<String>)> = m.config.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
-    let types: Vec<String> = types(&m.provider_id).iter().map(|t| json_string(t)).collect();
+    let config: Vec<(String, Option<String>)> = m
+        .config
+        .iter()
+        .map(|(k, v)| (k.clone(), Some(v.clone())))
+        .collect();
+    let types: Vec<String> = types(&m.provider_id)
+        .iter()
+        .map(|t| json_string(t))
+        .collect();
     let parts: Vec<String> = [
         member_str("alias", &m.alias),
         member_str("displayName", &m.display_name),
@@ -731,10 +827,19 @@ pub fn representation(m: &IdentityProvider, flow_alias: &dyn Fn(&str) -> Option<
         member_bool("authenticateByDefault", m.authenticate_by_default),
         member_bool("linkOnly", m.link_only),
         member_bool("hideOnLogin", m.hide_on_login()),
-        member_str("firstBrokerLoginFlowAlias", &flow(&m.first_broker_login_flow_id)?),
-        member_str("postBrokerLoginFlowAlias", &flow(&m.post_broker_login_flow_id)?),
+        member_str(
+            "firstBrokerLoginFlowAlias",
+            &flow(&m.first_broker_login_flow_id)?,
+        ),
+        member_str(
+            "postBrokerLoginFlowAlias",
+            &flow(&m.post_broker_login_flow_id)?,
+        ),
         member_str("organizationId", &m.organization_id),
-        Some(format!("\"config\":{}", config_json(&strip_config(&config)))),
+        Some(format!(
+            "\"config\":{}",
+            config_json(&strip_config(&config))
+        )),
         Some(format!("\"types\":[{}]", types.join(","))),
     ]
     .into_iter()
@@ -745,7 +850,11 @@ pub fn representation(m: &IdentityProvider, flow_alias: &dyn Fn(&str) -> Option<
 
 /// `ModelToRepresentation.toRepresentation(IdentityProviderMapperModel)`.
 pub fn mapper_representation(m: &IdpMapper) -> String {
-    let config: Vec<(String, Option<String>)> = m.config.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+    let config: Vec<(String, Option<String>)> = m
+        .config
+        .iter()
+        .map(|(k, v)| (k.clone(), Some(v.clone())))
+        .collect();
     let parts: Vec<String> = [
         member_str("id", &Some(m.id.clone())),
         member_str("name", &m.name),
@@ -764,14 +873,20 @@ mod tests {
     use super::*;
 
     fn model(rep: Value) -> Result<IdentityProvider, Invalid> {
-        to_model(&rep, &|a| (a == "browser").then(|| "flow-id".to_owned()), "external")
+        to_model(
+            &rep,
+            &|a| (a == "browser").then(|| "flow-id".to_owned()),
+            "external",
+        )
     }
 
     #[test]
     fn oidc_validation_follows_the_config_class() {
         assert_eq!(
             model(json!({"alias": "a", "providerId": "nope"})),
-            Err(Invalid::Argument("Invalid identity provider id [nope]".into()))
+            Err(Invalid::Argument(
+                "Invalid identity provider id [nope]".into()
+            ))
         );
         assert_eq!(
             model(json!({"alias": "a", "providerId": "oidc", "config": {"validateSignature": "true"}})),
@@ -780,7 +895,9 @@ mod tests {
                     .into()
             ))
         );
-        let ok = model(json!({"alias": "a", "providerId": "oidc", "config": {"supportsClientAssertions": "true", "useJwksUrl": "true"}}));
+        let ok = model(
+            json!({"alias": "a", "providerId": "oidc", "config": {"supportsClientAssertions": "true", "useJwksUrl": "true"}}),
+        );
         assert_eq!(
             ok,
             Err(Invalid::Argument(
@@ -789,7 +906,10 @@ mod tests {
         );
         for (url, message) in [
             ("ftp://x", "Invalid protocol/scheme for url [token_url]"),
-            ("http://example.com/x", "The url [token_url] requires secure connections"),
+            (
+                "http://example.com/x",
+                "The url [token_url] requires secure connections",
+            ),
             ("::", "The url [token_url] is malformed"),
         ] {
             assert_eq!(
@@ -799,7 +919,9 @@ mod tests {
         }
         assert!(model(json!({"alias": "a", "providerId": "oidc", "config": {"tokenUrl": "http://127.0.0.1:8500/t"}})).is_ok());
         assert_eq!(
-            model(json!({"alias": "a", "providerId": "oidc", "config": {"pkceEnabled": "true", "pkceMethod": "x"}})),
+            model(
+                json!({"alias": "a", "providerId": "oidc", "config": {"pkceEnabled": "true", "pkceMethod": "x"}})
+            ),
             Err(Invalid::Argument("PKCE Method not supported: x".into()))
         );
         assert_eq!(
@@ -808,16 +930,29 @@ mod tests {
         );
         assert_eq!(
             model(json!({"alias": "a", "providerId": "oidc", "firstBrokerLoginFlowAlias": "zzz"})),
-            Err(Invalid::Model("No available authentication flow with alias: zzz".into()))
+            Err(Invalid::Model(
+                "No available authentication flow with alias: zzz".into()
+            ))
         );
     }
 
     #[test]
     fn saml_and_social_configs_validate_as_their_classes() {
-        for id in ["saml", "google", "microsoft", "stackoverflow", "paypal", "openshift-v4"] {
-            assert!(model(json!({"alias": "a", "providerId": id})).is_ok(), "{id}");
+        for id in [
+            "saml",
+            "google",
+            "microsoft",
+            "stackoverflow",
+            "paypal",
+            "openshift-v4",
+        ] {
+            assert!(
+                model(json!({"alias": "a", "providerId": id})).is_ok(),
+                "{id}"
+            );
         }
-        let saml = |config: Value| model(json!({"alias": "a", "providerId": "saml", "config": config}));
+        let saml =
+            |config: Value| model(json!({"alias": "a", "providerId": "saml", "config": config}));
         let transient = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient";
         for (config, message) in [
             (
@@ -828,16 +963,24 @@ mod tests {
                 json!({"useMetadataDescriptorUrl": "true"}),
                 "useMetadataDescriptorUrl needs a non-empty URL for metadataDescriptorUrl",
             ),
-            (json!({"singleSignOnServiceUrl": "ftp://x"}), "Invalid protocol/scheme for url [singleSignOnServiceUrl]"),
+            (
+                json!({"singleSignOnServiceUrl": "ftp://x"}),
+                "Invalid protocol/scheme for url [singleSignOnServiceUrl]",
+            ),
             (
                 json!({"metadataDescriptorUrl": "http://example.com"}),
                 "The url [metadataDescriptorUrl] requires secure connections",
             ),
-            (json!({"artifactResolutionServiceUrl": "x"}), "The url [artifactResolutionServiceUrl] is malformed"),
+            (
+                json!({"artifactResolutionServiceUrl": "x"}),
+                "The url [artifactResolutionServiceUrl] is malformed",
+            ),
         ] {
             assert_eq!(saml(config), Err(Invalid::Argument(message.into())));
         }
-        assert!(saml(json!({"nameIDPolicyFormat": transient, "principalType": "ATTRIBUTE"})).is_ok());
+        assert!(
+            saml(json!({"nameIDPolicyFormat": transient, "principalType": "ATTRIBUTE"})).is_ok()
+        );
         assert_eq!(
             model(json!({"alias": "a", "providerId": "google", "config": {"tokenUrl": "x"}})),
             Err(Invalid::Argument("The url [token_url] is malformed".into()))
@@ -846,8 +989,10 @@ mod tests {
 
     #[test]
     fn the_model_keeps_non_empty_config_and_the_legacy_hide_flag() {
-        let m = model(json!({"alias": "a", "providerId": "oidc", "postBrokerLoginFlowAlias": "browser",
-            "config": {"x": "1", "e": "", "hideOnLoginPage": "true"}}))
+        let m = model(
+            json!({"alias": "a", "providerId": "oidc", "postBrokerLoginFlowAlias": "browser",
+            "config": {"x": "1", "e": "", "hideOnLoginPage": "true"}}),
+        )
         .unwrap();
         assert_eq!(m.config, vec![("x".to_owned(), "1".to_owned())]);
         assert_eq!(m.hide_on_login(), Some(true));
@@ -866,7 +1011,10 @@ mod tests {
             ("clientSecret".to_owned(), Some("s".to_owned())),
             ("other".to_owned(), Some("s".to_owned())),
         ];
-        assert_eq!(config_json(&strip_config(&c)), r#"{"clientSecret":"**********","other":"s"}"#);
+        assert_eq!(
+            config_json(&strip_config(&c)),
+            r#"{"clientSecret":"**********","other":"s"}"#
+        );
         assert_eq!(mask_non_vault("${vault.x}"), "${vault.x}");
     }
 
@@ -878,7 +1026,9 @@ mod tests {
         assert!(check_url("none", Some("http://example.com/x"), "n").is_ok());
         assert_eq!(
             check_url("external", Some("invalid-url"), "bundleEndpoint"),
-            Err(Invalid::Argument("The url [bundleEndpoint] is malformed".into()))
+            Err(Invalid::Argument(
+                "The url [bundleEndpoint] is malformed".into()
+            ))
         );
     }
 }
