@@ -186,6 +186,8 @@ jobs:
         with:
           persist-credentials: false
       - run: git submodule update --init --depth 1 -- crates
+      # The image carries the minimal profile: no rustfmt, no clippy.
+      - run: rustup component add rustfmt
       - run: cargo fmt -p keyclaw --check
 
   clippy:
@@ -209,6 +211,7 @@ jobs:
             /usr/local/cargo/registry/cache
           key: clippy-registry-${{ hashFiles('Cargo.lock') }}
       - run: git submodule update --init --depth 1 -- crates
+      - run: rustup component add clippy
       - run: cargo clippy --locked --all-targets -p keyclaw --no-deps -- -D warnings
 
   # The tests: `test` is every target but the two scenario replays and the service suites, `test-oracle-build` and
