@@ -5,8 +5,16 @@
 FROM maven:3.9.16-eclipse-temurin-21-noble
 WORKDIR /ldap
 COPY pom.xml .
-RUN mvn -q -B dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/ldap/lib \
-    && rm -rf /root/.m2
+# Maven Central is reached from CI runners that now and then answer a download with a transient error: the resolver
+# retries each request, and the whole goal is tried again before the layer fails.
+RUN ok=0; \
+    for attempt in 1 2 3; do \
+      mvn -q -B dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/ldap/lib \
+        -Daether.connector.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.count=5 \
+        && ok=1 && break; \
+      echo "mvn attempt $attempt failed" >&2; sleep $((attempt * 10)); \
+    done; \
+    [ "$ok" = 1 ] && rm -rf /root/.m2
 COPY default-users.ldif /ldif/default-users.ldif
 EXPOSE 10389
 # The scenario's LDIF is copied to /ldif/scenario.ldif before the container starts; LDAP_LDIF names another one.

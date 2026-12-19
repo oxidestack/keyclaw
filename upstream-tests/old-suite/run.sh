@@ -225,6 +225,9 @@ if [[ $CLIENT_CLI == rs ]]; then
     mvn_in "$BASE" -q generate-test-resources -Pauth-server-quarkus ${home_args[@]+"${home_args[@]}"} $MVN_ARGS
     [[ -f $tools/bin/kcadm.sh && -f $tools/bin/kcreg.sh ]] \
         || { echo "generate-test-resources left no $tools/bin/kcadm.sh or kcreg.sh" >&2; exit 2; }
+    # Maven's container unpacked the tools as root; on a Linux host the rm below needs them handed back first (the first
+    # public CI run's CLIENT_CLI=rs runs died here with "Permission denied", and exit 1 read as failing tests).
+    reclaim
     rm -rf "$tools/bin/client"
     install -m 755 "$bins/kcadm" "$tools/bin/kcadm.sh"
     install -m 755 "$bins/kcreg" "$tools/bin/kcreg.sh"

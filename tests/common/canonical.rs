@@ -1072,6 +1072,15 @@ pub const SET_VALUED: &[SetRule] = &[
     },
     SetRule {
         path: "",
+        kind: SetKind::GroupedByIfAll { has: "offline", by: &["clientId"] },
+        only_in: &["events_uncaught_plain"],
+        upstream: "GET client-session-stats: RealmAdminResource.getClientSessionStats walks a HashMap<String, Long> of client \
+                   ids (services/.../resources/admin/RealmAdminResource.java), and the scenario's clients get random ids, so \
+                   two clients with sessions come in an order that follows their ids (two recordings of the oracle). Gated on \
+                   `offline`, which only a stats entry carries, and sorted by `clientId`, which is unique in a realm.",
+    },
+    SetRule {
+        path: "",
         kind: SetKind::GroupedByIfAll { has: "parentId", by: &["path"] },
         only_in: &["testsuite_providers_ldap_testing_groups"],
         upstream: "GET default-groups streams RealmModel.getDefaultGroupsStream(), which RealmAdapter (model/jpa/.../RealmAdapter.java:773) \

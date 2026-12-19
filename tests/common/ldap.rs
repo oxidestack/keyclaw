@@ -74,16 +74,17 @@ async fn ensure_image() -> Result<(), String> {
     }
     let context = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ldap");
     let build = tokio::process::Command::new("docker")
-        .args(["build", "-q", "-t", IMAGE])
+        .args(["build", "--progress=plain", "-t", IMAGE])
         .arg(&context)
         .output()
         .await
         .map_err(|e| format!("docker build {IMAGE}: {e}"))?;
     if !build.status.success() {
-        return Err(format!(
-            "docker build {IMAGE}: {}",
-            String::from_utf8_lossy(&build.stderr)
-        ));
+        // The failing step's own output (Maven's reason) is the end of the plain progress log, not the build's summary.
+        let log = String::from_utf8_lossy(&build.stderr);
+        let lines: Vec<&str> = log.lines().collect();
+        let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+        return Err(format!("docker build {IMAGE}: {tail}"));
     }
     Ok(())
 }
