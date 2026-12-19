@@ -8415,16 +8415,24 @@ async fn add_ldap_user_street(
     if let Some(v) = street {
         attributes.push(("street".to_owned(), v.to_owned()));
     }
+    // The password change time is an LDAP attribute of the `LDAPObject` (no mapper); the rest go through the mappers.
+    let mut raw: Vec<(String, String)> = Vec::new();
     for (k, v) in u.other {
-        attributes.push(((*k).to_owned(), (*v).to_owned()));
+        let target = if k.eq_ignore_ascii_case("pwdChangedTime") {
+            &mut raw
+        } else {
+            &mut attributes
+        };
+        target.push(((*k).to_owned(), (*v).to_owned()));
     }
     let dn = p
-        .add_test_entry(
+        .add_test_entry_raw(
             u.username,
             Some(u.first),
             Some(u.last),
             u.email,
             &attributes,
+            &raw,
         )
         .await?;
     if let Some(password) = u.password {
