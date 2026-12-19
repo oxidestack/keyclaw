@@ -29,9 +29,15 @@ pub fn listeners(port: u16) -> Option<Vec<u32>> {
 
 /// A description of every listener on `ports` that is not process `server`, empty when the ports are the server's alone.
 pub fn foreign_listeners(server: u32, ports: &[u16]) -> Vec<String> {
+    foreign_among(server, ports, &listeners)
+}
+
+/// [`foreign_listeners`] over a given listing of the pids on a port (the unit test filters out what its neighbours'
+/// forks hold).
+fn foreign_among(server: u32, ports: &[u16], list: &dyn Fn(u16) -> Option<Vec<u32>>) -> Vec<String> {
     let mut found = Vec::new();
     for &port in ports {
-        for pid in listeners(port).unwrap_or_default() {
+        for pid in list(port).unwrap_or_default() {
             if pid != server {
                 let command = std::process::Command::new("ps")
                     .args(["-o", "command=", "-p", &pid.to_string()])
@@ -135,6 +141,26 @@ mod tests {
         assert!(bound_ports(&file).is_empty());
     }
 
+    /// The parent of `pid` (`ps`), `None` when it is gone.
+    fn parent(pid: u32) -> Option<u32> {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "ppid=", "-p", &pid.to_string()])
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    }
+
+    /// The listing of `port` without the children of this process. Another test of the same binary that spawns a
+    /// process holds every socket of this one, as a forked child, until its `exec` closes them: `lsof` then names the
+    /// child's pid beside ours (the CI `postgres` job saw `[19216, 19254]`). A child is not a stranger here: the
+    /// stranger this test plants is another process, `me + 1`, which no fork of ours can be.
+    fn without_our_forks(port: u16, me: u32) -> Option<Vec<u32>> {
+        let mut pids = listeners(port)?;
+        // A pid `ps` no longer knows exited between the two commands, so it is not a listener either.
+        pids.retain(|pid| *pid == me || matches!(parent(*pid), Some(p) if p != me));
+        Some(pids)
+    }
+
     #[test]
     fn a_listener_that_is_not_the_server_is_named() {
         let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -143,12 +169,13 @@ mod tests {
         if listeners(port).is_none() {
             return; // no lsof here
         }
-        assert_eq!(listeners(port), Some(vec![me]));
-        assert!(foreign_listeners(me, &[port]).is_empty());
-        let named = foreign_listeners(me + 1, &[port]);
+        let ours = |p: u16| without_our_forks(p, me);
+        assert_eq!(ours(port), Some(vec![me]));
+        assert!(foreign_among(me, &[port], &ours).is_empty());
+        let named = foreign_among(me + 1, &[port], &ours);
         assert_eq!(named.len(), 1, "{named:?}");
         assert!(named[0].contains(&format!("port {port}: pid {me}")));
         drop(held);
-        assert!(foreign_listeners(me, &[port]).is_empty());
+        assert!(foreign_among(me, &[port], &ours).is_empty());
     }
 }

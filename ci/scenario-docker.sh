@@ -23,7 +23,7 @@
 # What this starts is removed again:
 # - the directory sidecars (`keycloak-rs-ldap-<scenario>-<pid>`): the harness removes each when its scenario ends; a
 #   second sweep at exit removes any a killed test left, by this run's label only.
-# - the sidecar image (keycloak-rs-ldap:26.5.3, built from tests/fixtures/ldap/ on first use), removed at exit; the
+# - the sidecar image (keycloak-rs-ldap:26.5.3, built from tests/fixtures/ldap/ before the tests start), removed at exit; the
 #   base images it is built FROM stay.
 set -euo pipefail
 
@@ -61,6 +61,21 @@ export KEYCLOAK_RS_ONLY_DOCKER=1
 export KEYCLOAK_RS_DUMP=${KEYCLOAK_RS_DUMP:-$PWD/scenario-actuals}
 mkdir -p "$KEYCLOAK_RS_DUMP"
 cargo test --locked --no-run --test "$SUITE"
+# The sidecar image is built here, once, before any scenario: a stalled Maven download is cut at 10 min and retried
+# (the first public run lost 45 min to builds that stalled inside two scenarios in a row), and
+# the tests find the image present. A build that fails three times fails the job with its own log, not a bound.
+build_sidecar() {
+    local attempt
+    for attempt in 1 2 3; do
+        if timeout 600 docker build --progress=plain -t "$SIDECAR_IMAGE" tests/fixtures/ldap; then
+            return 0
+        fi
+        echo "sidecar image build attempt $attempt failed" >&2
+        sleep $((attempt * 10))
+    done
+    return 1
+}
+build_sidecar || { echo "the directory sidecar image did not build" >&2; exit 1; }
 echo "cargo test --test $SUITE $TEST_FN (KEYCLOAK_RS_ONLY_DOCKER)"
 # The whole run goes to a file as well, and its recap is printed at the end (as in `test`).
 ( cargo test --locked --no-fail-fast --test "$SUITE" "$TEST_FN" -- --nocapture \
