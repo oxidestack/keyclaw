@@ -1,0 +1,599 @@
+{
+  "note": "Client authorization services: a client imported with authorization settings, its authz/resource-server tree read (settings export, scopes, resources, policies, permissions, typed and generic, sub-resources), created, updated and removed, the resource server updated and imported into, a client without one (404), and the admin events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"az\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true,\"roles\":{\"realm\":[{\"name\":\"r1\"}]},\"groups\":[{\"name\":\"g1\"}],\"users\":[{\"username\":\"alice\",\"enabled\":true}],\"clients\":[{\"clientId\":\"rs\",\"secret\":\"s\",\"serviceAccountsEnabled\":true,\"authorizationServicesEnabled\":true,\"authorizationSettings\":{\"policyEnforcementMode\":\"PERMISSIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"scopes\":[{\"name\":\"read\",\"displayName\":\"Read\"},{\"name\":\"write\",\"iconUri\":\"http://i\"}],\"resources\":[{\"name\":\"res1\",\"type\":\"urn:t\",\"displayName\":\"R1\",\"uris\":[\"/a\"],\"ownerManagedAccess\":true,\"scopes\":[{\"name\":\"read\"}],\"attributes\":{\"k\":[\"v\"]}},{\"name\":\"mine\",\"owner\":{\"name\":\"alice\"}}],\"policies\":[{\"name\":\"up\",\"type\":\"user\",\"description\":\"d\",\"config\":{\"users\":\"[\\\"alice\\\"]\"}},{\"name\":\"rp\",\"type\":\"role\",\"config\":{\"roles\":\"[{\\\"id\\\":\\\"r1\\\",\\\"required\\\":true}]\",\"fetchRoles\":\"true\"}},{\"name\":\"gp\",\"type\":\"group\",\"config\":{\"groups\":\"[{\\\"path\\\":\\\"/g1\\\",\\\"extendChildren\\\":false}]\"}},{\"name\":\"tp\",\"type\":\"time\",\"config\":{\"nbf\":\"2020-01-01 00:00:00\"}},{\"name\":\"perm\",\"type\":\"scope\",\"config\":{\"resources\":\"[\\\"res1\\\"]\",\"scopes\":\"[\\\"read\\\"]\",\"applyPolicies\":\"[\\\"up\\\"]\"}},{\"name\":\"rperm\",\"type\":\"resource\",\"config\":{\"resources\":\"[\\\"res1\\\"]\",\"applyPolicies\":\"[\\\"rp\\\"]\"}}]}},{\"clientId\":\"plain\",\"secret\":\"s\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients?clientId=rs",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope?name=RE&first=0&max=5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"delete\",\"displayName\":\"Delete\"}",
+      "capture": {
+        "s": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/search?name=delete",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/search?name=none",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/search",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/{{s}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/{{s}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"remove\",\"iconUri\":\"http://x\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/{{s}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/00000000-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource?deep=false&name=res",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource?owner=alice",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"res2\",\"type\":\"urn:u\",\"uris\":[\"/b\",\"/c\"],\"scopes\":[{\"name\":\"remove\"}],\"attributes\":{\"x\":[\"1\",\"2\"]}}",
+      "capture": {
+        "r": "\"_id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"res2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/search?name=res2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}/scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}/attributes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"res2\",\"displayName\":\"Two\",\"uris\":[\"/b\"],\"scopes\":[{\"name\":\"read\"}],\"attributes\":{\"y\":[\"3\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/{{s}}/resources",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope/{{s}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy?permission=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/permission",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"up2\",\"users\":[\"alice\"],\"logic\":\"NEGATIVE\"}",
+      "capture": {
+        "p": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"up2\",\"users\":[\"alice\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/role",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"rp2\",\"roles\":[{\"id\":\"r1\"}],\"description\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/aggregate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"agg\",\"policies\":[\"up2\",\"rp2\"],\"decisionStrategy\":\"AFFIRMATIVE\"}",
+      "capture": {
+        "a": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"sperm\",\"resources\":[\"res2\"],\"scopes\":[\"read\"],\"policies\":[\"agg\"]}",
+      "capture": {
+        "sp": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/permission/resource",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"rperm2\",\"resources\":[\"res2\"],\"policies\":[\"up2\"],\"resourceType\":\"urn:u\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"gen\",\"type\":\"client\",\"config\":{\"clients\":\"[\\\"plain\\\"]\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/search?name=up2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/permission/search?name=sperm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/user/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/permission/scope/{{sp}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{p}}/dependentPolicies",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{a}}/associatedPolicies",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{sp}}/scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{sp}}/resources",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy?name=p&type=user",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/user/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"up2\",\"users\":[],\"logic\":\"POSITIVE\",\"description\":\"changed\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/user/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy/{{a}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/resource/{{r}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/permission",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policyEnforcementMode\":\"ENFORCING\",\"decisionStrategy\":\"UNANIMOUS\",\"allowRemoteResourceManagement\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/import",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"scopes\":[{\"name\":\"imported\"}],\"resources\":[{\"name\":\"imp\",\"scopes\":[{\"name\":\"imported\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{c}}/authz/resource-server/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients?clientId=plain",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "pl": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/clients/{{pl}}/authz/resource-server",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/az/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

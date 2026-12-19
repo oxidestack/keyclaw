@@ -1,0 +1,180 @@
+{
+  "note": "The management /metrics endpoint with metrics enabled: both exposition formats chosen by Accept, the 406 fallback route, methods, HEAD, sub-paths and queries, and the request series the endpoint's own answers leave behind. Bodies are compared in a canonical order (sort_metrics), because the oracle's family order is per-process random; sample values and the Infinispan node name vary by design and are masked, as are the content lengths of 200 answers and the jvm_gc_pause_seconds series, whose GC causes differ from run to run.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^[a-zA-Z_:][a-zA-Z0-9_:]*(?:\\{[^\\n]*\\})? (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$"
+  ],
+  "steps": [
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/openmetrics-text"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/openmetrics-text; version=1.0.0"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/openmetrics-text;version=1.0.0;charset=UTF-8"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/plain;q=0.5, application/openmetrics-text;q=0.9"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/*"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/xml, */*"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "TEXT/PLAIN"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": ""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/metrics"
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "management",
+      "method": "POST",
+      "path": "/metrics",
+      "body": "",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "DELETE",
+      "path": "/metrics",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics/",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics/x/y",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics?name[]=jvm_info",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metricsx"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    }
+  ]
+}

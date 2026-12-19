@@ -1,0 +1,47 @@
+{
+  "note": "initConfigOverrideFromFile's WARN for an override file Jackson cannot read as a Map (JsonSerialization.readValue(is, Map.class), Jackson 2.19): the parser's exception with its class, message and location for an unclosed object, a mismatched close marker, a missing comma on a later line, a comment, an unterminated root string (read when the map deserializer asks for its text) and a blank root string (an empty String Jackson does not coerce to a map).",
+  "files": {
+    "conf/eof.json": "{\"issuer\": \"x\"\n",
+    "conf/close.json": "{\"a\": [1, 2}\n",
+    "conf/comma.json": "{\n  \"issuer\": \"x\",\n  \"b\": [1 2]\n}\n",
+    "conf/comment.json": "{\"a\": /* c */ 1}\n",
+    "conf/unterminated.json": "\"abc\n",
+    "conf/blank.json": "\" \"\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:warn",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/eof.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/close.json"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "ready": "http"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:warn",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/comma.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/comment.json"
+      ],
+      "server": true,
+      "ready": "http"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:warn",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/unterminated.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/blank.json"
+      ],
+      "server": true,
+      "ready": "http"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "note": "A zero cache-embedded-<cache>-max-count on a cache whose bound is Keycloak's default (CacheConfigurator.getCacheConfiguration: memory whenFull=REMOVE) fails the start with Infinispan's ISPN000424 (MemoryConfigurationBuilder.validate), after the session caches' reaper WARNs; the session caches (no eviction strategy) and any cache the cache config file defines (with or without <memory max-count>, also 0) start.",
+  "files": {
+    "conf/realms-zero.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <local-cache name=\"realms\">\n            <memory max-count=\"0\"/>\n        </local-cache>\n    </cache-container>\n</infinispan>\n",
+    "conf/realms-unbounded.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <local-cache name=\"realms\"/>\n    </cache-container>\n</infinispan>\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--cache-embedded-keys-max-count=0"
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-embedded-users-max-count=0",
+        "--spi-user-sessions--infinispan--session-expiration-period=10"
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-embedded-sessions-max-count=0"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-embedded-sessions-max-count=0",
+        "--features-disabled=persistent-user-sessions"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=realms-zero.xml",
+        "--cache-config-mutate=true"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=realms-zero.xml",
+        "--cache-config-mutate=true",
+        "--cache-embedded-realms-max-count=-1"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=realms-unbounded.xml",
+        "--cache-config-mutate=true",
+        "--cache-embedded-realms-max-count=0"
+      ],
+      "server": true
+    }
+  ]
+}

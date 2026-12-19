@@ -1,0 +1,119 @@
+{
+  "note": "--features-disabled=client-policies: policies are stored without checking their conditions, every profile executor is invalid (no executor factory is supported), and no policy runs on the grants.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features-disabled=client-policies"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|timestamp|client_id_issued_at|exp|iat)\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"sessionId\":\"(?P<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token|registrationAccessToken|registration_access_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpg\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"cpg-client\",\"secret\":\"secret\",\"publicClient\":false,\"serviceAccountsEnabled\":true,\"directAccessGrantsEnabled\":true,\"attributes\":{\"cp-attr\":\"x\"}}],\"roles\":{\"client\":{\"cpg-client\":[{\"name\":\"cp-role\"}]}},\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"A\",\"credentials\":[{\"type\":\"password\",\"value\":\"alice\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"x\"}]},\"clientPolicies\":{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"nope\"},{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":[\"zzz\"]}}],\"profiles\":[\"x\"]}]}}",
+      "note": "conditions stored without validation"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "every executor is invalid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"fapi-1-baseline\"]}]}}",
+      "note": "a global profile on any client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "note": "no policy runs"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,1054 @@
+{
+  "note": "Client policies on the JWT authorization grant (jwt-authorization-grant feature): the jwt-claim-enforcer, downscope-assertion-grant-enforcer and reject-request executors under the grant-type, identity-provider-alias and any-client conditions, the profiles and policies replaced through PUT realm between groups; static ES256 assertions with 055's fixed key, each grant followed by the newest stored event. Downscope refusals print both scope sets in Java HashSet order. Ids, times, addresses and tokens are masked; so are content-lengths.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=jwt-authorization-grant"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cp\",\"enabled\":true,\"eventsEnabled\":true,\"identityProviders\":[{\"alias\":\"agidp\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://ag.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}}],\"clients\":[{\"clientId\":\"cp-client\",\"name\":\"cp-client-name\",\"secret\":\"secret\",\"publicClient\":false,\"attributes\":{\"oauth2.jwt.authorization.grant.enabled\":\"true\",\"oauth2.jwt.authorization.grant.idp\":\"agidp\"}}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"A\",\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"alice-id\",\"userName\":\"alice\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "claim presence"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xIiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwfQ.lsw7MFAE-E1BEa8jjP62v1PCdw6S1z6b_SjiGPBN4RijsXDJpsfGfV5W6knn9iDiD_ZxnlR5seggeor0XJ5rpw",
+      "note": "missing claim"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yIiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6bnVsbH0.TP0hsxmvsEPIOdvnRGeYxzrvDXpVJwLhikKft9BNVj_Fu5sC_A4wEBOdLVacGACA6z9ve_xz-fTFeF_PCHG6-w",
+      "note": "null claim"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zIiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6ImFueXZhbHVlIn0.nyI2PHyx6qWbzsYJ_QVD0dd3ZL-Jw25OToeYsh97oYl7rK3JyLeH8t-UExfVDBmOQS_Ihasv11IA9NVndxy2xw",
+      "note": "present claim"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC00IiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6eyJhIjoxfX0.XHwnUQMTQktSdGV2lFcXetLqnJf9FzYdw8xfqABOlGGpwkhSQgHZ-umC9_9ZGT7uD8bDBFGdHF4EHwI3FrSfeg",
+      "note": "present object claim"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\",\"allowed-value\":\" \"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "blank allowed value"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC01IiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6WyJ4Il19.EpufNAn-N0D0KRdh3THdzGZ5DsPktczbbgOixlUvt77vNQT-3w6BgeKrlKMJC4cOdW0R2rE26dal09b2WHomqA",
+      "note": "array claim, presence only"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"sub\",\"allowed-value\":\"basic-user-id-1\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "subject exact"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC02IiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwfQ.sa33d0DiLQIDOjIgpVwqFLHOim2lUIZf6CZNmKexvsi_ZfLuQtT9HCbHqeubzmfrw1Tp3gZz3hj2VybxikcyDA",
+      "note": "subject not allowed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\",\"allowed-value\":\"test-username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "exact value"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC03IiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6InRlc3QtdXNlcm5hbWUifQ.UYQtFIHLemW40D_QnISEbHtACt139EOFz8vx5SiwFbzt2F_JVNq-B32oqQRr2XxV01Zteo6ZBoDIvs1RTlNDxA",
+      "note": "exact match"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC04IiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6Indyb25ndXNlciJ9.XcR77sIBLw9kIsgCyYYTzOOrEyKqYvjTxBt2VKCG38h6n88kVDCbIKhIiVycPUsyNmto_AzswnLy37Xl4QIS-w",
+      "note": "exact mismatch"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC05IiwiaXNzIjoiaHR0cHM6Ly9hZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NwIiwiZXhwIjozOTAwMDAwMDAwLCJ1c2VybmFtZSI6eyJ0ZXN0LXVzZXJuYW1lIjoidiJ9fQ.08eDNn9XA_9ONnOkAqde9TnKd0JaBe6rySLff_eQUjMYNz9o_cSAyDPkAoiXPuUuua65C4LVIYnbgPp-fJYVeA",
+      "note": "object value"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOnRydWV9.MTk2swsV1rQFAty8rgdqS4_lR-61TDSUIL5ty7ihrUeOibaut9KzVgWKQz3RXqgvZU6B_vonGSxxQrf_Oh7dNQ",
+      "note": "boolean value"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\",\"allowed-value\":\"test-username.*\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "wildcard"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOiJ0ZXN0LXVzZXJuYW1lMTIzIn0.P_qrYSZMMbEEMUXVD5cN0TGCJ3bmLXqiH8ZUEkOIiB1doLufk3ATGTWnrsRwh7QULf2OsVjunQbxtNW17nVUvg",
+      "note": "wildcard match"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOiJ3cm9uZ3VzZXIifQ.mkPRr_yD3F8oYhVzMo9zWteqrzBp6ty2k1pgXtN3aEcm7pVFJNzucofIlQ4so9qHWTIiPWWUJQXTMCUwfT6Lxw",
+      "note": "wildcard mismatch"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"level\",\"allowed-value\":\"^(3|5)$\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "numbers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwibGV2ZWwiOjN9.Wpxhe2RvLHVAsdXLKMSfIU2gLsFXCQL3Aq3ftGVtuipHfp6YNpqnEi8eAV1Zsxdsi1tjH13yrRLVdgXgSAySEw",
+      "note": "number match"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xNCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwibGV2ZWwiOjJ9.E4vCKGojj1q79X49VU8g_eBrfF86a7kcgtDKv80YNW1RRyFTypN9327phDmGe35qTdUiwKsHcKigcgZmHt0dcw",
+      "note": "number mismatch"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xNSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwibGV2ZWwiOjMuMH0.gHGvpc4_BqQ0bqqdAXyLV4-xnsiZEYofBbMVEgqyTt3VdtSIRlmphhOonGT16oilZi77hE1hYAKs6pcosUJbIQ",
+      "note": "decimal number"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xNiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwibGV2ZWwiOiI1In0.7i69XhwvIvEq5Hea4AIyFZ4qHLZr1avh5bKWT0BT_pvcEPcotOQAwEIvChIX4PRlW8wLbdD2v9i2zoOZEWTCvw",
+      "note": "numeric string"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\",\"allowed-value\":\"^(admin|service|test-[0-9]+)$\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "multi-value regex"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xNyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOiJhZG1pbiJ9.Z4GauBV93pRPZhPQg_kH31gXqyYCo3lhBMZGLmS8Hm3ZjE1R4EBL6dvxVrV8Ff9F6DzahafW2WVcI3TSPBhalw",
+      "note": "regex admin"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xOCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOiJ0ZXN0LTEyMzQ1In0.d2qzJLsW9LYYQJzbEqTD-iDPZr9VZFlxgtG74ff3Fv5BrrETN2c6Ake0dJWJtOOh2ftdguh9wyWEkGs8GCPTTg",
+      "note": "regex test-n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xOSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOiJ1bmtub3duLXVzZXJuYW1lIn0.ED6L9xQlKhqTtJI9RGvk7A-yyMR9BdNqfsI-G_Q2W4jCkYn-_rlR0BALFbglrAMjRXnE0ECXrHCKV9DrYXtNFQ",
+      "note": "regex mismatch"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"allowed-value\":\"x\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "no claim name"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yMCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwidXNlcm5hbWUiOiJ4In0.hM0Up73hstxwnzgCAWjRYGkzixBi9ByqblUQdIDO_dRllV_rcHjQZmXA8M-qfa2PIKJkqzumUT__8_df0imbVA",
+      "note": "invalid configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":true,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "negative grant-type condition"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.XOqG8LqxVZui_k_-ed8MviZkCzk0dHgFIUyikehU9ML9FLQ5ogSf1xSvZmUPnzM6JhPTlNm3q19Uiv091KjUjA",
+      "note": "policy not applied"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"password\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "other grant type"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yMiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.uacFmiQIszZ3HcPy4eq5dcc31lduWn-TLcQ7MiPoBYvHbwnfRxllnA1yP0fOciRSDHOIbDCafXaf5qr20bD7iA",
+      "note": "policy not applied to another grant type"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":false,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "disabled policy"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yMyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.DuRX33ig4120cq-C36wfR78pP1NJr6ze7IXSHFrG9prmldbGWccMqYP88Z0wucSqJhHC5LPg7Hlvus0friNopw",
+      "note": "disabled policy not applied"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[],\"profiles\":[\"executor\"]}]}}",
+      "note": "no condition"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yNCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.K2ghjjXAqh29SvFvPIrXLI9p_3jyr5TcSrqgh2a06on0Vxr1RH0Ie2TIqLHcSAM8vLS6Tf4gVkFvF8Bu82Sh5g",
+      "note": "policy without conditions not applied"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"username\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "any client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yNSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.axu_tS4xzHXVZOQ5tiAsOFlg2Ccjh7o-ie8i0J2LKIcRf2m6taeDq3F6GJ1zPwgoOPYfS3dE2KWNg2gQW4InMA",
+      "note": "any-client applies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "reject request"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yNiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.FT8qkeX2kuNTD6JMF45rLhrIE9K0WTbCYF3RAnvFuYGWmAS3Wsyle4qTM_QEPIoD7JQw9A2umSvHLTbsm5mZig",
+      "note": "rejected"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"downscope-assertion-grant-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "downscope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yNyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCBwcm9maWxlIGFkZHJlc3MifQ.M31RbqeJxAtNVbP2UHxANxW0lbZ5EzY44L1R_lx23fTFMXPrjGoawTjc7etdqMsnMbIxDyIMJJbQPKVVgs4oxA&scope=address",
+      "note": "all scopes"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yOCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCBwcm9maWxlIGFkZHJlc3MifQ.A35sRVotDdGamtFnIoEA5SAHnOLuVCo-V7XeiUoqo49DJqOGJJeLJJ-ve9te1zyW93cUAAw_Bw2sjoCdhMWJfg",
+      "note": "less scopes"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0yOSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJwcm9maWxlIGFkZHJlc3MifQ.B04pKpVvrtbvm2-qtg-DM9BbXXzcZ32pMyLfROKJTPWQeX7JycpF1HQjk4W6hBHOQIbbEMRghVccGUIRgWd4lQ&scope=address",
+      "note": "default scope not in the assertion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zMCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.86_OzMFPSHabcunK3KT9VdeOaUDCbNDCNYiZqDMUQnsntrL2WamSUKj9R4SueAysZr0nsan_Mz2wJ5z1jzXsjQ",
+      "note": "no scope claim"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCJ9.wpZECNMI-Y4LZ6cqTO5yxSjPss2VI80OWVdmt0wTR515TX32-woF6MJ8OSEc322y5l6Un6JkLk4StRsyNK6ooA&scope=address",
+      "note": "optional scope not in the assertion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zMiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMH0.DXKoMStBtsRGWQGemf165JZ-qNd0ByYD6Q3HHKVPxfpj8NH81yfOhBHgvycpndQz4kPI9X46vfp9f3s7WI2V6A&scope=email",
+      "note": "requested scope not in an assertion without scope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zMyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOlsiZW1haWwiXX0.orUFEKTw8Eix1yucO1bIigtkfSWR2VM9fEpBJVZAWME_0lC2VrnfBFtGckvppYxJptNDUhrjmz6akpVWqQCDPg",
+      "note": "non-string scope claim"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMDEiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY3AiLCJleHAiOjM5MDAwMDAwMDAsInNjb3BlIjoiZW1haWwgcHJvZmlsZSJ9.5dmY30zRqeDiF2eBzTJ1jfZi1ZtY9WOKjYSMdO07IMnYyy0VYVgRpOOa4yQPFsgYSYvbT9CGzDsBtqsksLEqcg&scope=address",
+      "note": "optional scope not in a two-scope assertion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMDIiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY3AiLCJleHAiOjM5MDAwMDAwMDAsInNjb3BlIjoiZW1haWwgYWRkcmVzcyJ9.Cnimfey-TZTKjo7JbT12hksb9cA2YHk-0Abk8Huhx7Aba_yEzHyOt_afBVailoyIIhmpiRLOSisKwqh6jjCysg&scope=email%20profile%20address",
+      "note": "default scope not in a two-scope assertion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0xMDMiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY3AiLCJleHAiOjM5MDAwMDAwMDAsInNjb3BlIjoiYWRkcmVzcyBlbWFpbCJ9.Rk-vtPfTwu-5glIIwZBmSGtAEmd9e-dJMebrGLLUz22CJfqV6kXFOXr_AhnGXfHfAaeXolr-FD9AG7sYBzW5WQ&scope=phone%20email%20profile%20address",
+      "note": "two scopes not in a two-scope assertion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"downscope-assertion-grant-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"identity-provider-alias\",\"configuration\":{\"is-negative-logic\":false,\"identity_provider_aliases\":[\"other\",\"agidp\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "identity provider condition"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zNCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCJ9.r4Vcjm-UpufkLYWwckHajxsh-Bv094tT0I33Y6DnYCXZFdH0hm-pEY8-9J2bk2Bwu3rLwcifu_blvaWa8wuJaQ",
+      "note": "matching provider downscopes"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"downscope-assertion-grant-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"identity-provider-alias\",\"configuration\":{\"is-negative-logic\":false,\"identity_provider_aliases\":[\"other\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "identity provider condition, other provider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zNSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCJ9.z1FyIXpqza4S5i4IunOGx_tksqauyljjKsACFf8thpXhCCXDAeHKgvuJErB_FWEDvfjjI06VjW5n89_vLFYUxw",
+      "note": "other provider does not downscope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"downscope-assertion-grant-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"identity-provider-alias\",\"configuration\":{\"is-negative-logic\":true,\"identity_provider_aliases\":[\"other\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "negative identity provider condition"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zNiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCJ9._QaRnJ8pQyrrJVfWbdlkKvwSA09vg3CSNNHgkM-w7QDfxqksnSY9xrq_M-dcEh3UBGaxIB5g3f4VAtXfAGUf-w",
+      "note": "negative logic downscopes"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"downscope-assertion-grant-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"identity-provider-alias\",\"configuration\":{\"is-negative-logic\":false}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "identity provider condition without aliases"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3AtY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjcC0zNyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jcCIsImV4cCI6MzkwMDAwMDAwMCwic2NvcGUiOiJlbWFpbCJ9.OhoB1eNTGS5W5T5bBEqBLk0oPsisXKLalxXsO-q1OUTNLIhFQJyqHaWiUJUQ9dEKxHH2KdTvvTpNt8wp3BKUBw",
+      "note": "no aliases configured"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

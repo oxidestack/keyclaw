@@ -1,0 +1,242 @@
+{
+  "note": "Client authenticationFlowBindingOverrides through the admin API: RepresentationToModel.createClient skips a null or blank value, updateClient removes the binding for one; an unknown flow id is a RuntimeException (500, nothing written, the whole update rolled back). A flow bound as a client's browser or direct_grant override cannot be deleted (KeycloakModelUtils.isFlowUsed); one bound under another name can, leaving the binding. GET, the list and the CLIENT admin events carry the map.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"secret\":\"[A-Za-z0-9]{32}\"",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\\\\\"client.secret.creation.time\\\\\":\\\\\"[0-9]+\\\\\"",
+    "^[23][0-9]{3}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fo\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"flow-one\",\"alias\":\"one\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"flow-two\",\"alias\":\"two\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"client-a\",\"clientId\":\"a\",\"authenticationFlowBindingOverrides\":{\"browser\":\"flow-one\",\"direct_grant\":\"\",\"x\":null}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"client-b\",\"clientId\":\"b\",\"authenticationFlowBindingOverrides\":{\"browser\":\"nope\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-b",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"client-c\",\"clientId\":\"c\",\"publicClient\":true,\"authenticationFlowBindingOverrides\":{\"browser\":\"  \"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"flow-two\",\"other\":\"flow-one\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"authenticationFlowBindingOverrides\":{\"browser\":\"\",\"other\":null,\"nothere\":\"   \"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"renamed\",\"authenticationFlowBindingOverrides\":{\"browser\":\"nope\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fo/authentication/flows/flow-two",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"flow-one\",\"other\":\"flow-two\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fo/authentication/flows/flow-two",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients?clientId=a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"authenticationFlowBindingOverrides\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/client-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/admin-events?resourceTypes=CLIENT",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

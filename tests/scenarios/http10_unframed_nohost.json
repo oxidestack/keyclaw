@@ -1,0 +1,110 @@
+{
+  "note": "HTTP/1.0 keep-alive answer of unknown length (/admin/serverinfo: unframed, connection kept open; read until an idle gap) and HTTP/1.0 requests without Host.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_HEALTH_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\"",
+    "\"public_key\":\"(?P<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "note": "keep-alive, unframed body, read until the idle gap",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "keep-alive"
+      },
+      "read_idle_ms": 1500,
+      "compare_body": false
+    },
+    {
+      "note": "no Host: admin API",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Host": null,
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "note": "no Host: admin API, keep-alive",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Host": null,
+        "Authorization": "Bearer {{token}}",
+        "Connection": "keep-alive"
+      },
+      "read_idle_ms": 1500
+    },
+    {
+      "note": "no Host: realm endpoint",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Host": null
+      }
+    },
+    {
+      "note": "no Host: discovery document",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Host": null
+      }
+    },
+    {
+      "note": "no Host: login page",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=admin-cli&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2F",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Host": null
+      }
+    },
+    {
+      "note": "no Host: management",
+      "port": "management",
+      "method": "GET",
+      "path": "/health/ready",
+      "version": "HTTP/1.0",
+      "headers": {
+        "Host": null
+      }
+    }
+  ]
+}

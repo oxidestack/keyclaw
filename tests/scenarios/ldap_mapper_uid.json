@@ -1,0 +1,217 @@
+{
+  "note": "the group and role mappers' UID membership type (description holding the user's uid, applicationProcess entries and a description attribute standing for memberUid (the embedded directory has no nis schema)): a loaded user's role mappings and groups, role and group members, an LDAP_ONLY grant and delete adding and removing a memberUid value, a READ_ONLY mapper's refused leave.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/mapper-uid.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"time\":[0-9]+",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"[0-9]+\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldapuid\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-uid\", \"name\": \"ldap-uid\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-uid-role\", \"name\": \"m-uid-role\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"description\"], \"membership.attribute.type\": [\"UID\"], \"membership.user.ldap.attribute\": [\"uid\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"applicationProcess\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=PosixRoles,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"use.realm.roles.mapping\": [\"true\"]}}, {\"id\": \"m-uid-group\", \"name\": \"m-uid-group\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"description\"], \"membership.attribute.type\": [\"UID\"], \"membership.user.ldap.attribute\": [\"uid\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"applicationProcess\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [\"\"], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=PosixGroups,dc=keycloak,dc=org\"], \"mode\": [\"READ_ONLY\"], \"groups.path\": [\"/\"], \"preserve.group.inheritance\": [\"false\"], \"drop.non.existing.groups.during.sync\": [\"false\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users?username=jbrown&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "jb": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users/{{jb}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users/{{jb}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/roles/uid-admins/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/roles/uid-empty/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users?username=bwilson&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bw": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/groups?search=pg-one&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "pg": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/groups/{{pg}}/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapuid/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"uid-empty\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/roles/uid-empty",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ue": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{ue}}\",\"name\":\"uid-empty\"}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/roles/uid-empty/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{ue}}\",\"name\":\"uid-empty\"}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/roles/uid-empty/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/groups/{{pg}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapuid/users/{{bw}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

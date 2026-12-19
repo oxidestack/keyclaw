@@ -1,0 +1,416 @@
+{
+  "note": "The SAML client-policy executors on REGISTERED / UPDATED of a dynamic client registration: they cast the context to the admin API's AdminClientRegisteredContext / AdminClientUpdatedContext, so the dynamic registration's context fails (a server error, nothing written).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|timestamp|client_id_issued_at|client_secret_expires_at|exp|iat)\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"sessionId\":\"(?P<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token|registrationAccessToken|registration_access_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.(creation.time|expiration.time|rotated.creation.time|rotated.expiration.time)\":\"[0-9]+\"",
+    "\"(secret|client_secret|client.secret.rotated)\":\"[A-Za-z0-9]{32,}\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpm\",\"enabled\":true,\"eventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpm/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":1000,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\"}",
+      "note": "client to update",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"saml-secure-client-uris\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "saml-secure-client-uris"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-secure-client-uris\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/clients?clientId=saml-secure-client-uris",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-secure-client-uris-saml\",\"protocol\":\"saml\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpm/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"saml-avoid-redirect\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "saml-avoid-redirect"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-avoid-redirect\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/clients?clientId=saml-avoid-redirect",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-avoid-redirect-saml\",\"protocol\":\"saml\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpm/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"saml-signature-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "saml-signature-enforcer"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-signature-enforcer\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/clients?clientId=saml-signature-enforcer",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-signature-enforcer-saml\",\"protocol\":\"saml\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpm/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"saml-security-profile\"]}]}}",
+      "note": "saml security profile"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpm/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sp1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[]}}",
+      "note": "cleanup"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/cpm/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpm/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

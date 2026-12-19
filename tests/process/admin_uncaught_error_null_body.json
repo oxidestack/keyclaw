@@ -1,0 +1,180 @@
+{
+  "note": "a JSON null body on admin endpoints is a null representation the resource dereferences: KeycloakErrorHandler logs ERROR Uncaught server error: java.lang.NullPointerException with the JDK's helpful message (Cannot invoke \"<method>\" because \"<variable>\" is null) and answers 500 unknown_error; PUT users/{id} catches it (WARN Could not update user!: <exception>, 400); PUT client-policies/policies refuses it with a WARN whose error detail is NA.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"userProfileMetadata\":.*"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "user": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{user}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users/{{user}}/role-mappings/realm",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/roles",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/groups",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/client-scopes",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/components",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/identity-provider/instances",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/authentication/flows",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/events/config",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/client-policies/policies",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "null"
+        }
+      ]
+    }
+  ]
+}

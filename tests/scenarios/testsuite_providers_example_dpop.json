@@ -1,0 +1,389 @@
+{
+  "note": "the DPoP Authorization scheme at the old suite JAR's `example` realm resource, `companies-auth` locator (ExampleRestResource authenticates in its constructor with AppAuthManager.BearerTokenAuthenticator and DPoPUtil.withDPoPVerifier; a refused scheme or proof is no caller, 401; a verified token must carry realm role `admin`): bound token with a valid proof (200), without proof, with the Bearer scheme, a plain token under DPoP, lower-case `dpop`, replayed proof, other key, wrong ath, no ath, wrong method, wrong URL, an unknown-JWK-type proof, a plain token with Bearer (200).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+    "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]+)$",
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+    "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"demo\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"admin\"}]}, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true}]}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/demo/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"basic-user\", \"enabled\": true, \"email\": \"basic@localhost\", \"firstName\": \"First\", \"lastName\": \"Last\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/users?username=basic-user",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false,
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/roles/admin",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false,
+      "capture": {
+        "rid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/demo/users/{{uid}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{rid}}\",\"name\":\"admin\"}]",
+      "compare_body": false
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/token",
+        "htm": "POST",
+        "into": "pt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{pt}}"
+      },
+      "body": "grant_type=password&client_id=app&username=basic-user&password=password",
+      "capture": {
+        "bound": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=basic-user&password=password",
+      "capture": {
+        "plain": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p1",
+        "ath_token": "{{bound}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p2",
+        "ath_token": "{{bound}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{bound}}",
+        "DPoP": "{{p2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{bound}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p3",
+        "ath_token": "{{plain}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{plain}}",
+        "DPoP": "{{p3}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p4",
+        "ath_token": "{{bound}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "dpop {{bound}}",
+        "DPoP": "{{p4}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p5",
+        "ath_token": "{{bound}}",
+        "jti": "fixed--example-companies-auth"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p5}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p5}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/other.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p6",
+        "ath_token": "{{bound}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p6}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p7",
+        "ath_token": "{{plain}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p7}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p8"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p8}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "POST",
+        "into": "p9",
+        "ath_token": "{{bound}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p9}}"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-authx",
+        "htm": "GET",
+        "into": "p10",
+        "ath_token": "{{bound}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "{{p10}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "DPoP {{bound}}",
+        "DPoP": "eyJ0eXAiOiAiZHBvcCtqd3QiLCAiYWxnIjogIkVTMjU2IiwgImp3ayI6IHsia3R5IjogIm9jdCIsICJrIjogIkFBIn19.e30.AA"
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/example/companies-auth",
+        "htm": "GET",
+        "into": "p11",
+        "ath_token": "{{plain}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "DPoP": "{{p11}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{plain}}"
+      }
+    }
+  ]
+}

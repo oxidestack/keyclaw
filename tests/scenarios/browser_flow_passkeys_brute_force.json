@@ -1,0 +1,380 @@
+{
+ "note": "brute-force detection on a username typed next to a passkey assertion on the login form (failureFactor 2): failures of the typed user, a lockout and an assertion for a locked user, the browser API's error. Masked: challenges, session codes, cookies, ids and times.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+  "challenge : \"(?<masked>[^\"]+)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "kc-webauthn-authenticator-created-[0-9]+\">\\s*<i>(?<masked>[^<]+)</i>",
+  "\"refresh_expires_in\":(?<masked>[0-9]+)",
+  "\"lastFailure\":(?<masked>[1-9][0-9]*)",
+  "\"failedLoginNotBefore\":(?<masked>[1-9][0-9]*)",
+  "\"lastIPFailure\":\"(?<masked>[0-9.]+)\"",
+  "\"not_before\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"wabf\", \"enabled\": true, \"eventsEnabled\": true, \"bruteForceProtected\": true, \"failureFactor\": 2, \"maxFailureWaitSeconds\": 900, \"waitIncrementSeconds\": 600, \"permanentLockout\": false, \"webAuthnPolicyPasswordlessPasskeysEnabled\": true, \"users\": [{\"id\": \"3a3a3a3a-1169-4169-8169-000000000021\", \"username\": \"pat\", \"enabled\": true, \"email\": \"pat@localhost\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"webauthn-passwordless\", \"userLabel\": \"Laptop\", \"secretData\": \"{}\", \"credentialData\": \"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}]}, {\"id\": \"3a3a3a3a-1169-4169-8169-000000000022\", \"username\": \"sam\", \"enabled\": true, \"email\": \"sam@localhost\", \"emailVerified\": true, \"firstName\": \"Sam\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wabf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the login page with the passkeys conditional UI"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "t1",
+    "user_handle": "3a3a3a3a-1169-4169-8169-000000000021",
+    "tamper": true
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wabf/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&clientDataJSON={{t1-client-data}}&authenticatorData={{t1-authenticator-data}}&signature={{t1-signature}}&credentialId={{t1-id}}&userHandle={{t1-user-handle}}&error=",
+   "note": "a tampered assertion with pat typed: a failure for pat",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wabf/attack-detection/brute-force/users/3a3a3a3a-1169-4169-8169-000000000021",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "pat's brute-force status after one failure"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wabf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s2",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a second login page"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "t2",
+    "user_handle": "3a3a3a3a-1169-4169-8169-000000000021",
+    "tamper": true
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wabf/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&clientDataJSON={{t2-client-data}}&authenticatorData={{t2-authenticator-data}}&signature={{t2-signature}}&credentialId={{t2-id}}&userHandle={{t2-user-handle}}&error=",
+   "note": "a second failure: pat is locked out",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wabf/attack-detection/brute-force/users/3a3a3a3a-1169-4169-8169-000000000021",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "pat's brute-force status after two failures"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wabf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s3",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a third login page"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "ok",
+    "user_handle": "3a3a3a3a-1169-4169-8169-000000000021"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wabf/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&clientDataJSON={{ok-client-data}}&authenticatorData={{ok-authenticator-data}}&signature={{ok-signature}}&credentialId={{ok-id}}&userHandle={{ok-user-handle}}&error=",
+   "note": "a valid assertion for the locked user",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wabf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s4",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a fourth login page"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "nh",
+    "user_handle": "3a3a3a3a-1169-4169-8169-000000000021",
+    "tamper": true
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wabf/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=sam&clientDataJSON={{nh-client-data}}&authenticatorData={{nh-authenticator-data}}&signature={{nh-signature}}&credentialId={{nh-id}}&userHandle={{nh-user-handle}}&error=",
+   "note": "sam typed next to pat's tampered assertion: a different user, counted for sam or not",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wabf/attack-detection/brute-force/users/3a3a3a3a-1169-4169-8169-000000000022",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "sam's brute-force status"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wabf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s5",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a fifth login page"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wabf/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=sam&clientDataJSON=&authenticatorData=&signature=&credentialId=&userHandle=&error=NotAllowedError",
+   "note": "the browser API's error with sam typed",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wabf/attack-detection/brute-force/users/3a3a3a3a-1169-4169-8169-000000000022",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "sam's brute-force status after the API error"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wabf/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "the events"
+  }
+ ]
+}

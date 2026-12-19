@@ -1,0 +1,47 @@
+{
+  "note": "TracingDistTest's envelope reads: with tracing on, the default console format carries `traceId=, parentId=, spanId=, sampled=` (empty on system records), and not with --log-console-include-trace=false. The build is the test class's Order 5.",
+  "invocations": [
+    {
+      "test": "buildTracingEnabled",
+      "args": [
+        "build",
+        "--db=dev-file",
+        "--tracing-enabled=true"
+      ]
+    },
+    {
+      "test": "enabled",
+      "args": [
+        "start",
+        "--hostname-strict=false",
+        "--http-enabled=true",
+        "--optimized",
+        "--log-level=io.opentelemetry:fine"
+      ],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/TracingDistTest.java:106",
+          "contains": "traceId=, parentId=, spanId=, sampled="
+        }
+      ]
+    },
+    {
+      "test": "hideTracingInfoInConsoleLog",
+      "args": [
+        "start",
+        "--hostname-strict=false",
+        "--http-enabled=true",
+        "--optimized",
+        "--log-console-include-trace=false"
+      ],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/TracingDistTest.java:182",
+          "absent": "traceId=, parentId=, spanId=, sampled="
+        }
+      ]
+    }
+  ]
+}

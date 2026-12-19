@@ -1,0 +1,49 @@
+{
+  "note": "The workflow step runner's runs: with the `workflows` feature, `WorkflowsEventListenerFactory` schedules `WorkflowRunnerScheduledTask` (task name `workflow-runner-task`) every `step-runner-task-interval` (15 s here) through a `ClusterAwareScheduledTaskRunner`, which `ScheduledTaskRunner.run` traces as a root span `<task>.run` (tracer `ScheduledTaskRunner`) around its job; the task runs each realm's scheduled steps in a job of its own. The first step consumes startup and runs until a 6 s lull; the second collects exactly one run. JDBC spans are not selected.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}",
+      "--features=workflows",
+      "--spi-events-listener--workflow-event-listener--step-runner-task-interval=15000"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans and the runs until a lull."
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "ScheduledTaskRunner",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ]
+    }
+  ]
+}

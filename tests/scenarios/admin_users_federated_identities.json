@@ -1,0 +1,534 @@
+{
+  "note": "users/{id}/federated-identity GET/POST/DELETE (duplicate 409, unknown link 404, links to aliases without an identity provider stored but not listed), federatedIdentities on the user, idpAlias/idpUserId searches and counts, identity provider removal, admin events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(ipAddress|session_state)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|createdDate|time)\":[0-9]+",
+    "^[0-9]{4,5}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fi\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"fed1\",\"email\":\"fed1@localhost\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?username=fed1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"fed2\",\"email\":\"fed2@localhost\",\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?username=fed2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"fed3\",\"email\":\"fed3@localhost\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?username=fed3&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u3": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"nope-id\",\"userName\":\"nope-name\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"idp1\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"idp2\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"common\",\"userName\":\"u1-at-idp1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"again\",\"userName\":\"again\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"bogus\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "not json"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u2}}/federated-identity/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"identityProvider\":\"ignored\",\"userId\":\"u2-id\",\"userName\":\"u2-name\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u3}}/federated-identity/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"common\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u2}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u3}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u2}}?userProfileMetadata=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&enabled=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&enabled=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpUserId=common",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp2&idpUserId=common",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&idpUserId=common",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=IDP1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?search=fed&idpAlias=idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&username=fed2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpAlias=idp1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/count?idpAlias=idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/count?idpAlias=idp1&enabled=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/count?idpUserId=common&email=u",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/count?idpAlias=idp1&exact=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/missing",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fi/users/{{u1}}/federated-identity/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/00000000-0000-0000-0000-000000000000/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fi/users/00000000-0000-0000-0000-000000000000/federated-identity/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fi/identity-provider/instances/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users/{{u3}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/users?idpUserId=common",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fi/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

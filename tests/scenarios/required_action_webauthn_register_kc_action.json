@@ -1,0 +1,282 @@
+{
+  "note": "webauthn-register as an application-initiated action (kc_action): the page with the cancel button after a login, cancel-aia, a registration in an SSO session, the excluded credential ids under avoidSameAuthenticatorRegister, isSetRetry on the page, kc_action_parameter skip_if_exists with a stored credential; the credential and the events. Masked as required_action_webauthn_register.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "challenge : \"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"waaia\",\"enabled\":true,\"eventsEnabled\":true,\"webAuthnPolicyAvoidSameAuthenticatorRegister\":true,\"users\":[{\"id\":\"3a3a3a3a-0333-4333-8333-000000000003\",\"username\":\"kim\",\"enabled\":true,\"email\":\"kim@localhost\",\"emailVerified\":true,\"firstName\":\"Kim\",\"lastName\":\"Aia\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a&kc_action=webauthn-register",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waaia/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=kim&password=password&credentialId=",
+      "note": "kc_action=webauthn-register: after the login the action follows"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/login-actions/required-action?execution=webauthn-register&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "webauthn-register.ftl with the cancel button (isAppInitiatedAction)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waaia/login-actions/required-action?session_code={{code_a}}&execution=webauthn-register&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart}}"
+      },
+      "body": "cancel-aia=true",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "cancel-aia: kc_action_status=cancelled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-b&kc_action=webauthn-register",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "tab_b": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_b": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "note": "SSO with kc_action=webauthn-register"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/login-actions/required-action?execution=webauthn-register&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "the page"
+    },
+    {
+      "webauthn": {
+        "jwk": "dpop/key.jwk.json",
+        "challenge": "{{challenge}}",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "reg"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waaia/login-actions/required-action?session_code={{code_b}}&execution=webauthn-register&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "body": "clientDataJSON={{reg-client-data}}&attestationObject={{reg-attestation}}&publicKeyCredentialId={{reg-id}}&authenticatorLabel=Key+One&transports=",
+      "note": "registered: kc_action_status=success"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-c&kc_action=webauthn-register",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "tab_c": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_c": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "note": "again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/login-actions/required-action?execution=webauthn-register&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "avoidSameAuthenticatorRegister: the registered credential id in excludeCredentialIds"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waaia/login-actions/required-action?session_code={{code_c}}&execution=webauthn-register&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "body": "isSetRetry=retry",
+      "note": "isSetRetry on the page itself: the challenge again with isSetRetry, no cancel button"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-d&kc_action=webauthn-register%3Askip_if_exists",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "tab_d": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_d": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_d": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "note": "skip_if_exists with a stored credential"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waaia/login-actions/required-action?execution=webauthn-register&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "note": "success without a page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waaia/users/3a3a3a3a-0333-4333-8333-000000000003/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waaia/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

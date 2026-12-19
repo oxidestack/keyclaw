@@ -1,0 +1,119 @@
+{
+  "note": "Upstream's old-suite realm resource `testing` (`TestingResourceProvider`) and its `event-queue` listener without their provider JAR: the stock image answers every `/realms/{realm}/testing/...` as an unknown realm extension (404 `HTTP 404 Not Found`, or `Realm does not exist`) and refuses `event-queue` as an unknown event listener. With `integration-arquillian-testsuite-providers` 26.5.3 in `providers/` they are served; that half is checked by hand against the oracle, since scenario `files` carry text only.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/time-offset"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/time-offset"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/testing/time-offset"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":\"10\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-user-sessions?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-user-session?realm=master&session=x"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nope/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/events/config",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{adm}}"
+      },
+      "body": "{\"eventsListeners\":[\"jboss-logging\",\"event-queue\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/events/config",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    }
+  ]
+}

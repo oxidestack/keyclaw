@@ -1,0 +1,205 @@
+{
+  "note": "`http-relative-path=/kc`: Vert.x serves the routes only below the root path on both interfaces (`http-management-relative-path` follows it), answers its 404 page outside, redirects `/` to the root path; `/kc` is the welcome resource's 303 to `/kc/` (query kept before the slash); URLs and the created resource's Location carry the root path.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--http-relative-path=/kc",
+      "--health-enabled=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/?a=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/foo"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/foo"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/foo"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kcx"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/KC/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc%2Frealms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/../realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/./kc/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc//realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/kc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc?x=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/foo"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/nope/x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"rp-user\",\"enabled\":true}"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/kc"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/kc/"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/kc/health"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/kc/health/ready"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/kc/foo"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/"
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/foo"
+    }
+  ]
+}

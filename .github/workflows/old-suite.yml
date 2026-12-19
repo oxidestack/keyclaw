@@ -1,0 +1,104 @@
+# One run of upstream's old Arquillian suite (testsuite/integration-arquillian/tests/base 26.5.3, unmodified) on a chosen
+# target, by hand: the rerun a ticket owes after a fix happens here, on a runner, not on a developer's machine.
+#
+#   gh workflow run old-suite.yml -f target=rs -f tranche=organization
+#   gh workflow run old-suite.yml -f target=rs -f classes=org/keycloak/testsuite/organization/admin/OrganizationTest
+#
+# target: `rs` builds the keycloak-rs image from the checkout on the runner (`make image`, native architecture), the oracle
+# targets use upstream's own distribution (`oracle-distribution`) or the pulled quay.io/keycloak/keycloak image
+# (`oracle-rs`). `classes` (surefire -Dtest patterns, comma separated) overrides `tranche`. The run's reports, Maven log and
+# a tally are uploaded; the job summary carries the tally and the minutes. The default `rs` and `oracle-distribution`
+# runs of a tranche compared: `results.py diff` on the two downloaded result sets.
+#
+# Not part of the push gate: the suite is hours per tranche at worst. `old-suite-cli` in ci.yml is the one tranche gated.
+
+name: Old suite
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target server
+        type: choice
+        options: [rs, oracle-distribution, oracle-rs]
+        default: rs
+      tranche:
+        description: A file under upstream-tests/old-suite/tranches/ without .txt (smoke, organization, exportimport, cli, all)
+        type: string
+        default: smoke
+      classes:
+        description: Surefire -Dtest patterns, comma separated; overrides the tranche
+        type: string
+        default: ''
+      client_cli:
+        description: kcadm.sh/kcreg.sh the cli classes run (dist = upstream's JARs, rs = client-cli-rs)
+        type: choice
+        options: [dist, rs]
+        default: dist
+
+concurrency:
+  group: old-suite-${{ github.ref }}-${{ inputs.target }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  old-suite:
+    name: old-suite-${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 360
+    env:
+      # Inputs reach the shell as variables only, never spliced into a script.
+      INPUT_TARGET: ${{ inputs.target }}
+      INPUT_TRANCHE: ${{ inputs.tranche }}
+      INPUT_CLASSES: ${{ inputs.classes }}
+      INPUT_CLIENT_CLI: ${{ inputs.client_cli }}
+      IMAGE: keycloak-rs-ci:old-suite-${{ github.run_id }}
+      ORACLE_IMAGE: quay.io/keycloak/keycloak:26.5.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: |
+          case "$INPUT_TRANCHE" in *[!A-Za-z0-9_-]*|'') echo "bad tranche name" >&2; exit 2;; esac
+          [ -n "$INPUT_CLASSES" ] || [ -f "upstream-tests/old-suite/tranches/$INPUT_TRANCHE.txt" ] || { echo "no tranche $INPUT_TRANCHE" >&2; exit 2; }
+          sudo bash ci/lib/apt-retry.sh python3 rsync
+      # The image only the `rs` target runs on; the oracle image is pulled by run.sh's first `docker run`.
+      - if: ${{ inputs.target == 'rs' }}
+        run: make image IMAGE="$IMAGE" IMAGE_SOURCE=
+      - run: |
+          started=$SECONDS
+          code=0
+          label=$INPUT_TARGET
+          [ "$INPUT_CLIENT_CLI" = dist ] || label=$INPUT_TARGET-cli-rs
+          export CLIENT_CLI=$INPUT_CLIENT_CLI
+          if [ -n "$INPUT_CLASSES" ]; then export CLASSES=$INPUT_CLASSES; fi
+          # Maven's exit (1 = tests failed) is the job's exit, after the tally is printed.
+          upstream-tests/old-suite/run.sh "$INPUT_TARGET" "$INPUT_TRANCHE" || code=$?
+          python3 upstream-tests/results.py tally "old-suite/$label" 2>&1 | tee "$RUNNER_TEMP/old-suite-tally.txt" || true
+          python3 upstream-tests/results.py failures "old-suite/$label" 30 || true
+          {
+            echo "### old-suite $INPUT_TARGET ${INPUT_CLASSES:-$INPUT_TRANCHE} (client-cli $INPUT_CLIENT_CLI): maven exit $code, $(( (SECONDS - started) / 60 )) min"
+            echo '```'
+            cat "$RUNNER_TEMP/old-suite-tally.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: old-suite-${{ inputs.target }}-results
+          path: |
+            upstream-tests/old-suite/target/${{ inputs.target }}/
+            upstream-tests/old-suite/target/${{ inputs.target }}-cli-rs/
+          retention-days: 14
+          if-no-files-found: warn

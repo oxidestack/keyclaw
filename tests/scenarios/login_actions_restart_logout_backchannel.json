@@ -1,0 +1,222 @@
+{
+  "note": "login-actions/restart without skip_logout during a re-authentication, as login_actions_restart_logout, with test-app carrying a back-channel logout URL at the old suite JAR app receiver ({{self-url}}/realms/master/app/admin/backchannelLogout); poll-backchannel-logout reads the delivered logout token back (the skip_logout=true restart delivers none). Masked: ids, times, signed values.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"(jti|sub|azp)\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"pl\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"frontchannelLogout\":false,\"attributes\":{\"backchannel.logout.url\":\"{{self-url}}/realms/master/app/admin/backchannelLogout\",\"backchannel.logout.session.required\":\"true\"},\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/pl/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/pl/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/pl/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "code_p": "session_code=([A-Za-z0-9_-]+)",
+        "execution_p": "execution=([0-9a-f-]+)",
+        "tab_p": "tab_id=([A-Za-z0-9_-]+)",
+        "data_p": "client_data=([A-Za-z0-9_-]+)",
+        "session_p": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_p": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_p": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pl/users?username=basic-user",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([0-9a-f-]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pl/users/{{uid}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/pl/login-actions/restart?client_id=test-app&tab_id={{tab_p}}&client_data={{data_p}}&skip_logout=true",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_p}}; KC_AUTH_SESSION_HASH={{hash_p}}; KC_RESTART={{restart_p}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pl/users/{{uid}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/pl/login-actions/restart?client_id=test-app&tab_id={{tab_p}}&client_data={{data_p}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_p}}; KC_AUTH_SESSION_HASH={{hash_p}}; KC_RESTART={{restart_p}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "session_r": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "tab_r": "tab_id=([A-Za-z0-9_-]+)",
+        "code_r": "session_code=([A-Za-z0-9_-]+)",
+        "exec_r": "execution=([0-9a-f-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pl/users/{{uid}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/pl/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pl/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "the logout token delivered by the restart without skip_logout"
+    }
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  }
+}

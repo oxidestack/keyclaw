@@ -1,0 +1,168 @@
+{
+  "note": "the old suite JAR's realm resource `app` (`TestApplicationResourceProvider`), every old-suite OAuth test's redirect target (`AppPage`, `OAuthClient.APP_AUTH_ROOT` = /auth/realms/master/app/auth): the page titled AUTH_RESPONSE, LOGOUT_REQUEST or APP_REQUEST for `GET /{action}`, the same with the decoded form parameters for `POST /{action}`, and the answers around them (no action, more segments, unknown realm, other methods and content types). The special actions (`admin/*`, `poll-*`, `clear-admin-actions`, `get-account-profile`, `oidc-client-endpoints`) are not covered.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/auth?state=st1&session_state=abc&code=xyz",
+      "note": "the OAuth redirect target: AUTH_RESPONSE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/logout",
+      "note": "LOGOUT_REQUEST"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/other",
+      "note": "any other action: APP_REQUEST"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/auth/",
+      "note": "trailing slash"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/a%20b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app",
+      "note": "no action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/",
+      "note": "empty action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/auth/extra",
+      "note": "two segments"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/app/auth",
+      "note": "no such realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/app/auth",
+      "note": "a realm that does not exist either (account link names test)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/app/auth",
+      "headers": {
+        "Accept": "text/html"
+      },
+      "note": "no such realm, a browser: the error page"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/auth"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/auth",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "state=s%26%3C%22x%27%22%3E&state=second",
+      "note": "form_post: a parameter, its first value, escaped (one name only: upstream lists names in HashMap order)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/x",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/auth",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}",
+      "note": "@Consumes form only"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/auth",
+      "note": "no content type"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/app/auth",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=1"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/app/auth"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/auth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/auth",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "note": "@Produces text/html"
+    }
+  ]
+}

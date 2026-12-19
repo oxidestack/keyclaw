@@ -1,0 +1,283 @@
+{
+  "note": "UserStorageTest.testUpdate's admin calls on a read-write property provider with federated storage: update, group join, role membership, then the provider removed and added again (the user's federated data goes with the component). The group listing and the password reset are testsuite_providers_user_storage_update_admin. (gen_update.py).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    },
+    "conf/read-only-user-password.properties": "tbrady=goat\nrob=pw\njules=pw\ndanny=pw\nuppercase=uppercase\n",
+    "conf/user-password.properties": "thor=hammer\nzeus=pw\napollo=pw\nperseus=pw\n"
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"currentTime\":\"(?P<masked>[0-9]+)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"test\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageMem01\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}",
+      "note": "memory"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageRO01\", \"name\": \"read-only-user-props\", \"providerId\": \"user-password-props-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"1\"], \"propertyFile\": [\"${kc.home.dir}/conf/read-only-user-password.properties\"]}}",
+      "note": "read-only-user-props"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageRW01\", \"name\": \"user-props\", \"providerId\": \"user-password-props-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"2\"], \"propertyFile\": [\"${kc.home.dir}/conf/user-password.properties\"], \"federatedStorage\": [\"true\"]}}",
+      "note": "user-props"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service",
+      "note": "@Before"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=thor&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "user thor",
+      "capture": {
+        "thor": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{thor}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "thor as found"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{thor}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"thor\", \"firstName\": \"Stian\", \"lastName\": \"Thorgersen\", \"emailVerified\": true, \"createdTimestamp\": 1700000000000, \"email\": \"thor@hammer.com\", \"attributes\": {\"test-attribute\": [\"value\"]}, \"requiredActions\": [\"UPDATE_PROFILE\"]}",
+      "note": "update entity"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{thor}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "check entity"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"my-group\"}",
+      "note": "group"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups?search=my-group",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "gid",
+      "capture": {
+        "gid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{thor}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "joinGroup"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{thor}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"thor\", \"firstName\": \"Stian\", \"lastName\": \"Thorgersen\", \"emailVerified\": true, \"email\": \"thor@hammer.com\", \"attributes\": {\"test-attribute\": [\"value\"]}, \"requiredActions\": []}",
+      "note": "remove required actions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"foo-role\", \"description\": \"foo role\"}",
+      "note": "role"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/roles/foo-role",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "role id",
+      "capture": {
+        "rid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users/{{thor}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\": \"{{rid}}\", \"name\": \"foo-role\"}]",
+      "note": "assign"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{thor}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "check role"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/test/components/UserStorageRW01",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "removal of provider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageRW02\", \"name\": \"user-props\", \"providerId\": \"user-password-props-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"2\"], \"propertyFile\": [\"${kc.home.dir}/conf/user-password.properties\"], \"federatedStorage\": [\"true\"]}}",
+      "note": "provider added again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=thor&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "user thor",
+      "capture": {
+        "thor2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{thor2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "thor afterwards"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{thor2}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "roles afterwards"
+    }
+  ]
+}

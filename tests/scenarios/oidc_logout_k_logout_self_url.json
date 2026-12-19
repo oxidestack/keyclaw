@@ -1,0 +1,105 @@
+{
+  "note": "the `k_logout` a refresh-token logout sends to the management URL of a client without a backchannel logout URL (`ResourceAdminManager.logoutClientSession`), recorded through the old suite JAR's `app` resource. The client's adminUrl is `{{self-url}}/realms/master/app/admin`, the server's own address as it reaches itself, so the server delivers the LogoutAction to itself and `poll-admin-logout` reads it back. The adapter session id comes from the refresh grant's `client_session_state`; without it nothing is sent.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"id\":\"(?P<masked>[^\"]+)\",\"expiration\"",
+    "\"expiration\":(?P<masked>[0-9]+)",
+    "\"keycloakSessionIds\":\\[\"(?P<masked>[^\"]+)\"\\]"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"t\",\"enabled\":true,\"clients\":[{\"id\":\"aaaaaaaa-aaaa-4aaa-baaa-aaaaaaaaaaaa\",\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"frontchannelLogout\":false,\"adminUrl\":\"{{self-url}}/realms/master/app/admin\"}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.org\",\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}]}",
+      "note": "the client's management URL is the server itself"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/t/clients/aaaaaaaa-aaaa-4aaa-baaa-aaaaaaaaaaaa",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "adminUrl reads back as {{self-url}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/clear-admin-actions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=alice&password=pw",
+      "capture": {
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=app&refresh_token={{rt}}&client_session_state=abc&client_session_host=h1",
+      "capture": {
+        "rt2": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the adapter session id `abc` becomes the client session's note"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=app&refresh_token={{rt2}}",
+      "note": "204; the k_logout goes to {{self-url}}/realms/master/app/admin/k_logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-admin-logout",
+      "note": "the LogoutAction the server sent itself: resource app, adapterSessionIds [abc], notBefore 0"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "note": "The file log handler: default path and format, rotation on boot, a directory path, a custom pattern, a level, JSON output and the async handler. Invocations share the data volume, so later ones see earlier files. the file's layout (default, pattern or JSON) is envelope and no longer compared; what remains is which files exist where (path, directory, rotation on boot), and the level and text of the records in each.",
+  "mask": [
+    "\"timestamp\":\"[^\"]+\"",
+    "\"sequence\":\\d+",
+    "\"hostName\":\"[^\"]+\"",
+    "\"processId\":\\d+",
+    "\"threadName\":\"(main|Shutdown thread)\",\"threadId\":\\d+"
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--log=file"],
+      "server": true,
+      "ready": "http",
+      "read_files": ["data/log/keycloak.log", "data/log/keycloak.log.1"]
+    },
+    {
+      "args": ["start-dev", "--log=console,file", "--log-file-format=%-6p|%c|(%t) %s%n"],
+      "server": true,
+      "read_files": ["data/log/keycloak.log", "data/log/keycloak.log.1", "data/log/keycloak.log.2"]
+    },
+    {
+      "args": ["start-dev", "--log=file", "--log-file=/opt/keycloak/data/other/"],
+      "server": true,
+      "ready": "http",
+      "read_files": ["data/other/keycloak.log", "data/log/keycloak.log.2"]
+    },
+    {
+      "args": ["start-dev", "--log=file", "--log-file=/opt/keycloak/data/json.log", "--log-file-output=json"],
+      "server": true,
+      "ready": "http",
+      "read_files": ["data/json.log"]
+    },
+    {
+      "args": ["start-dev", "--log=file", "--log-file=/opt/keycloak/data/warn/kc.log", "--log-file-level=warn"],
+      "server": true,
+      "ready": "http",
+      "read_files": ["data/warn/kc.log"]
+    },
+    {
+      "args": ["start-dev", "--log=file,console", "--log-file=/opt/keycloak/data/async.log", "--log-file-async=true", "--log-file-async-queue-length=16"],
+      "server": true,
+      "ready": "http",
+      "read_files": ["data/async.log"]
+    }
+  ]
+}

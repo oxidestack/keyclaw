@@ -1,0 +1,1320 @@
+{
+  "note": "Admin evaluate endpoints with dynamic scopes on. protocol-mappers and scope-mappings use the non-dynamic TokenManager.getRequestedClientScopes (optional scopes by exact name: `dyn:5` resolves nothing, a bare `dyn` the dynamic scope); the generate-example-* tokens go through attachAuthenticationSession, i.e. the dynamic-scope parser, which throws for an optional dynamic scope whose regexp does not compile. That parser is the session's cached ClientScopeAuthorizationRequestParser: for a lightweight admin token (admin-cli) MgmtPermissions' resolveLightweightAccessTokenRoles creates it first, bound to the admin's own client, so the example's scopes come from master admin-cli; for a non-lightweight token (`adm`) it is created in attachAuthenticationSession, bound to `c`. Client `c` has fullScopeAllowed off, no default scopes, optional `dyn` (dyn:*, scope mapping rc1's cdr) and `st` (rc2's csr); the admin-cli token is lightweight, `adm`'s is not.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=dynamic-scopes"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_scopes": true,
+  "mask_content_length": true,
+  "mask": [
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|jti)\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dyn\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"dr\"}, {\"name\": \"sr\"}, {\"name\": \"other\"}], \"client\": {\"rc1\": [{\"name\": \"cdr\"}], \"rc2\": [{\"name\": \"csr\"}]}}, \"users\": [{\"username\": \"u\", \"enabled\": true, \"email\": \"u@localhost\", \"firstName\": \"U\", \"lastName\": \"U\", \"realmRoles\": [\"dr\", \"sr\", \"other\"], \"clientRoles\": {\"rc1\": [\"cdr\"], \"rc2\": [\"csr\"]}, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"c\", \"publicClient\": false, \"secret\": \"secret\", \"fullScopeAllowed\": false, \"defaultClientScopes\": [], \"optionalClientScopes\": [], \"protocolMappers\": [{\"name\": \"own\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"own\", \"claim.value\": \"client\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"introspection.token.claim\": \"true\"}}]}, {\"clientId\": \"rc1\", \"publicClient\": false, \"secret\": \"secret\", \"bearerOnly\": true}, {\"clientId\": \"rc2\", \"publicClient\": false, \"secret\": \"secret\", \"bearerOnly\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients?clientId=c",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "c": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients?clientId=rc1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "rc1": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients?clientId=rc2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "rc2": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{rc1}}/roles/cdr",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cdr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{rc2}}/roles/csr",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "csr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/users?username=u",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "u": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"dyn:*\", \"include.in.token.scope\": \"true\"}, \"protocolMappers\": [{\"name\": \"dm\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"dynclaim\", \"claim.value\": \"d\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"introspection.token.claim\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"st\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"protocolMappers\": [{\"name\": \"sm\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"stclaim\", \"claim.value\": \"s\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"introspection.token.claim\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "dyn": "\"id\":\"([^\"]+)\",\"name\":\"dyn\"",
+        "st": "\"id\":\"([^\"]+)\",\"name\":\"st\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/roles/dr",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "dr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/roles/sr",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "sr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes/{{dyn}}/scope-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{dr}}\",\"name\":\"dr\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes/{{st}}/scope-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{sr}}\",\"name\":\"sr\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes/{{dyn}}/scope-mappings/clients/{{rc1}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{cdr}}\",\"name\":\"cdr\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes/{{st}}/scope-mappings/clients/{{rc2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{csr}}\",\"name\":\"csr\"}]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyn/clients/{{c}}/optional-client-scopes/{{dyn}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyn/clients/{{c}}/optional-client-scopes/{{st}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=dyn",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=dyn",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=dyn",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=dyn",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=dyn",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=dyn&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=dyn%3A5&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=openid%20dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=openid%20dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=openid%20dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=openid%20dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=openid%20dyn%3A5",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=openid%20dyn%3A5&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=DYN",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=DYN",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=DYN",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=DYN",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=DYN",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=DYN&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=dyn%3A5%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=dyn%3A5%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=dyn%3A5%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=dyn%3A5%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=dyn%3A5%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=dyn%3A5%20st&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=dyn%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=dyn%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=dyn%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=dyn%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=dyn%20st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=dyn%20st&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/not-granted?scope=st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/granted?scope=st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc2}}/not-granted?scope=st",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=st&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=openid%20dyn%3A5&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=openid%20dyn%3A5&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=openid%20dyn&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=openid%20dyn&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyn/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"broken\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"a(*\"}, \"protocolMappers\": []}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "broken": "\"id\":\"([^\"]+)\",\"name\":\"broken\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyn/clients/{{c}}/optional-client-scopes/{{broken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=unknown",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=unknown",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=unknown&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=unknown&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=unknown&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=broken",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/scope-mappings/{{rc1}}/granted?scope=broken",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=broken&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=broken&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=broken&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"mdyn\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"mdyn:*\", \"include.in.token.scope\": \"true\"}, \"protocolMappers\": [{\"name\": \"mm\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"mclaim\", \"claim.value\": \"m\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"introspection.token.claim\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"mst\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\"}, \"protocolMappers\": [{\"name\": \"msm\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"mstclaim\", \"claim.value\": \"ms\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"introspection.token.claim\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"adm\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"defaultClientScopes\": [\"roles\", \"basic\", \"microprofile-jwt\"], \"optionalClientScopes\": [\"mdyn\", \"mst\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=adm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "adm": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{adm}}/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{adm}}/optional-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=adm&username=admin&password=admin",
+      "capture": {
+        "adm_token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=mdyn%3A7&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=mdyn%3A7&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=mdyn&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=mdyn&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=mst&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=mst&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=mdyn%3A7%20st",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=openid%20mdyn%3A7&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"mbroken\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"b(*\"}, \"protocolMappers\": []}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "mbroken": "\"id\":\"([^\"]+)\",\"name\":\"mbroken\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/clients/{{adm}}/optional-client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=unknown&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=unknown&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=unknown&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=unknown",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=openid&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyn/clients/{{c}}/evaluate-scopes/protocol-mappers?scope=openid",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dyn",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

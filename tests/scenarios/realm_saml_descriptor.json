@@ -1,0 +1,334 @@
+{
+  "note": "SamlService.getDescriptor: the realm's SAML IdP descriptor on a realm with one fixed RSA key; unsigned, with saml.descriptor.cache.seconds values (an unparsable one is the caught exception's empty body), and signed under every saml.signature.algorithm (DSA_SHA1 cannot sign with the RSA key: empty body; an unknown name is unsigned); the signed descriptor's ID is a random UUID, so its digest and signature value are masked (src/realm/saml_metadata.rs unit-tests the signatures against oracle samples). Wrong methods, an unknown realm, a realm frontendUrl.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "<dsig:(?:DigestValue|SignatureValue)>(?P<masked>[^<]+)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sd\", \"enabled\": true, \"components\": {\"org.keycloak.keys.KeyProvider\": [{\"name\": \"fixed\", \"providerId\": \"rsa\", \"config\": {\"privateKey\": [\"MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCcnpPqSSwLWUvW1ltNdCUkYoTmd1dMMNjLcbSJu0S2PeZvikMPQhPdEh0vOX1W5OMMs00tBgd201MYuWHBewpci/x74vsLWIrmUkcFke7uYPDOUAWPFXDHmNv8Xvz1RWFlXOmzanYeVb6c/nlW9LTzyxUYbPVnitiOkY/pCl4YuJgzk13qNQCSQq6firMrOjWnrrpsG6wFFg9isXseZw5HAFSzz3tCcllltrXgy0ItRih5wRs3uuycphhUxuftw+g2xviAQVqZF6N6heBvukjXEJOPLo+r5BI5ZYog7iGPf/HAFaKoXF3aKYsnpCedEzegdQYCz6TxGZpVPq1CHKpZAgMBAAECggEATPAfxKd2cgrHVT4PMyDbwCB/ngHBSkXyshpk8IYkzovhAClBISU6Qc8MtC6/MmkVWp9YScZc81QDzbD/4z6wy97exPMvlRbFgTio+AUFBWhs00T/PhdvxDWE19jH1itjmZpHmeIyLVu83D2sWPm0TNEWR137Pga4tGywb/AuYmDDXaS9BeiiTErL+DL8ApAwfb6cXFcuR8bm3+a2p0UZ3Q3V4p6dWlbEi8mHpCLYSVkC3UXNgVetS/c9DZhrJwwlVahkMP8u3v5rRBVpcWwW0oU0yfMcyrjKd3CtLImU6AmE6uCf+q0k6TqTZDBxQfk76rwm5HugKka5iEGzkAlYmwKBgQDOY8ozzUJBmIJA54W7qRhNupUQggJXyj3xFpGaCXXXrP0D6Y+RqFqy/kGPYMouSN9xFyltXRljr6/YAlnOTK7IHDvjdCB0yfLEkcPhMon/yrVZ8MDlhgwNUNjcX4BdgGikfOcF1PxhRxjULKNc89PU728RFBDu2BCcHEOVk+zKiwKBgQDCRCpkZ9TyCrMs0Dh98mJzAFq6OEBoEtaBxjjBbilzTazjrnuApfGBvA0EEmscHuIl/ptczS/vrAc/b8q6oogFHwrJhvycfk0Th4PzL4P1dJo9VcRN2aNq2dZ6LepTQXELcX0AVJm7Hw7584iog2rn5u5Z6esMdCVvCHY8yfmPKwKBgQCblJfpgtJuVkPiH2UteKOMfJk/73FKsncNFUE/B+Cga5Pzbg4+89UjVw0ewwzF5UMioh4lhefMwLRitirym9Wpnbb7mB+bSlzKF0O8r/ddLnaUzSrsGqddJlPDk+5VDaZUUJ9qQwrZXdn2n4uqV1eZDcEA88pr8c5bj+bWi8MVTwKBgAw7vKur+jXvxI664gPUYqy5Rf1aE3w6S3XKpMJRjJytNIj18OMOECJKVEuAWWxg6X7ZBLGYXj9qht5QzORp3cTsyoIcVQYJ0hK7wuxqfpXTbO8V2pHIdckBxMbW412wzkyZLfT6Xt/wucG1u1JZTD8kRLg2yc1z9vOCBegYE/YXAoGBAIryVTnc87NXJcfB6uHoq8MTQGfGf0VUUToJm5eyQ5A5E3uS6nbmAvMpOgudNsLZ1YLTCLD3RKn+OnrJ7Ehe0tJjMmRBGlI4zbPDKbYRolcd/DsJy9vH1+bklIsnitSQ0nqITXCkSZ9uc7wGWnKdjDf7E+L/nmSqzFfovZM2r57P\"], \"certificate\": [\"MIIDFzCCAf+gAwIBAgIULOcyR1eoYBbXQOrA5CwKraglxYQwDQYJKoZIhvcNAQELBQAwGjEYMBYGA1UEAwwPc2FtbC1kZXNjcmlwdG9yMCAXDTI2MTAwNTEzNDEzMloYDzIxMjYwOTExMTM0MTMyWjAaMRgwFgYDVQQDDA9zYW1sLWRlc2NyaXB0b3IwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCcnpPqSSwLWUvW1ltNdCUkYoTmd1dMMNjLcbSJu0S2PeZvikMPQhPdEh0vOX1W5OMMs00tBgd201MYuWHBewpci/x74vsLWIrmUkcFke7uYPDOUAWPFXDHmNv8Xvz1RWFlXOmzanYeVb6c/nlW9LTzyxUYbPVnitiOkY/pCl4YuJgzk13qNQCSQq6firMrOjWnrrpsG6wFFg9isXseZw5HAFSzz3tCcllltrXgy0ItRih5wRs3uuycphhUxuftw+g2xviAQVqZF6N6heBvukjXEJOPLo+r5BI5ZYog7iGPf/HAFaKoXF3aKYsnpCedEzegdQYCz6TxGZpVPq1CHKpZAgMBAAGjUzBRMB0GA1UdDgQWBBQVqxzFcnOTsS7IuVAL6OQLggWe2DAfBgNVHSMEGDAWgBQVqxzFcnOTsS7IuVAL6OQLggWe2DAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBtIN9pbu16pZMPHXF8w6lmkO+W9pdJSZ39CQXPIfMeFAW26OR8/Yp06IiFONIVLb6ldEtqSsQgXKJ0cyZKYl9KfS2lETq2cvB4H5xC6Rj/cYU57gjoIKfoFdyEdVqWolkCc5xDWnEIFyebJZNXGsfsRthLBlEQCk/QVlWm7atiX4ivUUu8TpZ+k+IKqZh2344plJGji8Z8wBvkysJ+zuizDKyn//t7yAaWzmqs0Xj6e73tVUwXgkwocgtbejwH+xjx3uQU2XhTEYRLznfLuSv4IBKZjYSKzBmFiugr77XeeNT6eluRy1Z1HhlKkAdN+w7jjOmrgUtL8b8+8TozwvDt\"], \"priority\": [\"200\"]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor",
+      "headers": {
+        "Origin": "https://elsewhere"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sd/protocol/saml/descriptor",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=x"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor?x=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/saml/descriptor",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"3600\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"0\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"-5\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"abc\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"bogus\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"DSA_SHA1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"RSA_SHA256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"RSA_SHA1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"RSA_SHA512\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"RSA_SHA256_MGF1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.descriptor.cache.seconds\": \"\", \"saml.signature.algorithm\": \"RSA_SHA512_MGF1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.signature.algorithm\": \"RSA_SHA256\", \"saml.descriptor.cache.seconds\": \"86400\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sd",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"saml.signature.algorithm\": \"\", \"saml.descriptor.cache.seconds\": \"\", \"frontendUrl\": \"https://front.example/auth\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sd/protocol/saml/descriptor"
+    }
+  ]
+}

@@ -1,0 +1,773 @@
+{
+  "note": "User profile uri and local-date validators (java.net.URI parsing and toURL, allowedSchemes, allowFragment, requireValidUrl; DateFormat SHORT for Locale.ENGLISH, non-lenient) and the integer/double validateConfig checks.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ud\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"site\",\"validations\":{\"uri\":{}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":true},{\"name\":\"site2\",\"validations\":{\"uri\":{\"allowedSchemes\":[\"ftp\",\"jar\",\"mailto\",\"foo\",1],\"allowFragment\":false}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}},{\"name\":\"site3\",\"validations\":{\"uri\":{\"requireValidUrl\":\"false\",\"allowFragment\":\"FALSE\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}},{\"name\":\"born\",\"validations\":{\"local-date\":{}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":true},{\"name\":\"num\",\"validations\":{\"integer\":{\"min\":1,\"max\":10}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}},{\"name\":\"ratio\",\"validations\":{\"double\":{\"min\":\"0.5\",\"max\":2}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr1\",\"enabled\":true,\"attributes\":{\"site\":[\"http://example.com\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr2\",\"enabled\":true,\"attributes\":{\"site\":[\"\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr3\",\"enabled\":true,\"attributes\":{\"site\":[\"ht tp://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr4\",\"enabled\":true,\"attributes\":{\"site\":[\"http://a b\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr5\",\"enabled\":true,\"attributes\":{\"site\":[\"http://h/%zz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr6\",\"enabled\":true,\"attributes\":{\"site\":[\"HTTP://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr7\",\"enabled\":true,\"attributes\":{\"site\":[\"foo://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr8\",\"enabled\":true,\"attributes\":{\"site\":[\"relative/path\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr9\",\"enabled\":true,\"attributes\":{\"site\":[\"http://host:abc/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr10\",\"enabled\":true,\"attributes\":{\"site\":[\"http://h:-2/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr11\",\"enabled\":true,\"attributes\":{\"site\":[\"http://[::1]x/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr12\",\"enabled\":true,\"attributes\":{\"site\":[\"http://h/#frag\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr13\",\"enabled\":true,\"attributes\":{\"site\":[\"http://[fe80::1%]/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr14\",\"enabled\":true,\"attributes\":{\"site\":[\"http://h/ü\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr15\",\"enabled\":true,\"attributes\":{\"site\":[\"http://\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr16\",\"enabled\":true,\"attributes\":{\"site\":[\"http:\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr17\",\"enabled\":true,\"attributes\":{\"site\":[\"mailto:a@b\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr18\",\"enabled\":true,\"attributes\":{\"site\":[\"http://h:99999999999/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr19\",\"enabled\":true,\"attributes\":{\"site\":[\"http://[1:2:3:4:5:6:7]/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr20\",\"enabled\":true,\"attributes\":{\"site\":[\"http://1.2.3.256/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr21\",\"enabled\":true,\"attributes\":{\"site\":[\"//host/p\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr22\",\"enabled\":true,\"attributes\":{\"site\":[\"foo://x\",\"ht tp://y\",\"http://ok\",\"foo://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr23\",\"enabled\":true,\"attributes\":{\"site2\":[\"ftp://x#f%41\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr24\",\"enabled\":true,\"attributes\":{\"site2\":[\"http://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr25\",\"enabled\":true,\"attributes\":{\"site2\":[\"jar:http://x/a.jar\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr26\",\"enabled\":true,\"attributes\":{\"site2\":[\"jar:http://,:host!/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr27\",\"enabled\":true,\"attributes\":{\"site2\":[\"jar:http://x/a.jar!/b\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr28\",\"enabled\":true,\"attributes\":{\"site2\":[\"foo://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr29\",\"enabled\":true,\"attributes\":{\"site2\":[\"mailto:a@b#x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr30\",\"enabled\":true,\"attributes\":{\"site2\":[\"http://x#y\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr31\",\"enabled\":true,\"attributes\":{\"site2\":[\"jar:jar:http://h!/!/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr32\",\"enabled\":true,\"attributes\":{\"site2\":[\"ftp://h:x/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr33\",\"enabled\":true,\"attributes\":{\"site3\":[\"relative\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr34\",\"enabled\":true,\"attributes\":{\"site3\":[\"foo://x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr35\",\"enabled\":true,\"attributes\":{\"site3\":[\"http://h#f\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr36\",\"enabled\":true,\"attributes\":{\"site3\":[\"http://h:x/\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr37\",\"enabled\":true,\"attributes\":{\"born\":[\"1/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr38\",\"enabled\":true,\"attributes\":{\"born\":[\"13/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr39\",\"enabled\":true,\"attributes\":{\"born\":[\"2/29/21\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr40\",\"enabled\":true,\"attributes\":{\"born\":[\"2/29/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr41\",\"enabled\":true,\"attributes\":{\"born\":[\"1/1/20abc\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr42\",\"enabled\":true,\"attributes\":{\"born\":[\"2020-01-01\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr43\",\"enabled\":true,\"attributes\":{\"born\":[\"1E1/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr44\",\"enabled\":true,\"attributes\":{\"born\":[\"10/10/1582\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr45\",\"enabled\":true,\"attributes\":{\"born\":[\"١/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr46\",\"enabled\":true,\"attributes\":{\"born\":[\" 1/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr47\",\"enabled\":true,\"attributes\":{\"born\":[\"1 /1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr48\",\"enabled\":true,\"attributes\":{\"born\":[\"4294967297/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr49\",\"enabled\":true,\"attributes\":{\"born\":[\"12/31/99\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr50\",\"enabled\":true,\"attributes\":{\"born\":[\"1/1/0\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr51\",\"enabled\":true,\"attributes\":{\"born\":[\"13/1/20\",\"x\",\"1/1/20\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr52\",\"enabled\":true,\"attributes\":{\"num\":[\" 5\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr53\",\"enabled\":true,\"attributes\":{\"num\":[\"5 \"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr54\",\"enabled\":true,\"attributes\":{\"num\":[\"11\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ud/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr55\",\"enabled\":true,\"attributes\":{\"num\":[\"1.5\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":\"a\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"max\":\"x\",\"min\":\"y\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":5,\"max\":5}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":\"5\",\"max\":\"1\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":1.5,\"max\":\"2\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":null}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":true,\"max\":[1]}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{\"min\":\"99999999999\",\"max\":\"999999999999\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"integer\":{}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"double\":{\"min\":\"1e1\",\"max\":\"5\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"double\":{\"min\":\"abc\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"double\":{\"min\":\"NaN\",\"max\":\"1\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"double\":{\"min\":\"1d\",\"max\":\" 2f \"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"double\":{\"min\":1,\"max\":1.0}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"double\":{\"max\":false}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"uri\":{\"allowedSchemes\":\"http\",\"allowFragment\":3}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ud/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"cfg\",\"validations\":{\"local-date\":{\"x\":1}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+    }
+  ]
+}

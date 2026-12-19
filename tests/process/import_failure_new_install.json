@@ -1,0 +1,61 @@
+{
+  "note": "on a new dev-file install the master realm, the import and createTemporaryAdmin run in one bootstrap transaction (KeycloakApplication.java:141-153, ExportImportConfig.setSingleTransaction(true)), so an import that fails part-way leaves nothing behind. `kc.sh import --dir` of a realm whose users file names another realm fails after the realm itself was written; `start-dev --import-realm` imports master-realm.json first (DirImportProvider puts master first) and then fails the same way on the second realm; the last start (no import) is a new install again: its bootstrap admin is created, neither imported realm exists and master holds only the bootstrap admin. Ids and tokens are masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "files": {
+    "data/given/app2-realm.json": "{\"realm\":\"app2\",\"enabled\":true}\n",
+    "data/given/app2-users-0.json": "{\"realm\":\"elsewhere\",\"users\":[{\"username\":\"u2\",\"enabled\":true}]}\n",
+    "data/import/master-realm.json": "{\"realm\":\"master\",\"enabled\":true}\n",
+    "data/import/app-realm.json": "{\"realm\":\"app\",\"enabled\":true}\n",
+    "data/import/app-users-0.json": "{\"realm\":\"elsewhere\",\"users\":[{\"username\":\"u1\",\"enabled\":true}]}\n"
+  },
+  "invocations": [
+    { "args": ["import", "--dir", "/opt/keycloak/data/given"] },
+    {
+      "args": ["start-dev", "--import-realm"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" }
+    },
+    {
+      "args": ["start-dev"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms?briefRepresentation=true",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/app"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/app2"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users/count",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        }
+      ]
+    }
+  ]
+}

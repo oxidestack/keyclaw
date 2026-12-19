@@ -1,0 +1,93 @@
+{
+  "note": "with hostname-debug=true, DebugHostnameSettingsResource (class path /realms, deployed only then) tags its page and probe in http_server_requests_seconds next to RealmsResource; /lb-check, deployed only with the multi-site feature, is NOT_FOUND. Masks as in management_metrics_main_plane.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname-debug=true"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_bytes_|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$",
+    "\"public_key\":\"(?P<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/hostname-debug",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug/",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug/test?frontEnd=true",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/hostname-debug",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/hostname-debug",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug/nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/foo"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/lb-check"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

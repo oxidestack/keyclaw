@@ -1,0 +1,643 @@
+{
+  "note": "Admin authentication flows: listing and reading, creation with every validation answer (empty, missing and taken aliases, reserved characters, no provider, unknown fields, a description over 255 characters, a given id, built in), updates (rename, conflicts, demotion), deletes (built in, in use by the realm, nested sub-flows), sub-flows and executions added to flows with their refusals, execution listings, copies (custom and built-in flows), and the admin events. UUIDs are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^[0-9]{4,5}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"af\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "browser": "\"id\":\"([^\"]+)\",\"alias\":\"browser\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/{{browser}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"\",\"providerId\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"description\":\"no alias\",\"providerId\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"browser\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"fo]o\",\"providerId\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"np\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"bogus\",\"providerId\":\"basic-flow\",\"bogus\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"top\",\"description\":\"Top flow\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"my-flow-id\",\"alias\":\"withid\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/my-flow-id",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/af/authentication/flows/my-flow-id",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/my-flow-id",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"withid2\",\"providerId\":\"client-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/my-flow-id",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/af/authentication/flows/my-flow-id",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/af/authentication/flows/my-flow-id",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"child\",\"type\":\"basic-flow\",\"description\":\"child flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/child/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"grandchild\",\"type\":\"form-flow\",\"provider\":\"registration-page-form\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"child\",\"type\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/nope/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x\",\"type\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/browser/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x\",\"type\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x\",\"type\":\"basic-flow\",\"priority\":\"5\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":5,\"type\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"auth-cookie\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"idp-review-profile\",\"priority\":3}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"client-secret\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"nope\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/browser/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"auth-cookie\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/nope/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"auth-cookie\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/grandchild/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"registration-user-creation\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/grandchild/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"auth-cookie\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/top/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/child/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/nope/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "top": "\"id\":\"([^\"]+)\",\"alias\":\"top\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/copy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"newName\":\"top copy\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/copy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"newName\":\"browser\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/nope/copy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"newName\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/browser/copy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"newName\":\"Copy of browser\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/Copy%20of%20browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/top%20copy/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "topcopy": "\"id\":\"([^\"]+)\",\"alias\":\"top copy\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"browser\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"to(p\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"top2\",\"description\":\"renamed\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"browserFlow\":\"top2\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"browserFlow\":\"browser\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/af/authentication/flows/{{top}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/child/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows/top/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"child\",\"type\":\"basic-flow\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/af/authentication/flows/{{topcopy}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/top/nothing",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/top/copy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/af/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"long\",\"description\":\"invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalid\",\"providerId\":\"basic-flow\",\"topLevel\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/af/authentication/flows/{{browser}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"browser\",\"description\":\"invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinvalid\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/authentication/flows/{{browser}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/af/admin-events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

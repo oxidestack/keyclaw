@@ -1,0 +1,250 @@
+{
+ "note": "the old suite JAR's `app/oidc-client-endpoints` with EdDSA keys: generate-keys jwaAlgorithm=EdDSA (crv Ed25519, the default, and Ed448), their PEM, base64 and JWKS (OKP) forms, request objects signed with EdDSA and verified by the server through a client's jwks.string.",
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "^[0-9]+$",
+  "\"privateKey\":\"MCUCAQEE(?<masked>[A-Za-z0-9+/=]+)\"",
+  "\"(?:privateKey|publicKey)\":\"[A-Za-z0-9+/]{16}(?<masked>[A-Za-z0-9+/=]+)\"",
+  "\"(?:n|x|y)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\":\"(?<masked>[A-Za-z0-9_-]{43})\"",
+  "^eyJhbGciOiJFZERTQSIsImtpZCIgOiAi[^.]*\\.[^.]*\\.(?<masked>[A-Za-z0-9_-]+)$",
+  "/clients/(?<masked>[0-9a-f-]{36})$"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA",
+   "note": "no crv: Ed25519; PemUtils.encodeKey of an EdDSA key"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+   "note": "JWKBuilder.okp: kid from the SubjectPublicKeyInfo, crv, x"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-pem"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-base64",
+   "note": "PKCS#8 and SubjectPublicKeyInfo (RFC 8410)"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA&crv=Ed448&kid=e448&keepExistingKeys=true"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+   "note": "two OKP keys, the Ed448 one first"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-base64"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA&crv=Ed25519&advertiseJWKAlgorithm=false"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+   "note": "no alg"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=EdDSA&clientId=c",
+   "note": "no key algorithm: NullPointerException"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA&crv=ed448&kid=lc",
+   "note": "KeyPairGenerator names are case-insensitive"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA&crv=P-256",
+   "note": "no such KeyPairGenerator: Error generating signing keypair"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=ES256&crv=Ed448&kid=ecc",
+   "note": "crv is ignored for other algorithms"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA&kid=ed1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+   "capture": {
+    "x": "\"x\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/master/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"jwks-ed25519\",\"redirectUris\":[\"http://good/*\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kid\\\":\\\"ed1\\\",\\\"kty\\\":\\\"OKP\\\",\\\"alg\\\":\\\"EdDSA\\\",\\\"use\\\":\\\"sig\\\",\\\"crv\\\":\\\"Ed25519\\\",\\\"x\\\":\\\"{{x}}\\\"}]}\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=EdDSA&clientId=jwks-ed25519&redirectUri=http://bad/x&state=s",
+   "note": "signed with EdDSA"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+   "capture": {
+    "jws": "^(.+)$"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-ed25519&response_type=code&scope=openid&request={{jws}}",
+   "note": "the signature verifies: the request object's redirect_uri is what fails"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-ed25519&response_type=code&scope=openid&request={{jws}}AAAA",
+   "note": "a broken signature: Invalid Request"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=EdDSA&crv=Ed448&kid=ed2"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+   "capture": {
+    "x": "\"x\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/master/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"jwks-ed448\",\"redirectUris\":[\"http://good/*\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kid\\\":\\\"ed2\\\",\\\"kty\\\":\\\"OKP\\\",\\\"alg\\\":\\\"EdDSA\\\",\\\"use\\\":\\\"sig\\\",\\\"crv\\\":\\\"Ed448\\\",\\\"x\\\":\\\"{{x}}\\\"}]}\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=EdDSA&requestObject=eyJjbGllbnRfaWQiOiJqd2tzLWVkNDQ4IiwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vYmFkL3kifQ"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+   "capture": {
+    "jws": "^(.+)$"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-ed448&response_type=code&scope=openid&request={{jws}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-ed448&response_type=code&scope=openid&request={{jws}}AAAA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/master/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"jwks-ed448-es256\",\"redirectUris\":[\"http://good/*\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kid\\\":\\\"ed2\\\",\\\"kty\\\":\\\"OKP\\\",\\\"alg\\\":\\\"EdDSA\\\",\\\"use\\\":\\\"sig\\\",\\\"crv\\\":\\\"Ed448\\\",\\\"x\\\":\\\"{{x}}\\\"}]}\",\"request.object.signature.alg\":\"ES256\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=EdDSA&requestObject=eyJjbGllbnRfaWQiOiJqd2tzLWVkNDQ4LWVzMjU2IiwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vYmFkL3oifQ"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+   "capture": {
+    "jws": "^(.+)$"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-ed448-es256&response_type=code&scope=openid&request={{jws}}",
+   "note": "the client requires ES256: an EdDSA request object fails"
+  }
+ ]
+}

@@ -1,0 +1,153 @@
+{
+ "note": "the fetches of idp_keys_https without the responder's CA in any trust store: the TLS handshake fails, no keys load, every assertion is refused as an invalid client.",
+ "http_files": {
+  "/jwks": {
+   "content_type": "application/json",
+   "body": "{\"keys\": [{\"kty\": \"EC\", \"crv\": \"P-256\", \"kid\": \"k1\", \"use\": \"sig\", \"alg\": \"ES256\", \"x\": \"AhNDrJNpN_dAR4ucTt7TpZ1st2_ZPbKdG9v0vnO1_Zc\", \"y\": \"2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\"}]}"
+  },
+  "/bundle": {
+   "content_type": "application/json",
+   "body": "{\"keys\": [{\"kty\": \"EC\", \"crv\": \"P-256\", \"kid\": \"k1\", \"use\": \"jwt-svid\", \"alg\": \"ES256\", \"x\": \"AhNDrJNpN_dAR4ucTt7TpZ1st2_ZPbKdG9v0vnO1_Zc\", \"y\": \"2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\"}], \"spiffe_sequence\": 1}"
+  },
+  "/.well-known/openid-configuration": {
+   "content_type": "application/json",
+   "body": "{\"issuer\": \"{{files-url}}\", \"jwks_uri\": \"{{files-url}}/k8s/jwks\"}"
+  },
+  "/k8s/jwks": {
+   "content_type": "application/json",
+   "body": "{\"keys\": [{\"kty\": \"EC\", \"crv\": \"P-256\", \"kid\": \"k1\", \"use\": \"sig\", \"alg\": \"ES256\", \"x\": \"AhNDrJNpN_dAR4ucTt7TpZ1st2_ZPbKdG9v0vnO1_Zc\", \"y\": \"2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\"}]}"
+  }
+ },
+ "http_files_tls": "otlp/server.pem",
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=client-auth-federated,spiffe,kubernetes-service-accounts"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token)\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\""
+ ],
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"fed\",\"enabled\":true,\"identityProviders\":[{\"alias\":\"ext\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://issuer.example\",\"useJwksUrl\":\"true\",\"jwksUrl\":\"{{files-url}}/jwks\",\"validateSignature\":\"true\",\"supportsClientAssertions\":\"true\"}},{\"alias\":\"sp\",\"providerId\":\"spiffe\",\"config\":{\"trustDomain\":\"spiffe://example.org\",\"bundleEndpoint\":\"{{files-url}}/bundle\"}},{\"alias\":\"k8s\",\"providerId\":\"kubernetes\",\"config\":{\"issuer\":\"{{files-url}}\"}}],\"clients\":[{\"clientId\":\"fed-client\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"ext\",\"jwt.credential.sub\":\"ext-client\"}},{\"clientId\":\"sp-client\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"sp\",\"jwt.credential.sub\":\"spiffe://example.org/w1\"}},{\"clientId\":\"k8s-client\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"k8s\",\"jwt.credential.sub\":\"system:serviceaccount:default:app\"}}]}"
+  },
+  {
+   "jws": {
+    "jwk": "dpop/key.jwk.json",
+    "header": {
+     "typ": "JWT",
+     "kid": "k1"
+    },
+    "claims": {
+     "iss": "https://issuer.example",
+     "sub": "ext-client",
+     "aud": "http://localhost:8080/realms/fed",
+     "jti": "oidc-live"
+    },
+    "into": "oidc-live",
+    "iat_offset": 0,
+    "exp_offset": 120
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/fed/protocol/openid-connect/token",
+   "headers": {
+    "Host": "localhost:8080",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion={{oidc-live}}"
+  },
+  {
+   "jws": {
+    "jwk": "dpop/key.jwk.json",
+    "header": {
+     "typ": "JWT",
+     "kid": "k1"
+    },
+    "claims": {
+     "sub": "spiffe://example.org/w1",
+     "aud": "http://localhost:8080/realms/fed",
+     "jti": "spiffe-live"
+    },
+    "into": "spiffe-live",
+    "iat_offset": 0,
+    "exp_offset": 120
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/fed/protocol/openid-connect/token",
+   "headers": {
+    "Host": "localhost:8080",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-spiffe&client_assertion={{spiffe-live}}"
+  },
+  {
+   "jws": {
+    "jwk": "dpop/key.jwk.json",
+    "header": {
+     "typ": "JWT",
+     "kid": "k1"
+    },
+    "claims": {
+     "iss": "{{files-url}}",
+     "sub": "system:serviceaccount:default:app",
+     "aud": "http://localhost:8080/realms/fed",
+     "jti": "k8s-live"
+    },
+    "into": "k8s-live",
+    "iat_offset": 0,
+    "exp_offset": 120
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/fed/protocol/openid-connect/token",
+   "headers": {
+    "Host": "localhost:8080",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion={{k8s-live}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/fed",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  }
+ ]
+}

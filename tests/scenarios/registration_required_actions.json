@@ -1,0 +1,277 @@
+{
+  "note": "required actions after registering (`AuthenticationProcessor.authenticationComplete`): realm `rra` makes UPDATE_PASSWORD a default action, which `JpaUserProvider.addUser` gives the new user; the registration POST redirects to login-actions/required-action and the update-password page follows, finishing the login. Realm `rve` has verifyEmail on: the VERIFY_EMAIL trigger after registering, the challenge mails the link and shows login-verify-email.ftl. The events by type (events of one millisecond have no order). Masks as in registration_form plus the mail's.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$",
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "action-token\\?key=(?<masked>[A-Za-z0-9_.-]+)",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q6[A-Za-z0-9_-]+)",
+    "wait (?<masked>[0-9]+) seconds",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"(code_id|sessionId|token_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"asid\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rra\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rra/authentication/required-actions/UPDATE_PASSWORD",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"UPDATE_PASSWORD\", \"name\": \"Update Password\", \"providerId\": \"UPDATE_PASSWORD\", \"enabled\": true, \"defaultAction\": true, \"priority\": 30, \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rra/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rra/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=newbie&email=newbie%40example.org&firstName=New&lastName=Bie&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "next": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/[a-z]+/login-actions/required-action\\?[^ ]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rra/users?username=newbie&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the default action on the new user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{next}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rra/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "password-new=newpass99&password-confirm=newpass99"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rra/users?username=newbie&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the action done"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rra/events?type=REGISTER",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rra/events?type=LOGIN",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rra/events?type=UPDATE_PASSWORD",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rra/events?type=UPDATE_CREDENTIAL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rve\", \"enabled\": true, \"registrationAllowed\": true, \"verifyEmail\": true, \"eventsEnabled\": true, \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rve/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_v": "session_code=([A-Za-z0-9_-]+)",
+        "execution_v": "execution=([0-9a-f-]+)",
+        "tab_v": "tab_id=([A-Za-z0-9_-]+)",
+        "data_v": "client_data=([A-Za-z0-9_-]+)",
+        "session_v": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_v": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rve/login-actions/registration?session_code={{code_v}}&execution={{execution_v}}&client_id=test-app&tab_id={{tab_v}}&client_data={{data_v}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_v}}; KC_AUTH_SESSION_HASH={{hash_v}}"
+      },
+      "body": "username=newbie&email=newbie%40example.org&firstName=New&lastName=Bie&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "next": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/[a-z]+/login-actions/required-action\\?[^ ]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rve/users?username=newbie&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{next}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_v}}; KC_AUTH_SESSION_HASH={{hash_v}}"
+      }
+    },
+    {
+      "mail": 1,
+      "note": "the verification mail"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rve/events?type=REGISTER",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rve/events?type=SEND_VERIFY_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rve/events?type=LOGIN",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ],
+  "smtp": true,
+  "mail_mask": [
+    "(key|token)(=3D|&#61;|=)(?<masked>[A-Za-z0-9_.-]*(=\n[A-Za-z0-9_.-]*)*)",
+    "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]*(=\n[A-Za-z0-9_-]*)*)"
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "note": "old suite's testing providers JAR in providers/, fixture: Time.currentTime() is ((int) (System.currentTimeMillis() / 1000)) + offset, a Java int that wraps. Under a 50-year offset (X509DirectGrantTest.loginCertificateExpired) the master password grant, admin REST with that token, a confidential client's secret creation time, introspection (iat, exp), user and offline sessions (start, lastAccess) and a refresh; then offset 0, the old token and refresh token, the sessions. On the oracle every grant answers 200, but its tokens are inactive (admin REST 401, introspection inactive, refresh refused). Masks keep the sign of time values.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"currentTime\":\"?-?(?P<masked>[0-9]+)",
+    "\"(?:iat|exp|auth_time|nbf|start|lastAccess|createdTimestamp|client\\.secret\\.creation\\.time)\":\"?-?(?P<masked>[0-9]+)",
+    "\"(?:id|sid|session_state|jti)\":\"(?P<masked>[^\"]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]+)"
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "at0": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{at0}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"wrap\", \"secret\": \"wrap-secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"standardFlowEnabled\": false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=wrap",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"1576800000\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/time-offset"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{at}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=wrap&client_secret=wrap-secret&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=wrap&client_secret=wrap-secret&token={{at0}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=wrap&client_secret=wrap-secret&username=admin&password=admin&scope=openid%20offline_access",
+      "capture": {
+        "wat": "\"access_token\":\"([^\"]+)\"",
+        "wrt": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=wrap&client_secret=wrap-secret&token={{wat}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=wrap&client_secret=wrap-secret&token={{wrt}}&token_type_hint=refresh_token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{wat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=wrap&client_secret=wrap-secret&refresh_token={{wrt}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{uid}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{uid}}/offline-sessions/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients/{{cid}}/client-secret",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{at0}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/time-offset"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "at1": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{uid}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{at1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{uid}}/offline-sessions/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{at1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{at1}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "note": "WRITABLE profile updates reach the directory (UserAttributeLDAPStorageMapper.proxy's TxAwareLDAPUserModelDelegate, LDAPTransaction -> LDAPIdentityStore.update). Realm `ldap` has a WRITABLE component with syncRegistrations, realm `ldapro` a READ_ONLY one on the same directory. A user created in `ldap` gets a new first name, an emptied last name (the mandatory `sn` takes the mapper default) and a new email; `ldapro` then imports the entry by a search and shows the written values. `ldapro` refuses a changed first name on its read-only user and accepts an unchanged one. A second update in `ldap` is seen by `ldapro` only after its local copy is removed and the entry re-imported. UUIDs, timestamps and tokens are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldap\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\", \"realm\": \"ldapro\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldap/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-writable\", \"name\": \"ldap-writable\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapro/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-readonly\", \"name\": \"ldap-readonly\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldap/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"wuser\", \"email\": \"wuser@keycloak.org\", \"firstName\": \"Writable\", \"lastName\": \"User\", \"enabled\": true}",
+      "capture": {
+        "uid": {
+          "header": "Location",
+          "regex": "/users/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldap/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Changed\", \"lastName\": \"\", \"email\": \"changed@keycloak.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapro/users?search=wuser",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rouid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapro/users/{{rouid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Again\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapro/users/{{rouid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Changed\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldap/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Third\", \"lastName\": \"Name\", \"email\": \"third@keycloak.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapro/users/{{rouid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapro/users?search=wuser",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

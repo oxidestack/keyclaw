@@ -1,0 +1,95 @@
+{
+  "note": "`POST /admin/realms/{realm}/clear-user-cache` empties the user cache (`ClearUserCacheResource`, `UserCache.clear()`), so the next load of an imported LDAP user validates it against the directory again (`UserCacheSession.getUserById` -> `validateCache` miss -> `UserStorageManager.importValidation` -> `LDAPStorageProvider.validate`). The ldap sidecar seeded with upstream's default tree; realm `cca` links jbrown to a `READ_ONLY` component, realm `ccb` links jbrown to a `WRITABLE` component on the same directory (uuidLDAPAttribute uid, so LDAP_ID is fixed; one username mapper, stored rows matching the entry so validation writes nothing). `cca`'s jbrown is read (validated, cached), `ccb`'s jbrown deleted (the entry leaves the directory), `cca`'s jbrown read again (served by the cache: still there), the user cache cleared, and `cca`'s jbrown read once more: validated, the entry gone, so removed (removeInvalidUsersEnabled default true) and 404. UUIDs and timestamps are masked.",
+  "ldap": "ldap/default-users.ldif",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"fffffffe-ffff-4fff-bfff-ffffffffffff\",\"realm\":\"cca\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"cc-read\",\"name\":\"cc-read\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"uid\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"READ_ONLY\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"cc-read-username\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}}]}}]},\"users\":[{\"id\":\"u-cca\",\"username\":\"jbrown\",\"enabled\":true,\"firstName\":\"James\",\"lastName\":\"Brown\",\"email\":\"jbrown@keycloak.org\",\"federationLink\":\"cc-read\",\"attributes\":{\"LDAP_ID\":[\"jbrown\"],\"LDAP_ENTRY_DN\":[\"uid=jbrown,ou=People,dc=keycloak,dc=org\"]}}]}"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"fffffffd-ffff-4fff-bfff-ffffffffffff\",\"realm\":\"ccb\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"cc-write\",\"name\":\"cc-write\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"uid\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"WRITABLE\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"cc-write-username\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"false\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}}]}}]},\"users\":[{\"id\":\"u-ccb\",\"username\":\"jbrown\",\"enabled\":true,\"firstName\":\"James\",\"lastName\":\"Brown\",\"email\":\"jbrown@keycloak.org\",\"federationLink\":\"cc-write\",\"attributes\":{\"LDAP_ID\":[\"jbrown\"],\"LDAP_ENTRY_DN\":[\"uid=jbrown,ou=People,dc=keycloak,dc=org\"]}}]}"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/cca/users/u-cca",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "Validated against the directory and cached."
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/realms/ccb/users/u-ccb",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "WRITABLE: the entry uid=jbrown leaves the directory."
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/cca/users/u-cca",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "Served by the user cache: no validation, still there."
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/cca/clear-user-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/cca/users/u-cca",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "A cache miss: validated, the entry is gone, so the user is removed."
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/cca/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

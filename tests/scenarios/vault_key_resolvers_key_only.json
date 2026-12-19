@@ -1,0 +1,105 @@
+{
+  "note": "`--spi-vault--file--key-resolvers=KEY_ONLY` (AbstractVaultProviderFactory): `${vault.<key>}` reads the file vault's entry `<key>` with every `_` doubled, the realm ignored. The SMTP AUTH LOGIN password (base64) in the sink's commands shows which entry was read. `smtp_pw` reads `smtp__pw` (not `master_smtp__pw`); `plain` reads `plain`; `legacy_pw` has only the legacy entry `legacy_pw` (AbstractVaultProvider.checkForLegacyKey: a WARN, no secret), so the expression stays itself.",
+  "files": {
+    "conf/vault/smtp__pw": "key-only-secret",
+    "conf/vault/master_smtp__pw": "realm-secret",
+    "conf/vault/plain": "plain-secret",
+    "conf/vault/legacy_pw": "legacy-secret"
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--vault=file",
+      "--vault-dir=/opt/keycloak/conf/vault",
+      "--spi-vault--file--key-resolvers=KEY_ONLY"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "admin": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/users/{{admin}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.smtp_pw}\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.plain}\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.legacy_pw}\"}"
+    },
+    {
+      "mail": 1
+    }
+  ]
+}

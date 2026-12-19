@@ -1,0 +1,165 @@
+{
+  "note": "AccountLoader.getAccountManagementClient: the account console page of a realm whose account client is disabled or deleted is NotFoundException('account management not enabled'): the login theme's error page for an HTML request, JSON otherwise; the preflight and index.html redirect behind the same check.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"off\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"gone\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/off/clients?clientId=account&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "off": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/gone/clients?clientId=account&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "gone": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/off/clients/{{off}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"account\", \"enabled\": false}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/gone/clients/{{gone}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/account/personal-info",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/account/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/account/",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/account/index.html",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gone/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gone/account/",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/off/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gone/account/v1alpha1/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    }
+  ]
+}

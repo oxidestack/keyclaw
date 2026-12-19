@@ -1,0 +1,108 @@
+{
+ "note": "TimePolicyProviderFactory.updatePolicy replaces the whole time configuration on update: a field the representation leaves out is removed (TimePolicyManagementTest.testUpdate). The client_credentials token answers' length follows the clientHost/clientAddress the server sees (the harness's Docker bridge or loopback): `^1[0-9]{3}$` masks those content-lengths.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"(sid|jti|session_state)\":\"[^\"]*\"",
+  "\"scope\":\"[^\"]*\"",
+  "\"not-before-policy\":[0-9]+",
+  "^1[0-9]{3}$"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"tp\",\"enabled\":true,\"clients\":[{\"clientId\":\"rs\",\"enabled\":true,\"serviceAccountsEnabled\":true,\"authorizationServicesEnabled\":true,\"publicClient\":false,\"secret\":\"s\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/tp/clients?clientId=rs",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "cid": "\"id\":\"([0-9a-f-]{36})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tp/clients/{{cid}}/authz/resource-server/policy/time",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"t1\",\"dayMonth\":\"1\",\"dayMonthEnd\":\"2\",\"month\":\"3\",\"monthEnd\":\"4\",\"year\":\"5\",\"yearEnd\":\"6\",\"hour\":\"7\",\"hourEnd\":\"8\",\"minute\":\"9\",\"minuteEnd\":\"10\",\"notBefore\":\"2017-01-01 00:00:00\",\"notOnOrAfter\":\"2017-02-01\"}",
+   "capture": {
+    "t1": "\"id\":\"([0-9a-f-]{36})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/tp/clients/{{cid}}/authz/resource-server/policy/time/{{t1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/tp/clients/{{cid}}/authz/resource-server/policy/time/{{t1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\":\"{{t1}}\",\"name\":\"t1\",\"hour\":\"1\",\"notOnOrAfter\":\"2018-01-01 00:00:00\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/tp/clients/{{cid}}/authz/resource-server/policy/time/{{t1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/tp/clients/{{cid}}/authz/resource-server/policy/{{t1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  }
+ ]
+}

@@ -1,0 +1,128 @@
+{
+  "note": "`proxy-headers=forwarded`: the token issuer from RFC 7239 Forwarded (first match of each parameter, quoted values, port kept by host without a port), X-Forwarded-* ignored.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--proxy-headers=forwarded"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "for=1.2.3.4;host=test:1234;proto=https"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "a_rt": "\"refresh_token\":\"([^\"]+)\"",
+        "a_at": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=admin-cli&refresh_token={{a_rt}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "host=test:1234;proto=https"
+      },
+      "body": "grant_type=refresh_token&client_id=admin-cli&refresh_token={{a_rt}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "proto=https"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "host=a:443;proto=https"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "host=a"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "host=a, host=b"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "host=\"a:5\""
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Forwarded": "for=12.23.45.67;host=test:1234;proto=https, for=23.45.67.89"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-Host": "evil",
+        "X-Forwarded-Proto": "https"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    }
+  ]
+}

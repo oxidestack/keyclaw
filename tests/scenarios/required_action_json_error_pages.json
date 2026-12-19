@@ -1,0 +1,463 @@
+{
+  "note": "FreeMarkerLoginFormsProvider.createErrorPage answers {\"error\": <formatted message>} when Accept names application/json (MediaTypeMatcher.isJsonRequest) on the required actions' error pages; each with */* as the HTML control. Realm `jr` with verifyEmail and an SMTP port where nothing listens: VerifyEmail's challenge and UpdateEmail's action cannot send their mail (500), DeleteCredentialAction cannot remove the password (400).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "challenge : \"(?<masked>[A-Za-z0-9_-]+)\"",
+    "(KC_RESTART|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "execution=(?<masked>[0-9a-f-]{36})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"jr\",\"enabled\":true,\"eventsEnabled\":true,\"verifyEmail\":true,\"smtpServer\":{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-closed-port}}\",\"from\":\"kc@example.org\"},\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/*\"]}],\"users\":[{\"username\":\"ve1\",\"enabled\":true,\"email\":\"ve1@localhost\",\"emailVerified\":false,\"firstName\":\"Ve1\",\"lastName\":\"Jr\",\"requiredActions\":[\"VERIFY_EMAIL\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"ve2\",\"enabled\":true,\"email\":\"ve2@localhost\",\"emailVerified\":false,\"firstName\":\"Ve2\",\"lastName\":\"Jr\",\"requiredActions\":[\"VERIFY_EMAIL\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"ue1\",\"enabled\":true,\"email\":\"ue1@localhost\",\"emailVerified\":true,\"firstName\":\"Ue1\",\"lastName\":\"Jr\",\"requiredActions\":[\"UPDATE_EMAIL\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"ue2\",\"enabled\":true,\"email\":\"ue2@localhost\",\"emailVerified\":true,\"firstName\":\"Ue2\",\"lastName\":\"Jr\",\"requiredActions\":[\"UPDATE_EMAIL\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"dc1\",\"enabled\":true,\"email\":\"dc1@localhost\",\"emailVerified\":true,\"firstName\":\"Dc1\",\"lastName\":\"Jr\",\"requiredActions\":[],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"dc2\",\"enabled\":true,\"email\":\"dc2@localhost\",\"emailVerified\":true,\"firstName\":\"Dc2\",\"lastName\":\"Jr\",\"requiredActions\":[],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/jr/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":100,\"config\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jr/users?username=dc1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "udc1": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jr/users/{{udc1}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pwdc1": "\"id\":\"([^\"]+)\",\"type\":\"password\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jr/users?username=dc2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "udc2": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jr/users/{{udc2}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pwdc2": "\"id\":\"([^\"]+)\",\"type\":\"password\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jr/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=stve1",
+      "capture": {
+        "cve1": "session_code=([A-Za-z0-9_-]+)",
+        "xve1": "execution=([0-9a-f-]+)",
+        "tve1": "tab_id=([A-Za-z0-9_-]+)",
+        "dve1": "client_data=([A-Za-z0-9_-]+)",
+        "sve1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hve1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/authenticate?session_code={{cve1}}&execution={{xve1}}&client_id=app&tab_id={{tve1}}&client_data={{dve1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sve1}}; KC_AUTH_SESSION_HASH={{hve1}}"
+      },
+      "body": "username=ve1&password=pw&credentialId=",
+      "capture": {
+        "rve1": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{rve1}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sve1}}; KC_AUTH_SESSION_HASH={{hve1}}",
+        "Accept": "application/json"
+      },
+      "note": "VERIFY_EMAIL: emailSendErrorMessage, 500"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jr/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=stve2",
+      "capture": {
+        "cve2": "session_code=([A-Za-z0-9_-]+)",
+        "xve2": "execution=([0-9a-f-]+)",
+        "tve2": "tab_id=([A-Za-z0-9_-]+)",
+        "dve2": "client_data=([A-Za-z0-9_-]+)",
+        "sve2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hve2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/authenticate?session_code={{cve2}}&execution={{xve2}}&client_id=app&tab_id={{tve2}}&client_data={{dve2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sve2}}; KC_AUTH_SESSION_HASH={{hve2}}"
+      },
+      "body": "username=ve2&password=pw&credentialId=",
+      "capture": {
+        "rve2": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{rve2}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sve2}}; KC_AUTH_SESSION_HASH={{hve2}}",
+        "Accept": "*/*"
+      },
+      "note": "VERIFY_EMAIL: emailSendErrorMessage, 500"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jr/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=stue1",
+      "capture": {
+        "cue1": "session_code=([A-Za-z0-9_-]+)",
+        "xue1": "execution=([0-9a-f-]+)",
+        "tue1": "tab_id=([A-Za-z0-9_-]+)",
+        "due1": "client_data=([A-Za-z0-9_-]+)",
+        "sue1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hue1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/authenticate?session_code={{cue1}}&execution={{xue1}}&client_id=app&tab_id={{tue1}}&client_data={{due1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sue1}}; KC_AUTH_SESSION_HASH={{hue1}}"
+      },
+      "body": "username=ue1&password=pw&credentialId=",
+      "capture": {
+        "rue1": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{rue1}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sue1}}; KC_AUTH_SESSION_HASH={{hue1}}"
+      },
+      "capture": {
+        "cue1": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/required-action?session_code={{cue1}}&execution=UPDATE_EMAIL&client_id=app&tab_id={{tue1}}&client_data={{due1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sue1}}; KC_AUTH_SESSION_HASH={{hue1}}",
+        "Accept": "application/json"
+      },
+      "body": "email=ue1-new%40localhost",
+      "note": "UPDATE_EMAIL: emailSendErrorMessage, 500"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jr/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=stue2",
+      "capture": {
+        "cue2": "session_code=([A-Za-z0-9_-]+)",
+        "xue2": "execution=([0-9a-f-]+)",
+        "tue2": "tab_id=([A-Za-z0-9_-]+)",
+        "due2": "client_data=([A-Za-z0-9_-]+)",
+        "sue2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hue2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/authenticate?session_code={{cue2}}&execution={{xue2}}&client_id=app&tab_id={{tue2}}&client_data={{due2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sue2}}; KC_AUTH_SESSION_HASH={{hue2}}"
+      },
+      "body": "username=ue2&password=pw&credentialId=",
+      "capture": {
+        "rue2": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{rue2}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sue2}}; KC_AUTH_SESSION_HASH={{hue2}}"
+      },
+      "capture": {
+        "cue2": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/required-action?session_code={{cue2}}&execution=UPDATE_EMAIL&client_id=app&tab_id={{tue2}}&client_data={{due2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sue2}}; KC_AUTH_SESSION_HASH={{hue2}}",
+        "Accept": "*/*"
+      },
+      "body": "email=ue2-new%40localhost",
+      "note": "UPDATE_EMAIL: emailSendErrorMessage, 500"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jr/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=stdc1&kc_action=delete_credential:{{pwdc1}}",
+      "capture": {
+        "cdc1": "session_code=([A-Za-z0-9_-]+)",
+        "xdc1": "execution=([0-9a-f-]+)",
+        "tdc1": "tab_id=([A-Za-z0-9_-]+)",
+        "ddc1": "client_data=([A-Za-z0-9_-]+)",
+        "sdc1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hdc1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/authenticate?session_code={{cdc1}}&execution={{xdc1}}&client_id=app&tab_id={{tdc1}}&client_data={{ddc1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sdc1}}; KC_AUTH_SESSION_HASH={{hdc1}}"
+      },
+      "body": "username=dc1&password=pw&credentialId=",
+      "capture": {
+        "rdc1": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{rdc1}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sdc1}}; KC_AUTH_SESSION_HASH={{hdc1}}"
+      },
+      "capture": {
+        "cdc1": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/required-action?session_code={{cdc1}}&execution=delete_credential&client_id=app&tab_id={{tdc1}}&client_data={{ddc1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sdc1}}; KC_AUTH_SESSION_HASH={{hdc1}}",
+        "Accept": "application/json"
+      },
+      "body": "accept=",
+      "note": "delete_credential: Credential type cannot be removed, 400"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jr/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=stdc2&kc_action=delete_credential:{{pwdc2}}",
+      "capture": {
+        "cdc2": "session_code=([A-Za-z0-9_-]+)",
+        "xdc2": "execution=([0-9a-f-]+)",
+        "tdc2": "tab_id=([A-Za-z0-9_-]+)",
+        "ddc2": "client_data=([A-Za-z0-9_-]+)",
+        "sdc2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hdc2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/authenticate?session_code={{cdc2}}&execution={{xdc2}}&client_id=app&tab_id={{tdc2}}&client_data={{ddc2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sdc2}}; KC_AUTH_SESSION_HASH={{hdc2}}"
+      },
+      "body": "username=dc2&password=pw&credentialId=",
+      "capture": {
+        "rdc2": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{rdc2}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sdc2}}; KC_AUTH_SESSION_HASH={{hdc2}}"
+      },
+      "capture": {
+        "cdc2": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jr/login-actions/required-action?session_code={{cdc2}}&execution=delete_credential&client_id=app&tab_id={{tdc2}}&client_data={{ddc2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sdc2}}; KC_AUTH_SESSION_HASH={{hdc2}}",
+        "Accept": "*/*"
+      },
+      "body": "accept=",
+      "note": "delete_credential: Credential type cannot be removed, 400"
+    }
+  ]
+}

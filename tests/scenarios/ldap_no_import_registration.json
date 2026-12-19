@@ -1,0 +1,361 @@
+{
+  "note": "an ldap component without import (WRITABLE, syncRegistrations). LDAPStorageProvider.addUser's no-import branch: admin REST creates the InMemoryUserAdapter f:ldap-ni:newuser1 (federationLink, LDAP_ID, LDAP_ENTRY_DN; nothing local). Updates through LDAPWritesOnlyUserModelDelegate: enabled, a required action or an attribute no mapper maps answer 400; firstName, lastName and the mapped postal_code are written. The registration form registers reg-user2 the same way; an existing directory username or email is refused on the form. DELETE removes the directory entry. Upstream: LDAPProvidersIntegrationNoImportTest (testSyncRegistration*, testImpossibleToChangeNonLDAPMappedAttributes, testCannotUpdateReadOnlyUserImportDisabled, registerUserLdapSuccess, registerExistingLdapUser, testRemoveFederatedUser).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\", \"realm\": \"ldapni\", \"enabled\": true, \"registrationAllowed\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapni/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapni/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-ni\", \"name\": \"ldap-ni\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/components?parent=ldap-ni&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cd": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapni/components/{{cd}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/components?parent=ldap-ni&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "md": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapni/components/{{md}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapni/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"postal code\", \"providerId\": \"user-attribute-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-ni\", \"config\": {\"user.model.attribute\": [\"postal_code\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapni/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newuser1\", \"email\": \"newuser1@email.org\", \"firstName\": \"New\", \"lastName\": \"User1\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ldapid": "\"LDAP_ID\":\\[\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users?username=newuser1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f:ldap-ni:newuser1\", \"username\": \"newuser1\", \"email\": \"newuser1@email.org\", \"emailVerified\": false, \"firstName\": \"John2\", \"lastName\": \"Doe2\", \"enabled\": false, \"federationLink\": \"ldap-ni\", \"attributes\": {\"LDAP_ID\": [\"{{ldapid}}\"], \"LDAP_ENTRY_DN\": [\"uid=newuser1,ou=People,dc=keycloak,dc=org\"]}, \"requiredActions\": []}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f:ldap-ni:newuser1\", \"username\": \"newuser1\", \"email\": \"newuser1@email.org\", \"emailVerified\": false, \"firstName\": \"New\", \"lastName\": \"User1\", \"enabled\": true, \"federationLink\": \"ldap-ni\", \"attributes\": {\"LDAP_ID\": [\"{{ldapid}}\"], \"LDAP_ENTRY_DN\": [\"uid=newuser1,ou=People,dc=keycloak,dc=org\"]}, \"requiredActions\": [\"CONFIGURE_TOTP\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f:ldap-ni:newuser1\", \"username\": \"newuser1\", \"email\": \"newuser1@email.org\", \"emailVerified\": false, \"firstName\": \"New\", \"lastName\": \"User1\", \"enabled\": true, \"federationLink\": \"ldap-ni\", \"attributes\": {\"LDAP_ID\": [\"{{ldapid}}\"], \"LDAP_ENTRY_DN\": [\"uid=newuser1,ou=People,dc=keycloak,dc=org\"], \"foo\": [\"bar\"]}, \"requiredActions\": []}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f:ldap-ni:newuser1\", \"username\": \"newuser1\", \"email\": \"newuser1@email.org\", \"emailVerified\": false, \"firstName\": \"New\", \"lastName\": \"User1\", \"enabled\": true, \"federationLink\": \"ldap-ni\", \"attributes\": {\"LDAP_ID\": [\"{{ldapid}}\"], \"LDAP_ENTRY_DN\": [\"uid=newuser1,ou=People,dc=keycloak,dc=org\"]}, \"requiredActions\": [\"VERIFY_EMAIL\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f:ldap-ni:newuser1\", \"username\": \"newuser1\", \"email\": \"newuser1@email.org\", \"emailVerified\": false, \"firstName\": \"John2\", \"lastName\": \"Doe2\", \"enabled\": true, \"federationLink\": \"ldap-ni\", \"attributes\": {\"LDAP_ID\": [\"{{ldapid}}\"], \"LDAP_ENTRY_DN\": [\"uid=newuser1,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"654321\"]}, \"requiredActions\": []}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldapni/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_r": "session_code=([A-Za-z0-9_-]+)",
+        "exec_r": "execution=([0-9a-f-]+)",
+        "tab_r": "tab_id=([A-Za-z0-9_-]+)",
+        "data_r": "client_data=([A-Za-z0-9_-]+)",
+        "sess_r": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldapni/login-actions/registration?session_code={{code_r}}&execution={{exec_r}}&client_id=test-app&tab_id={{tab_r}}&client_data={{data_r}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sess_r}}; KC_AUTH_SESSION_HASH={{hash_r}}"
+      },
+      "body": "username=reg-user2&email=reg2%40check.cz&firstName=firstName&lastName=lastName&password=Password1&password-confirm=Password1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users?username=reg-user2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldapni/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_u": "session_code=([A-Za-z0-9_-]+)",
+        "exec_u": "execution=([0-9a-f-]+)",
+        "tab_u": "tab_id=([A-Za-z0-9_-]+)",
+        "data_u": "client_data=([A-Za-z0-9_-]+)",
+        "sess_u": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_u": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldapni/login-actions/registration?session_code={{code_u}}&execution={{exec_u}}&client_id=test-app&tab_id={{tab_u}}&client_data={{data_u}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sess_u}}; KC_AUTH_SESSION_HASH={{hash_u}}"
+      },
+      "body": "username=jbrown&email=email%40mail.cz&firstName=firstName&lastName=lastName&password=Password1&password-confirm=Password1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldapni/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)",
+        "exec_e": "execution=([0-9a-f-]+)",
+        "tab_e": "tab_id=([A-Za-z0-9_-]+)",
+        "data_e": "client_data=([A-Za-z0-9_-]+)",
+        "sess_e": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldapni/login-actions/registration?session_code={{code_e}}&execution={{exec_e}}&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sess_e}}; KC_AUTH_SESSION_HASH={{hash_e}}"
+      },
+      "body": "username=nonexisting&email=bwilson%40keycloak.org&firstName=firstName&lastName=lastName&password=Password1&password-confirm=Password1"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users?search=newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:newuser1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ldapni/users/f:ldap-ni:reg-user2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapni/users?search=reg-user2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

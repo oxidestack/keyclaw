@@ -1,0 +1,112 @@
+{
+  "note": "management-interface spans with health enabled and http-accept-non-normalized-paths=true (no path filter): the health routes, a path no route takes under /health, and the error page that answers unknown paths without the filter.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--metrics-enabled=true",
+      "--health-enabled=true",
+      "--http-accept-non-normalized-paths=true",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "mask": [
+    "Error id (?P<masked>[0-9a-f-]{36})-"
+  ],
+  "steps": [
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/ready"
+    },
+    {
+      "spans": 0,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/live"
+    },
+    {
+      "spans": 0,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/nope"
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/nope"
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/"
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics/",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "spans": 0,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    }
+  ]
+}

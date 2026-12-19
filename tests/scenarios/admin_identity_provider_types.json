@@ -1,0 +1,1197 @@
+{
+  "note": "Admin REST for identity providers beyond OIDC basics: social provider factories, instances, validation and mapper types; the SAML config class's validation; import-config from multipart files (upstream's SAML metadata files, entities descriptors, default and encryption keys, bindings, OIDC discovery documents, parse failures) and from JSON bodies (refusals; fetches only of unreachable URLs, since the oracle fetches from inside its container); the SAML broker's SP descriptor export, unsigned and signed (enveloped exclusive-C14N signature; digests, signatures and the realm's certificates masked), and the 204/404 exports of other providers. UUIDs are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "<(ds|dsig):X509Certificate>(?P<masked>[^<]*)<",
+    "<(ds|dsig):KeyName>(?P<masked>[^<]*)<",
+    "<dsig:DigestValue>(?P<masked>[^<]*)<",
+    "<dsig:SignatureValue>(?P<masked>[^<]*)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"idpt\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/google",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/microsoft",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/stackoverflow",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/paypal",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/openshift-v4",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/github",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/facebook",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/twitter",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/linkedin-openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/gitlab",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/bitbucket",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/saml",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/oauth2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/providers/nonexistent",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"google\", \"providerId\": \"google\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"microsoft\", \"providerId\": \"microsoft\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"stackoverflow\", \"providerId\": \"stackoverflow\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"paypal\", \"providerId\": \"paypal\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"openshift-v4\", \"providerId\": \"openshift-v4\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"github\", \"providerId\": \"github\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"facebook\", \"providerId\": \"facebook\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"twitter\", \"providerId\": \"twitter\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"linkedin-openid-connect\", \"providerId\": \"linkedin-openid-connect\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"gitlab\", \"providerId\": \"gitlab\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"bitbucket\", \"providerId\": \"bitbucket\", \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"saml\", \"providerId\": \"saml\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"g2\", \"providerId\": \"google\", \"config\": {\"hostedDomain\": \"example.com\", \"userIp\": \"true\", \"offlineAccess\": \"true\", \"tokenUrl\": \"x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"ms2\", \"providerId\": \"microsoft\", \"config\": {\"tenantId\": \"t\", \"pkceEnabled\": \"true\", \"pkceMethod\": \"nope\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"so2\", \"providerId\": \"stackoverflow\", \"config\": {\"key\": \"k\", \"authorizationUrl\": \"ftp://x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/google",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/saml",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances?type=USER_AUTHENTICATION",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances?capability=USER_LINKING",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/google/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/microsoft/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/stackoverflow/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/paypal/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/github/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/facebook/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/twitter/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/linkedin-openid-connect/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/gitlab/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/bitbucket/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/saml/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/openshift-v4/mapper-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:2.0:nameid-format:transient\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:2.0:nameid-format:transient\", \"principalType\": \"bogus\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:2.0:nameid-format:transient\", \"principalType\": \"ATTRIBUTE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"useMetadataDescriptorUrl\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"useMetadataDescriptorUrl\": \"true\", \"metadataDescriptorUrl\": \"https://idp.example/md\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"singleSignOnServiceUrl\": \"ftp://x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"singleLogoutServiceUrl\": \"http://example.com/slo\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"metadataDescriptorUrl\": \"http://example.com\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sv\", \"providerId\": \"saml\", \"config\": {\"artifactResolutionServiceUrl\": \"x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/sv",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/idpt/identity-provider/instances/saml",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"saml\", \"providerId\": \"saml\", \"config\": {\"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:2.0:nameid-format:transient\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"saml-idp-metadata-different-bindings.xml\"\r\nContent-Type: application/xml\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EntityDescriptor entityID=\"http://localhost:8080/auth/realms/master\"\n                  xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n                  xmlns:mdattr=\"urn:oasis:names:tc:SAML:metadata:attribute\"\n                  xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"\n                  xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\"\n>\n     <Extensions>\n\t <mdattr:EntityAttributes>\n        <saml:Attribute Name=\"http://macedir.org/entity-category\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\">\n          <saml:AttributeValue>http://refeds.org/category/hide-from-discovery</saml:AttributeValue>\n        </saml:Attribute>\n      </mdattr:EntityAttributes>\n      </Extensions>\n   <IDPSSODescriptor WantAuthnRequestsSigned=\"true\"\n      protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n      <KeyDescriptor use=\"signing\">\n          <dsig:KeyInfo xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\">\n              <dsig:X509Data>\n                  <dsig:X509Certificate>\n                      MIICmzCCAYMCBgFUYnC0OjANBgkqhkiG9w0BAQsFADARMQ8wDQYDVQQDDAZtYXN0ZXIwHhcNMTYwNDI5MTQzMjEzWhcNMjYwNDI5MTQzMzUzWjARMQ8wDQYDVQQDDAZtYXN0ZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCN25AW1poMEZRbuMAHG58AThZmCwMV6/Gcui4mjGacRFyudgqzLjQ2rxpoW41JAtLjbjeAhuWvirUcFVcOeS3gM/ZC27qCpYighAcylZz6MYocnEe1+e8rPPk4JlID6Wv62dgu+pL/vYsQpRhvD3Y2c/ytgr5D32xF+KnzDehUy5BSyzypvu12Wq9mS5vK5tzkN37EjkhpY2ZxaXPubjDIITCAL4Q8M/m5IlacBaUZbzI4AQrHnMP1O1IH2dHSWuMiBe+xSDTco72PmuYPJKTV4wQdeBUIkYbfLc4RxVmXEvgkQgyW86EoMPxlWJpj7+mTIR+l+2thZPr/VgwTs82rAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAA/Ip/Hi8RoVu5ouaFFlc5whT7ltuK8slfLGW4tM4vJXhInYwsqIRQKBNDYW/64xle3eII4u1yAH1OYRRwEs7Em1pr4QuFuTY1at+aE0sE46XDlyESI0txJjWxYoT133vM0We2pj1b2nxgU30rwjKA3whnKEfTEYT/n3JBSqNggy6l8ZGw/oPSgvPaR4+xeB1tfQFC4VrLoYKoqH6hAL530nKxL+qV8AIfL64NDEE8ankIAEDAAFe8x3CPUfXR/p4KOANKkpz8ieQaHDb1eITkAwUwjESj6UF9D1aePlhWls/HX0gujFXtWfWfrJ8CU/ogwlH8y1jgRuLjFQYZk6llc=\n                  </dsig:X509Certificate>\n              </dsig:X509Data>\n          </dsig:KeyInfo>\n      </KeyDescriptor>\n      <SingleLogoutService\n        Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>\n      <SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml/resolve\"\n        index=\"0\"/>\n   </IDPSSODescriptor>\n</EntityDescriptor>\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"saml-idp-metadata-disabled.xml\"\r\nContent-Type: application/xml\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EntityDescriptor entityID=\"http://localhost:8080/auth/realms/master\"\n                  xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n                  xmlns:mdattr=\"urn:oasis:names:tc:SAML:metadata:attribute\"\n                  xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"\n                  xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\"\n                  validUntil=\"2019-12-10T04:48:55Z\"\n>\n     <Extensions>\n\t <mdattr:EntityAttributes>\n        <saml:Attribute Name=\"http://macedir.org/entity-category\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\">\n          <saml:AttributeValue>http://refeds.org/category/hide-from-discovery</saml:AttributeValue>\n        </saml:Attribute>\n      </mdattr:EntityAttributes>\n      </Extensions>\n   <IDPSSODescriptor WantAuthnRequestsSigned=\"true\"\n      protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n   <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>\n   <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>\n   <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</NameIDFormat>\n   <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>\n\n      <SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n         Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <SingleLogoutService\n         Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n         Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <KeyDescriptor use=\"signing\">\n          <dsig:KeyInfo xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\">\n              <dsig:X509Data>\n                  <dsig:X509Certificate>\n                      MIICmzCCAYMCBgFUYnC0OjANBgkqhkiG9w0BAQsFADARMQ8wDQYDVQQDDAZtYXN0ZXIwHhcNMTYwNDI5MTQzMjEzWhcNMjYwNDI5MTQzMzUzWjARMQ8wDQYDVQQDDAZtYXN0ZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCN25AW1poMEZRbuMAHG58AThZmCwMV6/Gcui4mjGacRFyudgqzLjQ2rxpoW41JAtLjbjeAhuWvirUcFVcOeS3gM/ZC27qCpYighAcylZz6MYocnEe1+e8rPPk4JlID6Wv62dgu+pL/vYsQpRhvD3Y2c/ytgr5D32xF+KnzDehUy5BSyzypvu12Wq9mS5vK5tzkN37EjkhpY2ZxaXPubjDIITCAL4Q8M/m5IlacBaUZbzI4AQrHnMP1O1IH2dHSWuMiBe+xSDTco72PmuYPJKTV4wQdeBUIkYbfLc4RxVmXEvgkQgyW86EoMPxlWJpj7+mTIR+l+2thZPr/VgwTs82rAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAA/Ip/Hi8RoVu5ouaFFlc5whT7ltuK8slfLGW4tM4vJXhInYwsqIRQKBNDYW/64xle3eII4u1yAH1OYRRwEs7Em1pr4QuFuTY1at+aE0sE46XDlyESI0txJjWxYoT133vM0We2pj1b2nxgU30rwjKA3whnKEfTEYT/n3JBSqNggy6l8ZGw/oPSgvPaR4+xeB1tfQFC4VrLoYKoqH6hAL530nKxL+qV8AIfL64NDEE8ankIAEDAAFe8x3CPUfXR/p4KOANKkpz8ieQaHDb1eITkAwUwjESj6UF9D1aePlhWls/HX0gujFXtWfWfrJ8CU/ogwlH8y1jgRuLjFQYZk6llc=\n                  </dsig:X509Certificate>\n              </dsig:X509Data>\n          </dsig:KeyInfo>\n      </KeyDescriptor>\n      <ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml/resolve\"\n        index=\"0\"/>\n   </IDPSSODescriptor>\n</EntityDescriptor>\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"saml-idp-metadata-encryption-methods.xml\"\r\nContent-Type: application/xml\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EntityDescriptor entityID=\"http://localhost:8080/auth/realms/master\"\n                  xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n                  xmlns:mdattr=\"urn:oasis:names:tc:SAML:metadata:attribute\"\n                  xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"\n                  xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\"\n                  xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n>\n    <Extensions>\n        <mdattr:EntityAttributes>\n            <saml:Attribute Name=\"http://macedir.org/entity-category\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\">\n                <saml:AttributeValue>http://refeds.org/category/hide-from-discovery</saml:AttributeValue>\n            </saml:Attribute>\n        </mdattr:EntityAttributes>\n    </Extensions>\n    <IDPSSODescriptor WantAuthnRequestsSigned=\"true\"\n                      protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n        <KeyDescriptor use=\"signing\">\n            <dsig:KeyInfo xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\">\n                <dsig:X509Data>\n                    <dsig:X509Certificate>\n                        MIICmzCCAYMCBgFUYnC0OjANBgkqhkiG9w0BAQsFADARMQ8wDQYDVQQDDAZtYXN0ZXIwHhcNMTYwNDI5MTQzMjEzWhcNMjYwNDI5MTQzMzUzWjARMQ8wDQYDVQQDDAZtYXN0ZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCN25AW1poMEZRbuMAHG58AThZmCwMV6/Gcui4mjGacRFyudgqzLjQ2rxpoW41JAtLjbjeAhuWvirUcFVcOeS3gM/ZC27qCpYighAcylZz6MYocnEe1+e8rPPk4JlID6Wv62dgu+pL/vYsQpRhvD3Y2c/ytgr5D32xF+KnzDehUy5BSyzypvu12Wq9mS5vK5tzkN37EjkhpY2ZxaXPubjDIITCAL4Q8M/m5IlacBaUZbzI4AQrHnMP1O1IH2dHSWuMiBe+xSDTco72PmuYPJKTV4wQdeBUIkYbfLc4RxVmXEvgkQgyW86EoMPxlWJpj7+mTIR+l+2thZPr/VgwTs82rAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAA/Ip/Hi8RoVu5ouaFFlc5whT7ltuK8slfLGW4tM4vJXhInYwsqIRQKBNDYW/64xle3eII4u1yAH1OYRRwEs7Em1pr4QuFuTY1at+aE0sE46XDlyESI0txJjWxYoT133vM0We2pj1b2nxgU30rwjKA3whnKEfTEYT/n3JBSqNggy6l8ZGw/oPSgvPaR4+xeB1tfQFC4VrLoYKoqH6hAL530nKxL+qV8AIfL64NDEE8ankIAEDAAFe8x3CPUfXR/p4KOANKkpz8ieQaHDb1eITkAwUwjESj6UF9D1aePlhWls/HX0gujFXtWfWfrJ8CU/ogwlH8y1jgRuLjFQYZk6llc=\n                    </dsig:X509Certificate>\n                </dsig:X509Data>\n            </dsig:KeyInfo>\n            <md:EncryptionMethod Algorithm=\"http://www.w3.org/2009/xmlenc11#rsa-oaep\">\n              <dsig:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/>\n             </md:EncryptionMethod>\n        </KeyDescriptor>\n        <SingleLogoutService\n                Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n                Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n        <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>\n        <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>\n        <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</NameIDFormat>\n        <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>\n        <SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n                             Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n        <ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n          Location=\"http://localhost:8080/auth/realms/master/protocol/saml/resolve\"\n          index=\"0\"/>\n    </IDPSSODescriptor>\n</EntityDescriptor>\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"saml-idp-metadata-two-signing-certs.xml\"\r\nContent-Type: application/xml\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EntityDescriptor entityID=\"http://localhost:8080/auth/realms/master\"\n                  xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n                  xmlns:mdattr=\"urn:oasis:names:tc:SAML:metadata:attribute\"\n                  xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"\n                  xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\"\n>\n   <Extensions>\n\t <mdattr:EntityAttributes>\n        <saml:Attribute Name=\"http://macedir.org/entity-category\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\">\n          <saml:AttributeValue>http://refeds.org/category/hide-from-discovery</saml:AttributeValue>\n        </saml:Attribute>\n      </mdattr:EntityAttributes>\n      </Extensions>\n   <IDPSSODescriptor WantAuthnRequestsSigned=\"true\"\n      protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n\n      <KeyDescriptor use=\"signing\">\n         <dsig:KeyInfo>\n             <dsig:KeyName>hAoy_sBtpu6FdRVCk7ykihF6Ug-o0pKPK3LN9RYkeqs</dsig:KeyName>\n             <dsig:X509Data>\n                 <dsig:X509Certificate>\n                     MIICmzCCAYMCBgFUYnC0OjANBgkqhkiG9w0BAQsFADARMQ8wDQYDVQQDDAZtYXN0ZXIwHhcNMTYwNDI5MTQzMjEzWhcNMjYwNDI5MTQzMzUzWjARMQ8wDQYDVQQDDAZtYXN0ZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCN25AW1poMEZRbuMAHG58AThZmCwMV6/Gcui4mjGacRFyudgqzLjQ2rxpoW41JAtLjbjeAhuWvirUcFVcOeS3gM/ZC27qCpYighAcylZz6MYocnEe1+e8rPPk4JlID6Wv62dgu+pL/vYsQpRhvD3Y2c/ytgr5D32xF+KnzDehUy5BSyzypvu12Wq9mS5vK5tzkN37EjkhpY2ZxaXPubjDIITCAL4Q8M/m5IlacBaUZbzI4AQrHnMP1O1IH2dHSWuMiBe+xSDTco72PmuYPJKTV4wQdeBUIkYbfLc4RxVmXEvgkQgyW86EoMPxlWJpj7+mTIR+l+2thZPr/VgwTs82rAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAA/Ip/Hi8RoVu5ouaFFlc5whT7ltuK8slfLGW4tM4vJXhInYwsqIRQKBNDYW/64xle3eII4u1yAH1OYRRwEs7Em1pr4QuFuTY1at+aE0sE46XDlyESI0txJjWxYoT133vM0We2pj1b2nxgU30rwjKA3whnKEfTEYT/n3JBSqNggy6l8ZGw/oPSgvPaR4+xeB1tfQFC4VrLoYKoqH6hAL530nKxL+qV8AIfL64NDEE8ankIAEDAAFe8x3CPUfXR/p4KOANKkpz8ieQaHDb1eITkAwUwjESj6UF9D1aePlhWls/HX0gujFXtWfWfrJ8CU/ogwlH8y1jgRuLjFQYZk6llc=\n                 </dsig:X509Certificate>\n             </dsig:X509Data>\n         </dsig:KeyInfo>\n      </KeyDescriptor>\n      <KeyDescriptor use=\"signing\">\n         <dsig:KeyInfo>\n             <dsig:KeyName>FJ86GcF3jTbNLOco4NvZkUCIUmfYCqoqtOQeMfbhNlE</dsig:KeyName>\n             <dsig:X509Data>\n                 <dsig:X509Certificate>\n                     MIIBnDCCAQUCBgFYKXKsPTANBgkqhkiG9w0BAQsFADAUMRIwEAYDVQQDDAlzYW1sLWRlbW8wHhcNMTYxMTAzMDkwNzEwWhcNMjYxMTAzMDkwODUwWjAUMRIwEAYDVQQDDAlzYW1sLWRlbW8wgZ8wDQYJKoZIhvcNAQEBBQADgY0AMIGJAoGBAKtWsK5O0CtuBpnMvWG+HTG0vmZzujQ2o9WdheQu+BzCILcGMsbDW0YQaglpcO5JpGWWhubnckGGPHfdQ2/7nP9QwbiTK0FbGF41UqcvoaCqU1psxoV88s8IXyQCAqeyLv00yj6foqdJjxh5SZ5z+na+M7Y2OxIBVxYRAxWEnfUvAgMBAAEwDQYJKoZIhvcNAQELBQADgYEAhetvOU8TyqfZF5jpv0IcrviLl/DoFrbjByeHR+pu/vClcAOjL/u7oQELuuTfNsBI4tpexUj5G8q/YbEz0gk7idfLXrAUVcsR73oTngrhRfwUSmPrjjK0kjcRb6HL9V/+wh3R/6mEd59U08ExT8N38rhmn0CI3ehMdebReprP7U8=\n                 </dsig:X509Certificate>\n             </dsig:X509Data>\n         </dsig:KeyInfo>\n      </KeyDescriptor>\n      <SingleLogoutService\n         Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n         Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>\n      <SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n         Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml/resolve\"\n        index=\"0\"/>\n   </IDPSSODescriptor>\n</EntityDescriptor>\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"saml-idp-metadata.xml\"\r\nContent-Type: application/xml\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EntityDescriptor entityID=\"http://localhost:8080/auth/realms/master\"\n                  xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n                  xmlns:mdattr=\"urn:oasis:names:tc:SAML:metadata:attribute\"\n                  xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"\n                  xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\"\n>\n     <Extensions>\n\t <mdattr:EntityAttributes>\n        <saml:Attribute Name=\"http://macedir.org/entity-category\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\">\n          <saml:AttributeValue>http://refeds.org/category/hide-from-discovery</saml:AttributeValue>\n        </saml:Attribute>\n      </mdattr:EntityAttributes>\n      </Extensions>\n   <IDPSSODescriptor WantAuthnRequestsSigned=\"true\"\n      protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n      <KeyDescriptor use=\"signing\">\n          <dsig:KeyInfo xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\">\n              <dsig:X509Data>\n                  <dsig:X509Certificate>\n                      MIICmzCCAYMCBgFUYnC0OjANBgkqhkiG9w0BAQsFADARMQ8wDQYDVQQDDAZtYXN0ZXIwHhcNMTYwNDI5MTQzMjEzWhcNMjYwNDI5MTQzMzUzWjARMQ8wDQYDVQQDDAZtYXN0ZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCN25AW1poMEZRbuMAHG58AThZmCwMV6/Gcui4mjGacRFyudgqzLjQ2rxpoW41JAtLjbjeAhuWvirUcFVcOeS3gM/ZC27qCpYighAcylZz6MYocnEe1+e8rPPk4JlID6Wv62dgu+pL/vYsQpRhvD3Y2c/ytgr5D32xF+KnzDehUy5BSyzypvu12Wq9mS5vK5tzkN37EjkhpY2ZxaXPubjDIITCAL4Q8M/m5IlacBaUZbzI4AQrHnMP1O1IH2dHSWuMiBe+xSDTco72PmuYPJKTV4wQdeBUIkYbfLc4RxVmXEvgkQgyW86EoMPxlWJpj7+mTIR+l+2thZPr/VgwTs82rAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAA/Ip/Hi8RoVu5ouaFFlc5whT7ltuK8slfLGW4tM4vJXhInYwsqIRQKBNDYW/64xle3eII4u1yAH1OYRRwEs7Em1pr4QuFuTY1at+aE0sE46XDlyESI0txJjWxYoT133vM0We2pj1b2nxgU30rwjKA3whnKEfTEYT/n3JBSqNggy6l8ZGw/oPSgvPaR4+xeB1tfQFC4VrLoYKoqH6hAL530nKxL+qV8AIfL64NDEE8ankIAEDAAFe8x3CPUfXR/p4KOANKkpz8ieQaHDb1eITkAwUwjESj6UF9D1aePlhWls/HX0gujFXtWfWfrJ8CU/ogwlH8y1jgRuLjFQYZk6llc=\n                  </dsig:X509Certificate>\n              </dsig:X509Data>\n          </dsig:KeyInfo>\n      </KeyDescriptor>\n      <SingleLogoutService\n        Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>\n      <SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml/resolve\"\n        index=\"0\"/>\n   </IDPSSODescriptor>\n</EntityDescriptor>\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"saml-idp-metadata_utf8_bom.xml\"\r\nContent-Type: application/xml\r\n\r\n﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EntityDescriptor entityID=\"http://localhost:8080/auth/realms/master\"\n                  xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n                  xmlns:mdattr=\"urn:oasis:names:tc:SAML:metadata:attribute\"\n                  xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"\n                  xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\"\n>\n     <Extensions>\n\t <mdattr:EntityAttributes>\n        <saml:Attribute Name=\"http://macedir.org/entity-category\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\">\n          <saml:AttributeValue>http://refeds.org/category/hide-from-discovery</saml:AttributeValue>\n        </saml:Attribute>\n      </mdattr:EntityAttributes>\n      </Extensions>\n   <IDPSSODescriptor WantAuthnRequestsSigned=\"true\"\n      protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n      <KeyDescriptor use=\"signing\">\n          <dsig:KeyInfo xmlns:dsig=\"http://www.w3.org/2000/09/xmldsig#\">\n              <dsig:X509Data>\n                  <dsig:X509Certificate>\n                      MIICmzCCAYMCBgFUYnC0OjANBgkqhkiG9w0BAQsFADARMQ8wDQYDVQQDDAZtYXN0ZXIwHhcNMTYwNDI5MTQzMjEzWhcNMjYwNDI5MTQzMzUzWjARMQ8wDQYDVQQDDAZtYXN0ZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCN25AW1poMEZRbuMAHG58AThZmCwMV6/Gcui4mjGacRFyudgqzLjQ2rxpoW41JAtLjbjeAhuWvirUcFVcOeS3gM/ZC27qCpYighAcylZz6MYocnEe1+e8rPPk4JlID6Wv62dgu+pL/vYsQpRhvD3Y2c/ytgr5D32xF+KnzDehUy5BSyzypvu12Wq9mS5vK5tzkN37EjkhpY2ZxaXPubjDIITCAL4Q8M/m5IlacBaUZbzI4AQrHnMP1O1IH2dHSWuMiBe+xSDTco72PmuYPJKTV4wQdeBUIkYbfLc4RxVmXEvgkQgyW86EoMPxlWJpj7+mTIR+l+2thZPr/VgwTs82rAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAA/Ip/Hi8RoVu5ouaFFlc5whT7ltuK8slfLGW4tM4vJXhInYwsqIRQKBNDYW/64xle3eII4u1yAH1OYRRwEs7Em1pr4QuFuTY1at+aE0sE46XDlyESI0txJjWxYoT133vM0We2pj1b2nxgU30rwjKA3whnKEfTEYT/n3JBSqNggy6l8ZGw/oPSgvPaR4+xeB1tfQFC4VrLoYKoqH6hAL530nKxL+qV8AIfL64NDEE8ankIAEDAAFe8x3CPUfXR/p4KOANKkpz8ieQaHDb1eITkAwUwjESj6UF9D1aePlhWls/HX0gujFXtWfWfrJ8CU/ogwlH8y1jgRuLjFQYZk6llc=\n                  </dsig:X509Certificate>\n              </dsig:X509Data>\n          </dsig:KeyInfo>\n      </KeyDescriptor>\n      <SingleLogoutService\n        Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</NameIDFormat>\n      <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>\n      <SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml\" />\n      <ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n        Location=\"http://localhost:8080/auth/realms/master/protocol/saml/resolve\"\n        index=\"0\"/>\n   </IDPSSODescriptor>\n</EntityDescriptor>\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.xml\"\r\nContent-Type: application/xml\r\n\r\n<EntitiesDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><EntityDescriptor entityID=\"https://idp.example/x\" validUntil=\"2099-01-01T00:00:00Z\">\n<IDPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n<KeyDescriptor><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>\n  MIIBnDCCAQUCBgFYKXKsPTANBgkqhkiG9w0BAQsFADAUMRIwEAYDVQQDDAlzYW1s\n  LWRlbW8wHhcNMTYxMTAzMDkwNzEwWhcNMjYxMTAzMDkwODUwWjAUMRIwEAYDVQQDDAlzYW1sLWRlbW8wgZ8wDQYJKoZIhvcNAQEBBQADgY0AMIGJAoGBAKtWsK5O0CtuBpnMvWG+HTG0vmZzujQ2o9WdheQu+BzCILcGMsbDW0YQaglpcO5JpGWWhubnckGGPHfdQ2/7nP9QwbiTK0FbGF41UqcvoaCqU1psxoV88s8IXyQCAqeyLv00yj6foqdJjxh5SZ5z+na+M7Y2OxIBVxYRAxWEnfUvAgMBAAEwDQYJKoZIhvcNAQELBQADgYEAhetvOU8TyqfZF5jpv0IcrviLl/DoFrbjByeHR+pu/vClcAOjL/u7oQELuuTfNsBI4tpexUj5G8q/YbEz0gk7idfLXrAUVcsR73oTngrhRfwUSmPrjjK0kjcRb6HL9V/+wh3R/6mEd59U08ExT8N38rhmn0CI3ehMdebReprP7U8=\n</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>\n<SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://idp.example/sso\"/>\n</IDPSSODescriptor></EntityDescriptor></EntitiesDescriptor>\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.xml\"\r\nContent-Type: application/xml\r\n\r\n<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><md:SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://sp/acs\" index=\"0\"/></md:SPSSODescriptor></md:EntityDescriptor>\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.xml\"\r\nContent-Type: application/xml\r\n\r\n<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><md:IDPSSODescriptor WantAuthnRequestsSigned=\"false\" protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><md:KeyDescriptor use=\"encryption\"><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>ENC</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:KeyDescriptor><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>DEF</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleLogoutService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://idp/slo-r\"/><md:SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://idp/r\"/><md:SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://idp/p\"/><md:SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://idp/r2\"/></md:IDPSSODescriptor></md:EntityDescriptor>\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.xml\"\r\nContent-Type: application/xml\r\n\r\nnot xml\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nkeycloak-oidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noauth2\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\ngoogle\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\ngithub\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nsaml\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\nnonexistent\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\":\"https://i\",\"authorization_endpoint\":\"https://i/a\",\"token_endpoint\":\"https://i/t\",\"extra\":1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\":{}}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n[]\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\":5,\"jwks_uri\":\"https://j\",\"end_session_endpoint\":\"https://l\",\"introspection_endpoint\":null,\"userinfo_endpoint\":true}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\nnull\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\":\"a\"} trailing\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\nnot json\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noauth2\r\n--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"jwks_uri\":\"https://j\",\"end_session_endpoint\":\"https://l\",\"issuer\":\"i\"}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"providerId\"\r\nContent-Type: text/plain\r\n\r\noidc\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrs115boundary"
+      },
+      "body": "--kcrs115boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"d.json\"\r\nContent-Type: application/json\r\n\r\n{\"issuer\": \"https://i\", \"authorization_endpoint\": \"https://i/a\", \"token_endpoint\": \"https://i/t\", \"userinfo_endpoint\": \"https://i/u\", \"end_session_endpoint\": \"https://i/l\", \"jwks_uri\": \"https://i/j\", \"introspection_endpoint\": \"https://i/in\", \"extra\": 1}\r\n--kcrs115boundary--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": \"oidc\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"fromUrl\": \"http://127.0.0.1:1/x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": \"saml\", \"alias\": \"Alias With Space\", \"fromUrl\": \"http://\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": \"saml\", \"alias\": \"a/b\", \"fromUrl\": \"http://\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": \"oidc\", \"fromUrl\": \"http://127.0.0.1:1/x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": \"oidc\", \"fromUrl\": 5}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": \"oidc\", \"alias\": 5, \"fromUrl\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"providerId\": null, \"fromUrl\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/import-config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"imported\", \"providerId\": \"saml\", \"config\": {\"validateSignature\": \"true\", \"hideOnLoginPage\": \"true\", \"signingCertificate\": \"MIIBnDCCAQUCBgFYKXKsPTANBgkqhkiG9w0BAQsFADAUMRIwEAYDVQQDDAlzYW1sLWRlbW8wHhcNMTYxMTAzMDkwNzEwWhcNMjYxMTAzMDkwODUwWjAUMRIwEAYDVQQDDAlzYW1sLWRlbW8wgZ8wDQYJKoZIhvcNAQEBBQADgY0AMIGJAoGBAKtWsK5O0CtuBpnMvWG+HTG0vmZzujQ2o9WdheQu+BzCILcGMsbDW0YQaglpcO5JpGWWhubnckGGPHfdQ2/7nP9QwbiTK0FbGF41UqcvoaCqU1psxoV88s8IXyQCAqeyLv00yj6foqdJjxh5SZ5z+na+M7Y2OxIBVxYRAxWEnfUvAgMBAAEwDQYJKoZIhvcNAQELBQADgYEAhetvOU8TyqfZF5jpv0IcrviLl/DoFrbjByeHR+pu/vClcAOjL/u7oQELuuTfNsBI4tpexUj5G8q/YbEz0gk7idfLXrAUVcsR73oTngrhRfwUSmPrjjK0kjcRb6HL9V/+wh3R/6mEd59U08ExT8N38rhmn0CI3ehMdebReprP7U8=\", \"postBindingLogout\": \"true\", \"singleLogoutServiceUrl\": \"http://localhost:8080/auth/realms/master/protocol/saml\", \"postBindingResponse\": \"true\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\", \"idpEntityId\": \"http://localhost:8080/auth/realms/master\", \"loginHint\": \"false\", \"enabledFromMetadata\": \"true\", \"postBindingAuthnRequest\": \"true\", \"singleSignOnServiceUrl\": \"http://localhost:8080/auth/realms/master/protocol/saml\", \"wantAuthnRequestsSigned\": \"true\", \"artifactResolutionServiceUrl\": \"http://localhost:8080/auth/realms/master/protocol/saml/resolve\", \"addExtensionsElementWithKeyInfo\": \"false\", \"artifactBindingResponse\": \"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/imported",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/imported/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/saml/export?format=xml",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"enc\", \"providerId\": \"saml\", \"config\": {\"wantAssertionsEncrypted\": \"true\", \"wantAssertionsSigned\": \"true\", \"wantAuthnRequestsSigned\": \"true\", \"descriptorCacheSeconds\": \"3600\", \"nameIDPolicyFormat\": \"a&b<c>\\\"d\", \"entityId\": \"urn:x&y\\\"z<\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/enc/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"enc2\", \"providerId\": \"saml\", \"config\": {\"wantAssertionsEncrypted\": \"true\", \"encryptionAlgorithm\": \"RSA1_5\", \"descriptorCacheSeconds\": \"3456789\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/enc2/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"wantAuthnRequestsSigned\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig-kid\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"wantAuthnRequestsSigned\": \"true\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig-kid/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig-subject\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"wantAuthnRequestsSigned\": \"true\", \"xmlSigKeyInfoKeyNameTransformer\": \"CERT_SUBJECT\", \"signatureAlgorithm\": \"RSA_SHA512\", \"postBindingLogout\": \"true\", \"postBindingAuthnRequest\": \"true\", \"nameIDPolicyFormat\": \"a&b<c>\\\"d\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig-subject/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/google/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/github/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/openshift-v4/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/nosuch/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/idpt/identity-provider/instances/imported",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/imported",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

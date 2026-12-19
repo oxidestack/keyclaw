@@ -1,0 +1,103 @@
+{
+  "note": "the log-semantics rule's CLIResult exception: LoggingDistTest's level cases, each invocation one test with the envelope substrings it reads as `asserts`. `testSetRootLevel` and `testFileOnlyLogsNothingToConsole` are logging_formats invocations 2 and 4.",
+  "invocations": [
+    {
+      "test": "testSetCategoryLevel",
+      "args": [
+        "start-dev",
+        "--log-level=org.keycloak:debug"
+      ],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:67",
+          "absent": "DEBUG [org.hibernate"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:68",
+          "contains": "DEBUG [org.keycloak"
+        }
+      ]
+    },
+    {
+      "test": "testRootAndCategoryLevels",
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak:debug"
+      ],
+      "server": true,
+      "ready": "http",
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:75",
+          "absent": "INFO  [io.quarkus"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:76",
+          "contains": "DEBUG [org.keycloak"
+        }
+      ]
+    },
+    {
+      "test": "testSetLastRootLevelIfMultipleSet",
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak:warn,warn"
+      ],
+      "server": true,
+      "ready": "http",
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:82",
+          "absent": "INFO"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:83",
+          "absent": "DEBUG"
+        }
+      ]
+    },
+    {
+      "test": "testSetLogFormat",
+      "args": [
+        "start-dev",
+        "--log-console-format=\"%d{yyyy-MM-dd HH:mm:ss,SSS} %-5p [%c{1.}] %s%e%n\""
+      ],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:92",
+          "absent": "(keycloak-cache-init)"
+        }
+      ]
+    },
+    {
+      "test": "categoryLogLevel",
+      "args": [
+        "start-dev",
+        "--log-level=error,org.keycloak:warn,org.hibernate:debug",
+        "--log-level-org.keycloak=trace"
+      ],
+      "server": true,
+      "ready": "http",
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:244",
+          "contains": "DEBUG [org.hibernate"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:245",
+          "absent": "TRACE [org.hibernate"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:246",
+          "contains": "TRACE [org.keycloak"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:247",
+          "absent": "INFO  [io.quarkus"
+        }
+      ]
+    }
+  ]
+}

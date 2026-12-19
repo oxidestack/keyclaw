@@ -1,0 +1,576 @@
+{
+  "note": "PUT /admin/realms/{realm}: KeyPairVerifier on privateKey + publicKey (PemUtils with BouncyCastle: PKCS#8 or PKCS#1 private keys, SubjectPublicKeyInfo public keys, the MIME base64 decoder; RSA pairs that match accepted and otherwise ignored by the update, EC keys not matching), defaultGroups (KeycloakModelUtils.setDefaultGroups with findGroupByPath, unknown paths a 500), and passwordBlacklist without a list name (stored, no check on passwords) or with an empty, slashed or missing one (500), with the admin events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"kg\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true, \"groups\": [{\"name\": \"g1\", \"subGroups\": [{\"name\": \"sub\"}]}, {\"name\": \"x/y\", \"subGroups\": [{\"name\": \"z\"}]}, {\"name\": \"g2\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\", \"displayName\": \"kp\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN PRIVATE KEY-----\\nMIIEugIBADANBgkqhkiG9w0BAQEFAASCBKQwggSgAgEAAoIBAQCwvAzg0XNu/Pfv\\nJYbYURZuBf1xE+GTqNEOP6sYKpuGIBk8mwErplKYEqY/aiMUEY6W+dtoCU9zIlWj\\nm87faF05JmMOO11M2lGTrF9e13Npg1JdyJVBBIqyLGI0oe/vZ4KoPwIoGvk9gXeK\\nQDnMhCw0JVkSeX5lNlX996m9RjUO3ZDxeyF++zGTXwBa6QknEX2MKn+FMkAoX5Gf\\n8KwvraStGqxOLQo9KBuS07swnrl87AM3VXqB8Y/Ojiz3gUUtLfc1vQ68ie2PxgDr\\nshRaOPwIs+f4zSZ/L55sVZuhAnDcX6QtycJeARab7DyHT1GN+csh1PVTg4xKo0JF\\n6Z3KOY+BAgMBAAECgf8Qq8xzMI64+3fPwTR1F0EMY9hCYGO48AW4WF0lTG+bOU/o\\nHZ8ApRHJcojoFnT0oatXpn4B1E8AR07YvgvHmyqgB3T0lLj6VOW5Dlt4sM4cN9z/\\nJ7qchXcn03P4DwZ5CMSUZk0nx1OXb6z9B43sMtOQn61FRtybY4K9EC2cwxCiNDAi\\nGnbDpuT9FcS328CFlYUrwDNlzdho+n2ZQTuFSkHUEeZxM9l8k5Yqr47z2mEtVzfa\\nSkRYWjLMvFBwP24iJcQ7F6eqPh5PNhBwr796kDmICUxLZ9uLZyNE/B+z+uvZI+sV\\nGs82GlctsqNCwbScW+Wj1Ysg+6K3wVkvAPQbZwECgYEA2bwDxwLXJM5g1o4zpl0f\\n6cYneCBy8+7UH8yXFVKc6+9jaZ1d7S8XIBrjmUNePWda13MWCGDhWtNrYGiBthE1\\nlQTOPoW4/wHqFDXdTjtNlFyqpnzs1S+C2vpEXqQOIu2ia3cgnvlGyHa9CRbGl8qt\\nOU2XP7Q9g/jdoYyNeen8QQECgYEAz8tuNQuErPJDvbvLJu/KiYiq3BPx+bNriNxC\\nnaIbHFx+wVx8LljPMQrfv7mumBbgNzddPC/do2z4A8bob6ecWok5kcVxapCo1qYW\\nXILQZsALZTvEM7EghP5O/olkne9pUIYMl+KNMpBx/3P4+XMbdO+F47tReWU7cYBf\\nkpfOzoECgYAdJYsH5/xu4+WYsx585bhw7eK4tPdOaikhPJz48L8q4jfXmoZJSuV4\\nmcDf8mG6LIy/jJtlcbqZEvYryLGccr9OfH8zZWk3UcVJAVDnuQ6QjrsVYGG/xAVr\\nVNc0KBfwWwlEA4VtYoc0LJjvj4n0JeB8bEOT9ofJk9XvW0ZRDJ6FAQKBgCuPvyPZ\\nrU/AXhkphFY+UNxyTTdj6wdo6LNBUanQMRTKAzywEcx5i74BRJTh7UsvCIQq1B3o\\n/vLixj+sdE/r+Gg2el4n4TXw66RMH0X3mo7f1cO8Os6HZITc91x/GxvM8+wQnhU9\\nRlKCW5OtEVXiHrBuAkiSnWrwoPyTZ/XIY2+BAoGAIQo1qYTOU6b/9HFohhwlGGtS\\n5tmYj5BKXg4+Vm749MfnInxtPxw88ZPBx/iJEEhoBSxGDTvhXNh792FXqSMiWnI0\\ngma2YxO+6iyiXLSQrCjI+gkmxHgsybwwp8wTPBHcHP6YASM8ZoX47i05hSDDmXY5\\nFqLPX2o7XooIeSJiVD0=\\n-----END PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"MIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0dRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4Lx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7hUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/epA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0G2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6RF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjULhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfijTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3iuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/M2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxDk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEUygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNvgQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4iRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfMEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\", \"publicKey\": \"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQAB\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \" \\tMIIEoAIBAAKCAQEAsLwM\\u00e9!4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0dRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4Lx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7hUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/epA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0G2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6RF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjULhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfijTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3iuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/M2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxDk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEUygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNvgQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4iRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfMEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9 \", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN RSA PUBLIC KEY-----\\nMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZS\\nmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSK\\nsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsx\\nk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6gfGP\\nzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnCXgEW\\nm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQAB\\n-----END RSA PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCwJqcj9lKlh0fl\\nmtvaDAmUXRfkSIeV4Wd+N+/+8E/sfYMtAzoEaVe8lLldosuRmF4DtqMRaDhwGoSN\\ny5s2rYHi/EvNThzbDqBr3KiQhx0tDQi7w3zuY1G6V+eHnG7DPVyAY80bXzsoygRQ\\nx4KaLc/ZSERSTTNhIVPL4zqMl+WFDYuYZqtPmyBLMdnyfq8VAqhU6lnx7fUU6r1j\\n8veahIrMfkobpK2fE8IhbEUwkkLHUjLpAEWIu0EaJaxz6OkBygVz68OMtJ3ZP9XC\\nwRT979pNXVawwI9BjzN3MxnYmZbs8b3sSsaJhvdcTEvcj1sZ4MnCNUafzEiF7k3X\\nfwj6CWqDAgMBAAECggEAD14X59HGDQ3bzmKvunqhXVGv02kmdwN2qXLM28NwXZPn\\nnUYySg88qcWZ1FrvApE15oIJAOxEPDd8B/jS3jbN5ZUYMd2WM+A3S6GxDQbUm0kP\\nUX4xCIUerLCdkN2rZhoU11idnL02pozVSozVTokfoHenCj0U9ezX6Co3QevAiNZs\\nE5cmrHTmePX3WyBGFt3tASikAtSHpU66AbQC2Q42qsIvsFp9cx9JgnYnpnAcWJZg\\npPD97QxWenOIH+qnPMDiXCnulPJoc3YKsIqjAJbusHKYwlEwFrFY0o4ohrmc/3lB\\nA+lTGseXc8xchkECUbdNYsNUgbrvukdD1f5Mv5yFOQKBgQDgGLbUcf/hSMNJ7mnm\\nf1HWgEpSm0XJCNGcHb5t7T7iDZOJQ7cE0QSMt/37KQV5WFN2IssKM9gIEppkI10g\\n6zJD4HBloiiX9vTHKwdcOvJKM6MaUy6XwvuApobEDRUbOjPkrX1wjXddCatmE5ii\\nwj8I9m8526i2gOrjFQnGnUXDCQKBgQDJOotbwKJBrgi6/uGp1yxWNBnUuM0t9Rys\\n7hZsqOdgNjnfbEJh1PGyNeM8ae5Q6c1oVkmFTDv3G6XDbOBDyGkYgRa5drcIpLpn\\nvFB0RLp6TO/joCzTHsi7y/69UdA1thajN5QAQjEg9y8tcSLuk7EbNz7zwblBJYrm\\nhyuMjuZoKwKBgBJ/t8f9ySOtwAFAXxmZ9QWB/aCoFLCtu6/pfKjSZth+SmmQX3FU\\nV83N+ndbQYps0ib0ZFJpSTIRZxFRIgTvpWyZAG5DXpp81mQCl07zxsB9Vr97kmMQ\\nw3YxSPqyIcXnnhUIhUxfQTU68R0yDO2Sn2V8Al6CVYELT1iDihUNMo8RAoGAfUDU\\np5rjJFDInGS0YDxQG6Q4g+E3zahpXfagvKfxxUBbi4deVnjurMfAFsW1EmZFdfFn\\nt/H4zVpHNrpZabegOyF23KBZU6b9ZD6iMYzqKeAj3aLA4/Sga8yRVpRLLnOV6ahZ\\nlkOdQvC5S+bFII2Lyu37YEywHC3bJJz0bXwxTJsCgYEAiuQj+uY8lqUa5fElZ3nR\\n1sEFddMVu72QtaXfpQY9uvg4UGws2nIKyN4tf1tbeg7UWQ79ygcOq2509tsM5SLv\\n0t/lPU7IVB1bYB/N+cOhE8gj/3at0aYrLj3iWfAcpSZ7Rl8U4DCrO6EDvZ/YmcyU\\nvstD8fJq8aE3J+dsguQ2HjI=\\n-----END PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"garbage!!\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"garbage!!\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN PRIVATE KEY-----\\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgfhCWUFrEwBSvQX1h\\nTSatXXOuBxTXiCFKTgpxUqyh+sShRANCAARLlYSeLWzrcBZE7Ba3Q/wGKf1EuQtP\\nPYk5iHVj3OxFt6Eu6bEYhb2BwCEAy7az+H3fnd1EKxQ0fqa0AdDiCmIn\\n-----END PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN EC PRIVATE KEY-----\\nMHcCAQEEIH4QllBaxMAUr0F9YU0mrV1zrgcU14ghSk4KcVKsofrEoAoGCCqGSM49\\nAwEHoUQDQgAES5WEni1s63AWROwWt0P8Bin9RLkLTz2JOYh1Y9zsRbehLumxGIW9\\ngcAhAMu2s/h9353dRCsUNH6mtAHQ4gpiJw==\\n-----END EC PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN PRIVATE KEY-----\\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgfhCWUFrEwBSvQX1h\\nTSatXXOuBxTXiCFKTgpxUqyh+sShRANCAARLlYSeLWzrcBZE7Ba3Q/wGKf1EuQtP\\nPYk5iHVj3OxFt6Eu6bEYhb2BwCEAy7az+H3fnd1EKxQ0fqa0AdDiCmIn\\n-----END PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES5WEni1s63AWROwWt0P8Bin9RLkL\\nTz2JOYh1Y9zsRbehLumxGIW9gcAhAMu2s/h9353dRCsUNH6mtAHQ4gpiJw==\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES5WEni1s63AWROwWt0P8Bin9RLkL\\nTz2JOYh1Y9zsRbehLumxGIW9gcAhAMu2s/h9353dRCsUNH6mtAHQ4gpiJw==\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"MIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0dRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4Lx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7hUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/epA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0G2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6RF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjULhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfijTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3iuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/M2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxDk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEUygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNvgQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4iRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfMEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO1\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"MIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0dRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4Lx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7hUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/epA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0G2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6RF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjULhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfijTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3iuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/M2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxDk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEUygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNvgQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4iRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfMEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9=\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"GENERATE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCwJqcj9lKlh0fl\\nmtvaDAmUXRfkSIeV4Wd+N+/+8E/sfYMtAzoEaVe8lLldosuRmF4DtqMRaDhwGoSN\\ny5s2rYHi/EvNThzbDqBr3KiQhx0tDQi7w3zuY1G6V+eHnG7DPVyAY80bXzsoygRQ\\nx4KaLc/ZSERSTTNhIVPL4zqMl+WFDYuYZqtPmyBLMdnyfq8VAqhU6lnx7fUU6r1j\\n8veahIrMfkobpK2fE8IhbEUwkkLHUjLpAEWIu0EaJaxz6OkBygVz68OMtJ3ZP9XC\\nwRT979pNXVawwI9BjzN3MxnYmZbs8b3sSsaJhvdcTEvcj1sZ4MnCNUafzEiF7k3X\\nfwj6CWqDAgMBAAECggEAD14X59HGDQ3bzmKvunqhXVGv02kmdwN2qXLM28NwXZPn\\nnUYySg88qcWZ1FrvApE15oIJAOxEPDd8B/jS3jbN5ZUYMd2WM+A3S6GxDQbUm0kP\\nUX4xCIUerLCdkN2rZhoU11idnL02pozVSozVTokfoHenCj0U9ezX6Co3QevAiNZs\\nE5cmrHTmePX3WyBGFt3tASikAtSHpU66AbQC2Q42qsIvsFp9cx9JgnYnpnAcWJZg\\npPD97QxWenOIH+qnPMDiXCnulPJoc3YKsIqjAJbusHKYwlEwFrFY0o4ohrmc/3lB\\nA+lTGseXc8xchkECUbdNYsNUgbrvukdD1f5Mv5yFOQKBgQDgGLbUcf/hSMNJ7mnm\\nf1HWgEpSm0XJCNGcHb5t7T7iDZOJQ7cE0QSMt/37KQV5WFN2IssKM9gIEppkI10g\\n6zJD4HBloiiX9vTHKwdcOvJKM6MaUy6XwvuApobEDRUbOjPkrX1wjXddCatmE5ii\\nwj8I9m8526i2gOrjFQnGnUXDCQKBgQDJOotbwKJBrgi6/uGp1yxWNBnUuM0t9Rys\\n7hZsqOdgNjnfbEJh1PGyNeM8ae5Q6c1oVkmFTDv3G6XDbOBDyGkYgRa5drcIpLpn\\nvFB0RLp6TO/joCzTHsi7y/69UdA1thajN5QAQjEg9y8tcSLuk7EbNz7zwblBJYrm\\nhyuMjuZoKwKBgBJ/t8f9ySOtwAFAXxmZ9QWB/aCoFLCtu6/pfKjSZth+SmmQX3FU\\nV83N+ndbQYps0ib0ZFJpSTIRZxFRIgTvpWyZAG5DXpp81mQCl07zxsB9Vr97kmMQ\\nw3YxSPqyIcXnnhUIhUxfQTU68R0yDO2Sn2V8Al6CVYELT1iDihUNMo8RAoGAfUDU\\np5rjJFDInGS0YDxQG6Q4g+E3zahpXfagvKfxxUBbi4deVnjurMfAFsW1EmZFdfFn\\nt/H4zVpHNrpZabegOyF23KBZU6b9ZD6iMYzqKeAj3aLA4/Sga8yRVpRLLnOV6ahZ\\nlkOdQvC5S+bFII2Lyu37YEywHC3bJJz0bXwxTJsCgYEAiuQj+uY8lqUa5fElZ3nR\\n1sEFddMVu72QtaXfpQY9uvg4UGws2nIKyN4tf1tbeg7UWQ79ygcOq2509tsM5SLv\\n0t/lPU7IVB1bYB/N+cOhE8gj/3at0aYrLj3iWfAcpSZ7Rl8U4DCrO6EDvZ/YmcyU\\nvstD8fJq8aE3J+dsguQ2HjI=\\n-----END PRIVATE KEY-----\\n\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEoAIBAAKCAQEAsLwM4NFzbvz37yWG2FEWbgX9cRPhk6jRDj+rGCqbhiAZPJsB\\nK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hdOSZjDjtdTNpRk6xfXtdzaYNSXciV\\nQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQsNCVZEnl+ZTZV/fepvUY1Dt2Q8Xsh\\nfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62krRqsTi0KPSgbktO7MJ65fOwDN1V6\\ngfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8CLPn+M0mfy+ebFWboQJw3F+kLcnC\\nXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmPgQIDAQABAoH/EKvMczCOuPt3z8E0\\ndRdBDGPYQmBjuPAFuFhdJUxvmzlP6B2fAKURyXKI6BZ09KGrV6Z+AdRPAEdO2L4L\\nx5sqoAd09JS4+lTluQ5beLDOHDfc/ye6nIV3J9Nz+A8GeQjElGZNJ8dTl2+s/QeN\\n7DLTkJ+tRUbcm2OCvRAtnMMQojQwIhp2w6bk/RXEt9vAhZWFK8AzZc3YaPp9mUE7\\nhUpB1BHmcTPZfJOWKq+O89phLVc32kpEWFoyzLxQcD9uIiXEOxenqj4eTzYQcK+/\\nepA5iAlMS2fbi2cjRPwfs/rr2SPrFRrPNhpXLbKjQsG0nFvlo9WLIPuit8FZLwD0\\nG2cBAoGBANm8A8cC1yTOYNaOM6ZdH+nGJ3ggcvPu1B/MlxVSnOvvY2mdXe0vFyAa\\n45lDXj1nWtdzFghg4VrTa2BogbYRNZUEzj6FuP8B6hQ13U47TZRcqqZ87NUvgtr6\\nRF6kDiLtomt3IJ75Rsh2vQkWxpfKrTlNlz+0PYP43aGMjXnp/EEBAoGBAM/LbjUL\\nhKzyQ727yybvyomIqtwT8fmza4jcQp2iGxxcfsFcfC5YzzEK37+5rpgW4Dc3XTwv\\n3aNs+APG6G+nnFqJOZHFcWqQqNamFlyC0GbAC2U7xDOxIIT+Tv6JZJ3vaVCGDJfi\\njTKQcf9z+PlzG3TvheO7UXllO3GAX5KXzs6BAoGAHSWLB+f8buPlmLMefOW4cO3i\\nuLT3TmopITyc+PC/KuI315qGSUrleJnA3/JhuiyMv4ybZXG6mRL2K8ixnHK/Tnx/\\nM2VpN1HFSQFQ57kOkI67FWBhv8QFa1TXNCgX8FsJRAOFbWKHNCyY74+J9CXgfGxD\\nk/aHyZPV71tGUQyehQECgYArj78j2a1PwF4ZKYRWPlDcck03Y+sHaOizQVGp0DEU\\nygM8sBHMeYu+AUSU4e1LLwiEKtQd6P7y4sY/rHRP6/hoNnpeJ+E18OukTB9F95qO\\n39XDvDrOh2SE3PdcfxsbzPPsEJ4VPUZSgluTrRFV4h6wbgJIkp1q8KD8k2f1yGNv\\ngQKBgCEKNamEzlOm//RxaIYcJRhrUubZmI+QSl4OPlZu+PTH5yJ8bT8cPPGTwcf4\\niRBIaAUsRg074VzYe/dhV6kjIlpyNIJmtmMTvuosoly0kKwoyPoJJsR4LMm8MKfM\\nEzwR3Bz+mAEjPGaF+O4tOYUgw5l2ORaiz19qO16KCHkiYlQ9\\n-----END RSA PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\", \"certificate\": \"nope\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"privateKey\": \"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCwJqcj9lKlh0fl\\nmtvaDAmUXRfkSIeV4Wd+N+/+8E/sfYMtAzoEaVe8lLldosuRmF4DtqMRaDhwGoSN\\ny5s2rYHi/EvNThzbDqBr3KiQhx0tDQi7w3zuY1G6V+eHnG7DPVyAY80bXzsoygRQ\\nx4KaLc/ZSERSTTNhIVPL4zqMl+WFDYuYZqtPmyBLMdnyfq8VAqhU6lnx7fUU6r1j\\n8veahIrMfkobpK2fE8IhbEUwkkLHUjLpAEWIu0EaJaxz6OkBygVz68OMtJ3ZP9XC\\nwRT979pNXVawwI9BjzN3MxnYmZbs8b3sSsaJhvdcTEvcj1sZ4MnCNUafzEiF7k3X\\nfwj6CWqDAgMBAAECggEAD14X59HGDQ3bzmKvunqhXVGv02kmdwN2qXLM28NwXZPn\\nnUYySg88qcWZ1FrvApE15oIJAOxEPDd8B/jS3jbN5ZUYMd2WM+A3S6GxDQbUm0kP\\nUX4xCIUerLCdkN2rZhoU11idnL02pozVSozVTokfoHenCj0U9ezX6Co3QevAiNZs\\nE5cmrHTmePX3WyBGFt3tASikAtSHpU66AbQC2Q42qsIvsFp9cx9JgnYnpnAcWJZg\\npPD97QxWenOIH+qnPMDiXCnulPJoc3YKsIqjAJbusHKYwlEwFrFY0o4ohrmc/3lB\\nA+lTGseXc8xchkECUbdNYsNUgbrvukdD1f5Mv5yFOQKBgQDgGLbUcf/hSMNJ7mnm\\nf1HWgEpSm0XJCNGcHb5t7T7iDZOJQ7cE0QSMt/37KQV5WFN2IssKM9gIEppkI10g\\n6zJD4HBloiiX9vTHKwdcOvJKM6MaUy6XwvuApobEDRUbOjPkrX1wjXddCatmE5ii\\nwj8I9m8526i2gOrjFQnGnUXDCQKBgQDJOotbwKJBrgi6/uGp1yxWNBnUuM0t9Rys\\n7hZsqOdgNjnfbEJh1PGyNeM8ae5Q6c1oVkmFTDv3G6XDbOBDyGkYgRa5drcIpLpn\\nvFB0RLp6TO/joCzTHsi7y/69UdA1thajN5QAQjEg9y8tcSLuk7EbNz7zwblBJYrm\\nhyuMjuZoKwKBgBJ/t8f9ySOtwAFAXxmZ9QWB/aCoFLCtu6/pfKjSZth+SmmQX3FU\\nV83N+ndbQYps0ib0ZFJpSTIRZxFRIgTvpWyZAG5DXpp81mQCl07zxsB9Vr97kmMQ\\nw3YxSPqyIcXnnhUIhUxfQTU68R0yDO2Sn2V8Al6CVYELT1iDihUNMo8RAoGAfUDU\\np5rjJFDInGS0YDxQG6Q4g+E3zahpXfagvKfxxUBbi4deVnjurMfAFsW1EmZFdfFn\\nt/H4zVpHNrpZabegOyF23KBZU6b9ZD6iMYzqKeAj3aLA4/Sga8yRVpRLLnOV6ahZ\\nlkOdQvC5S+bFII2Lyu37YEywHC3bJJz0bXwxTJsCgYEAiuQj+uY8lqUa5fElZ3nR\\n1sEFddMVu72QtaXfpQY9uvg4UGws2nIKyN4tf1tbeg7UWQ79ygcOq2509tsM5SLv\\n0t/lPU7IVB1bYB/N+cOhE8gj/3at0aYrLj3iWfAcpSZ7Rl8U4DCrO6EDvZ/YmcyU\\nvstD8fJq8aE3J+dsguQ2HjI=\\n-----END PRIVATE KEY-----\\n\", \"publicKey\": \"-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsLwM4NFzbvz37yWG2FEW\\nbgX9cRPhk6jRDj+rGCqbhiAZPJsBK6ZSmBKmP2ojFBGOlvnbaAlPcyJVo5vO32hd\\nOSZjDjtdTNpRk6xfXtdzaYNSXciVQQSKsixiNKHv72eCqD8CKBr5PYF3ikA5zIQs\\nNCVZEnl+ZTZV/fepvUY1Dt2Q8Xshfvsxk18AWukJJxF9jCp/hTJAKF+Rn/CsL62k\\nrRqsTi0KPSgbktO7MJ65fOwDN1V6gfGPzo4s94FFLS33Nb0OvIntj8YA67IUWjj8\\nCLPn+M0mfy+ebFWboQJw3F+kLcnCXgEWm+w8h09RjfnLIdT1U4OMSqNCRemdyjmP\\ngQIDAQAB\\n-----END PUBLIC KEY-----\\n\", \"certificate\": \"nope\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"/g1\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"/g1/sub\", \"g1\", \"/g1/\", \"x/y/z\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"/x/y\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"/nope\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"/g1\", null]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"/g2\", \"/g1//sub\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"//g2\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": []}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"g2\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"defaultGroups\": [\"g2\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"passwordBlacklist\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"length(3) and passwordBlacklist\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"passwordBlacklist()\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"passwordBlacklist( )\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"passwordBlacklist(a/b)\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"passwordBlacklist(missing.txt)\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"passwordPolicy\": \"passwordBlacklist\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/kg/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"bl\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kg/admin-events?direction=asc",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/kg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "note": "Organization redirect URL emptied (upstream OrganizationTest.testInvalidRedirectUri): OrganizationEntity.setRedirectUrl stores an empty URL as null on create and update, while the admin event keeps the bound representation; a blank URL is refused and leaves the stored one.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^[0-9]{4,5}$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"oru\",\"enabled\":true,\"organizationsEnabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oru/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"empty-url\",\"redirectUrl\":\"\"}",
+      "capture": {
+        "a": {
+          "header": "Location",
+          "regex": "/organizations/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/organizations/{{a}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oru/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"url\",\"redirectUrl\":\"http://valid.url:8080/\"}",
+      "capture": {
+        "b": {
+          "header": "Location",
+          "regex": "/organizations/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"url\",\"redirectUrl\":\"\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"url\",\"redirectUrl\":\"http://valid.url:8080/\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"url\",\"redirectUrl\":\" \"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"url\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/organizations/{{b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/organizations?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oru/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,189 @@
+{
+  "note": "Realm clear-cache admin resources (ClearRealmCacheResource, ClearUserCacheResource, ClearKeysCacheResource, ClearCrlCacheResource under model/storage-services/.../resources/admin): POST answers, other methods and paths, a user without manage-realm, and their ACTION admin events. Ids, times, tokens and addresses are masked. Four-digit content lengths are masked: the masked ipAddress differs in length between the container and a local server.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|createdTimestamp)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^[0-9]{4}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cc\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"plain\",\"enabled\":true,\"firstName\":\"P\",\"lastName\":\"L\",\"email\":\"plain@example.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-realm-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-user-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-keys-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-crl-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-realm-cache/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cc/clear-realm-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cc/clear-user-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cc/clear-keys-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-user-cache/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nope/clear-realm-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-realm-cache",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"a\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=plain&password=pw",
+      "capture": {
+        "plain": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-realm-cache",
+      "headers": {
+        "Authorization": "Bearer {{plain}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-user-cache",
+      "headers": {
+        "Authorization": "Bearer {{plain}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cc/clear-keys-cache",
+      "headers": {
+        "Authorization": "Bearer {{plain}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cc/admin-events?operationTypes=ACTION",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,1011 @@
+{
+  "note": "ClientPoliciesResource / ClientProfilesResource (client-policies/{policies,profiles}) with the feature on: GET (requireViewRealm, include-global-*), PUT (requireManageRealm, DefaultClientPolicyManager.updateClientPolicies / updateClientProfiles; a ClientPolicyException is a 400 errorMessage, other exceptions KeycloakErrorHandler's 500), body binding, methods and permissions.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|not-before-policy)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpa\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles?include-global-profiles=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=TRUE",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=yes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=true&include-global-policies=false",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles?include-global-profiles=false&include-global-profiles=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles?include-global-policies=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "the other resource's flag"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"p1\",\"description\":\"first\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-request-object\",\"configuration\":{\"available-period\":3600,\"verify-nbf\":true}}]},{\"name\":\"p2\"},{\"name\":\"p3\",\"executors\":[]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles?include-global-profiles=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\"},{\"name\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"description\":\"no name\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"fapi-1-baseline\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"globalProfiles\":[{\"name\":\"g\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"nope\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"secret-rotation\",\"configuration\":{\"expiration-period\":10,\"rotated-expiration-period\":20,\"remaining-rotation-period\":5}}]}]}",
+      "note": "secret-rotation's feature is off: no provider"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"pkce-enforcer\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[null]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[null]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":\"x\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"zz\"}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":null}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{bad"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"str\""
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"foo\":1}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"foo\":1}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"bar\":1}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":[\"x\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "{\"profiles\":[{\"name\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol1\",\"description\":\"d\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}},{\"condition\":\"client-access-type\",\"configuration\":{\"type\":[\"confidential\"]}}],\"profiles\":[\"p1\",\"fapi-1-baseline\"]},{\"name\":\"pol2\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"type\":\"Optional\",\"scopes\":[\"profile\",\"email\"]}}]},{\"name\":\"pol3\",\"enabled\":false,\"profiles\":[]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies?include-global-policies=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"conditions\":[{\"condition\":\"nope\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"profiles\":[\"zz\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"profiles\":[\"p1\",\"p1\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"a\"},{\"name\":\"a\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"description\":\"no name\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"globalPolicies\":[{\"name\":\"g\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":[\"nosuch\"]}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"conditions\":[{\"condition\":\"client-scopes\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[null]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"conditions\":[null]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":\"profile\"}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"enabled\":\"maybe\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"profiles\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"zzz\":1}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"pol\",\"conditions\":[{\"condition\":\"any-client\",\"q\":1}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"zz\":1}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{bad"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"p2\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"globalPolicies\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"t\"}]}trailing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/other",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles/",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpa/users",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"viewer\",\"enabled\":true,\"firstName\":\"viewer\",\"lastName\":\"viewer\",\"email\":\"viewer@example.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpa/users",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"nobody\",\"enabled\":true,\"firstName\":\"nobody\",\"lastName\":\"nobody\",\"email\":\"nobody@example.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/clients?clientId=realm-management",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "rm": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/clients/{{rm}}/roles/view-realm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "vr": "^(\\{.*\\})$"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/users?username=viewer&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "viewer": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpa/users/{{viewer}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{{vr}}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=viewer&password=pw",
+      "capture": {
+        "v": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=pw",
+      "capture": {
+        "n": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{v}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles?include-global-profiles=true",
+      "headers": {
+        "Authorization": "Bearer {{v}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{v}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{v}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{v}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"zz\":1}",
+      "note": "binding comes before the permission check"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{v}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{n}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{n}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpa/client-policies/policies",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpa/client-policies/profiles",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nosuch/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

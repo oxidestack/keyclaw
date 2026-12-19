@@ -1,0 +1,174 @@
+{
+  "note": "Realm `frontendUrl` with a query, a fragment, both with spaces and a second `#`, and a template parameter: every discovery and realm info URL keeps `?query#fragment` after its path (`UriBuilder.path`), `{b}` is a 500 (`Path parameter not provided b`).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_scopes": true,
+  "mask": [
+    "\"public_key\":\"[^\"]*\"",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q1\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/auth?q=1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q1/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q2\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/auth#frag\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q2/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q2"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q3\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example:443/x?a=b c#f g\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q3/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q3"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q4\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/a?b?c#d#e\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q4/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q4"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q5\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/#\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q5/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q6\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/?\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q6/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q6"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"q7\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/a{b}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q7/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/q7"
+    }
+  ]
+}

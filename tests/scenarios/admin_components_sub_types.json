@@ -1,0 +1,238 @@
+{
+  "note": "Sub-component types of a parent component (`ComponentResource.getSubcomponentConfig`): the user profile's one factory with its properties and metadata; `[]` for configured providers that are no `ComponentFactory` (validators, protocol mappers) and for a component SPI without built-in factories; a missing or unknown type, an unknown parent, the realm id as parent. Types with several factories (key providers, client registration policies, user storage, LDAP mappers under a key provider and under a WRITABLE LDAP provider) are listed in the provider map's hash order, compared as a set (`tests/common/canonical.rs`). Creating a component of a configured provider that is no `ComponentFactory` fails on the cast (500); without `keycloak-tests-custom-providers` in `providers/` the test component SPI is unknown (400). UUIDs and the LDAP provider's short id are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"id\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "/components/(?P<masked>[A-Za-z0-9_-]{22})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"sub\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "realm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"parent\",\"parentId\":\"{{realm}}\",\"providerId\":\"hmac-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"config\":{\"priority\":[\"5\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components?name=parent",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.userprofile.UserProfileProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.validate.Validator",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.protocol.ProtocolMapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.storage.role.RoleStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.nope.Nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/nope/sub-component-types?type=org.keycloak.keys.KeyProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{realm}}/sub-component-types?type=org.keycloak.keys.KeyProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components?type=org.keycloak.userprofile.UserProfileProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"t\",\"parentId\":\"{{realm}}\",\"providerId\":\"test-component\",\"providerType\":\"org.keycloak.testsuite.components.TestComponentProvider\",\"config\":{\"required\":[\"x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"v\",\"providerId\":\"email\",\"providerType\":\"org.keycloak.validate.Validator\",\"config\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"v\",\"providerId\":\"nope\",\"providerType\":\"org.keycloak.validate.Validator\",\"config\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.keys.KeyProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{p}}/sub-component-types?type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"ldap\",\"parentId\":\"{{realm}}\",\"providerId\":\"ldap\",\"providerType\":\"org.keycloak.storage.UserStorageProvider\",\"config\":{\"editMode\":[\"WRITABLE\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://localhost:10389\"],\"usersDn\":[\"ou=People,dc=example,dc=com\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components?name=ldap",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "l": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components/{{l}}/sub-component-types?type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

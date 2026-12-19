@@ -1,0 +1,30 @@
+{
+  "_recorded": "quay.io/keycloak/keycloak:26.5.3 start-dev on mirror.gcr.io/mariadb:11.8 and mirror.gcr.io/mysql:8.4; the HTTP answers are identical on both vendors",
+  "creates": [
+    {"path": "/admin/realms/master/clients", "body": {"clientId": "dup1"}, "second": {"status": 409, "answer": {"errorMessage": "Client dup1 already exists"}}},
+    {"path": "/admin/realms/master/groups", "body": {"name": "g1"}, "second": {"status": 409, "answer": {"errorMessage": "Top level group named 'g1' already exists."}}},
+    {"path": "/admin/realms/master/roles", "body": {"name": "r1"}, "second": {"status": 409, "answer": {"errorMessage": "Role with name r1 already exists"}}}
+  ],
+  "realm": {"status": 409, "answer": {"errorMessage": "Realm master already exists"}},
+  "partial_import": {
+    "status": 409,
+    "answer": {"errorMessage": "Duplicate resource error"},
+    "bodies": {
+      "client": {"ifResourceExists": "FAIL", "clients": [{"clientId": "dupc"}, {"clientId": "dupc"}]},
+      "identity_provider": {"ifResourceExists": "FAIL", "identityProviders": [{"alias": "dupi", "providerId": "oidc"}, {"alias": "dupi", "providerId": "oidc"}]},
+      "user": {"ifResourceExists": "FAIL", "users": [{"username": "DupUser"}, {"username": "dupuser"}]}
+    },
+    "caused_by": {
+      "mariadb": {
+        "client": "java.sql.BatchUpdateException: (conn=<id>) Duplicate entry '<realm>-dupc' for key 'UK_B71CJLBENV945RB6GCON438AT'",
+        "identity_provider": "java.sql.BatchUpdateException: (conn=<id>) Duplicate entry 'dupi-<realm>' for key 'UK_2DAELWNIBJI49AVXSRTUF6XJ33'",
+        "user": "java.sql.BatchUpdateException: (conn=<id>) Duplicate entry '<realm>-dupuser' for key 'UK_RU8TT6T700S9V50BU18WS5HA6'"
+      },
+      "mysql": {
+        "client": "java.sql.BatchUpdateException: Duplicate entry '<realm>-dupc' for key 'CLIENT.UK_B71CJLBENV945RB6GCON438AT'",
+        "identity_provider": "java.sql.BatchUpdateException: Duplicate entry 'dupi-<realm>' for key 'IDENTITY_PROVIDER.UK_2DAELWNIBJI49AVXSRTUF6XJ33'",
+        "user": "java.sql.BatchUpdateException: Duplicate entry '<realm>-dupuser' for key 'USER_ENTITY.UK_RU8TT6T700S9V50BU18WS5HA6'"
+      }
+    }
+  }
+}

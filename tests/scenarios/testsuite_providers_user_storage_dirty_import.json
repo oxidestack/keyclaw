@@ -1,0 +1,285 @@
+{
+  "note": "UserStorageDirtyDeletionUnsyncedImportTest's testMembersWhenCachedUsersRemovedFromBackend with four users and the lambda removing them all from the provider (the real test removes 100 of 200). (Gen.java, gen_user.py).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"currentTime\":\"(?P<masked>[0-9]+)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"test\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"UserStorageDirty01\", \"name\": \"UserStorageDirty\", \"providerId\": \"user-password-map-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"true\"], \"editMode\": [\"UNSYNCED\"]}}",
+      "note": "the provider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user-0\", \"enabled\": true}",
+      "note": "create test-user-0",
+      "capture": {
+        "u0": {
+          "header": "Location",
+          "regex": "/users/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user-1\", \"enabled\": true}",
+      "note": "create test-user-1",
+      "capture": {
+        "u1": {
+          "header": "Location",
+          "regex": "/users/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user-2\", \"enabled\": true}",
+      "note": "create test-user-2",
+      "capture": {
+        "u2": {
+          "header": "Location",
+          "regex": "/users/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user-3\", \"enabled\": true}",
+      "note": "create test-user-3",
+      "capture": {
+        "u3": {
+          "header": "Location",
+          "regex": "/users/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"g\"}",
+      "note": "group g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups?search=g",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the group",
+      "capture": {
+        "gid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{u0}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-0 joins g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{u0}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-0 cached"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{u1}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-1 joins g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-1 cached"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{u2}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-2 joins g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-2 cached"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{u3}}/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-3 joins g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{u3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test-user-3 cached"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=0&max=400",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "members before"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAE5vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24uc3RvcmFnZS5BYnN0cmFjdFVzZXJTdG9yYWdlRGlydHlEZWxldGlvblRlc3QAAAAAAAAAAAAAAHhwdAAub3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AE5vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL2ZlZGVyYXRpb24vc3RvcmFnZS9BYnN0cmFjdFVzZXJTdG9yYWdlRGlydHlEZWxldGlvblRlc3R0ACByZW1vdmUyMFVzZXJzRnJvbVN0b3JhZ2VQcm92aWRlcnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ACw==",
+      "note": "remove20UsersFromStorageProvider: the sorted first 100 usernames of the provider's map"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=0&max=400",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "members after the dirty deletion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/groups/{{gid}}/members?first=0&max=5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "a page of them"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=test-user&first=0&max=10",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the users query after it"
+    }
+  ]
+}

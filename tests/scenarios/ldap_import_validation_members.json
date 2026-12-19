@@ -1,0 +1,133 @@
+{
+  "note": "getGroupMembersStream / getRoleMembersStream load the members without validateUser and run importValidation over the returned page only. Realm rm has an ldap component (NO_CACHE) over the sidecar's default tree; group team and role crew each hold bob and carl (local) and two users linked to the component but missing from the directory, one sorted first and one last. A max=2 page removes the first only and is not refilled; the last stays (user count) until a full listing reaches it.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"rm\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-m\",\"name\":\"ldap-m\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"uid\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"READ_ONLY\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"],\"cachePolicy\":[\"NO_CACHE\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"m-ldap-m-username\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}}]}}]},\"groups\":[{\"id\":\"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\",\"name\":\"team\",\"path\":\"/team\"}],\"roles\":{\"realm\":[{\"name\":\"crew\"}]},\"users\":[{\"id\":\"u-bob\",\"username\":\"bob\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"bob@local.example\",\"groups\":[\"/team\"],\"realmRoles\":[\"crew\"]},{\"id\":\"u-carl\",\"username\":\"carl\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"carl@local.example\",\"groups\":[\"/team\"],\"realmRoles\":[\"crew\"]},{\"id\":\"u-aghost\",\"username\":\"aghost\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"aghost@local.example\",\"groups\":[\"/team\"],\"realmRoles\":[],\"federationLink\":\"ldap-m\",\"attributes\":{\"LDAP_ID\":[\"aghost\"],\"LDAP_ENTRY_DN\":[\"uid=aghost,ou=People,dc=keycloak,dc=org\"]}},{\"id\":\"u-arole\",\"username\":\"arole\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"arole@local.example\",\"groups\":[],\"realmRoles\":[\"crew\"],\"federationLink\":\"ldap-m\",\"attributes\":{\"LDAP_ID\":[\"arole\"],\"LDAP_ENTRY_DN\":[\"uid=arole,ou=People,dc=keycloak,dc=org\"]}},{\"id\":\"u-zghost\",\"username\":\"zghost\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"zghost@local.example\",\"groups\":[\"/team\"],\"realmRoles\":[],\"federationLink\":\"ldap-m\",\"attributes\":{\"LDAP_ID\":[\"zghost\"],\"LDAP_ENTRY_DN\":[\"uid=zghost,ou=People,dc=keycloak,dc=org\"]}},{\"id\":\"u-zrole\",\"username\":\"zrole\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"zrole@local.example\",\"groups\":[],\"realmRoles\":[\"crew\"],\"federationLink\":\"ldap-m\",\"attributes\":{\"LDAP_ID\":[\"zrole\"],\"LDAP_ENTRY_DN\":[\"uid=zrole,ou=People,dc=keycloak,dc=org\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/groups/eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee/members?first=0&max=2&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/roles/crew/users?first=0&max=2&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/groups/eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee/members",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/roles/crew/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rm/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,366 @@
+{
+  "note": "LDAPBinaryAttributesTest (3 methods; the realm is re-imported with the LDAP provider before each). Binary jpegPhoto mapper: read back as base64, written as bytes, not imported. (Gen.java, gen_a.py; from 1621/gen8).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "ldap": "ldap/testing-ldap.ldif",
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"expires_in\":(?P<masked>[0-9]+)",
+    "\"scope\":\"(?P<masked>[^\"]*)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "\"currentTime\":\"(?P<masked>[0-9]+)\"",
+    "\"createdDate\":(?P<masked>[0-9]{13})",
+    "^\"some-(?P<masked>[A-Za-z0-9]+)\"$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"test\", \"realm\": \"test\", \"enabled\": true, \"sslRequired\": \"none\", \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": false, \"redirectUris\": [\"*\"]}]}",
+      "note": "test01InvalidMapperConfiguration: import test realm"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/test/create-ldap-provider?import=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"baseDn\": \"dc=keycloak,dc=org\", \"usersDn\": \"ou=People,dc=keycloak,dc=org\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"vendor\": \"other\", \"authType\": \"simple\", \"usernameLDAPAttribute\": \"uid\", \"rdnLDAPAttribute\": \"uid\", \"uuidLDAPAttribute\": \"entryUUID\", \"userObjectClasses\": \"inetOrgPerson, organizationalPerson\", \"searchScope\": \"1\", \"pagination\": \"true\"}",
+      "capture": {
+        "ldap": "^([A-Za-z0-9_-]{22})$"
+      },
+      "note": "test01InvalidMapperConfiguration: createLDAPProvider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAD9vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3QAAAAAAAAAAAAAAHhwdAAub3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AD9vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL2ZlZGVyYXRpb24vbGRhcC9MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3R0ACZsYW1iZGEkYWZ0ZXJJbXBvcnRUZXN0UmVhbG0kMjZhODg2OGEkMXQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ACw==",
+      "note": "test01InvalidMapperConfiguration: afterImportTestRealm"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${email}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${firstName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${lastName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+      "note": "test01InvalidMapperConfiguration: enableUnmanagedAttributes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAD9vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3QAAAAAAAAAAAAAAHhwdAAub3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AD9vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL2ZlZGVyYXRpb24vbGRhcC9MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3R0ADJsYW1iZGEkdGVzdDAxSW52YWxpZE1hcHBlckNvbmZpZ3VyYXRpb24kMjZhODg2OGEkMXQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ACw==",
+      "note": "test01InvalidMapperConfiguration: update with is.binary.attribute is refused"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/test",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "removeRealm after the previous method"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"test\", \"realm\": \"test\", \"enabled\": true, \"sslRequired\": \"none\", \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": false, \"redirectUris\": [\"*\"]}]}",
+      "note": "test02ReadOnly: import test realm"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/test/create-ldap-provider?import=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"baseDn\": \"dc=keycloak,dc=org\", \"usersDn\": \"ou=People,dc=keycloak,dc=org\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"vendor\": \"other\", \"authType\": \"simple\", \"usernameLDAPAttribute\": \"uid\", \"rdnLDAPAttribute\": \"uid\", \"uuidLDAPAttribute\": \"entryUUID\", \"userObjectClasses\": \"inetOrgPerson, organizationalPerson\", \"searchScope\": \"1\", \"pagination\": \"true\"}",
+      "capture": {
+        "ldap": "^([A-Za-z0-9_-]{22})$"
+      },
+      "note": "test02ReadOnly: createLDAPProvider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAD9vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3QAAAAAAAAAAAAAAHhwdAAub3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AD9vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL2ZlZGVyYXRpb24vbGRhcC9MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3R0ACZsYW1iZGEkYWZ0ZXJJbXBvcnRUZXN0UmVhbG0kMjZhODg2OGEkMXQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ACw==",
+      "note": "test02ReadOnly: afterImportTestRealm"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${email}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${firstName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${lastName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+      "note": "test02ReadOnly: enableUnmanagedAttributes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAD9vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3QAAAAAAAAAAAAAAHhwdAAwb3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9GZXRjaE9uU2VydmVydAADcnVudAA5KExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7dAA/b3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9mZWRlcmF0aW9uL2xkYXAvTERBUEJpbmFyeUF0dHJpYnV0ZXNUZXN0dAAfbGFtYmRhJGFkZFBob3RvTWFwcGVyJDE3MjhlZGMkMXQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAL",
+      "capture": {
+        "mid": "^\"?([^\"]*)\"?$"
+      },
+      "note": "test02ReadOnly: addPhotoMapper"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "note": "test02ReadOnly: johnphoto added to LDAP, mapper read-only",
+      "body": {
+        "jser_fill": {
+          "base64": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQABUBAMEBAdnIAP29yZy5rZXljbG9hay50ZXN0c3VpdGUuZmVkZXJhdGlvbi5sZGFwLkxEQVBCaW5hcnlBdHRyaWJ1dGVzVGVzdAAAAAAAAAAAAAAAeHB0AC5vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQAP29yZy9rZXljbG9hay90ZXN0c3VpdGUvZmVkZXJhdGlvbi9sZGFwL0xEQVBCaW5hcnlBdHRyaWJ1dGVzVGVzdHQAIGxhbWJkYSR0ZXN0MDJSZWFkT25seSRlNzE2MmE2NCQxdAA6KExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnEAfgAM",
+          "text": "{{mid}}"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=johnphoto&first=0&max=10",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test02ReadOnly: getUserAndAssertPhoto: jpegPhoto read back as base64"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/test",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "removeRealm after the previous method"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"test\", \"realm\": \"test\", \"enabled\": true, \"sslRequired\": \"none\", \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": false, \"redirectUris\": [\"*\"]}]}",
+      "note": "test03WritableMapper: import test realm"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/test/create-ldap-provider?import=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"baseDn\": \"dc=keycloak,dc=org\", \"usersDn\": \"ou=People,dc=keycloak,dc=org\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"vendor\": \"other\", \"authType\": \"simple\", \"usernameLDAPAttribute\": \"uid\", \"rdnLDAPAttribute\": \"uid\", \"uuidLDAPAttribute\": \"entryUUID\", \"userObjectClasses\": \"inetOrgPerson, organizationalPerson\", \"searchScope\": \"1\", \"pagination\": \"true\"}",
+      "capture": {
+        "ldap": "^([A-Za-z0-9_-]{22})$"
+      },
+      "note": "test03WritableMapper: createLDAPProvider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAD9vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3QAAAAAAAAAAAAAAHhwdAAub3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AD9vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL2ZlZGVyYXRpb24vbGRhcC9MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3R0ACZsYW1iZGEkYWZ0ZXJJbXBvcnRUZXN0UmVhbG0kMjZhODg2OGEkMXQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ACw==",
+      "note": "test03WritableMapper: afterImportTestRealm"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${email}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${firstName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${lastName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+      "note": "test03WritableMapper: enableUnmanagedAttributes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAD9vcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQQmluYXJ5QXR0cmlidXRlc1Rlc3QAAAAAAAAAAAAAAHhwdAAwb3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9ydW5vbnNlcnZlci9GZXRjaE9uU2VydmVydAADcnVudAA5KExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7dAA/b3JnL2tleWNsb2FrL3Rlc3RzdWl0ZS9mZWRlcmF0aW9uL2xkYXAvTERBUEJpbmFyeUF0dHJpYnV0ZXNUZXN0dAAfbGFtYmRhJGFkZFBob3RvTWFwcGVyJDE3MjhlZGMkMXQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAL",
+      "capture": {
+        "mid": "^\"?([^\"]*)\"?$"
+      },
+      "note": "test03WritableMapper: addPhotoMapper"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${email}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${firstName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${lastName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"jpegPhoto\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"length\": {\"min\": \"0\", \"max\": 10176}}}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+      "note": "test03WritableMapper: allow long jpegPhoto attribute"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"joephoto\", \"email\": \"joe@photo.org\", \"attributes\": {\"jpegPhoto\": [\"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\"]}}",
+      "note": "test03WritableMapper: create joe with jpegPhoto"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=joephoto&first=0&max=10",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "joeid": "\"id\":\"([^\"]+)\""
+      },
+      "note": "test03WritableMapper: found including jpegPhoto"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "note": "test03WritableMapper: local storage holds no jpegPhoto",
+      "body": {
+        "jser_fill": {
+          "base64": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQABUBAMEBAdnIAP29yZy5rZXljbG9hay50ZXN0c3VpdGUuZmVkZXJhdGlvbi5sZGFwLkxEQVBCaW5hcnlBdHRyaWJ1dGVzVGVzdAAAAAAAAAAAAAAAeHB0AC5vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQAP29yZy9rZXljbG9hay90ZXN0c3VpdGUvZmVkZXJhdGlvbi9sZGFwL0xEQVBCaW5hcnlBdHRyaWJ1dGVzVGVzdHQAJmxhbWJkYSR0ZXN0MDNXcml0YWJsZU1hcHBlciRjNzU2ZDExZCQxdAA6KExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnEAfgAM",
+          "text": "{{joeid}}"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{joeid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "joe": {
+          "json": ""
+        }
+      },
+      "note": "test03WritableMapper: joe's representation"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/users/{{joeid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "note": "test03WritableMapper: remove jpegPhoto and update",
+      "body": {
+        "json_merge": {
+          "base": "{{joe}}",
+          "patch": {
+            "attributes": {
+              "jpegPhoto": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=joephoto&first=0&max=10",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "test03WritableMapper: no jpegPhoto any more"
+    }
+  ]
+}

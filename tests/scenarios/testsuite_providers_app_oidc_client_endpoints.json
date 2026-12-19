@@ -1,0 +1,878 @@
+{
+  "note": "the old suite JAR's realm resource `app/oidc-client-endpoints` (`TestingOIDCEndpointsApplicationResource`): client key generation and its JWKS, PEM and base64 forms; request objects (alg none, signed with the generated key, HMAC with a client secret), verified by the server through a client's `jwks.string`; sector identifier redirect URIs; the CIBA authentication channel and client notification stores; intent client bindings; methods and failures.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "^[0-9]+$",
+    "\"(?:privateKey|publicKey|n|x|y)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\":\"(?<masked>[A-Za-z0-9_-]{43})\"",
+    "^eyJhbGciOiJ[SQF]Uz[^.]*\\.[^.]*\\.(?<masked>[A-Za-z0-9_-]+)$",
+    "^eyJhbGciOiJ[SQF]Uz[A-Za-z0-9_-]{10}(?<masked>[A-Za-z0-9_-]+)\\.",
+    "/clients/(?<masked>[0-9a-f-]{36})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "note": "no key: an empty set"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-pem",
+      "note": "no key: getFirstKey() is null, a NullPointerException"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-base64"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "no request object: 204 (null entity)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-sector-identifier-redirect-uris",
+      "note": "never set: null, 204"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request",
+      "note": "no jwaAlgorithm: BadRequestException(\"Unknown argument: null\")"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=RS256",
+      "note": "no key yet"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=XX",
+      "note": "unsupported algorithm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "note": "the failed generation stored nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=none&clientId=c&redirectUri=r&state=s&maxAge=5&realmName=ignored",
+      "note": "alg none: JWSBuilder.none(), a HashMap of the parameters"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=none&clientId=c&redirectUri=r"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "no state, no max_age"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=none&maxAge=x",
+      "note": "maxAge not a number: NumberFormatException"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=none&requestObject=eyJjbGllbnRfaWQiOiJjIiwic2NvcGUiOiJvcGVuaWQiLCJtYXhfYWdlIjozLCJleHAiOjUsImF1ZCI6WyJ4Il0sIm5vbmNlIjpudWxsLCJyZXF1ZXN0ZWRfZXhwaXJ5IjoiNyIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovL2EvYiIsInN0YXRlIjoicyIsInByb21wdCI6ImxvZ2luIiwibG9naW5faGludCI6InUiLCJqdGkiOiJqIiwiaWF0IjoxLjUsIm5iZiI6IjIiLCJpc3MiOiJpIiwic3ViIjoidTEiLCJ0eXAiOiJUIiwiYXpwIjoieiIsInVpX2xvY2FsZXMiOiJlbiIsImFjcl92YWx1ZXMiOiIxIiwiZGlzcGxheSI6InBhZ2UiLCJjb2RlX2NoYWxsZW5nZSI6ImNjIiwiY29kZV9jaGFsbGVuZ2VfbWV0aG9kIjoiUzI1NiIsImRwb3Bfamt0IjoiZCIsImtjX2lkcF9oaW50IjoiaCIsImtjX2FjdGlvbiI6ImEiLCJjbGllbnRfbm90aWZpY2F0aW9uX3Rva2VuIjoiY250IiwibG9naW5faGludF90b2tlbiI6ImxodCIsImlkX3Rva2VuX2hpbnQiOiJpdGgiLCJ1c2VyX2NvZGUiOiJ1YyIsImJpbmRpbmdfbWVzc2FnZSI6ImJtIiwicmVzcG9uc2VfbW9kZSI6InF1ZXJ5In0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "AuthorizationEndpointRequestObject as Jackson writes it: unrenamed fields first"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=none&requestObject=eyJhdWQiOlsiYSIsImIiXSwiY2xpZW50X2lkIjo3LCJleHRyYSI6eyJrIjpbMSxudWxsXX19"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "two audiences stay an array; a number coerced to a string; other claims kept"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=none&requestObject=e30"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "an empty object"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=FOO&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=none",
+      "note": "no requestObject: Base64Url.decode(null)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=RS256&requestObject=eyJjbGllbnRfaWQiOiJjIn0",
+      "note": "no key yet"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?jwaAlgorithm=HS256&clientSecret=secret&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "HS256 with the client secret; kid = SHA-256 of the secret"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?jwaAlgorithm=HS512&clientSecret=s2&requestObject=eyJjbGllbnRfaWQiOiJjIiwic2NvcGUiOiJvcGVuaWQiLCJtYXhfYWdlIjozLCJleHAiOjUsImF1ZCI6WyJ4Il0sIm5vbmNlIjpudWxsLCJyZXF1ZXN0ZWRfZXhwaXJ5IjoiNyIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovL2EvYiIsInN0YXRlIjoicyIsInByb21wdCI6ImxvZ2luIiwibG9naW5faGludCI6InUiLCJqdGkiOiJqIiwiaWF0IjoxLjUsIm5iZiI6IjIiLCJpc3MiOiJpIiwic3ViIjoidTEiLCJ0eXAiOiJUIiwiYXpwIjoieiIsInVpX2xvY2FsZXMiOiJlbiIsImFjcl92YWx1ZXMiOiIxIiwiZGlzcGxheSI6InBhZ2UiLCJjb2RlX2NoYWxsZW5nZSI6ImNjIiwiY29kZV9jaGFsbGVuZ2VfbWV0aG9kIjoiUzI1NiIsImRwb3Bfamt0IjoiZCIsImtjX2lkcF9oaW50IjoiaCIsImtjX2FjdGlvbiI6ImEiLCJjbGllbnRfbm90aWZpY2F0aW9uX3Rva2VuIjoiY250IiwibG9naW5faGludF90b2tlbiI6ImxodCIsImlkX3Rva2VuX2hpbnQiOiJpdGgiLCJ1c2VyX2NvZGUiOiJ1YyIsImJpbmRpbmdfbWVzc2FnZSI6ImJtIiwicmVzcG9uc2VfbW9kZSI6InF1ZXJ5In0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?jwaAlgorithm=HS384&clientSecret=x&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?jwaAlgorithm=none&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?jwaAlgorithm=RS256&clientSecret=secret&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?jwaAlgorithm=HS256&requestObject=eyJjbGllbnRfaWQiOiJjIn0",
+      "note": "no secret"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request-symmetric-sig?clientSecret=s&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys",
+      "note": "RS256 by default: PKCS#1 private key, SPKI public key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "note": "kid from the key, alg and use sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-pem"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-base64",
+      "note": "PKCS#8 private key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=ES256&kid=k1&keepExistingKeys=true",
+      "note": "kept keys: the new one first"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-pem",
+      "note": "EC: the inner ECPrivateKey"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-base64"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=ES384&advertiseJWKAlgorithm=false",
+      "note": "replaces both; no alg in the JWK"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=ES512&kid=e5"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-keys-as-base64"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=RSA-OAEP&advertiseJWKAlgorithm=false&keepExistingKeys=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "note": "an encryption key: use enc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=RSA1_5&kid=enc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=PS256&kid=ps&advertiseJWKAlgorithm=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=none&clientId=c"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "alg none ignores the key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=RS256&clientId=c"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "note": "signed with the key's algorithm (PS256), not the parameter's"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=ES256&requestObject=eyJjbGllbnRfaWQiOiJjIn0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=RS256&kid=rs1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "capture": {
+        "n": "\"n\":\"([^\"]+)\"",
+        "kid": "\"kid\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"jwks-rs\",\"redirectUris\":[\"http://good/*\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kid\\\":\\\"{{kid}}\\\",\\\"kty\\\":\\\"RSA\\\",\\\"alg\\\":\\\"RS256\\\",\\\"use\\\":\\\"sig\\\",\\\"n\\\":\\\"{{n}}\\\",\\\"e\\\":\\\"AQAB\\\"}]}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-oidc-request?jwaAlgorithm=RS256&clientId=jwks-rs&redirectUri=http://bad/x&state=s"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "capture": {
+        "jws": "^(.+)$"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-rs&response_type=code&scope=openid&request={{jws}}",
+      "note": "the signature verifies: the request object's redirect_uri is what fails"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-rs&response_type=code&scope=openid&request={{jws}}AAAA",
+      "note": "a broken signature: Invalid Request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/generate-keys?jwaAlgorithm=ES256&kid=ec1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "capture": {
+        "x": "\"x\":\"([^\"]+)\"",
+        "y": "\"y\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"jwks-ec\",\"redirectUris\":[\"http://good/*\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kid\\\":\\\"ec1\\\",\\\"kty\\\":\\\"EC\\\",\\\"alg\\\":\\\"ES256\\\",\\\"use\\\":\\\"sig\\\",\\\"crv\\\":\\\"P-256\\\",\\\"x\\\":\\\"{{x}}\\\",\\\"y\\\":\\\"{{y}}\\\"}]}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/register-oidc-request?jwaAlgorithm=ES256&requestObject=eyJjbGllbnRfaWQiOiJqd2tzLWVjIiwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vYmFkL3kifQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request",
+      "capture": {
+        "jws": "^(.+)$"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=jwks-ec&response_type=code&scope=openid&request={{jws}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-sector-identifier-redirect-uris?redirectUris=http://a/1&redirectUris=http://b/2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-sector-identifier-redirect-uris"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/set-sector-identifier-redirect-uris"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-sector-identifier-redirect-uris",
+      "note": "no parameter: an empty list"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"binding_message\":\"bm\",\"login_hint\":\"u\",\"is_consent_required\":true,\"scope\":\"openid\",\"acr_values\":\"1\",\"foo\":\"bar\"}",
+      "note": "201; the request kept under its binding message"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bm",
+      "note": "AuthenticationChannelRequest as Jackson writes it, the bearer token raw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"login_hint\":\"u\",\"is_consent_required\":false,\"scope\":\"openid\",\"num\":5}",
+      "note": "no binding message: the dummy key; an additional number becomes a string"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=none",
+      "note": "nothing under that key: 204"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"login_hint\":\"u\",\"scope\":\"openid\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"is_consent_required\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"login_hint\":\"u\",\"is_consent_required\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"login_hint\":\"u\",\"is_consent_required\":false,\"scope\":\"openid\",\"binding_message\":\"GODOWN\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJleHAiOjV9.",
+        "Content-Type": "application/json"
+      },
+      "body": "{}",
+      "note": "no jti in the bearer token"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}",
+      "note": "no bearer token: JWSInput(null)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer not-a-jws",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=b",
+      "note": "@Consumes JSON"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJqdGkiOiJjaGFuMSIsImV4cCI6NSwic2NvcGUiOiJ4In0.",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"login_hint\":\"u\",\"is_consent_required\":\"maybe\",\"scope\":\"s\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt1",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"auth_req_id\":\"ar1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt1",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"auth_req_id\":\"ar2\"}",
+      "note": "already there"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification?clientNotificationToken=nt1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification?clientNotificationToken=nt1",
+      "note": "removed by the read"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt2",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"auth_req_id\":5}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification?clientNotificationToken=nt2"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt4",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification?clientNotificationToken=nt4",
+      "note": "a notification without auth_req_id"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"auth_req_id\":\"ar3\"}",
+      "note": "no token: a null key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification",
+      "note": "no token: a null key"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt3",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"x\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt3",
+        "Content-Type": "application/json"
+      },
+      "body": "null",
+      "note": "a null value"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Authorization": "Bearer nt3",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification?clientNotificationToken=nt3"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/bind-intent-with-client?intentId=i&clientId=c"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"intent_id\":\"i\",\"client_id\":\"c\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"intent_id\":\"i\",\"client_id\":\"d\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"intent_id\":\"zz\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}",
+      "note": "containsKey(null)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"bad\":1}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/bind-intent-with-client",
+      "note": "put(null, null)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "{\"intent_id\":\"i\",\"client_id\":\"c\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/check-intent-client-bound",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"intent_id\":\"i\",\"client_id\":\"c\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks/x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/app/oidc-client-endpoints/push-ciba-client-notification",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/oidc-client-endpoints/get-oidc-request"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/oidc-client-endpoints/set-sector-identifier-redirect-uris"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/request-authentication-channel"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/get-jwks",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/app/oidc-client-endpoints/get-jwks"
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "note": "Realm `frontendUrl` in the admin users: `logout-all` (200 with `?q=1#f`; 500 on a base that does not build, with or without a management URL, as the event's `resourcePath(getUri())` throws), the SAML IdP SP descriptor export (`entityID` and endpoints carry the query and fragment; 404 on a failing base), and the admin bearer issuer check (`AdminRoot` takes the realm name after the issuer's last `/`: `?q=1#f` is an unknown realm, `?r=/fs` names `fs` and the full issuer passes).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token|token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|createdTimestamp)\":[0-9]+",
+    "\"(session_state|sid|jti)\":\"[^\"]*\"",
+    "\"not-before-policy\":[1-9][0-9]*"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fq\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/auth?q=1#f\"},\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"adminUrl\":\"http://127.0.0.1:9/mgmt\"},{\"clientId\":\"c3\",\"enabled\":false,\"adminUrl\":\"/x\"}],\"users\":[{\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@x.example\",\"firstName\":\"U\",\"lastName\":\"One\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}],\"clientRoles\":{\"realm-management\":[\"realm-admin\"]}}],\"identityProviders\":[{\"alias\":\"sp\",\"providerId\":\"saml\",\"config\":{\"singleSignOnServiceUrl\":\"https://idp.example/sso\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fq/logout-all",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fq/identity-provider/instances/sp/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fq/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&client_secret=s&username=u1&password=p",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fq/roles/offline_access",
+      "headers": {
+        "Authorization": "Bearer {{at}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fb\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/a{b}\"},\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"adminUrl\":\"http://127.0.0.1:9/mgmt\"},{\"clientId\":\"c3\",\"enabled\":false,\"adminUrl\":\"/x\"}],\"identityProviders\":[{\"alias\":\"sp\",\"providerId\":\"saml\",\"config\":{\"singleSignOnServiceUrl\":\"https://idp.example/sso\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fb/logout-all",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fb/identity-provider/instances/sp/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fn\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/a{b}\"},\"clients\":[{\"clientId\":\"c3\",\"enabled\":false,\"adminUrl\":\"/x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fn/logout-all",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fs\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/auth?r=/fs\"},\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true}],\"users\":[{\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@x.example\",\"firstName\":\"U\",\"lastName\":\"One\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}],\"clientRoles\":{\"realm-management\":[\"realm-admin\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&client_secret=s&username=u1&password=p",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fs/roles/offline_access",
+      "headers": {
+        "Authorization": "Bearer {{at}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fs/users?username=u1&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{at}}"
+      }
+    }
+  ]
+}

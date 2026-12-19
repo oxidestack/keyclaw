@@ -1,0 +1,14 @@
+{
+  "note": "`update-compatibility metadata` prints `Metadata:` and the providers' metadata as Jackson's pretty print, writes it (compact) to `--file` creating the parent directory, and `check` reads it back: exit 0 with one `[<id>] Provider is compatible.` line per provider id in sorted order, or exit 3 with the first incompatible attribute. Covers the providers' values: keycloak version, database (`db`, `db-schema`, and `db-url-*` only while `db-url` is unset), cacheEmbedded (`--cache local` names `cache-local.xml`, `stack`), jgroupsMtls (absent with `--cache local`), cacheRemote (clusterless). The metadata maps are Java HashMaps: the pretty print is compared as a sorted list of lines (`unordered_stdout`), each line's closing quote or brace and trailing comma masked, since which member comes last is map order.",
+  "mask": ["[\"}],?$"],
+  "invocations": [
+    { "args": ["update-compatibility", "metadata", "--file", "/opt/keycloak/data/meta/m.json"], "unordered_stdout": true },
+    { "args": ["update-compatibility", "check", "--optimized", "--file", "/opt/keycloak/data/meta/m.json"] },
+    { "args": ["update-compatibility", "check", "--optimized", "--file", "/opt/keycloak/data/meta/m.json", "--db-url-host=x"] },
+    { "args": ["update-compatibility", "metadata", "--optimized", "--cache=local"], "unordered_stdout": true },
+    { "args": ["update-compatibility", "metadata", "--optimized", "--cache-embedded-mtls-enabled=false", "--cache-stack=tcp", "--db-url-host=localhost", "--db-url-port=9999", "--db-url-database=keycloak", "--db-schema=s1"], "unordered_stdout": true },
+    { "args": ["update-compatibility", "metadata", "--optimized", "--db-url=jdbc:h2:mem:keycloakdb", "--db-url-host=localhost"], "unordered_stdout": true },
+    { "args": ["update-compatibility", "metadata", "--features=clusterless", "--cache-remote-host=127.0.0.1"], "unordered_stdout": true },
+    { "args": ["update-compatibility", "check", "--db=postgres", "--file", "/opt/keycloak/data/meta/m.json"] }
+  ]
+}

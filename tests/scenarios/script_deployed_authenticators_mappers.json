@@ -1,0 +1,257 @@
+{
+  "note": "Deployed script authenticators and OIDC protocol mappers (old suite's deployment JAR) with the preview feature scripts. `authenticator-providers` and `/admin/serverinfo` list the deployed scripts in a Java HashMap's order; the comparison sorts them by id (SCRIPT_DEPLOYED_CONTEXTS set rules in tests/common/canonical.rs).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=scripts"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(serverTime|uptime|javaHome|osName|osArchitecture|osVersion|userName|userDir|userTimezone|userLocale)\":\"(?P<masked>[^\"]*)\"",
+    "\"(uptimeMillis|processorCount|total|used|free|freePercentage)\":(?P<masked>[0-9]+)",
+    "\"(totalFormated|usedFormated|freeFormated)\":\"(?P<masked>[^\"]*)\"",
+    "\"databaseUrl\":\"(?P<masked>[^\"]*)\"",
+    "\"maxBatchSize\":\"(?P<masked>[0-9]+)\"",
+    "\"secret\":\"(?P<masked>[A-Za-z0-9]{32})\"",
+    "\"client.secret.creation.time\":\"(?P<masked>[0-9]+)\"",
+    "\"(defaultClientScopes|optionalClientScopes)\":(?P<masked>\\[[^\\]]*\\])"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/client-authenticator-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/authenticator-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/config-description/script-scripts%2Fauth-example.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/per-client-flow-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/form-action-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/form-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo/providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sf\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows/sf/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"script-scripts/auth-example.js\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/flows/sf/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/config/script-scripts%2Fauth-example.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/authentication/config/script-scripts%2Fauth-example.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"x\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/authentication/config/script-scripts%2Fauth-example.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows/sf/copy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"newName\": \"sf2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/flows/sf2/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/executions/ignored/config/script-scripts%2Fauth-session.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"cf\", \"providerId\": \"client-flow\", \"topLevel\": true, \"builtIn\": false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows/cf/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"script-scripts/auth-example.js\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"ff\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/authentication/flows/ff/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"script-scripts/auth-session.js\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/flows/ff/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"sm\", \"protocolMappers\": [{\"name\": \"m1\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"script-scripts/test-script-mapper1.js\", \"config\": {}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=sm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

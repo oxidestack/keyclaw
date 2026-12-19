@@ -1,0 +1,374 @@
+{
+  "note": "`keycloak-tests-custom-providers`' user storage with disabled components. A `dummy` (priority 1) takes test-user (a local password as well), test-user3 with a stored OTP credential; a `user-password-map-arq` (priority 0, import enabled) ahead of it takes the self-registered reg-user (`UserStorageManager.addUser`: the local user linked to the map component, the password into the map, nothing stored); `configured-user-storage-credential-types` (`UserMapStorage.isConfiguredFor`: password), credentials and password grants; then both components disabled: `UserCredentialManager.isConfiguredFor` / `isValid` answer false for linked users (USER_STORAGE_DISABLED), the stored OTP of test-user3 no longer configures `totp`, and the imported users read as disabled (`importValidation`: `Account disabled` before any credential check). Masked: cookie values, ids, session codes, tab ids, codes, times, ip addresses, key ids and content lengths.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId|id)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"udr\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/udr/components",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-000000000749\", \"name\": \"dummy\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"1\"], \"importEnabled\": [\"false\"], \"enabled\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/udr/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user\", \"email\": \"test-user@something.org\", \"firstName\": \"Test\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"pass\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users?username=test-user&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/udr/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user3\", \"enabled\": true, \"credentials\": [{\"type\": \"otp\", \"userLabel\": \"phone\", \"secretData\": \"{\\\"value\\\": \\\"JBSWY3DPEHPK3PXP\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\", \\\"counter\\\": 0}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users?username=test-user3&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tu3": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/udr/components",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-0000-4000-8000-000000000749\", \"name\": \"user-map\", \"providerId\": \"user-password-map-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"enabled\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/udr/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_r": "session_code=([A-Za-z0-9_-]+)",
+        "execution_r": "execution=([0-9a-f-]+)",
+        "tab_r": "tab_id=([A-Za-z0-9_-]+)",
+        "data_r": "client_data=([A-Za-z0-9_-]+)",
+        "rsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "rhash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/login-actions/registration?session_code={{code_r}}&execution={{execution_r}}&client_id=test-app&tab_id={{tab_r}}&client_data={{data_r}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{rsession}}; KC_AUTH_SESSION_HASH={{rhash}}"
+      },
+      "body": "username=Reg-User&email=reg%40example.org&firstName=Reg&lastName=User&password=regpass&password-confirm=regpass"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users?username=reg-user&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/events?type=REGISTER",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ru": "\"userId\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu}}/configured-user-storage-credential-types",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{ru}}/configured-user-storage-credential-types",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{ru}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{ru}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu3}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu3}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=reg-user&password=regpass&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=reg-user&password=wrong&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=test-user&password=secret&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=test-user&password=pass&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/udr/components/bbbbbbbb-0000-4000-8000-000000000749",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-0000-4000-8000-000000000749\", \"name\": \"user-map\", \"providerId\": \"user-password-map-arq\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"enabled\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/udr/components/aaaaaaaa-0000-4000-8000-000000000749",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-000000000749\", \"name\": \"dummy\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"1\"], \"importEnabled\": [\"false\"], \"enabled\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu}}/configured-user-storage-credential-types",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{ru}}/configured-user-storage-credential-types",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{ru}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{ru}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu3}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/users/{{tu3}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=reg-user&password=regpass&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=test-user&password=secret&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/udr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=test-user&password=pass&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/udr/events?type=LOGIN&type=LOGIN_ERROR&type=REGISTER",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

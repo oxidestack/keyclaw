@@ -1,0 +1,482 @@
+{
+  "note": "the SAML login response with an encrypted assertion (saml.encrypt: SamlProtocolUtils.setupEncryption, BaseSAML2BindingBuilder.encryptDocument) over POST (unsigned, signed), redirect and the artifact binding's resolve (SamlService.artifactResponseMessage); the client's encryption algorithm attributes; a client without an encryption certificate. The harness decrypts the EncryptedAssertions (decode_saml.decrypt) and compares the plaintexts.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "SessionIndex"
+    ],
+    "decrypt": "saml/sp-enc.key"
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "NAME=\"SAMLart\" VALUE=\"(?<masked>[^\"]+)\"",
+    "SAMLart=(?<masked>[^&\"]+)",
+    "(IssueInstant|NotBefore|NotOnOrAfter|AuthnInstant|SessionNotOnOrAfter)=\"(?<masked>[^\"]+)\"",
+    "<(?:dsig:|ds:)?(?:SignatureValue|DigestValue|X509Certificate|KeyName)>(?<masked>[^<]+)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"enc\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"20000000-0000-4000-8000-000000000001\",\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@example.com\",\"emailVerified\":true,\"firstName\":\"U1\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000002\",\"username\":\"u2\",\"enabled\":true,\"email\":\"u2@example.com\",\"emailVerified\":true,\"firstName\":\"U2\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000003\",\"username\":\"u3\",\"enabled\":true,\"email\":\"u3@example.com\",\"emailVerified\":true,\"firstName\":\"U3\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000004\",\"username\":\"u4\",\"enabled\":true,\"email\":\"u4@example.com\",\"emailVerified\":true,\"firstName\":\"U4\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000005\",\"username\":\"u5\",\"enabled\":true,\"email\":\"u5@example.com\",\"emailVerified\":true,\"firstName\":\"U5\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000006\",\"username\":\"u6\",\"enabled\":true,\"email\":\"u6@example.com\",\"emailVerified\":true,\"firstName\":\"U6\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000007\",\"username\":\"u7\",\"enabled\":true,\"email\":\"u7@example.com\",\"emailVerified\":true,\"firstName\":\"U7\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000008\",\"username\":\"u8\",\"enabled\":true,\"email\":\"u8@example.com\",\"emailVerified\":true,\"firstName\":\"U8\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000009\",\"username\":\"u9\",\"enabled\":true,\"email\":\"u9@example.com\",\"emailVerified\":true,\"firstName\":\"U9\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000010\",\"username\":\"u10\",\"enabled\":true,\"email\":\"u10@example.com\",\"emailVerified\":true,\"firstName\":\"U10\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"id\":\"10000000-0000-4000-8000-000000000001\",\"clientId\":\"enc-post\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\"}},{\"id\":\"10000000-0000-4000-8000-000000000002\",\"clientId\":\"enc-signed\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"true\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\"}},{\"id\":\"10000000-0000-4000-8000-000000000003\",\"clientId\":\"enc-redirect\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\"}},{\"id\":\"10000000-0000-4000-8000-000000000004\",\"clientId\":\"enc-cbc\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\",\"saml.encryption.algorithm\":\"http://www.w3.org/2001/04/xmlenc#aes128-cbc\",\"saml.encryption.keyAlgorithm\":\"http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p\",\"saml.encryption.digestMethod\":\"http://www.w3.org/2000/09/xmldsig#sha1\"}},{\"id\":\"10000000-0000-4000-8000-000000000005\",\"clientId\":\"enc-oaep11\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\",\"saml.encryption.algorithm\":\"AES\",\"saml.encryption.keyAlgorithm\":\"http://www.w3.org/2009/xmlenc11#rsa-oaep\",\"saml.encryption.digestMethod\":\"http://www.w3.org/2001/04/xmlenc#sha512\",\"saml.encryption.maskGenerationFunction\":\"http://www.w3.org/2009/xmlenc11#mgf1sha1\"}},{\"id\":\"10000000-0000-4000-8000-000000000006\",\"clientId\":\"enc-mgf\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\",\"saml.encryption.algorithm\":\"http://www.w3.org/2009/xmlenc11#aes192-gcm\",\"saml.encryption.keyAlgorithm\":\"http://www.w3.org/2009/xmlenc11#rsa-oaep\",\"saml.encryption.maskGenerationFunction\":\"http://www.w3.org/2009/xmlenc11#mgf1sha512\"}},{\"id\":\"10000000-0000-4000-8000-000000000007\",\"clientId\":\"enc-v15\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\",\"saml.encryption.keyAlgorithm\":\"http://www.w3.org/2001/04/xmlenc#rsa-1_5\"}},{\"id\":\"10000000-0000-4000-8000-000000000008\",\"clientId\":\"enc-nocert\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\"}},{\"id\":\"10000000-0000-4000-8000-000000000009\",\"clientId\":\"enc-art\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"true\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\"}},{\"id\":\"10000000-0000-4000-8000-000000000010\",\"clientId\":\"enc-art-signed\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"true\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"true\",\"saml.authnstatement\":\"true\",\"saml.encrypt\":\"true\",\"saml.encryption.certificate\":\"MIIDBTCCAe2gAwIBAgIUE4j1HqGqr7q2xcZKyPZtDpxeh4EwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtZW5jMCAXDTI2MTExMDIwNTkyMVoYDzIxMjYxMDE3MjA1OTIxWjARMQ8wDQYDVQQDDAZzcC1lbmMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDJBtVMrZ53XtoE0Nha3W9off5mS69gHG3hE0T1acVgu0E+0nzPapYxWK4pW16i9jvyAvQKDHxHOHohtNsnoEtfhNejTC78/0hL0HyWdTTH9Ax65A/uPUFU/0sNmj6Yc01zLj25ERbO3f9NXpuWOLJxeX8ozM4E4xJ5HhJjFGSE74Z2nC6ydEZ7hoOmPdILuboueGklGWnwmKi/e0iCJNvettpqgaXMWE6fJpDISP4IALtkay+s+VsWkGgmKg6tLKckszTar+wZim09aeSSopf+QMg5NcXkz+D0Tl1wHvyeiFgajrawVYGWGB0dND5hqIoTnTdY8UQewIql99AKPkMlAgMBAAGjUzBRMB0GA1UdDgQWBBR+NQLDkILmjMRCLkjhNEZU8TEGczAfBgNVHSMEGDAWgBR+NQLDkILmjMRCLkjhNEZU8TEGczAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBC4cWwSsh0qTIACf61BtVNX0IqLev2A5MkHU1pc6DpmDEGbOwPTtBkI/Fhw/h/hIl/6fwd2DcO8m3wTcSizL5Sg0nb3SYVxhIqnvXI6OWbjJKm7DRLUPuMuMfenjcfr/DsRE0OEiBQnNM+Z8CMoM/5hXA7W4xOOS9yWFVabTXMpP0xI2I8oKFyF6bTxmCtF5FH4wdK1S8bMPR5bvSYtkUXsFENWtt9Axbw0ek08XQ+2/72rvcJOKtjPC8ra5oPXH+mPLt7HGeiK1VHIsqez1DlKPoLoG6pgYQIUY98xTVMd7KL2ukZSa+F8Ht3u27ji1KeoJIbXp0dMcg1xsrgI9QN\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvqNIcdRBLIlsMCHQtNtsMuw83Eaohlz7JHP39JukIHo6CDhJ703pMKVmZyUMdwpD1%2BReSQnMxEDGujFNETWMWagZRBhjBCXz%2FtIN9k4LwNdrSTSGpm9EFberDE0aDv0X%2FrEV%2F2u1IcQ3AgJbsNnpRxE0o1skiamUuTWqb%2Bw3hUk2GJNMoLj1w0iaRtStE273E7p8wRW%2BKgKJQiz%2FK7NNvOMWQZrPEmku53%2Bl7Th6bP25YOZxDD4zB0affcDyJ5Rc%2BryBkgqmIRASuxvzrV7bXqch9RzYZSZzkU8mpRda7%2BPqL6AQ%3D%3D&RelayState=rs-ID_u1",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u1tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u1cd": "client_data=([A-Za-z0-9_-]+)",
+        "u1sc": "session_code=([A-Za-z0-9_-]+)",
+        "u1ex": "execution=([A-Za-z0-9_-]+)",
+        "u1auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u1: AuthnRequest of enc-post"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u1sc}}&execution={{u1ex}}&client_id=enc-post&tab_id={{u1tab}}&client_data={{u1cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u1auth}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "capture": {
+        "u1id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u1: enc-post: the defaults: aes256-gcm content, xenc11 rsa-oaep (SHA-256 digest, MGF1 SHA-256)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcdRBLIlsMCHQtNtsMuw0tFa4jlzLJHP39JukIHo6CDhJ703pNy1nacoIrhSDv8ishBnOxIDGujkNETOM2GgbRFhjBAVz1vIdukMHkX3OBGKSpm9ME4enTE0aLv0H%2BbAV9320IeQ5hAKZ42eNJ2GlHpgaWoZy5Depn6D%2BNRj5YV0qAuPGrRJEVTF7KpP2I2p8wRG%2BKgKRQyS7P7JL2bo09TWONdivZ3%2BsHQ3tDhtqXPM4jhqe%2FbpH3peine0PMqcgbIMl9EwErsr051e62%2B3EeWs6GEzYFwn6urVeW5%2BvuK8gc%3D&RelayState=rs-ID_u2",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u2tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u2cd": "client_data=([A-Za-z0-9_-]+)",
+        "u2sc": "session_code=([A-Za-z0-9_-]+)",
+        "u2ex": "execution=([A-Za-z0-9_-]+)",
+        "u2auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u2: AuthnRequest of enc-signed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u2sc}}&execution={{u2ex}}&client_id=enc-signed&tab_id={{u2tab}}&client_data={{u2cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}"
+      },
+      "body": "username=u2&password=pw&credentialId=",
+      "capture": {
+        "u2id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u2: enc-signed: assertion signed, encrypted, then the document signed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43vrLIMdRBLIlsMCHZQ022GX4bliNcRyZtmjn78kbaGDUdBBQk%2FvPUkFazeMUKd4oA6%2FE3IURzcQw9IoZQoEXrNlIO2QIRrY1S8byNcZjMFHb%2FwgRc2MIVpPT544OQw7DD%2FW4Gu3KeUhxhGU4nGNR%2B3GAZU2LEUzaVnS89R%2FmIB6cKyQjLroqNmTFG1Tyrb5SPdTypywJY6aYinzLH9YZXdT9FkGS7xLsT1PP1raW%2Fq6vdLnCcTw3PfbVYd7G9BEKd4w8GJ0AsmqmI3AIh6uznWbWl9uJKtpqVU4cxfqiqw6VX8fUv0C&RelayState=rs-ID_u3",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u3tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u3cd": "client_data=([A-Za-z0-9_-]+)",
+        "u3sc": "session_code=([A-Za-z0-9_-]+)",
+        "u3ex": "execution=([A-Za-z0-9_-]+)",
+        "u3auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u3: AuthnRequest of enc-redirect"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u3sc}}&execution={{u3ex}}&client_id=enc-redirect&tab_id={{u3tab}}&client_data={{u3cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u3auth}}"
+      },
+      "body": "username=u3&password=pw&credentialId=",
+      "capture": {
+        "u3id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u3: enc-redirect: over the redirect binding"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvqLIwdRBLIlsMCHQtNtsMuw%2FXEaojlzLJHP39JukIHo6CDhJ703pMKVnacoI7hQDv8isghOdqRGNZGKaIncIoNAymLDEFDXz9tId9kMHkXnHajSGpm9ME4enDE0aLv0X8bjS%2B7bSkOIUwgJU8bPCo7jSiVZpE0M5chtUz9h%2FGoRssSScszj1w0iaRtStE27%2FF2TpkjtsRBUShFnuV3aXYzx5BlsMabSLrf6XtDH4Y%2Br1van0AMj8PQpd1zP4jkFT2vImeAqIpFBKzE%2FuJU19eq831ENRtK9V4X8mJPdar%2B%2FqH6AQ%3D%3D&RelayState=rs-ID_u4",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u4tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u4cd": "client_data=([A-Za-z0-9_-]+)",
+        "u4sc": "session_code=([A-Za-z0-9_-]+)",
+        "u4ex": "execution=([A-Za-z0-9_-]+)",
+        "u4auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u4: AuthnRequest of enc-cbc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u4sc}}&execution={{u4ex}}&client_id=enc-cbc&tab_id={{u4tab}}&client_data={{u4cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u4auth}}"
+      },
+      "body": "username=u4&password=pw&credentialId=",
+      "capture": {
+        "u4id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u4: enc-cbc: aes128-cbc, rsa-oaep-mgf1p with SHA-1 (the spec's default, no DigestMethod)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvrJLAdRBLIlsMCHQtNtsMuw8vEaohlz7JHP39JukIHo6CDhJ703pMKVmZyUMdwoD1%2BReSQHM1EDGujFNETWMWagZRBhjBCXz%2FuIN%2Bm4LwNdrSTSGpm9EFburfE0aDv0X%2FrEZ%2F3u1IcQnAgJbstHpVxE0o1skiamUuTWqb%2Bw3hUk2GJNMozj1w0iaRtStE2b%2FFmTpkjtsRBUShFnua3mzSbY0hTWONVJN3v9J2mD02f1y29n0AMD8PQbbqnfhDJC3peRc4AURWLCFiJ%2FcWprq9V5%2FuIaja0sQpdlhXyYlV1qv6%2BovoB&RelayState=rs-ID_u5",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u5tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u5cd": "client_data=([A-Za-z0-9_-]+)",
+        "u5sc": "session_code=([A-Za-z0-9_-]+)",
+        "u5ex": "execution=([A-Za-z0-9_-]+)",
+        "u5auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u5: AuthnRequest of enc-oaep11"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u5sc}}&execution={{u5ex}}&client_id=enc-oaep11&tab_id={{u5tab}}&client_data={{u5cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u5auth}}"
+      },
+      "body": "username=u5&password=pw&credentialId=",
+      "capture": {
+        "u5id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u5: enc-oaep11: AES (aes256-cbc), xenc11 rsa-oaep with SHA-512 and MGF1 SHA-1 (the spec's default, no MGF)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43vrLIceRBLIlsMCHQtNtsMuw8201hDLmWWPfv6SdIUORkEHCT3pvSdlrO0wQhnDkXb4FZGDONmBGJZGLqMncJoNA2mLDKGHtnzaQrpOYPQuuN4NUpTM6INx9OCIo0Xfov82Pb7strk8hjCCUjyu8aTtOKDSPUtRTVyG9Dz1H8ajHiwrpF5deNSsSYq6ymVdvcfNlDJHrImDppDLNEk3q%2BRuii5JYIk3KZrf6XtDH4YOty3tzyCGx65rVs1z20nxip4XkRNAFtksAhZif3Wq22v15T6ymAyt7OEzU1d7inP19w%2FFDw%3D%3D&RelayState=rs-ID_u6",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u6tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u6cd": "client_data=([A-Za-z0-9_-]+)",
+        "u6sc": "session_code=([A-Za-z0-9_-]+)",
+        "u6ex": "execution=([A-Za-z0-9_-]+)",
+        "u6auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u6: AuthnRequest of enc-mgf"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u6sc}}&execution={{u6ex}}&client_id=enc-mgf&tab_id={{u6tab}}&client_data={{u6cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u6auth}}"
+      },
+      "body": "username=u6&password=pw&credentialId=",
+      "capture": {
+        "u6id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u6: enc-mgf: aes192-gcm, xenc11 rsa-oaep with MGF1 SHA-512"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqNLANRBPIlsMCHQtNtsMuw8vEaojlzLJLP39JukIHo6CDhJ703pM2rO0wQhnDnnb4HZGDONqBGJZGLqMncJoNA2mLDKGHtnzaQrZKYfQuuN4NUpTM6INx9OCIo0Xfoj%2BYHl9221zuQxhBKR5XeNR2HFDpnqWoJi5Dep76D%2BNRD5YVUq%2FOPGrWJEVd5bKu3uPdlDJHrImDppDLLM1uk3Q9RZemsMSbFM3v9L2hT0Nf1y19nEAMj13XJM1z20nxip4XkRNAFptZBCzE%2FuJU19fq831kMRlKDuubjbrYU5yqv38ofgA%3D&RelayState=rs-ID_u7",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u7tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u7cd": "client_data=([A-Za-z0-9_-]+)",
+        "u7sc": "session_code=([A-Za-z0-9_-]+)",
+        "u7ex": "execution=([A-Za-z0-9_-]+)",
+        "u7auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u7: AuthnRequest of enc-v15"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u7sc}}&execution={{u7ex}}&client_id=enc-v15&tab_id={{u7tab}}&client_data={{u7cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u7auth}}"
+      },
+      "body": "username=u7&password=pw&credentialId=",
+      "capture": {
+        "u7id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u7: enc-v15: the key wrapped with rsa-1_5"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcxTBLIlsMCHQtNtsMuw%2FXEaojlzLJHP39OukIHo6CDhN7Te5JKUnaaZRPDAXfwFYECO9oJSa6NikeP0ikyJFFZIBm0HJqnrSw2uZy9C067ibOGCHwwDh8cUrTgB%2FDfRsPLblvxQwizFILmDRyVnScQShNnbdIyqBbWfxgParIkALU464jFE2ddW%2FGufY93KSWK0CEFhaHiRV7cZvlNijHP5RpvnPW%2F7HuDHwY%2Fr6%2B0P4FIPo5jn%2FXPw8jZK3haTSYAr8vFhFyF%2FcWpro9V5%2FvwOi2UodOpLMXFqPpU%2FX1F%2FQM%3D&RelayState=rs-ID_u8",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u8tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u8cd": "client_data=([A-Za-z0-9_-]+)",
+        "u8sc": "session_code=([A-Za-z0-9_-]+)",
+        "u8ex": "execution=([A-Za-z0-9_-]+)",
+        "u8auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u8: AuthnRequest of enc-nocert"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u8sc}}&execution={{u8ex}}&client_id=enc-nocert&tab_id={{u8tab}}&client_data={{u8cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u8auth}}"
+      },
+      "body": "username=u8&password=pw&credentialId=",
+      "capture": {
+        "u8id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u8: enc-nocert: saml.encrypt without a certificate: the error page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIfBRBLIlsMCHQtNtsMuw83EaojlzLJHP39JukIHo6CDhJ703pNy1nacoIrhQDv8ishBHO1IDGujkNETOM2GgbRFhjBAVz1tIdukMHkX3OBGKSpm9ME4enDE0aLv0H%2BbAV9220IeQphAKZ42eNR2GlHpgaWoZy5Depn6D%2BNRj5YV0qDOPGrRJEVTF7Kp3%2BPdnDJHbIiDplDILM1uk%2FRmjj5NYY03Kdrf6XtDH4Y%2Br1van0AMj33fJu1z10vxip5XkTNAlvkiAlZif3Gq62v1%2BT6ynA0l2odcXewpT9XfP5Q%2F&RelayState=rs-ID_u9",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u9tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u9cd": "client_data=([A-Za-z0-9_-]+)",
+        "u9sc": "session_code=([A-Za-z0-9_-]+)",
+        "u9ex": "execution=([A-Za-z0-9_-]+)",
+        "u9auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u9: AuthnRequest of enc-art"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u9sc}}&execution={{u9ex}}&client_id=enc-art&tab_id={{u9tab}}&client_data={{u9cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u9auth}}"
+      },
+      "body": "username=u9&password=pw&credentialId=",
+      "capture": {
+        "u9id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "artu9": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u9: enc-art: artifact binding: encrypted at the resolve"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_u9\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">enc-art</saml:Issuer><samlp:Artifact>{{artu9}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u9: enc-art's artifact resolved: artifact binding: encrypted at the resolve"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/enc/protocol/saml?SAMLRequest=fVHBasMwDP0V43tqN4cdRBLolsMCHQtNtsMuw01Fa4iVzLJHP39JukIHo6CDhJ703pMyNq4fYRPDiXb4FZGDOLueGJZGLqMnGAxbBjIOGUIHzeZlC%2BlKw%2BiHMHRDL8WGGX2wAz0NxNGhb9B%2F2w7fdttcnkIYQSkeV3g2buxRmY6lKCcuS2ae%2Bg%2Fj0fSOFVKnrjxq1iRFVeayKj%2FjWk85c8SKOBgKuUx1%2BpDo9RSt1rDEhxT17%2FijpYOl431P%2BwuI4blt66R%2BbVop3tHzonICyCKbVcBC7G9udX%2BtuR5IFpOjxPiQsD0SHjJ1s664VH%2F%2FUfwA&RelayState=rs-ID_u10",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u10tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u10cd": "client_data=([A-Za-z0-9_-]+)",
+        "u10sc": "session_code=([A-Za-z0-9_-]+)",
+        "u10ex": "execution=([A-Za-z0-9_-]+)",
+        "u10auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u10: AuthnRequest of enc-art-signed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/login-actions/authenticate?session_code={{u10sc}}&execution={{u10ex}}&client_id=enc-art-signed&tab_id={{u10tab}}&client_data={{u10cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u10auth}}"
+      },
+      "body": "username=u10&password=pw&credentialId=",
+      "capture": {
+        "u10id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "artu10": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u10: enc-art-signed: artifact binding, signed: assertion signed, encrypted, ArtifactResponse signed at the resolve"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/enc/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_u10\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">enc-art-signed</saml:Issuer><samlp:Artifact>{{artu10}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u10: enc-art-signed's artifact resolved: artifact binding, signed: assertion signed, encrypted, ArtifactResponse signed at the resolve"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/enc/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

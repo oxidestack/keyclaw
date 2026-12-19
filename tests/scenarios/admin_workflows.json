@@ -1,0 +1,719 @@
+{
+  "note": "Workflows admin resource with --features=workflows: CRUD, representation, validation, YAML, activation and the user-created trigger.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|scheduled-at)\":(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"wf\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\"},{\"name\":\"email\"}],\"unmanagedAttributePolicy\":\"ENABLED\"}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"myworkflow\",\"on\":\"USER_CREATED\",\"steps\":[{\"uses\":\"notify-user\",\"after\":\"432000\"},{\"uses\":\"disable-user\",\"after\":\"432000\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      },
+      "capture": {
+        "w1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/{{w1}}?includeId=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"full\",\"uses\":\"x\",\"enabled\":false,\"on\":\"user-created or USER_AUTHENTICATED(app)\",\"if\":\"has-role(admin) AND not is-member-of(g)\",\"schedule\":{\"after\":\"10s\",\"batch-size\":5},\"concurrency\":{\"cancel-in-progress\":\"true\",\"restart-in-progress\":\"user-authenticated\"},\"foo\":[\"a\",\"b\"],\"num\":3,\"with\":{\"w\":\"1\"},\"state\":{\"errors\":[\"e1\"]},\"steps\":[{\"uses\":\"set-user-attribute\",\"after\":\"10\",\"priority\":\"9\",\"with\":{\"k\":\"v\",\"t\":\"TRUE\",\"n\":5},\"extra\":\"x\",\"id\":\"abc\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?search=full",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?search=FUL&exact=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?search=full&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?search=FULL&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?max=abc",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?first=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"myworkflow\",\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n2\",\"steps\":[{\"uses\":\"set-user-attribute\",\"after\":\"-432000\",\"with\":{\"key\":\"value\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n3\",\"steps\":[{\"uses\":\"nope\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n4\",\"steps\":[{\"after\":\"5\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n5\",\"steps\":[{\"uses\":\"disable-user\",\"after\":\"abc\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n6\",\"on\":\"user-foo\",\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n7\",\"if\":\"has-nothing(x)\",\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n8\",\"if\":\"has-role(\",\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n9\",\"if\":\"and\",\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n10\",\"if\":\"has-role(a) has-role(b)\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n11\",\"on\":\"user-created or\",\"steps\":[{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n12\",\"concurrency\":{\"cancel-in-progress\":\"nope\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n13\",\"steps\":[{\"uses\":\"restart\"},{\"uses\":\"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n14\",\"steps\":[{\"uses\":\"disable-user\"},{\"uses\":\"restart\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n15\",\"steps\":[{\"uses\":\"disable-user\",\"after\":\"5\"},{\"uses\":\"restart\",\"with\":{\"position\":\"7\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n16\",\"steps\":[{\"uses\":\"restart\"},{\"uses\":\"restart\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n17\",\"enabled\":\"maybe\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"n18\",\"steps\":{\"a\":1}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "{\"name\":\"n19\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"expr\",\"if\":\"has-role$ or has-role(a\\\\)b)\",\"on\":\"true\",\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/yaml"
+      },
+      "body": "---\nname: \"ytest\"\n\"on\": \"USER_CREATED\"\nsteps:\n- uses: \"set-user-attribute\"\n  with:\n    k: \"v\"\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?search=ytest",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows?search=ytest",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/workflows/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/wf/workflows/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"renamed\",\"on\":\"user-authenticated\",\"steps\":[{\"uses\":\"disable-user\",\"after\":\"432000\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"full\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"alice\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      },
+      "capture": {
+        "alice": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows/{{w1}}/activate/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows/{{w1}}/activate/USERS/nouser",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows/{{w1}}/activate/USERS/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/scheduled/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"renamed\",\"on\":\"user-created\",\"steps\":[{\"uses\":\"disable-user\",\"after\":\"432000\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"renamed\",\"on\":\"user-authenticated\",\"steps\":[{\"uses\":\"notify-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"renamed2\",\"on\":\"user-authenticated\",\"if\":\"has-role(x)\",\"steps\":[{\"uses\":\"disable-user\",\"after\":\"10\",\"with\":{\"m\":\"1\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows/{{w1}}/deactivate/USERS/nouser",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows/{{w1}}/deactivate/USERS/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/scheduled/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"on-create\",\"on\":\"USER_CREATED\",\"steps\":[{\"uses\":\"set-user-attribute\",\"with\":{\"attribute\":\"attr1\"}},{\"uses\":\"set-user-required-action\",\"with\":{\"action\":\"UPDATE_PASSWORD\"}},{\"uses\":\"disable-user\",\"after\":\"5d\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"bob\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/users?username=bob&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      },
+      "capture": {
+        "bob": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/scheduled/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/workflows/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"bad-on\",\"on\":\"TRUE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wf/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"carol\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wf/users?username=carol&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept": "application/json"
+      }
+    }
+  ]
+}

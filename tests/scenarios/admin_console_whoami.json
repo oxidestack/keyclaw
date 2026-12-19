@@ -1,0 +1,691 @@
+{
+  "note": "Admin console whoami: AdminConsole.whoAmI / whoAmIPreFlight under AdminRoot.getAdminConsole. Bearer authentication against the console's realm, the azp check (security-admin-console or a client with security.admin.console=true), displayName, createRealm, realm_access over the realm's realm-management client or (master) the current realm's master admin client, temporary, CORS on success, and the locale of DefaultLocaleSelectorProvider (user attribute, KEYCLOAK_LOCALE cookie, Accept-Language, realm default, en when internationalization is off). realm_access lists are HashSets, compared as sets (tests/common/canonical.rs, `realm_access.*`). Users get their locale attribute after their password grant: the oracle's grant sets a KEYCLOAK_LOCALE cookie for a user with one, which keycloak-rs's token endpoint does not write yet (not this ticket's).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"whoami-on\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"no\",\"de\",\"zh-CN\"],\"defaultLocale\":\"no\",\"users\":[{\"username\":\"plain\",\"enabled\":true,\"email\":\"plain@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Plain\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\",\"temporary\":false}],\"clientRoles\":{\"realm-management\":[\"realm-admin\"]}},{\"username\":\"localised\",\"enabled\":true,\"email\":\"localised@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Localised\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\",\"temporary\":false}],\"clientRoles\":{\"realm-management\":[\"query-realms\"]}},{\"username\":\"noaccess\",\"enabled\":true,\"email\":\"noaccess@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Noaccess\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\",\"temporary\":false}]},{\"username\":\"unsupported\",\"enabled\":true,\"email\":\"unsupported@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Unsupported\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\",\"temporary\":false}],\"clientRoles\":{\"realm-management\":[\"view-events\"]}}],\"clients\":[{\"clientId\":\"admin-cli\",\"name\":\"admin-cli\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"attributes\":{\"security.admin.console\":\"true\"},\"webOrigins\":[\"http://allowed.example\"]},{\"clientId\":\"not-console\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"whoami-off\",\"enabled\":true,\"internationalizationEnabled\":false,\"users\":[{\"username\":\"localised\",\"enabled\":true,\"email\":\"localised@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Localised\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\",\"temporary\":false}],\"clientRoles\":{\"realm-management\":[\"query-realms\"]}}],\"clients\":[{\"clientId\":\"admin-cli\",\"name\":\"admin-cli\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"attributes\":{\"security.admin.console\":\"true\"},\"webOrigins\":[\"http://allowed.example\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"master-console\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"attributes\":{\"security.admin.console\":\"true\"},\"webOrigins\":[\"http://allowed.example\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"master-on\",\"enabled\":true,\"email\":\"master-on@example.org\",\"emailVerified\":true,\"firstName\":\"Master\",\"lastName\":\"On\",\"attributes\":{\"locale\":[\"de\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"password\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=master-on&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "mu": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=whoami-on-realm",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "onrealm": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{onrealm}}/roles/query-realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "qr": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{mu}}/role-mappings/clients/{{onrealm}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{qr}}\",\"name\":\"query-realms\"}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/roles/create-realm",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cr": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{mu}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{cr}}\",\"name\":\"create-realm\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/whoami-on/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=plain&password=password&client_secret=secret",
+      "capture": {
+        "plain": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/whoami-on/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=localised&password=password&client_secret=secret",
+      "capture": {
+        "localised": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/whoami-on/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=noaccess&password=password&client_secret=secret",
+      "capture": {
+        "noaccess": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/whoami-on/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=unsupported&password=password&client_secret=secret",
+      "capture": {
+        "unsupported": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/whoami-on/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=not-console&username=plain&password=password&client_secret=secret",
+      "capture": {
+        "other": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/whoami-off/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=localised&password=password&client_secret=secret",
+      "capture": {
+        "off": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=master-console&username=master-on&password=password&client_secret=secret",
+      "capture": {
+        "master": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=master-console&username=admin&password=admin&client_secret=secret",
+      "capture": {
+        "bootstrap": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/whoami-on/users?username=localised&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/whoami-on/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"localised\",\"enabled\":true,\"email\":\"localised@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Localised\",\"attributes\":{\"locale\":[\"de\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/whoami-on/users?username=noaccess&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/whoami-on/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"noaccess\",\"enabled\":true,\"email\":\"noaccess@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Noaccess\",\"attributes\":{\"locale\":[\"de\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/whoami-on/users?username=unsupported&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u3": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/whoami-on/users/{{u3}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"unsupported\",\"enabled\":true,\"email\":\"unsupported@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Unsupported\",\"attributes\":{\"locale\":[\"fr\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/whoami-off/users?username=localised&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u4": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/whoami-off/users/{{u4}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"localised\",\"enabled\":true,\"email\":\"localised@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Localised\",\"attributes\":{\"locale\":[\"de\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Accept-Language": "zh-CN"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Accept-Language": "fr, de;q=0.5"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Accept-Language": "de-AT"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Accept-Language": "zh"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Accept-Language": "fr"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Cookie": "KEYCLOAK_LOCALE=zh-CN"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Cookie": "KEYCLOAK_LOCALE=de",
+        "Accept-Language": "zh-CN"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json",
+        "Origin": "http://foreign.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami?currentRealm=master",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami/",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{localised}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{localised}}",
+        "Accept": "application/json",
+        "Accept-Language": "zh-CN",
+        "Cookie": "KEYCLOAK_LOCALE=zh-CN"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{unsupported}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{unsupported}}",
+        "Accept": "application/json",
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{noaccess}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{other}}",
+        "Accept": "application/json",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer not-a-token"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{off}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{master}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-absent/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-absent/console/whoami",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/whoami-off/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{off}}",
+        "Accept": "application/json",
+        "Accept-Language": "de",
+        "Cookie": "KEYCLOAK_LOCALE=de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{master}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami?currentRealm=whoami-on",
+      "headers": {
+        "Authorization": "Bearer {{master}}",
+        "Accept": "application/json",
+        "Origin": "http://allowed.example",
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami?currentRealm=whoami-off",
+      "headers": {
+        "Authorization": "Bearer {{master}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami?currentRealm=absent",
+      "headers": {
+        "Authorization": "Bearer {{master}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{bootstrap}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/whoami-on/console/whoami",
+      "headers": {
+        "Origin": "http://x.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/whoami-on/console/whoami"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Origin": "http://x.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/whoami-absent/console/whoami",
+      "headers": {
+        "Origin": "http://x.example"
+      }
+    }
+  ]
+}

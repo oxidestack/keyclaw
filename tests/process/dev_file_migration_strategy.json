@@ -1,0 +1,25 @@
+{
+  "note": "the dev-file store reads `spi-connections-jpa--quarkus--migration-strategy` and `initialize-empty` as the other vendors do. `validate` without `initialize-empty` refuses an empty data/h2; a default start-dev on the same home creates the schema and the master realm; `validate` without `initialize-empty` then starts on the up-to-date database.",
+  "mask": [
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--spi-connections-jpa--quarkus--migration-strategy=validate", "--spi-connections-jpa--quarkus--initialize-empty=false"]
+    },
+    {
+      "args": ["start-dev"],
+      "server": true,
+      "steps": [
+        { "port": "http", "method": "GET", "path": "/realms/master" }
+      ]
+    },
+    {
+      "args": ["start-dev", "--spi-connections-jpa--quarkus--migration-strategy=validate", "--spi-connections-jpa--quarkus--initialize-empty=false"],
+      "server": true,
+      "steps": [
+        { "port": "http", "method": "GET", "path": "/realms/master" }
+      ]
+    }
+  ]
+}

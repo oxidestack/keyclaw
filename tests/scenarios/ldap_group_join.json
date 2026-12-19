@@ -1,0 +1,124 @@
+{
+  "note": "addGroupMappingInLDAP of a group the directory lacks, under an LDAP_ONLY mapper with preserve.group.inheritance (GroupLDAPStorageMapper.java:589-623): the highest predecessor absent from the directory is synced with its subgroups, attributes and memberships, and added as a member of its parent's directory group; a top-level group alone; the directory read back by a second realm's fedToKeycloak sync.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/group-join.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"time\":[0-9]+",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"[0-9]+\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldapjoin\", \"enabled\": true, \"groups\": [{\"id\": \"a0000000-0000-4000-8000-000000000001\", \"name\": \"g-top\", \"attributes\": {\"description\": [\"kc top\"]}, \"subGroups\": [{\"id\": \"a0000000-0000-4000-8000-000000000002\", \"name\": \"g-mid\", \"attributes\": {\"description\": [\"kc mid\"]}, \"subGroups\": [{\"id\": \"a0000000-0000-4000-8000-000000000003\", \"name\": \"g-leaf\", \"attributes\": {\"description\": [\"kc leaf\"]}, \"subGroups\": []}, {\"id\": \"a0000000-0000-4000-8000-000000000004\", \"name\": \"g-leaf2\", \"attributes\": {\"description\": [\"kc leaf2\"]}, \"subGroups\": []}]}]}, {\"id\": \"a0000000-0000-4000-8000-000000000005\", \"name\": \"g-solo\", \"attributes\": {\"description\": [\"kc solo\"]}, \"subGroups\": []}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-join\", \"name\": \"ldap-join\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username-ldap-join\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-group-ldap-join\", \"name\": \"group-tree\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [\"description\"], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"groups.path\": [\"/\"], \"preserve.group.inheritance\": [\"true\"], \"drop.non.existing.groups.during.sync\": [\"false\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee\", \"realm\": \"ldapread\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-read\", \"name\": \"ldap-read\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username-ldap-read\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-group-ldap-read\", \"name\": \"group-tree\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [\"description\"], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"mode\": [\"READ_ONLY\"], \"groups.path\": [\"/\"], \"preserve.group.inheritance\": [\"true\"], \"drop.non.existing.groups.during.sync\": [\"false\"]}}, {\"id\": \"m-flat-ldap-read\", \"name\": \"group-flat\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [\"description\"], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=Groups,dc=keycloak,dc=org\"], \"mode\": [\"READ_ONLY\"], \"groups.path\": [\"/\"], \"preserve.group.inheritance\": [\"false\"], \"drop.non.existing.groups.during.sync\": [\"false\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapjoin/users?username=jbrown&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "jb": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapjoin/users/{{jb}}/groups/a0000000-0000-4000-8000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapjoin/users/{{jb}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldapjoin/users/{{jb}}/groups/a0000000-0000-4000-8000-000000000005",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapjoin/users/{{jb}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapread/user-storage/ldap-read/mappers/m-group-ldap-read/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapread/user-storage/ldap-read/mappers/m-flat-ldap-read/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapread/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

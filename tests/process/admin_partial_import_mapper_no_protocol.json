@@ -1,0 +1,284 @@
+{
+  "note": "a client protocol mapper missing name, protocol or protocolMapper in a partialImport body. The client row is inserted first; Hibernate flushes the PROTOCOL_MAPPER insert on the next query (ClientsPartialImport.getModelId) and H2 rejects the NULL (columns checked in insert order: NAME, PROTOCOL, PROTOCOL_MAPPER_NAME). The record is Hibernate's ConstraintViolationException with the driver's JdbcBatchUpdateException as 'Caused by'; 500, whole import rolled back.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "/\\* key:[0-9]+ \\*/"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"p\", \"enabled\": true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"SKIP\",\"clients\":[{\"protocolMappers\":[{\"config\":{\"a\":5}}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"SKIP\",\"clients\":[{\"clientId\":\"c1\",\"protocolMappers\":[{\"config\":{\"a\":5}}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c1\",\"protocolMappers\":[{\"name\":\"m\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c2\",\"protocolMappers\":[{\"name\":\"m\",\"protocol\":\"openid-connect\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c3\",\"protocolMappers\":[{\"name\":\"m\",\"protocolMapper\":\"oidc-hardcoded-claim-mapper\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{\"protocol\":\"openid-connect\",\"protocolMapper\":\"x\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{\"name\":\"m\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"x\"},{\"name\":\"n\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[null]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{\"name\":\"m\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"ok1\"},{\"clientId\":\"c4\",\"protocolMappers\":[{\"name\":\"m\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{\"name\":\"m\"}]},{\"clientId\":\"ok2\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{\"name\":\"m\"}]}],\"users\":[{\"username\":\"u1\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c4\",\"protocolMappers\":[{\"name\":\"m\",\"protocol\":\"saml\",\"protocolMapper\":\"x\"},{\"protocol\":\"saml\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c5\",\"protocol\":\"saml\",\"protocolMappers\":[{\"name\":\"m\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c6\",\"protocolMappers\":[{\"name\":\"m\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"x\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c6\",\"protocolMappers\":[{\"name\":\"m\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"x\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"c6\",\"protocolMappers\":[{\"name\":\"m\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"c6\",\"protocolMappers\":[{\"name\":\"m2\",\"protocol\":\"openid-connect\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"SKIP\",\"clients\":[{\"clientId\":\"c6\",\"protocolMappers\":[{\"name\":\"m\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/p/clients?clientId=c1",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/p/clients?clientId=c4",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/p/clients?clientId=ok1",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/p/clients?clientId=ok2",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          }
+        }
+      ]
+    }
+  ]
+}

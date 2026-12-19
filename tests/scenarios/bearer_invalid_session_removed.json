@@ -1,0 +1,320 @@
+{
+  "note": "verifyIdentityToken's invalidUserSessionCallback on the bearer paths for a session the provider returns but AuthenticationManager.isSessionValid refuses (Errors.SESSION_EXPIRED): three remember-me browser sessions, then the realm's rememberMe turned off. The account REST (a) and admin REST (b) calls answer 401 and remove their sessions (backchannel logout); userinfo (c) answers 401 with a no-op callback. With rememberMe back on, only c's refresh works. Ids, tokens and times masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|start|lastAccess|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"rmb\",\"enabled\":true,\"rememberMe\":true,\"ssoSessionMaxLifespanRememberMe\":72000,\"ssoSessionIdleTimeoutRememberMe\":7200,\"users\":[{\"id\":\"11111111-1111-4111-8111-156800000002\",\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"realmRoles\":[\"default-roles-rmb\"],\"clientRoles\":{\"realm-management\":[\"view-users\"]}}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmb/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "as_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rs_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{rs_a}}"
+      },
+      "body": "username=basic-user&password=password&rememberMe=on&credentialId=",
+      "capture": {
+        "authcode_a": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_a}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "at_a": "\"access_token\":\"([^\"]+)\"",
+        "rt_a": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmb/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "as_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rs_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{rs_b}}"
+      },
+      "body": "username=basic-user&password=password&rememberMe=on&credentialId=",
+      "capture": {
+        "authcode_b": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_b}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "at_b": "\"access_token\":\"([^\"]+)\"",
+        "rt_b": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmb/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "as_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rs_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{rs_c}}"
+      },
+      "body": "username=basic-user&password=password&rememberMe=on&credentialId=",
+      "capture": {
+        "authcode_c": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_c}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "at_c": "\"access_token\":\"([^\"]+)\"",
+        "rt_c": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmb/account/",
+      "headers": {
+        "Authorization": "Bearer {{at_a}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rmb/users/11111111-1111-4111-8111-156800000002",
+      "headers": {
+        "Authorization": "Bearer {{at_b}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rmb/users/11111111-1111-4111-8111-156800000002/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rmb",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"rememberMe\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmb/account/",
+      "headers": {
+        "Authorization": "Bearer {{at_a}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rmb/users/11111111-1111-4111-8111-156800000002",
+      "headers": {
+        "Authorization": "Bearer {{at_b}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmb/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{at_c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rmb",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"rememberMe\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rmb/users/11111111-1111-4111-8111-156800000002/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=test-app&client_secret=secret&refresh_token={{rt_a}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=test-app&client_secret=secret&refresh_token={{rt_b}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=test-app&client_secret=secret&refresh_token={{rt_c}}"
+    }
+  ]
+}

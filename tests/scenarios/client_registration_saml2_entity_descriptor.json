@@ -1,0 +1,362 @@
+{
+  "note": "The saml2-entity-descriptor client registration provider (EntityDescriptorClientRegistrationProvider): a SAML client registered from SP metadata with an initial access token (KcRegCreateTest#testCreateThoroughly's descriptor, one with keys and requested attributes, one with UIInfo), the client id in use, the client validation (one error per request), conversion failures, @Consumes, anonymous and registration-access-token refusals, the provider's other paths and methods, the client through the default and openid-connect providers, the stored clients, the initial access count and the events. UUIDs, times, secrets and token signatures are masked; JWTs are compared decoded.",
+  "decode_jwt": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(timestamp|client_id_issued_at|time|exp|iat)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\"",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"saml\\.signing\\.(certificate|private\\.key)\":\"[A-Za-z0-9+/=]{1500,}\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sr\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"CLIENT_REGISTER\", \"CLIENT_REGISTER_ERROR\", \"CLIENT_INFO\", \"CLIENT_INFO_ERROR\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sr/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":20,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": {
+        "fixture": "saml/kcreg-saml-sp-metadata.xml"
+      },
+      "capture": {
+        "rat1": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": {
+        "fixture": "saml/kcreg-saml-sp-metadata.xml"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<!--\n  ~ Copyright 2016 Red Hat, Inc. and/or its affiliates\n  ~ and other contributors as indicated by the @author tags.\n  ~\n  ~ Licensed under the Apache License, Version 2.0 (the \"License\");\n  ~ you may not use this file except in compliance with the License.\n  ~ You may obtain a copy of the License at\n  ~\n  ~ http://www.apache.org/licenses/LICENSE-2.0\n  ~\n  ~ Unless required by applicable law or agreed to in writing, software\n  ~ distributed under the License is distributed on an \"AS IS\" BASIS,\n  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n  ~ See the License for the specific language governing permissions and\n  ~ limitations under the License.\n  -->\n\n<EntityDescriptor\n    xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n    entityID=\"loadbalancer-9.siroe.com\">\n    <SPSSODescriptor\n        AuthnRequestsSigned=\"false\"\n        WantAssertionsSigned=\"false\"\n        protocolSupportEnumeration=\n            \"urn:oasis:names:tc:SAML:2.0:protocol\">\n        <KeyDescriptor use=\"signing\">\n            <KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\">\n                <X509Data>\n                    <X509Certificate>\nMIICYDCCAgqgAwIBAgICBoowDQYJKoZIhvcNAQEEBQAwgZIxCzAJBgNVBAYTAlVTMRMwEQYDVQQI\nEwpDYWxpZm9ybmlhMRQwEgYDVQQHEwtTYW50YSBDbGFyYTEeMBwGA1UEChMVU3VuIE1pY3Jvc3lz\ndGVtcyBJbmMuMRowGAYDVQQLExFJZGVudGl0eSBTZXJ2aWNlczEcMBoGA1UEAxMTQ2VydGlmaWNh\ndGUgTWFuYWdlcjAeFw0wNjExMDIxOTExMzRaFw0xMDA3MjkxOTExMzRaMDcxEjAQBgNVBAoTCXNp\ncm9lLmNvbTEhMB8GA1UEAxMYbG9hZGJhbGFuY2VyLTkuc2lyb2UuY29tMIGfMA0GCSqGSIb3DQEB\nAQUAA4GNADCBiQKBgQCjOwa5qoaUuVnknqf5pdgAJSEoWlvx/jnUYbkSDpXLzraEiy2UhvwpoBgB\nEeTSUaPPBvboCItchakPI6Z/aFdH3Wmjuij9XD8r1C+q//7sUO0IGn0ORycddHhoo0aSdnnxGf9V\ntREaqKm9dJ7Yn7kQHjo2eryMgYxtr/Z5Il5F+wIDAQABo2AwXjARBglghkgBhvhCAQEEBAMCBkAw\nDgYDVR0PAQH/BAQDAgTwMB8GA1UdIwQYMBaAFDugITflTCfsWyNLTXDl7cMDUKuuMBgGA1UdEQQR\nMA+BDW1hbGxhQHN1bi5jb20wDQYJKoZIhvcNAQEEBQADQQB/6DOB6sRqCZu2OenM9eQR0gube85e\nnTTxU4a7x1naFxzYXK1iQ1vMARKMjDb19QEJIEJKZlDK4uS7yMlf1nFS\n                    </X509Certificate>\n                </X509Data>\n            </KeyInfo>\n        </KeyDescriptor>\n        <KeyDescriptor use=\"encryption\">\n            <KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\">\n                <X509Data>\n                    <X509Certificate>\nMIICTDCCAfagAwIBAgICBo8wDQYJKoZIhvcNAQEEBQAwgZIxCzAJBgNVBAYTAlVTMRMwEQYDVQQI\nEwpDYWxpZm9ybmlhMRQwEgYDVQQHEwtTYW50YSBDbGFyYTEeMBwGA1UEChMVU3VuIE1pY3Jvc3lz\ndGVtcyBJbmMuMRowGAYDVQQLExFJZGVudGl0eSBTZXJ2aWNlczEcMBoGA1UEAxMTQ2VydGlmaWNh\ndGUgTWFuYWdlcjAeFw0wNjExMDcyMzU2MTdaFw0xMDA4MDMyMzU2MTdaMCMxITAfBgNVBAMTGGxv\nYWRiYWxhbmNlci05LnNpcm9lLmNvbTCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAw574iRU6\nHsSO4LXW/OGTXyfsbGv6XRVOoy3v+J1pZ51KKejcDjDJXNkKGn3/356AwIaqbcymWd59T0zSqYfR\nHn+45uyjYxRBmVJseLpVnOXLub9jsjULfGx0yjH4w+KsZSZCXatoCHbj/RJtkzuZY6V9to/hkH3S\nInQB4a3UAgMCAwEAAaNgMF4wEQYJYIZIAYb4QgEBBAQDAgZAMA4GA1UdDwEB/wQEAwIE8DAfBgNV\nHSMEGDAWgBQ7oCE35Uwn7FsjS01w5e3DA1CrrjAYBgNVHREEETAPgQ1tYWxsYUBzdW4uY29tMA0G\nCSqGSIb3DQEBBAUAA0EAMlbfBg/ff0Xkv4DOR5LEqmfTZKqgdlD81cXynfzlF7XfnOqI6hPIA90I\nx5Ql0ejivIJAYcMGUyA+/YwJg2FGoA==\n                    </X509Certificate>\n                </X509Data>\n            </KeyInfo>\n            <EncryptionMethod Algorithm=\n                \"https://www.w3.org/2001/04/xmlenc#aes128-cbc\">\n                <KeySize xmlns=\"https://www.w3.org/2001/04/xmlenc#\">128</KeySize>\n            </EncryptionMethod>\n        </KeyDescriptor>\n        <SingleLogoutService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPSloRedirect/metaAlias/sp\"\n            ResponseLocation=\"https://LoadBalancer-9.siroe.com:3443/federation/SPSloRedirect/metaAlias/sp\"/>\n        <SingleLogoutService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPSloSoap/metaAlias/sp\"/>\n       <ManageNameIDService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniRedirect/metaAlias/sp\"\n            ResponseLocation=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniRedirect/metaAlias/sp\"/>\n        <ManageNameIDService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniSoap/metaAlias/sp\"\n            ResponseLocation=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniSoap/metaAlias/sp\"/>\n        <NameIDFormat>\n            urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\n        </NameIDFormat>\n        <NameIDFormat>\n            urn:oasis:names:tc:SAML:2.0:nameid-format:transient\n        </NameIDFormat>\n        <AssertionConsumerService\n            isDefault=\"true\"\n            index=\"0\"\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/Consumer/metaAlias/sp\"/>\n        <AssertionConsumerService\n            index=\"1\"\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/Consumer/metaAlias/sp\"/>\n    </SPSSODescriptor>\n</EntityDescriptor>\n",
+      "capture": {
+        "rat2": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" xmlns:mdui=\"urn:oasis:names:tc:SAML:metadata:ui\" entityID=\"e\"><md:SPSSODescriptor protocolSupportEnumeration=\"x\"><md:Extensions><mdui:UIInfo><mdui:DisplayName xml:lang=\"en\">D</mdui:DisplayName><mdui:Logo height=\"1\" width=\"1\">https://logo</mdui:Logo><mdui:PrivacyStatementURL xml:lang=\"de\">https://de</mdui:PrivacyStatementURL><mdui:PrivacyStatementURL xml:lang=\"en\">https://en</mdui:PrivacyStatementURL></mdui:UIInfo></md:Extensions><md:ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://a2\" index=\"2\"/><md:ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://a1\" index=\"1\"/><md:SingleLogoutService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://slo\"/><md:ManageNameIDService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://mni\"/><md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://acs1\" index=\"1\"/><md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://acs2\" index=\"2\"/></md:SPSSODescriptor></md:EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"frag-acs\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://acs/saml#frag\" index=\"1\"/></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"js-slo\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><SingleLogoutService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"javascript:alert(1)\"/></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntitiesDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><EntityDescriptor entityID=\"a\"><SPSSODescriptor protocolSupportEnumeration=\"x\"/></EntityDescriptor><EntityDescriptor entityID=\"b\"><SPSSODescriptor protocolSupportEnumeration=\"x\"/></EntityDescriptor></EntitiesDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><KeyDescriptor use=\"signing\"><KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><X509Data><X509Certificate>AAAA</X509Certificate></X509Data></KeyInfo></KeyDescriptor></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><SPSSODescriptor protocolSupportEnumeration=\"x\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "{\"clientId\":\"json\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"json-type\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "text/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"text-xml\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"no-type\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"anon\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{rat1}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"rat\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{iat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor/loadbalancer-9.siroe.com",
+      "headers": {
+        "Authorization": "Bearer {{rat2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor/loadbalancer-9.siroe.com",
+      "headers": {
+        "Authorization": "Bearer {{rat2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor/loadbalancer-9.siroe.com"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor/x",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<a/>"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor/x/y"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor",
+      "headers": {
+        "Content-Type": "application/xml"
+      },
+      "body": "<a/>"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/realms/sr/clients-registrations/saml2-entity-descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sr/clients-registrations/default/loadbalancer-9.siroe.com",
+      "headers": {
+        "Authorization": "Bearer {{rat2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sr/clients-registrations/openid-connect/loadbalancer-9.siroe.com",
+      "headers": {
+        "Authorization": "Bearer {{rat2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sr/clients?clientId=loadbalancer-9.siroe.com",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sr/clients?clientId=http://localhost:8080/sales-post-enc/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sr/clients?clientId=e",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sr/clients?clientId=js-slo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sr/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sr/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

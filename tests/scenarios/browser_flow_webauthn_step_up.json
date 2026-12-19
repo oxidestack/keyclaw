@@ -1,0 +1,408 @@
+{
+ "note": "LoA step-up (realm acr.loa.map silver 1, gold 2) into the webauthn-authenticator execution after the cookie authenticator: acr_values=gold on a password SSO session shows login-webauthn.ftl for the cookie's user, refusals, a verified assertion (acr gold), an SSO login at the stored level, and a user without a webauthn credential (SETUP_REQUIRED). Masked: challenges, session codes, cookies, ids and times.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+  "challenge : \"(?<masked>[^\"]+)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "kc-webauthn-authenticator-created-[0-9]+\">\\s*<i>(?<masked>[^<]+)</i>",
+  "\"refresh_expires_in\":(?<masked>[0-9]+)",
+  "\"lastFailure\":(?<masked>[1-9][0-9]*)",
+  "\"failedLoginNotBefore\":(?<masked>[1-9][0-9]*)",
+  "\"lastIPFailure\":\"(?<masked>[0-9.]+)\"",
+  "\"not_before\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"wasu\", \"enabled\": true, \"eventsEnabled\": true, \"browserFlow\": \"su-browser\", \"attributes\": {\"acr.loa.map\": \"{\\\"silver\\\": 1, \\\"gold\\\": 2}\"}, \"users\": [{\"id\": \"3a3a3a3a-1169-4169-8169-000000000001\", \"username\": \"pat\", \"enabled\": true, \"email\": \"pat@localhost\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"webauthn\", \"userLabel\": \"Laptop\", \"secretData\": \"{}\", \"credentialData\": \"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}]}, {\"id\": \"3a3a3a3a-1169-4169-8169-000000000002\", \"username\": \"sam\", \"enabled\": true, \"email\": \"sam@localhost\", \"emailVerified\": true, \"firstName\": \"Sam\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"authenticationFlows\": [{\"alias\": \"su-browser\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false, \"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false}, {\"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false, \"flowAlias\": \"su-forms\", \"authenticatorFlow\": true}]}, {\"alias\": \"su-forms\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"CONDITIONAL\", \"priority\": 10, \"userSetupAllowed\": false, \"flowAlias\": \"su-l1\", \"authenticatorFlow\": true}, {\"requirement\": \"CONDITIONAL\", \"priority\": 20, \"userSetupAllowed\": false, \"flowAlias\": \"su-l2\", \"authenticatorFlow\": true}]}, {\"alias\": \"su-l1\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticatorConfig\": \"su1\", \"authenticator\": \"conditional-level-of-authentication\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false, \"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false}]}, {\"alias\": \"su-l2\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticatorConfig\": \"su2\", \"authenticator\": \"conditional-level-of-authentication\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false, \"authenticator\": \"webauthn-authenticator\", \"authenticatorFlow\": false}]}], \"authenticatorConfig\": [{\"alias\": \"su1\", \"config\": {\"loa-condition-level\": \"1\", \"loa-max-age\": \"36000\"}}, {\"alias\": \"su2\", \"config\": {\"loa-condition-level\": \"2\", \"loa-max-age\": \"36000\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wasu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1&acr_values=silver",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "silver: the password form only"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&password=password&credentialId=",
+   "note": "pat's password: logged in at level 1",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "identity": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kcsession": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "note": "the tokens at level silver"
+  },
+  {
+   "headers": {
+    "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wasu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s2&acr_values=gold",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "gold on the SSO session: a step-up, the cookie alone is not enough; the webauthn form for the cookie's user"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wasu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "note": "the step-up page again",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "body": "clientDataJSON=&authenticatorData=&signature=&credentialId=&userHandle=&error=NotAllowedError",
+   "note": "the browser API failed",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "AAAAAAAAAAAAAAAAAAAAAA",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "bad",
+    "user_handle": "3a3a3a3a-1169-4169-8169-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "body": "clientDataJSON={{bad-client-data}}&authenticatorData={{bad-authenticator-data}}&signature={{bad-signature}}&credentialId={{bad-id}}&userHandle={{bad-user-handle}}&error=",
+   "note": "an assertion to another challenge",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "good",
+    "user_handle": "3a3a3a3a-1169-4169-8169-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "body": "clientDataJSON={{good-client-data}}&authenticatorData={{good-authenticator-data}}&signature={{good-signature}}&credentialId={{good-id}}&userHandle={{good-user-handle}}&error=",
+   "note": "the assertion: a redirect with a code at level gold",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "identity": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kcsession": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "note": "the tokens at level gold (acr, amr)"
+  },
+  {
+   "headers": {
+    "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wasu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s3&acr_values=gold",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "gold again: an SSO login at the stored level"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "note": "the tokens of the SSO login"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wasu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s4&acr_values=silver",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "sam, silver"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=sam&password=password&credentialId=",
+   "note": "sam's password",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "identity": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kcsession": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wasu/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "note": "sam's tokens at silver"
+  },
+  {
+   "headers": {
+    "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+   },
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wasu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s5&acr_values=gold",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "gold for a user without a webauthn credential: the required execution is SETUP_REQUIRED"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wasu/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "the events"
+  }
+ ]
+}

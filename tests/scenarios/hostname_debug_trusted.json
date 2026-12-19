@@ -1,0 +1,47 @@
+{
+  "note": "`hostname-debug=true` behind a trusted proxy: `proxy-headers=forwarded` from any peer; the page shows the forwarded `Host` and the probe compares the forwarded origin with the static frontend.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname-debug=true",
+      "--hostname=https://kc.example",
+      "--proxy-headers=forwarded",
+      "--proxy-trusted-addresses=0.0.0.0/0,::/0"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug",
+      "headers": {
+        "Forwarded": "proto=https;host=kc.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug/test?frontEnd=true",
+      "headers": {
+        "Forwarded": "proto=https;host=kc.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug/test?frontEnd=true",
+      "headers": {
+        "Forwarded": "proto=http;host=evil.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/hostname-debug/test?frontEnd=true"
+    }
+  ]
+}

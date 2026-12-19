@@ -1,0 +1,449 @@
+{
+ "note": "the CIBA signed request object (BackchannelAuthenticationEndpointSignedRequestParser: JWS against the client's keys and ciba.backchannel.auth.request.signing.alg, its parameters replacing the body's, the refusals) and request_uri (allowed list, refused fetch).",
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "options": {
+  "args": [
+   "start-dev",
+   "--spi-ciba-auth-channel--provider=ciba-http-auth-channel",
+   "--spi-ciba-auth-channel--ciba-http-auth-channel--http-authentication-channel-uri={{self-url}}/realms/master/app/oidc-client-endpoints/request-authentication-channel"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"auth_req_id\":\"(?<masked>[^\"]+)\"",
+  "\"bearerToken\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"uone\",\"enabled\":true,\"email\":\"u1@x.org\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cb\",\"secret\":\"s3\",\"publicClient\":false,\"defaultClientScopes\":[],\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kty\\\":\\\"RSA\\\",\\\"kid\\\":\\\"k1\\\",\\\"use\\\":\\\"sig\\\",\\\"alg\\\":\\\"RS256\\\",\\\"n\\\":\\\"rk_XHfTdptEsRLNpPZxxPO57wgERuyqLGkA9QzXdRbvwzSdTakaIzWJoES6_DgBLNO7ixQ0lOa1l9njGs0z1mj8BSbr9zEswQtrsQ8IxdMsYiZ0tyuTvSONqcFpf7lD6Jgzwgi5gtLPgOYYD28J5RHDP-NSIEc8O4YYbIriHdhI7n-WlQ-rLAKSf6C2elEfyRAoM519KjZ8KB0T5ICGUs5ZMLYa7ZMF2m5HoPeOVXl68mGmUOP795iy-w8N5Wn3r3x-4lkzsD8k_Dhd15q7RDeNUgrbkRCeF40o5pti4jH5IzHwtsQQHT9LxOzDOL1xNbqLIubtNO6l-N3SyYIbYRw\\\",\\\"e\\\":\\\"AQAB\\\"}]}\",\"ciba.backchannel.auth.request.signing.alg\":\"RS256\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cbn\",\"secret\":\"s4\",\"publicClient\":false,\"defaultClientScopes\":[],\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kty\\\":\\\"RSA\\\",\\\"kid\\\":\\\"k1\\\",\\\"use\\\":\\\"sig\\\",\\\"alg\\\":\\\"RS256\\\",\\\"n\\\":\\\"rk_XHfTdptEsRLNpPZxxPO57wgERuyqLGkA9QzXdRbvwzSdTakaIzWJoES6_DgBLNO7ixQ0lOa1l9njGs0z1mj8BSbr9zEswQtrsQ8IxdMsYiZ0tyuTvSONqcFpf7lD6Jgzwgi5gtLPgOYYD28J5RHDP-NSIEc8O4YYbIriHdhI7n-WlQ-rLAKSf6C2elEfyRAoM519KjZ8KB0T5ICGUs5ZMLYa7ZMF2m5HoPeOVXl68mGmUOP795iy-w8N5Wn3r3x-4lkzsD8k_Dhd15q7RDeNUgrbkRCeF40o5pti4jH5IzHwtsQQHT9LxOzDOL1xNbqLIubtNO6l-N3SyYIbYRw\\\",\\\"e\\\":\\\"AQAB\\\"}]}\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cbu\",\"secret\":\"s5\",\"publicClient\":false,\"defaultClientScopes\":[],\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[{\\\"kty\\\":\\\"RSA\\\",\\\"kid\\\":\\\"k1\\\",\\\"use\\\":\\\"sig\\\",\\\"alg\\\":\\\"RS256\\\",\\\"n\\\":\\\"rk_XHfTdptEsRLNpPZxxPO57wgERuyqLGkA9QzXdRbvwzSdTakaIzWJoES6_DgBLNO7ixQ0lOa1l9njGs0z1mj8BSbr9zEswQtrsQ8IxdMsYiZ0tyuTvSONqcFpf7lD6Jgzwgi5gtLPgOYYD28J5RHDP-NSIEc8O4YYbIriHdhI7n-WlQ-rLAKSf6C2elEfyRAoM519KjZ8KB0T5ICGUs5ZMLYa7ZMF2m5HoPeOVXl68mGmUOP795iy-w8N5Wn3r3x-4lkzsD8k_Dhd15q7RDeNUgrbkRCeF40o5pti4jH5IzHwtsQQHT9LxOzDOL1xNbqLIubtNO6l-N3SyYIbYRw\\\",\\\"e\\\":\\\"AQAB\\\"}]}\",\"ciba.backchannel.auth.request.signing.alg\":\"RS256\",\"request.uris\":\"http://127.0.0.1:1/ro##http://127.0.0.1:1/wild/*\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIiwiZm9vIjoiYmFyIiwicmVxdWVzdGVkX2V4cGlyeSI6MzAwLCJhY3JfdmFsdWVzIjoiMiIsIm5lc3RlZCI6eyJhIjoxfSwibnVtIjo1fQ.UuFdbapUskBeTEZDF_yfNrfezgst9goX1j82CmVolZsLHNF3DAb25q9FsB-JvunlptDVkSfJeak81sdpbthN6ugooUxX4BMTW5dMd27GmjSaWQs3Ca3sPLkMrrZ7Uf8Nex-teBDw-KK2mlD7zQ05dvpX75r6bLk6FDVfhx80yTjFPO0j1tJmNWQXvsRiCctYvXaiRTvy-pCHtNc-FNDsVLDJL-QsMIQSRmR85y0uVdRMJuL2G0lduHlVmwnTO4cG1wyiifgWaSnjDnT-UM3RrpyvFpqeJuOJ5gqknyG3URk56d5Y_YnDFur2CE-W5WahtMzdGGK6ToZUCIWjYRVQtw&login_hint=nobody"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bs1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMyIiwibm9uY2UiOiJuIn0.kggw-389slJoWVg_UT5LUBpH-h4Ekp9QeF7OwogYTwTejSi46WlJEmT-f8iW-W6uTi5x7a0rxBTwhC0nwt3sqEq1qkJdqkdd4S9-D6Fejr6Oibq8wTf8bfk3mUXeWqZBxwCukItIdy2HC75GMEXunjbHadvXXu-So3aajghm9WLOf9XhNIOdmvCrMz7dTe-tLTAA0dCiDBigcNGfiFENe9QbzMXX0IhxydMA9M-07HAzkdKBqnCVblh9MiLCVb_jjYGnrXa8d4KGBXBfi6QBNQer32SCAza6ZOBO9JQSEpajCuIh22MVCSnJaXqTk_omgRioL51lYBwPadHxBpYtbw&scope=profile"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bs2"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJsb2dpbl9oaW50IjoidW9uZSIsInNjb3BlIjoib3BlbmlkIn0.BYu3swHTtmDoR_5ocgLnKt3xUkE10u6AqjK3_J2JQ8rzopxYXulhuZgjJOu7vJ7aXH68C0qSznSjYhquPMCSEaPW7SKF4mjFZEUH-uMq3mCxvlbJrQajvd_nO82J8uiyOWQm8iXg04Avyh6yEUarAGnD4zblyF-JD9jJtnaTlHZcaeOlFNPQaSfIuMqM3QlL1F5TUz6KZOYp8HLc0x85H3pX7p7J7y_0PmNo8tgs5m2v7mb-JVcykkf0bgbhfZt7YNeYq_1Vhw-JgggOB-PkMZyS1lzT00vkUlVuGf8AO61yWVH1kmgdEW3vQzn8wNwyYOTV0FzIiuh7dqrJRMrDzw&binding_message=bs3"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bs3"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0.bM_hxSIrFVRHngtXFeFIgfZkYs2KKJ_X9hLSnJvqLEJnSGk99CDwEbd5dShLD1EG2DL9kb_SSMgo85AmcFh_SSW7upwNVnljhQqjuJzmTq0DFefjFbktSD7YrbJlVluYT5Oxz0Y_tlWlbWhkSFOmTVWy8N_WQ6FzQQOkj1jWUXOH4W1gBRK3WVD2CN92LA-uQzPPQVgpFl93FR3K59DRuOo4IVZfRu-uIcZmkN-T0E9mxf9ssrJzBfzAPDOCrHiBPLK_-Nwd5_Ub3g1fUOCmAXCr6dk4VF-uqie10CgyWcPS3Ireaw3OaPMEdPXPVGEypxFtjJBGah06w-Dj3rTO6w"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im90aGVyIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0.TCVLA-Z57EpzLBJIXCnB0G8ByVFPgpRvl-v8uj0wjdv0gM-Wdwmsa2sOYmS6RQYQUbJEyoC9PUAP_xLt0_xrn3CLRRErFVNZvh89N-J4Br0QfztGB6rxLkIQTgg-vgUX-BBDfoUrBBM_8JSpZ53S7zOsYNAhqkldY8PX-n19PoNjZlVGU-R8qJ0Sw-dNS5HM2-PJubILbojnYYMKDxISxXtP51DN04mOAB51YEguTg2VtUowNRKy31pkUHeVC4CEKZR-6b5cDMrb9Zb_14fpSbz7tUlc5OUep41mUKTFcx8djXMMyXIaj5WxQIlpa-pW_3svum6ow7kB7EWF44D1fw"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0."
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0."
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzM4NCIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0.hN3bFFDRfjJdBB7uZMJNID-cYS0MHjxlr6dkj84FopC0VHmcT44BN01NYT_CVEWs8BgBORqwQiJfGAAFblVVqMyumEs_bN0pCiVrm5VW26DwjzkuGYAMpG2AlZZTtgB8-Simw6cFFWB9S-9icdCk5YXE-hkH-XNae0XFIoIAPXyqObQ_lAfRME9Eut8XRleDLLhdY8jAKBztkz6dCbb1ILX2XorwucsVAaAJhL73G8T8AzgdJce6ItkrWnX1z13zwElaI8aG9XkFcO19DdtwscKT5tIMfR6pyg4kzwVSGtnEFM0GHyFM5IeW68TlrMh9L8fjuPppVdJYODD13Dh9kQ"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJ0eXAiOiJKV1QiLCJraWQiOiJrMSJ9.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0."
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzk5OSIsInR5cCI6IkpXVCJ9.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0."
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2JuOnM0"
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0.O29nEcIaO_-nt0OaHCXWnh02fX5ddG8UXB7dRo-g4mlhlxeSgE3t2sLiMVftoXqZNXzH-GeIyHlYmWvEGDIcWlv_4JVRwJYpXSgw-HpAldHqSL1vekgl8ziZq-VEuMc0x-avqq3XecoyycFjcYN037xiTNfdb9-BI6xasgnlULeeyGlVzTrUbPMe1oKpE7-EEeTE-ElaR_8e6wKJTJ39IGhvmF0gvCXZl5stfmeCbHW9VsVYM_blqY-QZz4lRjAxdc5qGI38D5_kKIK_WgqVC5k0iGo1ITniCGwJ2CrykqhkSv5y1K3QvolAuzzk5Qz9aWYXuhJGfiV9brpHZwS4gA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiAiUlNBLU9BRVAiLCAiZW5jIjogIkEyNTZHQ00ifQ.AAAA.AAAA.AAAA.AAAA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiAiUlNBLU9BRVAiLCAiZW5jIjogIkEyNTZHQ00ifQ.AAAA.AAAA.AAAA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiAiUlNBLU9BRVAiLCAiZW5jIjogIkEyNTZHQ00ifQ.AAAA.AAAA.AAAA.A.A"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiAiUlNBLU9BRVAiLCAiZW5jIjogIkEyNTZHQ00ifQ.AAAA.AAAA.AAAA.AAAA.AAAA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=."
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=..."
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=e30"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=e30.e30"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=not-a-jwt"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=a.b"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=a.b.c"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=e30.e30.eA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0.O29nEcIaO_-nt0OaHCXWnh02fX5ddG8UXB7dRo-g4mlhlxeSgE3t2sLiMVftoXqZNXzH-GeIyHlYmWvEGDIcWlv_4JVRwJYpXSgw-HpAldHqSL1vekgl8ziZq-VEuMc0x-avqq3XecoyycFjcYN037xiTNfdb9-BI6xasgnlULeeyGlVzTrUbPMe1oKpE7-EEeTE-ElaR_8e6wKJTJ39IGhvmF0gvCXZl5stfmeCbHW9VsVYM_blqY-QZz4lRjAxdc5qGI38D5_kKIK_WgqVC5k0iGo1ITniCGwJ2CrykqhkSv5y1K3QvolAuzzk5Qz9aWYXuhJGfiV9brpHZwS4gAx"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYmFkIG1zZyJ9.O56FaKmNsiXUzci-x1FbHB-p2Ee6wwhNbX2H3EivIePZuEOxgVdEYKpADI0GXDTfpHP7llYtFbKo1ze8khsdg5JNHGd5qpjiwv49sH9wNk8aCr2jzZTx62Sx6LtXMnMwD7atY28yfXc4sAouysIc7-CKRv_rdAlYaE5DyaGNjEejrIt8l0NsyYE6kH3FCnhwtQjTxv31zrYm-pZMXN-57WSsBw0eDiwxUXGTBSeEdL8AVwLTEmIotYZ-yi7LYPVlSAXCxzGn2iRP553fP6PtlcLXeDUOvnIXsIytbm8auc2813wgZRidc4omd3fZF8k6E1wE728hX6LjCk7DwCv0ZQ"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwicmVxdWVzdGVkX2V4cGlyeSI6ImFiYyJ9.e7JG4QOuZrFCMHcNukAaT1JmUFcfyOk9PHGnt3hPhSmXwgsKZVFgqOagzJhoBtD0SzbgbbsZGObCsuyzbU3_O-RdqFsIn5xNCaXo7JIvypHKrYrsqGSjRsGMwfgTiMPWttk0i6-KrtvLdomdw2G1zMkGVGu7r2Ll4J15klq10De75HPQNbX1JlaguMOYgRzSsxch2XxoXU9G8fpjAB4tt9MoScJ4uQo1coVANYtLu5Gzj-A_O-s9Zy6p2Et-rgEHJURLrFxhDt_OjTLaqWAr6c0hPqD4qbC87Lk0Em6YNB8Z7R-OvXtaCD-JjGwJousPRq4tT278kNqgDtZ_BNDKyQ"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwicmVxdWVzdGVkX2V4cGlyeSI6MS41fQ.basBk7P5Z1uii51-rEskGYp45SpgBPbSILWE87KS5Q-zH76U_3I3J-hW5TzYZeST2q5kwRVrB9CXH5vOOVu7BPA_-NOvQHjT9AqlZXacXjKJSWvS3s_D_VJUhpkR1-NT-ZBPovAB4GwPm0YY9esm8r2iajoWwT0v5lq_hvztcLzq8T2fDltnpIP13SS5DG0QJmyXI9SSyRsiOYv5amSBoHdGYQDjWaK9jvw-Bkw7NIG9xx2OBI12Rd0TzXU43YVlB5ojYNuMIwMOgc_3efXWqyHc3KX09yb73qmVCe-n0qU21-7mn3LOfGM1BbGd3vK-LAYtVXJdChCv1ABU2T_HXg"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCJ9.gwZ2k0n6c9vgy2ThTu9pkbdgeQeD07tR88OCjkEt78XcpiTrqI7-g8Yd_nj7h1AfuD3Ch4ej174EgVoWvmsC4nYOkvEAKqXNKNblsMyluh9W4pupZ81RlsBNyl_vjNSNHyTlQ8Lwysp1dlOgxvW5-XOYLWnhQPkclWA7x9p9Dyei8RUgxIyI1Bgo-SH-5UBE2YG8j_T_ICvnljQ5Kw0eGJSdsjfnS24BYBjOhJRrZJ0_e9gV-1EsUTi_jcP_PX9YZqZTAWqHFzak6g6zYjLVa43jQZQu8xNLIxFr21AlvL_Tu2GPM4V5KVyptTsC9VLwFq_9BmVsZ5SatQVQlYKqUA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2J1OnM1"
+   },
+   "body": "request=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJzY29wZSI6Im9wZW5pZCIsImxvZ2luX2hpbnQiOiJ1b25lIiwiYmluZGluZ19tZXNzYWdlIjoiYnMxIn0.O29nEcIaO_-nt0OaHCXWnh02fX5ddG8UXB7dRo-g4mlhlxeSgE3t2sLiMVftoXqZNXzH-GeIyHlYmWvEGDIcWlv_4JVRwJYpXSgw-HpAldHqSL1vekgl8ziZq-VEuMc0x-avqq3XecoyycFjcYN037xiTNfdb9-BI6xasgnlULeeyGlVzTrUbPMe1oKpE7-EEeTE-ElaR_8e6wKJTJ39IGhvmF0gvCXZl5stfmeCbHW9VsVYM_blqY-QZz4lRjAxdc5qGI38D5_kKIK_WgqVC5k0iGo1ITniCGwJ2CrykqhkSv5y1K3QvolAuzzk5Qz9aWYXuhJGfiV9brpHZwS4gA&request_uri=http%3A%2F%2F127.0.0.1%3A1%2Fro"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request_uri=http%3A%2F%2F127.0.0.1%3A1%2Fro"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2J1OnM1"
+   },
+   "body": "request_uri=http%3A%2F%2F127.0.0.1%3A1%2Fro"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2J1OnM1"
+   },
+   "body": "request_uri=http%3A%2F%2F127.0.0.1%3A1%2Fwild%2Fx"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2J1OnM1"
+   },
+   "body": "request_uri=http%3A%2F%2F127.0.0.1%3A1%2Fother"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "request=&scope=openid&login_hint=uone"
+  }
+ ]
+}

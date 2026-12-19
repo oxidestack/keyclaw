@@ -1,0 +1,124 @@
+{
+  "note": "realms imported with a registration flow whose form names a form-action provider no factory serves (`acme-custom-form-action`, a custom provider JAR the server does not have): `rru` with it REQUIRED, `rrd` with it DISABLED. The admin listing of the flow's executions answers 404 `Could not find authenticator provider`; with the action REQUIRED the registration page fails (500, `factory.create` on the missing factory); DISABLED, it is skipped and registering succeeds.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rru\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"registrationFlow\": \"custom registration\", \"authenticationFlows\": [{\"alias\": \"custom registration\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"registration-page-form\", \"authenticatorFlow\": true, \"flowAlias\": \"custom registration form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}]}, {\"alias\": \"custom registration form\", \"description\": \"\", \"providerId\": \"form-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"registration-user-creation\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"registration-password-action\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 50, \"userSetupAllowed\": false}, {\"authenticator\": \"acme-custom-form-action\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 60, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rru/authentication/flows/custom%20registration/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rru/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "note": "REQUIRED unknown action: the page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rru/users?username=newbie&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rrd\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"registrationFlow\": \"custom registration\", \"authenticationFlows\": [{\"alias\": \"custom registration\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"registration-page-form\", \"authenticatorFlow\": true, \"flowAlias\": \"custom registration form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}]}, {\"alias\": \"custom registration form\", \"description\": \"\", \"providerId\": \"form-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"registration-user-creation\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"registration-password-action\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 50, \"userSetupAllowed\": false}, {\"authenticator\": \"acme-custom-form-action\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 60, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rrd/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "note": "DISABLED unknown action: the page",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rrd/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=newbie2&email=newbie2%40example.org&firstName=New&lastName=Bie&password=pass1234&password-confirm=pass1234",
+      "note": "DISABLED unknown action: registered"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rrd/users?username=newbie2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

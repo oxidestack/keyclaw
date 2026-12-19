@@ -1,0 +1,226 @@
+{
+  "note": "The built-in OIDC mapper types keycloak-rs does not run yet (hardcoded role, role name, amr, session state, nonce backwards compatible, claims parameter token and value, organization membership) on a client scope, as example tokens from evaluate-scopes and as a password grant's tokens, userinfo and introspection.",
+  "decode_jwt": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|jti|at_hash|kid)\" ?: ?\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"em2\",\"enabled\":true,\"organizationsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/em2/roles/r1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "r1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"alice\",\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"email\":\"alice@acme.org\",\"emailVerified\":true,\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}",
+      "capture": {
+        "u": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/users/{{u}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r1}}\",\"name\":\"r1\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"acme\",\"alias\":\"acme\",\"domains\":[{\"name\":\"acme.org\"}],\"attributes\":{\"tier\":[\"gold\"]}}",
+      "capture": {
+        "org": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/organizations/{{org}}/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{u}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"mx2\",\"protocol\":\"openid-connect\",\"attributes\":{\"include.in.token.scope\":\"true\"},\"protocolMappers\":[{\"name\":\"hardcoded-role\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-hardcoded-role-mapper\",\"config\":{\"role\":\"r2\"}},{\"name\":\"role-name\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-role-name-mapper\",\"config\":{\"role\":\"r1\",\"new.role.name\":\"renamed_r1\"}},{\"name\":\"amr\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-amr-mapper\",\"config\":{\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\"}},{\"name\":\"session-state\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-session-state-mapper\",\"config\":{\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\"}},{\"name\":\"nonce-compat\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-nonce-backwards-compatible-mapper\",\"config\":{\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\"}},{\"name\":\"claims-param-token\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-claims-param-token-mapper\",\"config\":{\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"claims-param-value\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-claims-param-value-idtoken-mapper\",\"config\":{\"id.token.claim\":\"true\",\"claim.name\":\"cpv\",\"claim.values\":\"[\\\"a\\\"]\"}},{\"name\":\"org-full\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-organization-membership-mapper\",\"config\":{\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\",\"claim.name\":\"orgs\",\"jsonType.label\":\"JSON\",\"multivalued\":\"true\",\"addOrganizationAttributes\":\"true\",\"addOrganizationId\":\"true\"}}]}",
+      "capture": {
+        "mx": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/em2/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"app\",\"enabled\":true,\"secret\":\"s3cret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://app.example/cb\"],\"webOrigins\":[\"+\"]}",
+      "capture": {
+        "c": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/em2/clients/{{c}}/optional-client-scopes/{{mx}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/em2/clients/{{c}}/evaluate-scopes/generate-example-access-token?scope=openid%20mx2%20organization&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/em2/clients/{{c}}/evaluate-scopes/generate-example-id-token?scope=openid%20mx2%20organization&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/em2/clients/{{c}}/evaluate-scopes/generate-example-userinfo?scope=openid%20mx2%20organization&userId={{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/em2/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=s3cret&username=alice&password=pw&scope=openid%20mx2%20organization",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/em2/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{at}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/em2/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=app&client_secret=s3cret&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/em2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

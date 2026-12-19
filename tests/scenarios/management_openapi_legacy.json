@@ -1,0 +1,112 @@
+{
+  "note": "with legacy-observability-interface=true no management interface opens and the main router serves the OpenAPI document and Swagger UI at its root, with health and metrics; the main interface's timers count them. Masks as management_legacy_observability.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--legacy-observability-interface=true",
+      "--metrics-enabled=true",
+      "--openapi-enabled=true",
+      "--openapi-ui-enabled=true",
+      "--features=openapi,client-admin-api:v2"
+    ],
+    "env": {}
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_bytes_|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$",
+    "\"public_key\":\"(?P<masked>[^\"]*)\"",
+    "(?m)(?:^netty_eventexecutor_tasks_pending\\{name=\"vert\\.x-eventloop-thread-[0-9]+\",?\\} [^\\n]*\\n)+",
+    "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \\d{2} \\w{3} \\d{4} \\d{2}:\\d{2}:\\d{2} GMT"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi/",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi.json",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi?format=json",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/openapi"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/openapi",
+      "body": "",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi/ui"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi/ui/",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi/ui/index.html",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi/ui/nope.js"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/openapi/x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "//openapi"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/openapi"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

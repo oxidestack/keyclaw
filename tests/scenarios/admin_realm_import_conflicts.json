@@ -1,0 +1,222 @@
+{
+  "note": "realm import hitting every Conflict(None) site (duplicate consent, idp alias, client scope name/id, client clientId/id, component id, realm/client role, group, subgroup, default role name, required credential); each answer and the realm list after.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(createdDate|lastUpdatedDate)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clients\": [{\"clientId\": \"app\", \"enabled\": true}], \"users\": [{\"username\": \"u\", \"enabled\": true, \"clientConsents\": [{\"clientId\": \"app\"}, {\"clientId\": \"app\"}]}], \"realm\": \"cf-consent\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cf-ixf5\",\"clients\":[{\"clientId\":\"c\"}],\"users\":[{\"username\":\"u\",\"clientConsents\":[{\"clientId\":\"c\"},{\"clientId\":\"c\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cf-ixf5b\",\"enabled\":true,\"clients\":[{\"clientId\":\"c\"}],\"users\":[{\"username\":\"u\",\"clientConsents\":[{\"clientId\":\"c\"},{\"clientId\":\"c\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clients\": [{\"clientId\": \"app\", \"enabled\": true}], \"users\": [{\"username\": \"u\", \"enabled\": true, \"clientConsents\": [{\"clientId\": \"app\", \"grantedClientScopes\": []}, {\"clientId\": \"app\", \"grantedClientScopes\": []}]}], \"realm\": \"cf-consent-empty\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"identityProviders\": [{\"alias\": \"a\", \"providerId\": \"oidc\", \"enabled\": true}, {\"alias\": \"a\", \"providerId\": \"oidc\", \"enabled\": true}], \"realm\": \"cf-idp\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientScopes\": [{\"name\": \"s\", \"protocol\": \"openid-connect\"}, {\"name\": \"s\", \"protocol\": \"openid-connect\"}], \"realm\": \"cf-scope\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientScopes\": [{\"id\": \"sid1\", \"name\": \"s1\", \"protocol\": \"openid-connect\"}, {\"id\": \"sid1\", \"name\": \"s2\", \"protocol\": \"openid-connect\"}], \"realm\": \"cf-scopeid\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clients\": [{\"clientId\": \"c\", \"enabled\": true}, {\"clientId\": \"c\", \"enabled\": true}], \"realm\": \"cf-client\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clients\": [{\"id\": \"cid1\", \"clientId\": \"c1\", \"enabled\": true}, {\"id\": \"cid1\", \"clientId\": \"c2\", \"enabled\": true}], \"realm\": \"cf-clientid\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"components\": {\"org.keycloak.keys.KeyProvider\": [{\"id\": \"cmp1\", \"name\": \"k1\", \"providerId\": \"rsa-generated\", \"config\": {}}, {\"id\": \"cmp1\", \"name\": \"k2\", \"providerId\": \"rsa-generated\", \"config\": {}}]}, \"realm\": \"cf-component\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"roles\": {\"realm\": [{\"name\": \"r\"}, {\"name\": \"r\"}]}, \"realm\": \"cf-role\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clients\": [{\"clientId\": \"c\", \"enabled\": true}], \"roles\": {\"client\": {\"c\": [{\"name\": \"r\"}, {\"name\": \"r\"}]}}, \"realm\": \"cf-clientrole\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"groups\": [{\"name\": \"g\"}, {\"name\": \"g\"}], \"realm\": \"cf-group\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"groups\": [{\"name\": \"g\", \"subGroups\": [{\"name\": \"h\"}, {\"name\": \"h\"}]}], \"realm\": \"cf-subgroup\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"roles\": {\"realm\": [{\"name\": \"x\"}]}, \"defaultRole\": {\"name\": \"x\"}, \"realm\": \"cf-defaultrole\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredCredentials\": [\"password\", \"password\"], \"realm\": \"cf-requiredcred\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cf-requiredcred",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cf-ixf5/users?username=u&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cf-ixf5/users/{{u}}/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+  "note": "a browser flow [auth-username-password-form, identity-provider-redirector], both ALTERNATIVE (priorities 10, 20). DefaultAuthenticationFlow.isProcessed counts the redirector only once the walk reached it; stored after the challenging form it has no status, so AuthenticationSelectionResolver offers it: the login form carries Try Another Way (with and without kc_idp_hint) and tryAnotherWay shows the select-authenticator page with both executions. Masked: ids, codes, cookies.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"tawf\",\"enabled\":true,\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@localhost\",\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"identityProviders\":[{\"alias\":\"idp1\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"authorizationUrl\":\"http://127.0.0.1:8500/auth\",\"tokenUrl\":\"http://127.0.0.1:8500/token\",\"clientId\":\"broker\",\"clientSecret\":\"secret\",\"clientAuthMethod\":\"client_secret_post\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/tawf/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"form-first\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/tawf/authentication/flows/form-first/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"auth-username-password-form\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/tawf/authentication/flows/form-first/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\":\"identity-provider-redirector\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/tawf/authentication/flows/form-first/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "x-auth-username-password-form": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"auth-username-password-form\"",
+        "x-identity-provider-redirector": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"identity-provider-redirector\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/tawf/authentication/flows/form-first/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-auth-username-password-form}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":10}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/tawf/authentication/flows/form-first/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-identity-provider-redirector}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":20}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/tawf/authentication/flows/form-first/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/tawf",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"tawf\",\"browserFlow\":\"form-first\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tawf/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1&kc_idp_hint=idp1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "with kc_idp_hint: the form challenges first; the redirector after it is not processed, so it is an option and the form shows Try Another Way"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tawf/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "tryAnotherWay=on",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "the select-authenticator page: the form and the redirector"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tawf/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "without kc_idp_hint: the same login form with Try Another Way"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tawf/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "tryAnotherWay=on",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "the select-authenticator page again"
+    }
+  ]
+}

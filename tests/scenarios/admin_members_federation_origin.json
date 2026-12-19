@@ -1,0 +1,136 @@
+{
+  "note": "a user with a federation link in role, client role and group member listings and user listings: Jackson writes `UserRepresentation.getOrigin()` (the federation link) after `enabled`.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"org\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"r1\"}], \"client\": {\"app\": [{\"name\": \"c1\"}]}}, \"groups\": [{\"name\": \"g1\"}], \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/*\"]}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"krb1\", \"providerId\": \"kerberos\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"UNSYNCED\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000001\", \"username\": \"fed1\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"email\": \"fed1@ex.com\", \"firstName\": \"F\", \"lastName\": \"One\", \"attributes\": {\"a\": [\"1\"]}, \"realmRoles\": [\"r1\"], \"clientRoles\": {\"app\": [\"c1\"]}, \"groups\": [\"/g1\"]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000002\", \"username\": \"local1\", \"enabled\": true, \"realmRoles\": [\"r1\"], \"clientRoles\": {\"app\": [\"c1\"]}, \"groups\": [\"/g1\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/groups?search=g1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "g": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/roles/r1/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/roles/r1/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/roles/r1/users?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/clients/{{c}}/roles/c1/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/clients/{{c}}/roles/c1/users?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/groups/{{g}}/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/groups/{{g}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users?username=local1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

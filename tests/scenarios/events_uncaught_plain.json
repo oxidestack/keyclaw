@@ -1,0 +1,263 @@
+{
+ "note": "plain login of an implicit client whose hardcoded-claim mapper (int, abc) throws: handleBrowserException.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+  "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+  "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+  "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+  "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+  "\"createdTimestamp\":(?<masked>[0-9]+)",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "\"(createTimestamp|modifyTimestamp)\":\\[\"(?<masked>[0-9.Z]+)\"",
+  "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+  "\"notBefore\":(?<masked>[0-9]{10})",
+  "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\",\"username\"",
+  "\"id\":\"(?<masked>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\"",
+  "[#&]id_token=(?<masked>[^&]+)"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"unp\", \"clientScopes\": [{\"name\": \"profile\", \"protocol\": \"openid-connect\", \"attributes\": {\"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"${profileScopeConsentText}\", \"gui.order\": \"2\"}}, {\"name\": \"email\", \"protocol\": \"openid-connect\", \"attributes\": {\"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"${emailScopeConsentText}\", \"gui.order\": \"1\"}}], \"defaultDefaultClientScopes\": [\"profile\", \"email\"], \"enabled\": true, \"eventsEnabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true, \"clients\": [{\"clientId\": \"bad-plain\", \"enabled\": true, \"publicClient\": true, \"standardFlowEnabled\": true, \"implicitFlowEnabled\": true, \"consentRequired\": false, \"redirectUris\": [\"*\"], \"defaultClientScopes\": [\"profile\", \"email\"], \"protocolMappers\": [{\"name\": \"bad\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"n\", \"claim.value\": \"abc\", \"jsonType.label\": \"int\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\"}}]}, {\"clientId\": \"good-plain\", \"enabled\": true, \"publicClient\": true, \"standardFlowEnabled\": true, \"implicitFlowEnabled\": true, \"consentRequired\": false, \"redirectUris\": [\"*\"], \"defaultClientScopes\": [\"profile\", \"email\"]}, {\"clientId\": \"bad-consent\", \"enabled\": true, \"publicClient\": true, \"standardFlowEnabled\": true, \"implicitFlowEnabled\": true, \"consentRequired\": true, \"redirectUris\": [\"*\"], \"defaultClientScopes\": [\"profile\", \"email\"], \"protocolMappers\": [{\"name\": \"bad\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"n\", \"claim.value\": \"abc\", \"jsonType.label\": \"int\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\"}}]}], \"users\": [{\"id\": \"5f0e0e7a-1111-4a2b-9c3d-000000001065\", \"username\": \"eve\", \"enabled\": true, \"email\": \"eve@example.org\", \"emailVerified\": true, \"firstName\": \"Eve\", \"lastName\": \"Doe\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/unp/protocol/openid-connect/auth?response_type=id_token&client_id=good-plain&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=sta&nonce=na",
+   "capture": {
+    "ca": "session_code=([A-Za-z0-9_-]+)",
+    "ea": "execution=([0-9a-f-]+)",
+    "ta": "tab_id=([A-Za-z0-9_-]+)",
+    "da": "client_data=([A-Za-z0-9_-]+)",
+    "sa": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "ha": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "ra": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "good-plain: the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/unp/login-actions/authenticate?session_code={{ca}}&execution={{ea}}&client_id=good-plain&tab_id={{ta}}&client_data={{da}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sa}}; KC_AUTH_SESSION_HASH={{ha}}; KC_RESTART={{ra}}"
+   },
+   "body": "username=eve&password=password&credentialId=",
+   "capture": {
+    "ia": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/events?max=50",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "note": "control"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/client-session-stats",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/unp/protocol/openid-connect/auth?response_type=id_token&client_id=bad-plain&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=stb&nonce=nb",
+   "capture": {
+    "cb": "session_code=([A-Za-z0-9_-]+)",
+    "eb": "execution=([0-9a-f-]+)",
+    "tb": "tab_id=([A-Za-z0-9_-]+)",
+    "db": "client_data=([A-Za-z0-9_-]+)",
+    "sb": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hb": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "rb": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "bad-plain: the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/unp/login-actions/authenticate?session_code={{cb}}&execution={{eb}}&client_id=bad-plain&tab_id={{tb}}&client_data={{db}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sb}}; KC_AUTH_SESSION_HASH={{hb}}; KC_RESTART={{rb}}"
+   },
+   "body": "username=eve&password=password&credentialId=",
+   "capture": {}
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/events?max=50",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "note": "mapper fails in plain login"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/client-session-stats",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/unp/protocol/openid-connect/auth?response_type=id_token&client_id=bad-consent&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=stc&nonce=nc",
+   "headers": {
+    "Cookie": "KEYCLOAK_IDENTITY={{ia}}"
+   },
+   "capture": {
+    "cc": "session_code=([A-Za-z0-9_-]+)",
+    "ec": "execution=([0-9a-f-]+)",
+    "tc": "tab_id=([A-Za-z0-9_-]+)",
+    "dc": "client_data=([A-Za-z0-9_-]+)",
+    "sc": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hc": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "rc": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    },
+    "ra": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/unp/login-actions/required-action\\?.*)$"
+    }
+   },
+   "note": "SSO cookie: redirect to the consent action"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{ra}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sc}}; KC_AUTH_SESSION_HASH={{hc}}; KC_RESTART={{rc}}"
+   },
+   "capture": {
+    "gc": "name=\"code\" value=\"([^\"]+)\""
+   },
+   "note": "the consent screen"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/unp/login-actions/consent?client_id=bad-consent&tab_id={{tc}}&client_data={{dc}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sc}}; KC_AUTH_SESSION_HASH={{hc}}; KC_RESTART={{rc}}"
+   },
+   "body": "code={{gc}}&accept=",
+   "note": "accepted: the mapper fails"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/events?max=50",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "note": "after the SSO consent failure"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/client-session-stats",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/unp/users/5f0e0e7a-1111-4a2b-9c3d-000000001065/consents",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  }
+ ]
+}

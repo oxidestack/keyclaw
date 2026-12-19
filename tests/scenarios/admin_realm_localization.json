@@ -1,0 +1,898 @@
+{
+  "note": "RealmLocalizationResource: the realm's locales (sorted), a locale's texts with and without useRealmDefaultLocaleFallback (on a realm with and without a default locale), one text, PUT of one text (text/plain or no media type; others answer 415; empty, multi-line and non-ASCII texts, a key with an encoded slash), POST of a locale's texts as JSON (merged into the existing ones; numbers and booleans coerced to strings, null values dropped, the last duplicate wins; nested values, a non-object, null and malformed bodies refused) and as an uploaded file (the `file` part only; unreadable files refused), deletes of one text and of a locale (unknown ones 404), unmatched methods and paths, no admin events, and the permission checks (any admin role reads, manage-realm writes, no role 403; bodies bind before the check). A POST of another media type answers Quarkus's 500 page (JSON, or plain text when the Accept header asks for neither JSON nor HTML) with a random error id (masked). A locale stored with a null map (a JSON or file `null` for a new locale) is listed but answers 500 on reads, puts and posts, 404 on single texts.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "Error id [0-9a-f-]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"loc\", \"enabled\": true, \"defaultLocale\": \"en\", \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true, \"localizationTexts\": {\"en\": {\"key-a\": \"text-a_en\", \"key-b\": \"text-b_en\"}, \"de\": {\"key-a\": \"text-a_de\"}}, \"users\": [{\"username\": \"viewer\", \"enabled\": true, \"firstName\": \"V\", \"lastName\": \"V\", \"email\": \"viewer@example.org\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}], \"clientRoles\": {\"realm-management\": [\"view-users\"]}}, {\"username\": \"nobody\", \"enabled\": true, \"firstName\": \"N\", \"lastName\": \"N\", \"email\": \"nobody@example.org\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/de?useRealmDefaultLocaleFallback=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/de?useRealmDefaultLocaleFallback=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/de?useRealmDefaultLocaleFallback=yes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/zz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/zz?useRealmDefaultLocaleFallback=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/localization/en?useRealmDefaultLocaleFallback=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en/key-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en/key-zz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/zz/key-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-c",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "text-c"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-b",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain; charset=UTF-8"
+      },
+      "body": "text-b-new"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-d",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"x\""
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-e",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "body": "no type"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-f",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "form"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/fr/key-x",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/fr/key-y",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain;charset=UTF-8"
+      },
+      "body": "ünï\nline "
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/fr/x%2Fy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "slash"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/fr",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/fr/key-x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/fr/key-y",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/fr/x%2Fy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"key-a\":\"text-a_es\",\"n\":1,\"b\":true,\"z\":null,\"f\":1.50,\"dup\":\"a\",\"dup\":\"b\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json;charset=UTF-8"
+      },
+      "body": "{\"key-b\":\"text-b_es\",\"key-a\":\"text-a_es2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"key-a\":\"A\",\"o\":{\"x\":1}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[1]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain",
+        "Accept": "*/*"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/es",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/nl",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/nl",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/nl?useRealmDefaultLocaleFallback=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/nl/k",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/nl/k",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "v"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/nl",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"a\":\"b\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/nl/k",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n{\"k1\":\"v1\",\"k2\":2,\"k3\":null}\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n{\"k1\":\"v1-new\",\"k4\":\"v4\"} trailing\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"other\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n{\"k5\":\"v5\"}\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\nnot json\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n{\"k5\":{\"a\":1}}\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\nnull\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/pl",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\nnull\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/pl",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/en/key-c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/en/key-c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/zz/key-c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/it",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/nl",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/loc/localization/en/key-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en/key-a/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/loc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=viewer&password=pw",
+      "capture": {
+        "viewer": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/loc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=pw",
+      "capture": {
+        "nobody": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en/key-a",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-q",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "q"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/en/key-zz",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/de",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"q\":\"q\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n{\"q\":\"q\"}\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en/key-a",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/loc/localization/en/key-q",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "q"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/en/key-zz",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/loc/localization/de",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"q\":\"q\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsLOC"
+      },
+      "body": "--kcrsLOC\r\nContent-Disposition: form-data; name=\"file\"; filename=\"texts.json\"\r\nContent-Type: application/json\r\n\r\n{\"q\":\"q\"}\r\n--kcrsLOC--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loc/localization/en",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

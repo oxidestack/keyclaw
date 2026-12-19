@@ -1,0 +1,372 @@
+{
+  "note": "the VERIFY_EMAIL required action with an unverified address (VerifyEmail): the evaluateTriggers trigger, the challenge sending the mail (VerifyEmailActionToken with the session's oasid) and login-verify-email.ftl, no resend on refresh, the resend cooldown (emailResendCooldownSeconds), the link in the same browser, the link in another browser; events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mail_mask": [
+    "(key|token)(=3D|&#61;|=)(?<masked>[A-Za-z0-9_.-]*(=\n[A-Za-z0-9_.-]*)*)",
+    "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]*(=\n[A-Za-z0-9_-]*)*)"
+  ],
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "action-token\\?key=(?<masked>[A-Za-z0-9_.-]+)",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q6[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "wait (?<masked>[0-9]+) seconds",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId|token_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ve\",\"enabled\":true,\"verifyEmail\":true,\"eventsEnabled\":true,\"smtpServer\":{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"kc@example.org\"},\"users\":[{\"username\":\"vic\",\"enabled\":true,\"firstName\":\"Vic\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vic@example.org\"},{\"username\":\"vlad\",\"enabled\":true,\"firstName\":\"Vlad\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vlad@example.org\"}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/users?username=vic&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vic": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/users?username=vlad&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vlad": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/authentication/required-actions/VERIFY_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ve/authentication/required-actions/VERIFY_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"VERIFY_EMAIL\",\"name\":\"Verify Email\",\"providerId\":\"VERIFY_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":50,\"config\":{\"emailResendCooldownSeconds\":\"6\"}}",
+      "note": "a 6 s resend cooldown (wide enough that a step under host load stays inside it)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "vic: an unverified email in a realm that verifies email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ve/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=vic&password=password&credentialId=",
+      "note": "evaluateTriggers adds VERIFY_EMAIL: on to the required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/users/{{vic}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the trigger stored the action on the user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/login-actions/required-action?execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the challenge sends the mail and shows login-verify-email.ftl"
+    },
+    {
+      "mail": 1,
+      "note": "the verification mail",
+      "capture": {
+        "link_a": "href=\"http://[^/\"]+(/realms/ve/login-actions/action-token\\?[^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/login-actions/required-action?execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a refresh sends nothing (VERIFY_EMAIL_KEY)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ve/login-actions/required-action?session_code={{code_a}}&execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "resend within the cooldown: the wait message"
+    },
+    {
+      "sleep_ms": 6600
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ve/login-actions/required-action?session_code={{code_a}}&execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "resend after the cooldown: a second mail"
+    },
+    {
+      "mail": 1,
+      "note": "the second mail",
+      "capture": {
+        "link_a2": "href=\"http://[^/\"]+(/realms/ve/login-actions/action-token\\?[^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{link_a2}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "note": "the link in the same browser: verified, the login goes on",
+      "capture": {
+        "next_a": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/ve/login-actions/required-action\\?[^ ]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{next_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "note": "no action left: the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/users/{{vic}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "email verified, the action gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "vlad: the link in another browser"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ve/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=vlad&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/login-actions/required-action?execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "mail": 1,
+      "capture": {
+        "link_c": "href=\"http://[^/\"]+(/realms/ve/login-actions/action-token\\?[^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{link_c}}",
+      "note": "no cookies: the confirmation page",
+      "capture": {
+        "session_c2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "key_c": "action-token\\?key=([A-Za-z0-9_.-]+)&amp;",
+        "tab_c": "action-token\\?key=[A-Za-z0-9_.-]+&amp;client_id=[^&\"]+&amp;tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "action-token\\?key=[A-Za-z0-9_.-]+&amp;client_id=[^&\"]+&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/login-actions/action-token?key={{key_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c2}}; KC_AUTH_SESSION_HASH={{hash_c2}}"
+      },
+      "note": "confirmed: verified, the info page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/users/{{vlad}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ve/login-actions/required-action?execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the first browser again: verified meanwhile, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/events?user={{vic}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of vic"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ve/events?user={{vlad}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of vlad"
+    }
+  ]
+}

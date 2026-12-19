@@ -1,0 +1,650 @@
+{
+  "note": "Admin UI extension sessions (SessionsResource): realm sessions and sessions/client, type, search, paging, parameter conversion before the permission check, FGAP v2 per-user view filter.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(session_state|ipAddress)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|start|lastAccess|lastFailure)\":[0-9]+",
+    "\"not-before-policy\":(?P<masked>[0-9]+)",
+    "\"secret\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uxs\",\"enabled\":true,\"adminPermissionsEnabled\":true,\"users\":[{\"username\":\"myadmin\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"myadmin\",\"email\":\"myadmin@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"user1\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"user1\",\"email\":\"user1@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"realmRoles\":[\"offline_access\"]},{\"username\":\"user2\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"user2\",\"email\":\"user2@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"realmRoles\":[\"offline_access\"]},{\"username\":\"user3\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"user3\",\"email\":\"user3@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"realmRoles\":[\"offline_access\"]}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true},{\"clientId\":\"app\",\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/clients?clientId=admin-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ap": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/clients?clientId=realm-management",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rm": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/clients/{{rm}}/roles/view-realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "vr": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/users?username=myadmin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myadmin": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=user1&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=user1&password=password&scope=openid%20offline_access"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=ALL",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=REGULAR",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=OFFLINE",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=bogus",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=regular",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?first=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?max=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?max=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?first=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?max=0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=user1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=%20user1%20",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=nobody",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=app",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=%20",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nope/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&type=OFFLINE",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&type=REGULAR",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&search=nobody",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&first=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&type=bogus",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&max=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId=unknown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client/x?clientId={{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=myadmin&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "my": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=bogus",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?max=x",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId=unknown",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/users?username=user2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxs/clients/{{ap}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"myadmin-policy\",\"users\":[\"{{myadmin}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxs/clients/{{ap}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"view-some-users\",\"resourceType\":\"Users\",\"resources\":[\"{{user1}}\",\"{{user2}}\"],\"scopes\":[\"view\"],\"policies\":[\"myadmin-policy\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxs/users/{{myadmin}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{vr}}\",\"name\":\"view-realm\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=user3&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=myadmin&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "my": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?type=REGULAR",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=user3",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=user2&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=user2",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=user2&type=OFFLINE",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}",
+      "headers": {
+        "Authorization": "Bearer {{my}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions?search=user3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxs/ui-ext/sessions/client?clientId={{app}}&search=user3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

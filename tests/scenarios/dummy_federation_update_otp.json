@@ -1,0 +1,356 @@
+{
+  "note": "old-suite `UserStorageOTPTest.testUpdateOTP` against `keycloak-tests-custom-providers`' `dummy` user storage: realm with otpPolicyCodeReusable (a realm PUT with the whole default OTP policy: RealmAttributeUpdater PUTs the full representation, and the OTP policy is only replaced when otpPolicyType is present), test-user (linked to the dummy, which configures and validates its password `secret` and OTP `123456`) given CONFIGURE_TOTP; browser login with the dummy's OTP, then the required action: the dummy's code is rejected, a code for the generated secret stores a local OTP credential; afterwards both the dummy's code and the stored credential's code log in; credentials, user and events. Masked: the generated secret (raw, Base32, QR code), the supported applications (Java set order), cookie values, ids, session codes, tab ids, codes, times, ip addresses, key ids and content lengths.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId|id|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "name=\"totpSecret\" value=\"(?<masked>[^\"]+)\"",
+    "kc-totp-secret-key\">(?<masked>[^<]+)<",
+    "base64, (?<masked>[^\"]+)\"",
+    "secret=(?<masked>[A-Z2-7]+)",
+    "<li>(?<masked>FreeOTP|Google Authenticator|Microsoft Authenticator)</li>",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dfo\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dfo",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"otpPolicyType\": \"totp\", \"otpPolicyAlgorithm\": \"HmacSHA1\", \"otpPolicyInitialCounter\": 0, \"otpPolicyDigits\": 6, \"otpPolicyLookAheadWindow\": 1, \"otpPolicyPeriod\": 30, \"otpPolicyCodeReusable\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfo/components",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-000000000748\", \"name\": \"dummy\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfo/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user\", \"email\": \"test-user@something.org\", \"firstName\": \"Test\", \"lastName\": \"User\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfo/users?username=test-user&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dfo/users/{{tu}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"test-user\", \"email\": \"test-user@something.org\", \"firstName\": \"Test\", \"lastName\": \"User\", \"enabled\": true, \"requiredActions\": [\"CONFIGURE_TOTP\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfo/users/{{tu}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dfo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=test-user&password=secret&credentialId=",
+      "capture": {
+        "codeo": "session_code=([A-Za-z0-9_-]+)",
+        "executiono": "execution=([0-9a-f-]+)",
+        "tabo": "tab_id=([A-Za-z0-9_-]+)",
+        "datao": "client_data=([A-Za-z0-9_-]+)",
+        "cred": "name=\"selectedCredentialId\" value=\"([^\"]*)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/authenticate?session_code={{codeo}}&execution={{executiono}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "selectedCredentialId={{cred}}&otp=123456",
+      "note": "the dummy's OTP: on to the CONFIGURE_TOTP required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dfo/login-actions/required-action?execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code_1": "session_code=([A-Za-z0-9_-]+)",
+        "secret": "name=\"totpSecret\" value=\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/required-action?session_code={{code_1}}&execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "totp=123456&totpSecret={{secret}}&userLabel=",
+      "capture": {
+        "code_2": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the dummy's code does not configure a new OTP: invalidTotpMessage"
+    },
+    {
+      "totp": {
+        "secret": "{{secret}}",
+        "into": "otp"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/required-action?session_code={{code_2}}&execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "totp={{otp}}&totpSecret={{secret}}&userLabel=",
+      "note": "stored in the local database: the dummy has no CredentialInputUpdater"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfo/users/{{tu}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfo/users/{{tu}}/configured-user-storage-credential-types",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfo/users/{{tu}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dfo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "execution_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/authenticate?session_code={{code_b}}&execution={{execution_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=test-user&password=secret&credentialId=",
+      "capture": {
+        "code_bo": "session_code=([A-Za-z0-9_-]+)",
+        "execution_bo": "execution=([0-9a-f-]+)",
+        "tab_bo": "tab_id=([A-Za-z0-9_-]+)",
+        "data_bo": "client_data=([A-Za-z0-9_-]+)",
+        "cred_b": "name=\"selectedCredentialId\" value=\"([^\"]*)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/authenticate?session_code={{code_bo}}&execution={{execution_bo}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "selectedCredentialId={{cred_b}}&otp=123456",
+      "note": "the dummy's OTP still works"
+    },
+    {
+      "totp": {
+        "secret": "{{secret}}",
+        "into": "otp2"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dfo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "execution_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/authenticate?session_code={{code_c}}&execution={{execution_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=test-user&password=secret&credentialId=",
+      "capture": {
+        "code_co": "session_code=([A-Za-z0-9_-]+)",
+        "execution_co": "execution=([0-9a-f-]+)",
+        "tab_co": "tab_id=([A-Za-z0-9_-]+)",
+        "data_co": "client_data=([A-Za-z0-9_-]+)",
+        "cred_c": "name=\"selectedCredentialId\" value=\"([^\"]*)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfo/login-actions/authenticate?session_code={{code_co}}&execution={{execution_co}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "selectedCredentialId={{cred_c}}&otp={{otp2}}",
+      "note": "the stored OTP works as well (code reuse allowed)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfo/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

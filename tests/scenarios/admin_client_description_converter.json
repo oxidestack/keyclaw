@@ -1,0 +1,374 @@
+{
+  "note": "client-description-converter (RealmAdminResource.convertClientDescription): the keycloak, openid-connect and saml2-entity-descriptor converters in registration order (the first isSupported wins, so a JSON with clientId goes to the Keycloak converter even with redirect_uris), their parse and conversion failures, the unrecognised body, @Consumes and method mismatches.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"client-id\",\"redirectUris\":[\"http://localhost\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "  {\"clientId\":\"c\",\"publicClient\":true,\"attributes\":{\"z\":\"1\",\"a\":\"2\",\"n\":null},\"protocolMappers\":[{\"name\":\"m\",\"config\":{\"a\":\"b\"}}],\"defaultClientScopes\":[]}  "
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\n  \"client_name\": \"Name\",\n  \"redirect_uris\": [\n    \"http://localhost\"\n  ]\n}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"x\"],\"client_id\":\"c\",\"scope\":\"a b\",\"grant_types\":[\"client_credentials\"],\"token_endpoint_auth_method\":\"none\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<!--\n  ~ Copyright 2016 Red Hat, Inc. and/or its affiliates\n  ~ and other contributors as indicated by the @author tags.\n  ~\n  ~ Licensed under the Apache License, Version 2.0 (the \"License\");\n  ~ you may not use this file except in compliance with the License.\n  ~ You may obtain a copy of the License at\n  ~\n  ~ http://www.apache.org/licenses/LICENSE-2.0\n  ~\n  ~ Unless required by applicable law or agreed to in writing, software\n  ~ distributed under the License is distributed on an \"AS IS\" BASIS,\n  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n  ~ See the License for the specific language governing permissions and\n  ~ limitations under the License.\n  -->\n\n<EntityDescriptor\n    xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"\n    entityID=\"loadbalancer-9.siroe.com\">\n    <SPSSODescriptor\n        AuthnRequestsSigned=\"false\"\n        WantAssertionsSigned=\"false\"\n        protocolSupportEnumeration=\n            \"urn:oasis:names:tc:SAML:2.0:protocol\">\n        <KeyDescriptor use=\"signing\">\n            <KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\">\n                <X509Data>\n                    <X509Certificate>\nMIICYDCCAgqgAwIBAgICBoowDQYJKoZIhvcNAQEEBQAwgZIxCzAJBgNVBAYTAlVTMRMwEQYDVQQI\nEwpDYWxpZm9ybmlhMRQwEgYDVQQHEwtTYW50YSBDbGFyYTEeMBwGA1UEChMVU3VuIE1pY3Jvc3lz\ndGVtcyBJbmMuMRowGAYDVQQLExFJZGVudGl0eSBTZXJ2aWNlczEcMBoGA1UEAxMTQ2VydGlmaWNh\ndGUgTWFuYWdlcjAeFw0wNjExMDIxOTExMzRaFw0xMDA3MjkxOTExMzRaMDcxEjAQBgNVBAoTCXNp\ncm9lLmNvbTEhMB8GA1UEAxMYbG9hZGJhbGFuY2VyLTkuc2lyb2UuY29tMIGfMA0GCSqGSIb3DQEB\nAQUAA4GNADCBiQKBgQCjOwa5qoaUuVnknqf5pdgAJSEoWlvx/jnUYbkSDpXLzraEiy2UhvwpoBgB\nEeTSUaPPBvboCItchakPI6Z/aFdH3Wmjuij9XD8r1C+q//7sUO0IGn0ORycddHhoo0aSdnnxGf9V\ntREaqKm9dJ7Yn7kQHjo2eryMgYxtr/Z5Il5F+wIDAQABo2AwXjARBglghkgBhvhCAQEEBAMCBkAw\nDgYDVR0PAQH/BAQDAgTwMB8GA1UdIwQYMBaAFDugITflTCfsWyNLTXDl7cMDUKuuMBgGA1UdEQQR\nMA+BDW1hbGxhQHN1bi5jb20wDQYJKoZIhvcNAQEEBQADQQB/6DOB6sRqCZu2OenM9eQR0gube85e\nnTTxU4a7x1naFxzYXK1iQ1vMARKMjDb19QEJIEJKZlDK4uS7yMlf1nFS\n                    </X509Certificate>\n                </X509Data>\n            </KeyInfo>\n        </KeyDescriptor>\n        <KeyDescriptor use=\"encryption\">\n            <KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\">\n                <X509Data>\n                    <X509Certificate>\nMIICTDCCAfagAwIBAgICBo8wDQYJKoZIhvcNAQEEBQAwgZIxCzAJBgNVBAYTAlVTMRMwEQYDVQQI\nEwpDYWxpZm9ybmlhMRQwEgYDVQQHEwtTYW50YSBDbGFyYTEeMBwGA1UEChMVU3VuIE1pY3Jvc3lz\ndGVtcyBJbmMuMRowGAYDVQQLExFJZGVudGl0eSBTZXJ2aWNlczEcMBoGA1UEAxMTQ2VydGlmaWNh\ndGUgTWFuYWdlcjAeFw0wNjExMDcyMzU2MTdaFw0xMDA4MDMyMzU2MTdaMCMxITAfBgNVBAMTGGxv\nYWRiYWxhbmNlci05LnNpcm9lLmNvbTCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAw574iRU6\nHsSO4LXW/OGTXyfsbGv6XRVOoy3v+J1pZ51KKejcDjDJXNkKGn3/356AwIaqbcymWd59T0zSqYfR\nHn+45uyjYxRBmVJseLpVnOXLub9jsjULfGx0yjH4w+KsZSZCXatoCHbj/RJtkzuZY6V9to/hkH3S\nInQB4a3UAgMCAwEAAaNgMF4wEQYJYIZIAYb4QgEBBAQDAgZAMA4GA1UdDwEB/wQEAwIE8DAfBgNV\nHSMEGDAWgBQ7oCE35Uwn7FsjS01w5e3DA1CrrjAYBgNVHREEETAPgQ1tYWxsYUBzdW4uY29tMA0G\nCSqGSIb3DQEBBAUAA0EAMlbfBg/ff0Xkv4DOR5LEqmfTZKqgdlD81cXynfzlF7XfnOqI6hPIA90I\nx5Ql0ejivIJAYcMGUyA+/YwJg2FGoA==\n                    </X509Certificate>\n                </X509Data>\n            </KeyInfo>\n            <EncryptionMethod Algorithm=\n                \"https://www.w3.org/2001/04/xmlenc#aes128-cbc\">\n                <KeySize xmlns=\"https://www.w3.org/2001/04/xmlenc#\">128</KeySize>\n            </EncryptionMethod>\n        </KeyDescriptor>\n        <SingleLogoutService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPSloRedirect/metaAlias/sp\"\n            ResponseLocation=\"https://LoadBalancer-9.siroe.com:3443/federation/SPSloRedirect/metaAlias/sp\"/>\n        <SingleLogoutService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPSloSoap/metaAlias/sp\"/>\n       <ManageNameIDService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniRedirect/metaAlias/sp\"\n            ResponseLocation=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniRedirect/metaAlias/sp\"/>\n        <ManageNameIDService\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniSoap/metaAlias/sp\"\n            ResponseLocation=\"https://LoadBalancer-9.siroe.com:3443/federation/SPMniSoap/metaAlias/sp\"/>\n        <NameIDFormat>\n            urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\n        </NameIDFormat>\n        <NameIDFormat>\n            urn:oasis:names:tc:SAML:2.0:nameid-format:transient\n        </NameIDFormat>\n        <AssertionConsumerService\n            isDefault=\"true\"\n            index=\"0\"\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/Consumer/metaAlias/sp\"/>\n        <AssertionConsumerService\n            index=\"1\"\n            Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"\n            Location=\"https://LoadBalancer-9.siroe.com:3443/federation/Consumer/metaAlias/sp\"/>\n    </SPSSODescriptor>\n</EntityDescriptor>\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<md:EntityDescriptor entityID=\"https://pradeepkumar74.sharefile.com/saml/info\" ID=\"_a0263555950f54cb56ead771a6f3516e\" xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\">\n\t<md:SPSSODescriptor AuthnRequestsSigned=\"False\" protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">\n\t\t<md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>\n\t\t<md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://pradeepkumar74.sharefile.com/saml/acs\" index=\"1\" isDefault=\"true\" />\n\t\t<md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://pradeepkumar74.sf-api.com/sf/v3/Sessions/Acs\" index=\"2\" isDefault=\"false\" />\n\t</md:SPSSODescriptor>\n\t<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\">\n\t\t<SignedInfo>\n\t\t\t<CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\" />\n\t\t\t<SignatureMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#rsa-sha1\" />\n\t\t\t<Reference URI=\"#https://pradeepkumar74.sharefile.com/saml/info\">\n\t\t\t\t<Transforms>\n\t\t\t\t\t<Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\" />\n\t\t\t\t\t<Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\" />\n\t\t\t\t</Transforms>\n\t\t\t\t<DigestMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#sha1\" />\n\t\t\t\t<DigestValue>Ldu0001hripzSq7zbIMTEKnQCOU=</DigestValue>\n\t\t\t</Reference>\n\t\t</SignedInfo>\n\t\t<SignatureValue>J6IRDZ9RmdtpuwTlEK9HjqtbyeSA2Vz9mXF8yYRLIM0qMxRIvPLiIk02UuzCzEJ1I1xT4pcFuUfrdgDG6r9yf2iS+lV7jd0+DdXTHQ4VbQAZRC3Xd8wJ2RnnbZ3gwbIBBYurnWpKI0OCm0MnGvqV75n5Q6iF5jKA8Y4cFp60HHHnCH4QzpVTV5LjSg91eJA1X+99Xga+sK8Z+ln9wBzsrevz6ZfMt24rOMtb64wfAitz+HiD542Ta2TrzKQTnx+EPcr8xBwC62Gl+lIeE3DwKxtNk8pM8mq42D2b5UVKzjfL+PsYZ8XXBwwnwxFs40uxiI/ivq6KuQ/INt4Z5wmjGw==</SignatureValue>\n\t\t<KeyInfo>\n\t\t\t<X509Data>\n\t\t\t\t<X509Certificate>MIIFUjCCBDqgAwIBAgIDBbH0MA0GCSqGSIb3DQEBBQUAMGExCzAJBgNVBAYTAlVTMRYwFAYDVQQKEw1HZW9UcnVzdCBJbmMuMR0wGwYDVQQLExREb21haW4gVmFsaWRhdGVkIFNTTDEbMBkGA1UEAxMSR2VvVHJ1c3QgRFYgU1NMIENBMB4XDTEyMTIxODAyMjcxOVoXDTE2MTIyMDAwNTYwMFowgckxKTAnBgNVBAUTIHlMbC1HNjFUWWtiaHBaL1JMTnNIYU8vTmJyWEVQOXc1MRMwEQYDVQQLEwpHVDQ4MjA0OTU4MTEwLwYDVQQLEyhTZWUgd3d3Lmdlb3RydXN0LmNvbS9yZXNvdXJjZXMvY3BzIChjKTEyMTcwNQYDVQQLEy5Eb21haW4gQ29udHJvbCBWYWxpZGF0ZWQgLSBRdWlja1NTTChSKSBQcmVtaXVtMRswGQYDVQQDExJzYW1sLnNoYXJlZmlsZS5jb20wggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDPUZyhTw3RmP7Y7v06aHgTNuv/Fm0PbGWbGlZEwqr8TGabocPbnb8iTBWAL2ECXMbx+VrpaHiSOVxqC2Y/vDXOs+1r0CzRKeMC6oQPsXZbieW6HxOAv3UVShxc9nfWI6+immo/o3BYI5WKcOaeZieVlDq7a7ctfSUJXHEBhpaSJNhghb+cUZtp1/EXs8/LyVQ31coo1q726WjCvFVB8OUU2u6BQLcbJF5aG3qh5CkNyivwM3NtNAyHhSXRmwyE+Yv5YNo5QAtUagCGYmS2saEJj8FxhXsNRtfW5B6vVhgmNreTcHCcWTpFGhjvferPjsjaIQAs3P2zx/pW/GSCXHy1AgMBAAGjggGoMIIBpDAfBgNVHSMEGDAWgBSM9NmTCke8AKBKzkt1bqC2sLJ+/DAOBgNVHQ8BAf8EBAMCBaAwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMB0GA1UdEQQWMBSCEnNhbWwuc2hhcmVmaWxlLmNvbTBBBgNVHR8EOjA4MDagNKAyhjBodHRwOi8vZ3Rzc2xkdi1jcmwuZ2VvdHJ1c3QuY29tL2NybHMvZ3Rzc2xkdi5jcmwwHQYDVR0OBBYEFIDTam2PfOzLpQoclHMwfsUtSi3kMAwGA1UdEwEB/wQCMAAwdQYIKwYBBQUHAQEEaTBnMCwGCCsGAQUFBzABhiBodHRwOi8vZ3Rzc2xkdi1vY3NwLmdlb3RydXN0LmNvbTA3BggrBgEFBQcwAoYraHR0cDovL2d0c3NsZHYtYWlhLmdlb3RydXN0LmNvbS9ndHNzbGR2LmNydDBMBgNVHSAERTBDMEEGCmCGSAGG+EUBBzYwMzAxBggrBgEFBQcCARYlaHR0cDovL3d3dy5nZW90cnVzdC5jb20vcmVzb3VyY2VzL2NwczANBgkqhkiG9w0BAQUFAAOCAQEAU0I6sMe1ZgJ27pdu9qhQLMIgt0w7CuEbLfsSZZdo5TXEj15SGQwU2A0F6o5ivdAvMWTCISJsjHdqCkvB6ZOdMHIfSqA9ARLqX7wLKYfM8X/4RM3koHfqHOvxXBLqCLj2mn34oZrMU5CVI6rqbMoU4D61io7DVswR7Dss0rCh1b1o52ZEBjy5w9oJhRTEFwL7ekf6tR9UioyxQ37pGfD8qOpX1hj5gqcZ5+qUSVNjOjeh+9e9OO5Y/ns3jjHK5ieZPdYeLLOp+D6qzAnOERgvKvkPyRIHZA9tAjxj5KIEzQUopmbP7oH4Ovo6YXT+iIuMVvX3dDu00ExOSZjEeDzo/w==</X509Certificate>\n\t\t\t</X509Data>\n\t\t</KeyInfo>\n\t</Signature>\n\t<md:Organization>\n\t\t<md:OrganizationName xml:lang=\"en\">ShareFile.com</md:OrganizationName>\n\t\t<md:OrganizationDisplayName xml:lang=\"en\">ShareFile.com, a division of Citrix Systems, Inc</md:OrganizationDisplayName>\n\t\t<md:OrganizationUrl xml:lang=\"en\">https://www.sharefile.com</md:OrganizationUrl>\n\t</md:Organization>\n</md:EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntitiesDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><EntityDescriptor entityID=\"a\"><SPSSODescriptor protocolSupportEnumeration=\"x\" WantAssertionsSigned=\"True\"><NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:bogus</NameIDFormat><NameIDFormat> urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified </NameIDFormat><AssertionConsumerService index=\"3\" Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:PAOS\" Location=\"https://p\"/><AssertionConsumerService index=\"4\" Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://s\"/><AssertionConsumerService index=\"5\" Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://r\"/><AttributeConsumingService index=\"0\"><ServiceName xml:lang=\"en\">x</ServiceName><RequestedAttribute Name=\"mail\" FriendlyName=\"Mail\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:basic\"/><RequestedAttribute Name=\"uri\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\"/><RequestedAttribute Name=\"cn\" NameFormat=\"urn:other\"/></AttributeConsumingService></SPSSODescriptor></EntityDescriptor></EntitiesDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" xmlns:mdui=\"urn:oasis:names:tc:SAML:metadata:ui\" entityID=\"e\"><md:SPSSODescriptor protocolSupportEnumeration=\"x\"><md:Extensions><mdui:UIInfo><mdui:DisplayName xml:lang=\"en\">D</mdui:DisplayName><mdui:Logo height=\"1\" width=\"1\">https://logo</mdui:Logo><mdui:PrivacyStatementURL xml:lang=\"de\">https://de</mdui:PrivacyStatementURL><mdui:PrivacyStatementURL xml:lang=\"en\">https://en</mdui:PrivacyStatementURL></mdui:UIInfo></md:Extensions><md:ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://a2\" index=\"2\"/><md:ArtifactResolutionService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://a1\" index=\"1\"/><md:SingleLogoutService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://slo\"/><md:ManageNameIDService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:SOAP\" Location=\"https://mni\"/><md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://acs1\" index=\"1\"/><md:AssertionConsumerService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://acs2\" index=\"2\"/></md:SPSSODescriptor></md:EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><ArtifactResolutionService Binding=\"b\" Location=\"https://d\" index=\"3\" isDefault=\"true\"/><ArtifactResolutionService Binding=\"b\" Location=\"https://a0\" index=\"0\"/><KeyDescriptor use=\"signing\"><KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><KeyName>k</KeyName></KeyInfo></KeyDescriptor></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e1\"><IDPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntitiesDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><EntityDescriptor entityID=\"a\"><SPSSODescriptor protocolSupportEnumeration=\"x\"/></EntityDescriptor><EntityDescriptor entityID=\"b\"><SPSSODescriptor protocolSupportEnumeration=\"x\"/></EntityDescriptor></EntitiesDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntitiesDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><EntitiesDescriptor><EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"></SPSSODescriptor></EntityDescriptor></EntitiesDescriptor></EntitiesDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><foo:Bar xmlns:foo=\"urn:x\"/></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><KeyDescriptor use=\"signing\"><KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><X509Data><X509Certificate>AAAA</X509Certificate></X509Data></KeyInfo></KeyDescriptor></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><KeyDescriptor use=\"bogus\"/></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><SingleLogoutService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"/></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><AssertionConsumerService Binding=\"b\" Location=\"has space\"/></SPSSODescriptor></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\"><SPSSODescriptor protocolSupportEnumeration=\"x\"/></EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<x:EntityDescriptor xmlns:x=\"urn:other\" entityID=\"e\"><x:SPSSODescriptor protocolSupportEnumeration=\"x\"/></x:EntityDescriptor>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<foo>EntityDescriptor</foo>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"a\" Version=\"2.0\" IssueInstant=\"2020-01-01T00:00:00Z\"><!--EntityDescriptor--></samlp:AuthnRequest>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<EntityDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"e\"><SPSSODescriptor"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "hello"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a\",\"redirect_uris\":[\"x\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a\",\"bogus\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":[\"a\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"c\" x}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"x\"],\"bogus\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"x\"],\"token_endpoint_auth_method\":\"bogus\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "body": "hello"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter/",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nope/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"x\"}"
+    }
+  ]
+}

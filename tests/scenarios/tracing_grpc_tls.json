@@ -1,0 +1,38 @@
+{
+  "otlp": {
+    "tls": "otlp/server.pem"
+  },
+  "files": {
+    "conf/truststores/otlp-ca.pem": {
+      "fixture": "otlp/ca.pem"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=https://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "spans": 2,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ],
+      "requests": [
+        "content-type"
+      ],
+      "note": "OTLP/gRPC to an https endpoint, its certificate issued by a CA the server trusts through conf/truststores."
+    }
+  ]
+}

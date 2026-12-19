@@ -1,0 +1,217 @@
+{
+  "note": "DefaultAttributes.isSupportedAttribute uses the value-dependent isReadOnlyInternalAttribute, evaluated during normalisation over an empty map: an internal attribute (KERBEROS_PRINCIPAL, LDAP_ID) is part of the profile only when the user has a stored value; otherwise it is unmanaged (or dropped).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"notBefore\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"org\", \"enabled\": true, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000003\", \"username\": \"local1\", \"enabled\": true, \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"l@EX.COM\"], \"LDAP_ID\": [\"x1\"]}}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000004\", \"username\": \"local2\", \"enabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"KERBEROS_PRINCIPAL\": [\"changed@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"KERBEROS_PRINCIPAL\": [\"new@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"LDAP_ID\": [\"\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"KERBEROS_PRINCIPAL\": [\"l@EX.COM\"], \"LDAP_ID\": [\"x1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/org/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"new1\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"n@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users?username=new1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"unmanagedAttributePolicy\": \"ENABLED\", \"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003/unmanagedAttributes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"KERBEROS_PRINCIPAL\": [\"new@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004/unmanagedAttributes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"KERBEROS_PRINCIPAL\": [\"other@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"KERBEROS_PRINCIPAL\": [\"changed@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/org/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"new2\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"n@EX.COM\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users?username=new2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

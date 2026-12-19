@@ -1,0 +1,232 @@
+{
+ "note": "removing a client scope updates every client-scope policy (ClientScopePolicyProviderFactory removal listener): the scope leaves the policy's clientScopes (required kept), a policy left with none is deleted; two resource servers. Bodies of the multi-scope policies before a removal are not compared (the clientScopes set is a Java HashSet in id hash order, random per run).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"(createdTimestamp|time)\":[0-9]+",
+  "\"(exp|iat)\":[0-9]+",
+  "\"(sid|jti)\":\"[^\"]*\"",
+  "\"scope\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\"",
+  "\"secret\":\"[^\"]*\"",
+  "\"client.secret.creation.time\":\"[0-9]+\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"cs\", \"enabled\": true, \"clients\": [{\"clientId\": \"rs\", \"enabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"publicClient\": false, \"secret\": \"s\"}, {\"clientId\": \"rs2\", \"enabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"publicClient\": false, \"secret\": \"s\"}], \"clientScopes\": [{\"name\": \"s1\", \"protocol\": \"openid-connect\"}, {\"name\": \"s2\", \"protocol\": \"openid-connect\"}, {\"name\": \"s3\", \"protocol\": \"openid-connect\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/client-scopes",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "s1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\",\"name\":\"s1\"",
+    "s2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\",\"name\":\"s2\"",
+    "s3": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\",\"name\":\"s3\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients?clientId=rs",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "c1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients?clientId=rs2",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "c2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy/client-scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"both\", \"clientScopes\": [{\"id\": \"s1\"}, {\"id\": \"s2\", \"required\": true}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy/client-scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"only-s1\", \"clientScopes\": [{\"id\": \"s1\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy/client-scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"untouched\", \"clientScopes\": [{\"id\": \"s3\", \"required\": false}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/cs/clients/{{c2}}/authz/resource-server/policy/client-scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"other-server\", \"clientScopes\": [{\"id\": \"s1\", \"required\": true}, {\"id\": \"s3\"}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c2}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/cs/client-scopes/{{s1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c2}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/cs/client-scopes/{{s3}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c2}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/cs/client-scopes/{{s2}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c1}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/cs/clients/{{c2}}/authz/resource-server/policy?type=client-scope&permission=false&first=0&max=20&fields=id,name,type,config",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  }
+ ]
+}

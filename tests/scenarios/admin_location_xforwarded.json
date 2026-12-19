@@ -1,0 +1,92 @@
+{
+  "note": "Admin `Location` headers behind `proxy-headers=xforwarded` with `--hostname`: `getAbsolutePathBuilder` follows the forwarded scheme and host, `AdminRoot.realmsUrl` the hostname.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname=https://kc.example/auth",
+      "--proxy-headers=xforwarded"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token|token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|timestamp)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "px.example:8443"
+      },
+      "body": "{\"realm\":\"x1\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/x1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "px.example:8443"
+      },
+      "body": "{\"clientId\":\"c1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/x1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "X-Forwarded-Host": "px.example"
+      },
+      "body": "{\"clientId\":\"c2\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/x1/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https"
+      },
+      "body": "{\"name\":\"r1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/x1/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "px.example:8443"
+      },
+      "body": "{\"name\":\"g1\"}"
+    }
+  ]
+}

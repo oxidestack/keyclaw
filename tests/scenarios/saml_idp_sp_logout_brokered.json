@@ -1,0 +1,699 @@
+{
+  "note": "SP-initiated SAML logout with the identity cookie of a session brokered by an identity provider (SamlService.logoutRequest, AuthenticationManager.browserLogout's keycloakInitiatedBrowserLogout first, the provider's answer resuming into finishBrowserLogout and SamlProtocol.finishBrowserLogout). Realm `up` brokers realm `slo` over OIDC (`oidc-up`, logout URL, no backchannel) and SAML (`saml-up`, redirect SLO); plain-sp logs in through each, then logs out; both realms' sessions after each step and their events at the end.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "MessageSigningKeyId"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "[?&]id_token_hint=(?<masked>[A-Za-z0-9_.-]+)",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]{20,})",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "\"userId\":\"(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<",
+    "\"(createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"up\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"olga\",\"enabled\":true,\"email\":\"olga@example.com\",\"emailVerified\":true,\"firstName\":\"Olga\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"sam\",\"enabled\":true,\"email\":\"sam@example.com\",\"emailVerified\":true,\"firstName\":\"Sam\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"brokerapp\",\"secret\":\"clientsecret\",\"redirectUris\":[\"*\"]},{\"clientId\":\"sp-saml-up\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://localhost:{{http-port}}/realms/slo/broker/saml-up/endpoint\",\"saml_single_logout_service_url_post\":\"http://localhost:{{http-port}}/realms/slo/broker/saml-up/endpoint\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"slo\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"id\":\"10000000-0000-4000-8000-000000000001\",\"clientId\":\"plain-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\"}}],\"identityProviders\":[{\"alias\":\"oidc-up\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://localhost:{{http-port}}/realms/up/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/up/protocol/openid-connect/token\",\"logoutUrl\":\"http://localhost:{{http-port}}/realms/up/protocol/openid-connect/logout\",\"backchannelSupported\":\"false\",\"validateSignature\":\"false\",\"syncMode\":\"IMPORT\"}},{\"alias\":\"saml-up\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/up/protocol/saml\",\"singleLogoutServiceUrl\":\"http://localhost:{{http-port}}/realms/up/protocol/saml\",\"entityId\":\"sp-saml-up\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVA9a8MwEP0rRrtt1UOGwza4zVBDQk3sduhSFPdoBNJJ1UklP7%2Bu00K6BN5wxzvex9WsrPHQpXiiA34m5JidrSGGlWhECgROsWYgZZEhzjB2%2Bx1UhQQfXHSzMyLrmDFE7ejBESeLYcTwpWd8PuwacYrRQ1myL%2FCsrDdYqplF1m8b0W%2FflFtG5oQ9cVQUG1HJapPLuwWTlLDiVWTDr9m9pndNH7eTHS9HDI%2FTNOTD0ziJ7AUDLwkX%2FUKKtv7pB6txuGp8W1b91RStN0pTzr4ur4Tay%2Fb%2Fn%2B03&RelayState=rs-ID_ao",
+      "capture": {
+        "otab": "tab_id=([A-Za-z0-9_-]+)",
+        "ocd": "client_data=([A-Za-z0-9_-]+)",
+        "osc": "session_code=([A-Za-z0-9_-]+)",
+        "oex": "execution=([A-Za-z0-9_-]+)",
+        "oauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "o: plain-sp's AuthnRequest"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/oidc-up/login?client_id=plain-sp&tab_id={{otab}}&client_data={{ocd}}&session_code={{osc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{oauth}}"
+      },
+      "capture": {
+        "oq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "o: the broker link of oidc-up",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/up/protocol/openid-connect/auth?{{oq}}",
+      "capture": {
+        "optab": "tab_id=([A-Za-z0-9_-]+)",
+        "opcd": "client_data=([A-Za-z0-9_-]+)",
+        "opsc": "session_code=([A-Za-z0-9_-]+)",
+        "opex": "execution=([A-Za-z0-9_-]+)",
+        "opauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/up/login-actions/authenticate?session_code={{opsc}}&execution={{opex}}&client_id=brokerapp&tab_id={{optab}}&client_data={{opcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{opauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=olga&password=pw&credentialId=",
+      "capture": {
+        "oeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "opid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "o: the provider's login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/oidc-up/endpoint?{{oeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{oauth}}"
+      },
+      "capture": {
+        "ofbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/login-actions/first-broker-login?{{ofbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{oauth}}"
+      },
+      "capture": {
+        "oafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/after-first-broker-login?{{oafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{oauth}}"
+      },
+      "capture": {
+        "ocid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "o: plain-sp's SAML response"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users?username=olga&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "opu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users?username=olga&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ocu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users/{{opu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "o: the provider's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/{{ocu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "o: the consumer's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFNC8IwDIb%2Fyuh92g0RCdtA2KWgHlQ8eJGiZQy6pjYd%2BPPtvkA9KBhCSJrkeQPNSDbawgYrbP1e3VtFPno02hD0nZy1zgBKqgmMbBSBv8Jhvd1AOuNgHXq8omaRKHMmyovGkBK1Shjy0vicpTxdxjwJfuQcej%2Bz6KQc1WhCe8ZZkXVS0O%2B5F%2FHv2pJIOR8grLBa1iYmm81fQCN1FxZF%2BQ8VdSVH4gAZiBYOirrjhbmpR8FHi%2Fuw6MJqKicDSH5PJYPWB356fPug4gk%3D&RelayState=rs-lo",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{oauth}}; KEYCLOAK_IDENTITY={{ocid}}"
+      },
+      "capture": {
+        "opq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "olauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "o: plain-sp's LogoutRequest with the identity cookie: the OIDC provider's logout first"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users/{{opu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "o: the provider's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/{{ocu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "o: the consumer's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/up/protocol/openid-connect/logout?{{opq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{opauth}}; KEYCLOAK_IDENTITY={{opid}}"
+      },
+      "capture": {
+        "olq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "o: the provider's logout, back to logout_response"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/oidc-up/endpoint/logout_response?{{olq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{olauth}}; KEYCLOAK_IDENTITY={{ocid}}"
+      },
+      "note": "o: logout_response resumes the logout: plain-sp's LogoutResponse"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users/{{opu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "o: the provider's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/{{ocu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "o: the consumer's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVA9a8MwEP0rQrtt1UOGwza4zRBDSk3sduhSVPdoBNJJ1cklP7%2BO00K6BN5wxzvex1WsnQ3QzulIB%2FyakZM4OUsMK1HLORJ4zYaBtEOGNMHQPu6hzBWE6JOfvJWiZcaYjKcHTzw7jAPGbzPh82Ffy2NKAYqCQ44n7YLFQk8sRbetZbd90%2BeRecaOOGlKtSxVucnU3YJRKVjxKkX%2Fa3Zv6MPQ5%2B1k75cjht049ln%2FNIxSvGDkJeGinyvZVOd%2BsBrHq8a3ZfVfTdkEqw1lHKriSqi5bP%2F%2F2fwA&RelayState=rs-ID_as",
+      "capture": {
+        "stab": "tab_id=([A-Za-z0-9_-]+)",
+        "scd": "client_data=([A-Za-z0-9_-]+)",
+        "ssc": "session_code=([A-Za-z0-9_-]+)",
+        "sex": "execution=([A-Za-z0-9_-]+)",
+        "sauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "s: plain-sp's AuthnRequest"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/saml-up/login?client_id=plain-sp&tab_id={{stab}}&client_data={{scd}}&session_code={{ssc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sauth}}"
+      },
+      "capture": {
+        "sq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "s: the broker link of saml-up",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/up/protocol/saml?{{sq}}",
+      "capture": {
+        "sptab": "tab_id=([A-Za-z0-9_-]+)",
+        "spcd": "client_data=([A-Za-z0-9_-]+)",
+        "spsc": "session_code=([A-Za-z0-9_-]+)",
+        "spex": "execution=([A-Za-z0-9_-]+)",
+        "spauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/up/login-actions/authenticate?session_code={{spsc}}&execution={{spex}}&client_id=sp-saml-up&tab_id={{sptab}}&client_data={{spcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{spauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=sam&password=pw&credentialId=",
+      "capture": {
+        "seq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "spid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "s: the provider's login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/saml-up/endpoint?{{seq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sauth}}"
+      },
+      "capture": {
+        "sfbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/login-actions/first-broker-login?{{sfbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sauth}}"
+      },
+      "capture": {
+        "stab": "tab_id=([A-Za-z0-9_-]+)",
+        "scd": "client_data=([A-Za-z0-9_-]+)",
+        "ssc": "session_code=([A-Za-z0-9_-]+)",
+        "sex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/first-broker-login?session_code={{ssc}}&execution={{sex}}&client_id=plain-sp&tab_id={{stab}}&client_data={{scd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=sam%40example.com&email=sam%40example.com&firstName=Sam&lastName=Brokered",
+      "capture": {
+        "safter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/after-first-broker-login?{{safter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sauth}}"
+      },
+      "capture": {
+        "scid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "s: plain-sp's SAML response"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users?username=sam&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "spu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users?username=sam%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "scu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users/{{spu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "s: the provider's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/{{scu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "s: the consumer's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFNC8IwDIb%2Fyuh9sxsiEraBsEthenDiwYsULTLo2tp0sJ9v9wXTg4IhhKRJnjfQFHkjDZT6oVt3FM9WoAu6RiqEoZOR1irQHGsExRuB4G5Q7fYlJBEFY7XTNy1JwIqMsOIq0aeIrWAKHVcuIwlNNiGNvZ8ohcEvJDgLi7VWvh1Rkqe9FAx7diH%2BXZsjCus8hORG8lqFaNLVAjRRD36RFf9Q%2FfAEHBkj0EAlsL%2BdqbvocjpZOIR1H7ZzORtA%2FHsqHrU%2B8PPj2%2F%2FkLw%3D%3D&RelayState=rs-ls",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sauth}}; KEYCLOAK_IDENTITY={{scid}}"
+      },
+      "capture": {
+        "spq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "slauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "s: plain-sp's LogoutRequest with the identity cookie: the SAML provider's LogoutRequest first"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users/{{spu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "s: the provider's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/{{scu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "s: the consumer's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/up/protocol/saml?{{spq}}",
+      "capture": {
+        "slq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "s: the provider's session index logout, its LogoutResponse back to the consumer"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/broker/saml-up/endpoint?{{slq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{slauth}}; KEYCLOAK_IDENTITY={{scid}}"
+      },
+      "note": "s: the provider's LogoutResponse resumes the logout: plain-sp's LogoutResponse"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/users/{{spu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "s: the provider's sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/{{scu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "s: the consumer's sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/up/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

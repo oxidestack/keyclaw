@@ -1,0 +1,195 @@
+{
+  "note": "admin user listings over `ldap` components with `pagination=true` (paginatedSearchLDAP), whose search stream is lazy, so a failure escapes UserStorageManager's queryWithGracefulDegradation and surfaces while Jackson writes the answer: 400 unknown_error \"Cannot parse the JSON\". Realm `paged` (sidecar's default tree; local alice): paged-full (all user-attribute mappers), paged-bare (only the username mapper, so the `search` filter's email/firstName/lastName stay the literal attribute names and the directory rejects their substring conditions; an equality `\"jbrown\"` search passes) and paged-down (`ldap://localhost:1`: a refused connection while initialising pagination is logged and answers nothing). A `max` the local users fill skips the providers (queryProviders' currentMax), so `search=alice&max=1` answers; `first=1` does not. Counts and attribute searches are untouched. Realm `unpaged`: the same bare provider without pagination degrades (the eager query throws inside the graceful degradation). Realms `badbind`/`badbindu`: a wrong bind credential fails the paged listing (an AuthenticationException at initPagination is a ModelException) and degrades the unpaged one. UUIDs and timestamps are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f1000000-0000-4000-8000-000000000001\", \"realm\": \"paged\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"paged-full\", \"name\": \"paged-full\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-paged-full-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-paged-full-first\", \"name\": \"first name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-paged-full-last\", \"name\": \"last name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-paged-full-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-paged-full-postal\", \"name\": \"postal code\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"postal_code\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}, {\"id\": \"paged-bare\", \"name\": \"paged-bare\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"1\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-paged-bare-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}]}}, {\"id\": \"paged-down\", \"name\": \"paged-down\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"2\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://localhost:1\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"connectionTimeout\": [\"1000\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-paged-down-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}]}}]}, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"firstName\": \"Alice\", \"lastName\": \"Local\", \"email\": \"alice@local.example\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=zzz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=%22jbrown%22",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=zzz&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=alice&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=alice&max=2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=alice&first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?search=*&first=0&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users/count?search=zzz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?username=bwilson&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/paged/users?email=alice",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f2000000-0000-4000-8000-000000000002\", \"realm\": \"unpaged\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"unpaged-full\", \"name\": \"unpaged-full\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-unpaged-full-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-unpaged-full-first\", \"name\": \"first name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-unpaged-full-last\", \"name\": \"last name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-unpaged-full-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-unpaged-full-postal\", \"name\": \"postal code\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"postal_code\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}, {\"id\": \"unpaged-bare\", \"name\": \"unpaged-bare\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"1\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-unpaged-bare-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}]}}]}, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"firstName\": \"Alice\", \"lastName\": \"Local\", \"email\": \"alice@local.example\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/unpaged/users?search=zzz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/unpaged/users?search=%22jbrown%22&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f3000000-0000-4000-8000-000000000003\", \"realm\": \"badbind\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"badbind-paged\", \"name\": \"badbind-paged\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"wrong\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-badbind-paged-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-badbind-paged-first\", \"name\": \"first name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-badbind-paged-last\", \"name\": \"last name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-badbind-paged-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-badbind-paged-postal\", \"name\": \"postal code\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"postal_code\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"firstName\": \"Alice\", \"lastName\": \"Local\", \"email\": \"alice@local.example\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/badbind/users?search=zzz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f4000000-0000-4000-8000-000000000004\", \"realm\": \"badbindu\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"badbind-unpaged\", \"name\": \"badbind-unpaged\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"wrong\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-badbind-unpaged-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-badbind-unpaged-first\", \"name\": \"first name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-badbind-unpaged-last\", \"name\": \"last name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-badbind-unpaged-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-badbind-unpaged-postal\", \"name\": \"postal code\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"postal_code\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}]}, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"firstName\": \"Alice\", \"lastName\": \"Local\", \"email\": \"alice@local.example\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/badbindu/users?search=zzz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

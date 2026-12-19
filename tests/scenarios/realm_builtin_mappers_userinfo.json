@@ -1,0 +1,668 @@
+{
+  "note": "OIDCLoginProtocolFactory's builtin mappers share their config map with the JPA entities created from them (ClientScopeAdapter.addProtocolMapper), so MigrateTo2_3_0.migrateImport (MigrationUtils.updateProtocolMappers -> updateProtocolMapper clear/putAll) on an imported realm older than 2.3.0 whose template scopes come from createDefaultClientScopes adds userinfo.token.claim=true to the acr loa level, auth_time and groups builtins for the rest of the process: master, plain realms and imports before it lack the claim, every template scope created after it (new realms, MigrateTo18_0_0/25_0_0 scopes) carries it; realms created before keep their rows. A representation with its own clientScopes mutates nothing. Each realm's acr, basic and microprofile-jwt scopes are read one by one (GET client-scopes' root array is a Set in the realm cache, in no contract order). Warm-up first (serverinfo, 15 s pause), as realm_import_migrations_groups. UUIDs and times are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 15000
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-p1\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-m1\",\"enabled\":true,\"keycloakVersion\":\"17.0.0\",\"clientScopes\":[{\"name\":\"custom\",\"protocol\":\"openid-connect\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-m1/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-m1/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-m1/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-s1\",\"enabled\":true,\"keycloakVersion\":\"2.0.0\",\"clientScopes\":[{\"name\":\"custom\",\"protocol\":\"openid-connect\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-s1/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-s1/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-s1/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-s1/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-p2\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p2/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p2/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p2/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p2/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-o1\",\"enabled\":true,\"keycloakVersion\":\"2.0.0\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-o1/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-o1/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-o1/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-o1/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-p3\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p3/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p3/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p3/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p3/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bm-m2\",\"enabled\":true,\"keycloakVersion\":\"17.0.0\",\"clientScopes\":[{\"name\":\"custom\",\"protocol\":\"openid-connect\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-m2/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-m2/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-m2/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "acr": "\"id\":\"([^\"]+)\",\"name\":\"acr\"",
+        "basic": "\"id\":\"([^\"]+)\",\"name\":\"basic\"",
+        "microprofile_jwt": "\"id\":\"([^\"]+)\",\"name\":\"microprofile-jwt\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes/{{acr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes/{{basic}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bm-p1/client-scopes/{{microprofile_jwt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

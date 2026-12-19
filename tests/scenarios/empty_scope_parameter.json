@@ -1,0 +1,231 @@
+{
+  "note": "An empty `scope` parameter, dynamic-scopes off: `TokenManager.parseScopeParameter` is `scopeParam.split(\" \")`, and Java's `\"\".split(\" \")` is `[\"\"]`. Sent on the password grant, refresh, client credentials, the authorization endpoint and PAR, beside ` `, `openid ` and `openid  email`.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask_content_length": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+    "\"(clientHost|clientAddress)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "localhost%3A(?<masked>[0-9]+)%2Frealms"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"es\", \"enabled\": true, \"users\": [{\"username\": \"u\", \"enabled\": true, \"email\": \"u@localhost\", \"firstName\": \"U\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"rop\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}, {\"clientId\": \"svc\", \"publicClient\": false, \"secret\": \"secret\", \"serviceAccountsEnabled\": true, \"standardFlowEnabled\": false}, {\"clientId\": \"web\", \"publicClient\": false, \"secret\": \"secret\", \"redirectUris\": [\"http://localhost:8180/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=rop&username=u&password=password",
+      "capture": {
+        "refresh": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=rop&username=u&password=password&scope="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=rop&username=u&password=password&scope=%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=rop&username=u&password=password&scope=openid%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=rop&username=u&password=password&scope=openid%20%20email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=rop&refresh_token={{refresh}}&scope="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=rop&refresh_token={{refresh}}&scope=%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=rop&refresh_token={{refresh}}&scope=openid%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=rop&refresh_token={{refresh}}&scope=openid%20%20email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=secret&scope="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=secret&scope=%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=secret&scope=openid%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=secret&scope=openid%20%20email"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/es/protocol/openid-connect/auth?client_id=web&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&state=s&scope="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/es/protocol/openid-connect/auth?client_id=web&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&state=s&scope=%20"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/es/protocol/openid-connect/auth?client_id=web&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&state=s&scope=openid%20"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/es/protocol/openid-connect/auth?client_id=web&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&state=s&scope=openid%20%20email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&scope="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&scope=%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&scope=openid%20"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/es/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&scope=openid%20%20email"
+    }
+  ]
+}

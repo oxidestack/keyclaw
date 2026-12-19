@@ -1,0 +1,216 @@
+{
+  "note": "success lines of the browser flows carry the request context's authentication session (authSessionParentId, authSessionTabId; AuthorizationEndpointBase, SessionCodeChecks, LoginActionsService, LogoutEndpoint, AuthenticationManager set it); error lines never do (EventBuilder.error runs in a session of its own, cloneContextRealmClientToSession). org.keycloak.events at DEBUG: a browser login with a wrong password, then the right one with UPDATE_PASSWORD pending, the code exchange, a logout with id_token_hint, a failed and a successful registration. Ids, IP addresses, tokens, cookies, the session and tab values and the event details (HashMap order) are masked; the authSession keys stay visible as authSession<masked>.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(?:Parent|Tab)Id=[^,]*",
+    "sessionId=[^,]*",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "/resources/[0-9a-z]{5}/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=[^;]+;",
+    "session_code=[A-Za-z0-9_-]+",
+    "tab_id=[A-Za-z0-9_-]{11}",
+    "client_data=[A-Za-z0-9_-]+",
+    "checkAuthSession\\(\\s*\"[^\"]+\"",
+    "[?&](session_state|code)=[^&\"]+",
+    "%3A[0-9]+%2F"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log-level=info,org.keycloak.events:debug"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "cli": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{cli}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\":\"ev\",\"enabled\":true,\"registrationAllowed\":true,\"users\":[{\"username\":\"pending\",\"enabled\":true,\"email\":\"pending@example.org\",\"emailVerified\":true,\"firstName\":\"P\",\"lastName\":\"Q\",\"requiredActions\":[\"UPDATE_PASSWORD\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a",
+          "capture": {
+            "code": "session_code=([A-Za-z0-9_-]+)",
+            "exec": "execution=([0-9a-f-]+)",
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "data": "client_data=([A-Za-z0-9_-]+)",
+            "session": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            },
+            "hash": {
+              "header": "Set-Cookie",
+              "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+            },
+            "restart": {
+              "header": "Set-Cookie",
+              "regex": "^KC_RESTART=([^;]+)"
+            }
+          },
+          "note": "the login page: the authorization endpoint creates the authentication session"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+          },
+          "body": "username=pending&password=wrong&credentialId=",
+          "capture": {
+            "code": "session_code=([A-Za-z0-9_-]+)",
+            "exec": "execution=([0-9a-f-]+)",
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "data": "client_data=([A-Za-z0-9_-]+)"
+          },
+          "note": "LOGIN_ERROR: an error line, without the authentication session"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+          },
+          "body": "username=pending&password=pw&credentialId=",
+          "note": "the password is right: UPDATE_PASSWORD is pending"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+          },
+          "capture": {
+            "code": "session_code=([A-Za-z0-9_-]+)"
+          },
+          "note": "the update-password page"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+          },
+          "body": "password-new=newpassword&password-confirm=newpassword",
+          "capture": {
+            "authcode": {
+              "header": "Location",
+              "regex": "[?&]code=([^&]+)"
+            },
+            "identity": {
+              "header": "Set-Cookie",
+              "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+            }
+          },
+          "note": "UPDATE_PASSWORD, UPDATE_CREDENTIAL and LOGIN success lines"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=authorization_code&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&client_id=test-app&client_secret=secret",
+          "capture": {
+            "idt": "\"id_token\":\"([^\"]+)\""
+          },
+          "note": "CODE_TO_TOKEN"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/protocol/openid-connect/logout?id_token_hint={{idt}}",
+          "headers": {
+            "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+          },
+          "note": "LOGOUT: the logout's own authentication session"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-b",
+          "capture": {
+            "code": "session_code=([A-Za-z0-9_-]+)",
+            "exec": "execution=([0-9a-f-]+)",
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "data": "client_data=([A-Za-z0-9_-]+)",
+            "session": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            },
+            "hash": {
+              "header": "Set-Cookie",
+              "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+            },
+            "restart": {
+              "header": "Set-Cookie",
+              "regex": "^KC_RESTART=([^;]+)"
+            }
+          },
+          "note": "the registration page"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/login-actions/registration?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+          },
+          "body": "username=newbie&email=newbie%40example.org&firstName=New&lastName=Bie&password=x1&password-confirm=x2",
+          "capture": {
+            "code": "session_code=([A-Za-z0-9_-]+)",
+            "exec": "execution=([0-9a-f-]+)",
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "data": "client_data=([A-Za-z0-9_-]+)"
+          },
+          "note": "REGISTER_ERROR: the passwords differ"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/login-actions/registration?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+          },
+          "body": "username=newbie&email=newbie%40example.org&firstName=New&lastName=Bie&password=x1&password-confirm=x1",
+          "note": "REGISTER and LOGIN success lines"
+        }
+      ]
+    }
+  ]
+}

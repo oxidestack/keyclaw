@@ -1,0 +1,1166 @@
+{
+  "note": "browser logout of sessions brokered by a SAML identity provider (SAMLIdentityProvider.keycloakInitiatedBrowserLogout / backchannelLogout, SAMLEndpoint handleLogoutResponse). Realm `provider` has one unsigned SAML client per consumer provider; realm `consumer` has four SAML providers: no SLO URL, backchannelSupported (server to server at {{self-url}}), redirect binding (signed) and POST binding (signed). Each: SAML broker login with first broker login, the OIDC client's tokens, its RP-initiated logout with id_token_hint, the provider leg, both realms' sessions; LogoutResponse error pages; both realms' events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "[?&]id_token_hint=(?<masked>[A-Za-z0-9_.-]+)",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]{20,})",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "[?&]Signature=(?<masked>[^&\"]+)",
+    "\"userId\":\"(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"nora\",\"enabled\":true,\"email\":\"nora@example.com\",\"emailVerified\":true,\"firstName\":\"Nora\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"bob\",\"enabled\":true,\"email\":\"bob@example.com\",\"emailVerified\":true,\"firstName\":\"Bob\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"rita\",\"enabled\":true,\"email\":\"rita@example.com\",\"emailVerified\":true,\"firstName\":\"Rita\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"pia\",\"enabled\":true,\"email\":\"pia@example.com\",\"emailVerified\":true,\"firstName\":\"Pia\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"sp-saml-noslo\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://localhost:{{http-port}}/realms/consumer/broker/saml-noslo/endpoint\",\"saml_single_logout_service_url_post\":\"http://localhost:{{http-port}}/realms/consumer/broker/saml-noslo/endpoint\"}},{\"clientId\":\"sp-saml-bc\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"{{self-url}}/realms/consumer/broker/saml-bc/endpoint\",\"saml_single_logout_service_url_post\":\"{{self-url}}/realms/consumer/broker/saml-bc/endpoint\"}},{\"clientId\":\"sp-saml-redirect\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://localhost:{{http-port}}/realms/consumer/broker/saml-redirect/endpoint\",\"saml_single_logout_service_url_post\":\"http://localhost:{{http-port}}/realms/consumer/broker/saml-redirect/endpoint\"}},{\"clientId\":\"sp-saml-post\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://localhost:{{http-port}}/realms/consumer/broker/saml-post/endpoint\",\"saml_single_logout_service_url_post\":\"http://localhost:{{http-port}}/realms/consumer/broker/saml-post/endpoint\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"],\"attributes\":{\"post.logout.redirect.uris\":\"http://127.0.0.1:8500/callback\"}}],\"identityProviders\":[{\"alias\":\"saml-noslo\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-noslo\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\"}},{\"alias\":\"saml-bc\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-bc\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"{{self-url}}/realms/provider/protocol/saml\",\"backchannelSupported\":\"true\"}},{\"alias\":\"saml-redirect\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-redirect\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"wantAuthnRequestsSigned\":\"true\"}},{\"alias\":\"saml-post\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-post\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"postBindingLogout\":\"true\",\"wantAuthnRequestsSigned\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "noratab": "tab_id=([A-Za-z0-9_-]+)",
+        "noracd": "client_data=([A-Za-z0-9_-]+)",
+        "norasc": "session_code=([A-Za-z0-9_-]+)",
+        "noraauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-noslo/login?client_id=app&tab_id={{noratab}}&client_data={{noracd}}&session_code={{norasc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{noraauth}}"
+      },
+      "capture": {
+        "noraq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{noraq}}",
+      "capture": {
+        "noraptab": "tab_id=([A-Za-z0-9_-]+)",
+        "norapcd": "client_data=([A-Za-z0-9_-]+)",
+        "norapsc": "session_code=([A-Za-z0-9_-]+)",
+        "norapex": "execution=([A-Za-z0-9_-]+)",
+        "norapauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{norapsc}}&execution={{norapex}}&client_id=sp-saml-noslo&tab_id={{noraptab}}&client_data={{norapcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{norapauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=nora&password=pw&credentialId=",
+      "capture": {
+        "noraeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-noslo/endpoint?{{noraeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{noraauth}}"
+      },
+      "capture": {
+        "norafbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{norafbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{noraauth}}"
+      },
+      "capture": {
+        "noratab": "tab_id=([A-Za-z0-9_-]+)",
+        "noracd": "client_data=([A-Za-z0-9_-]+)",
+        "norasc": "session_code=([A-Za-z0-9_-]+)",
+        "noraex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{norasc}}&execution={{noraex}}&client_id=app&tab_id={{noratab}}&client_data={{noracd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{noraauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=nora%40example.com&email=nora%40example.com&firstName=Nora&lastName=Brokered",
+      "capture": {
+        "noraafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{noraafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{noraauth}}"
+      },
+      "capture": {
+        "noracode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "noracid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{noracode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "noraidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=nora&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "norapu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=nora%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "noracu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{norapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{noracu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "noracs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/logout?id_token_hint={{noraidt}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&state=st-nora",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{noraauth}}; KEYCLOAK_IDENTITY={{noracid}}"
+      },
+      "capture": {
+        "noralauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{norapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{noracu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "bobtab": "tab_id=([A-Za-z0-9_-]+)",
+        "bobcd": "client_data=([A-Za-z0-9_-]+)",
+        "bobsc": "session_code=([A-Za-z0-9_-]+)",
+        "bobauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-bc/login?client_id=app&tab_id={{bobtab}}&client_data={{bobcd}}&session_code={{bobsc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobauth}}"
+      },
+      "capture": {
+        "bobq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{bobq}}",
+      "capture": {
+        "bobptab": "tab_id=([A-Za-z0-9_-]+)",
+        "bobpcd": "client_data=([A-Za-z0-9_-]+)",
+        "bobpsc": "session_code=([A-Za-z0-9_-]+)",
+        "bobpex": "execution=([A-Za-z0-9_-]+)",
+        "bobpauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{bobpsc}}&execution={{bobpex}}&client_id=sp-saml-bc&tab_id={{bobptab}}&client_data={{bobpcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobpauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=bob&password=pw&credentialId=",
+      "capture": {
+        "bobeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-bc/endpoint?{{bobeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobauth}}"
+      },
+      "capture": {
+        "bobfbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{bobfbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobauth}}"
+      },
+      "capture": {
+        "bobtab": "tab_id=([A-Za-z0-9_-]+)",
+        "bobcd": "client_data=([A-Za-z0-9_-]+)",
+        "bobsc": "session_code=([A-Za-z0-9_-]+)",
+        "bobex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{bobsc}}&execution={{bobex}}&client_id=app&tab_id={{bobtab}}&client_data={{bobcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=bob%40example.com&email=bob%40example.com&firstName=Bob&lastName=Brokered",
+      "capture": {
+        "bobafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{bobafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobauth}}"
+      },
+      "capture": {
+        "bobcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "bobcid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{bobcode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "bobidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=bob&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "bobpu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=bob%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "bobcu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{bobpu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{bobcu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "bobcs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/logout?id_token_hint={{bobidt}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&state=st-bob",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobauth}}; KEYCLOAK_IDENTITY={{bobcid}}"
+      },
+      "capture": {
+        "boblauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{bobpu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{bobcu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "ritatab": "tab_id=([A-Za-z0-9_-]+)",
+        "ritacd": "client_data=([A-Za-z0-9_-]+)",
+        "ritasc": "session_code=([A-Za-z0-9_-]+)",
+        "ritaauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/login?client_id=app&tab_id={{ritatab}}&client_data={{ritacd}}&session_code={{ritasc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritaauth}}"
+      },
+      "capture": {
+        "ritaq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{ritaq}}",
+      "capture": {
+        "ritaptab": "tab_id=([A-Za-z0-9_-]+)",
+        "ritapcd": "client_data=([A-Za-z0-9_-]+)",
+        "ritapsc": "session_code=([A-Za-z0-9_-]+)",
+        "ritapex": "execution=([A-Za-z0-9_-]+)",
+        "ritapauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{ritapsc}}&execution={{ritapex}}&client_id=sp-saml-redirect&tab_id={{ritaptab}}&client_data={{ritapcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritapauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=rita&password=pw&credentialId=",
+      "capture": {
+        "ritaeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/endpoint?{{ritaeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritaauth}}"
+      },
+      "capture": {
+        "ritafbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{ritafbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritaauth}}"
+      },
+      "capture": {
+        "ritatab": "tab_id=([A-Za-z0-9_-]+)",
+        "ritacd": "client_data=([A-Za-z0-9_-]+)",
+        "ritasc": "session_code=([A-Za-z0-9_-]+)",
+        "ritaex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{ritasc}}&execution={{ritaex}}&client_id=app&tab_id={{ritatab}}&client_data={{ritacd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritaauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=rita%40example.com&email=rita%40example.com&firstName=Rita&lastName=Brokered",
+      "capture": {
+        "ritaafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{ritaafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritaauth}}"
+      },
+      "capture": {
+        "ritacode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "ritacid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{ritacode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "ritaidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=rita&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ritapu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=rita%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ritacu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{ritapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ritacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ritacs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/broker/saml-redirect/endpoint",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLResponse=PHNhbWxwOkxvZ291dFJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIElEPSJJRF9scjEiIFZlcnNpb249IjIuMCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgSW5SZXNwb25zZVRvPSJJRF91bmtub3duIj48c2FtbDpJc3N1ZXI%2BaHR0cDovL2xvY2FsaG9zdC9yZWFsbXMvcHJvdmlkZXI8L3NhbWw6SXNzdWVyPjxzYW1scDpTdGF0dXM%2BPHNhbWxwOlN0YXR1c0NvZGUgVmFsdWU9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpzdGF0dXM6U3VjY2VzcyIvPjwvc2FtbHA6U3RhdHVzPjwvc2FtbHA6TG9nb3V0UmVzcG9uc2U%2B",
+      "note": "no RelayState"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/broker/saml-redirect/endpoint",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLResponse=PHNhbWxwOkxvZ291dFJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIElEPSJJRF9scjEiIFZlcnNpb249IjIuMCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgSW5SZXNwb25zZVRvPSJJRF91bmtub3duIj48c2FtbDpJc3N1ZXI%2BaHR0cDovL2xvY2FsaG9zdC9yZWFsbXMvcHJvdmlkZXI8L3NhbWw6SXNzdWVyPjxzYW1scDpTdGF0dXM%2BPHNhbWxwOlN0YXR1c0NvZGUgVmFsdWU9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpzdGF0dXM6U3VjY2VzcyIvPjwvc2FtbHA6U3RhdHVzPjwvc2FtbHA6TG9nb3V0UmVzcG9uc2U%2B&RelayState=nosuchsession",
+      "note": "unknown session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/broker/saml-redirect/endpoint",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLResponse=PHNhbWxwOkxvZ291dFJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIElEPSJJRF9scjEiIFZlcnNpb249IjIuMCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgSW5SZXNwb25zZVRvPSJJRF91bmtub3duIj48c2FtbDpJc3N1ZXI%2BaHR0cDovL2xvY2FsaG9zdC9yZWFsbXMvcHJvdmlkZXI8L3NhbWw6SXNzdWVyPjxzYW1scDpTdGF0dXM%2BPHNhbWxwOlN0YXR1c0NvZGUgVmFsdWU9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpzdGF0dXM6U3VjY2VzcyIvPjwvc2FtbHA6U3RhdHVzPjwvc2FtbHA6TG9nb3V0UmVzcG9uc2U%2B&RelayState={{ritacs}}",
+      "note": "session not logging out"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/logout?id_token_hint={{ritaidt}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&state=st-rita",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritaauth}}; KEYCLOAK_IDENTITY={{ritacid}}"
+      },
+      "capture": {
+        "ritalrq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "ritalauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{ritapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ritacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{ritalrq}}",
+      "capture": {
+        "ritalr": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/endpoint?{{ritalr}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritalauth}}; KEYCLOAK_IDENTITY={{ritacid}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{ritapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ritacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/endpoint?{{ritalr}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ritalauth}}"
+      },
+      "note": "replayed: the session is gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "piatab": "tab_id=([A-Za-z0-9_-]+)",
+        "piacd": "client_data=([A-Za-z0-9_-]+)",
+        "piasc": "session_code=([A-Za-z0-9_-]+)",
+        "piaauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-post/login?client_id=app&tab_id={{piatab}}&client_data={{piacd}}&session_code={{piasc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piaauth}}"
+      },
+      "capture": {
+        "piaq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{piaq}}",
+      "capture": {
+        "piaptab": "tab_id=([A-Za-z0-9_-]+)",
+        "piapcd": "client_data=([A-Za-z0-9_-]+)",
+        "piapsc": "session_code=([A-Za-z0-9_-]+)",
+        "piapex": "execution=([A-Za-z0-9_-]+)",
+        "piapauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{piapsc}}&execution={{piapex}}&client_id=sp-saml-post&tab_id={{piaptab}}&client_data={{piapcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piapauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pia&password=pw&credentialId=",
+      "capture": {
+        "piaeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-post/endpoint?{{piaeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piaauth}}"
+      },
+      "capture": {
+        "piafbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{piafbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piaauth}}"
+      },
+      "capture": {
+        "piatab": "tab_id=([A-Za-z0-9_-]+)",
+        "piacd": "client_data=([A-Za-z0-9_-]+)",
+        "piasc": "session_code=([A-Za-z0-9_-]+)",
+        "piaex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{piasc}}&execution={{piaex}}&client_id=app&tab_id={{piatab}}&client_data={{piacd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piaauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pia%40example.com&email=pia%40example.com&firstName=Pia&lastName=Brokered",
+      "capture": {
+        "piaafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{piaafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piaauth}}"
+      },
+      "capture": {
+        "piacode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "piacid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{piacode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "piaidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=pia&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "piapu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=pia%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "piacu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{piapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{piacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "piacs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/logout?id_token_hint={{piaidt}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&state=st-pia",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{piaauth}}; KEYCLOAK_IDENTITY={{piacid}}"
+      },
+      "capture": {
+        "pialauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{piapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{piacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/broker/saml-post/endpoint",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pialauth}}; KEYCLOAK_IDENTITY={{piacid}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLResponse=PHNhbWxwOkxvZ291dFJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIElEPSJJRF9scjEiIFZlcnNpb249IjIuMCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgSW5SZXNwb25zZVRvPSJJRF91bmtub3duIj48c2FtbDpJc3N1ZXI%2BaHR0cDovL2xvY2FsaG9zdC9yZWFsbXMvcHJvdmlkZXI8L3NhbWw6SXNzdWVyPjxzYW1scDpTdGF0dXM%2BPHNhbWxwOlN0YXR1c0NvZGUgVmFsdWU9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpzdGF0dXM6U3VjY2VzcyIvPjwvc2FtbHA6U3RhdHVzPjwvc2FtbHA6TG9nb3V0UmVzcG9uc2U%2B&RelayState={{piacs}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{piapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{piacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

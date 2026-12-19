@@ -1,0 +1,64 @@
+{
+  "note": "`hostname-admin` as an opaque URL with a doubled trailing slash, and `hostname` with one: `${authAdminUrl}` resolves to `http:foo/`, `${authBaseUrl}` to `https://kc.example/auth/` (`resolveRootUrl` strips one slash), visible in push-revocation's failed management URLs; the issuer keeps `auth//realms`.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname=https://kc.example/auth//",
+      "--hostname-admin=http:foo//"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_scopes": true,
+  "mask": [
+    "\"public_key\":\"[^\"]*\"",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"x1\",\"enabled\":true,\"clients\":[{\"clientId\":\"m1\",\"rootUrl\":\"${authAdminUrl}\",\"adminUrl\":\"/mgmt\"},{\"clientId\":\"m2\",\"rootUrl\":\"${authBaseUrl}\",\"adminUrl\":\"/mgmt\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/x1/push-revocation",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/x1/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/x1"
+    }
+  ]
+}

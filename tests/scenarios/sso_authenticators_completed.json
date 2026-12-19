@@ -1,0 +1,134 @@
+{
+  "description": "the user session's authenticators-completed note read through saml-user-session-note-mapper. A form login leaves the username/password form's execution; an SSO login of another client (the cookie authenticator) adds the cookie execution, a further SSO login keeps those two.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+    "(?<masked>[0-9]{10,13})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ssocompleted\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000001018\",\"username\":\"sso-user\",\"enabled\":true,\"email\":\"sso@localhost\",\"firstName\":\"Sso\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"id\":\"c0988-1\",\"clientId\":\"sc1\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"sc1\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-session-note-mapper\",\"config\":{\"attribute.name\":\"completed\",\"attribute.nameformat\":\"Basic\",\"note\":\"authenticators-completed\"}}]},{\"id\":\"c0988-2\",\"clientId\":\"sc2\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"sc2\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-session-note-mapper\",\"config\":{\"attribute.name\":\"completed\",\"attribute.nameformat\":\"Basic\",\"note\":\"authenticators-completed\"}}]},{\"id\":\"c0988-3\",\"clientId\":\"sc3\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"sc3\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-session-note-mapper\",\"config\":{\"attribute.name\":\"completed\",\"attribute.nameformat\":\"Basic\",\"note\":\"authenticators-completed\"}}]}]}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssocompleted/protocol/saml/clients/sc1",
+      "capture": {
+        "code1": "session_code=([A-Za-z0-9_-]+)",
+        "exec1": "execution=([0-9a-f-]+)",
+        "tab1": "tab_id=([A-Za-z0-9_-]+)",
+        "data1": "client_data=([A-Za-z0-9_-]+)",
+        "sess1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ssocompleted/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=sc1&tab_id={{tab1}}&client_data={{data1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sess1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+      },
+      "body": "username=sso-user&password=password&credentialId=",
+      "capture": {
+        "id1": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kc1": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssocompleted/protocol/saml/clients/sc2",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssocompleted/protocol/saml/clients/sc3",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssocompleted/protocol/saml/clients/sc1",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    }
+  ]
+}

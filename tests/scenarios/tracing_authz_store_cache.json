@@ -1,0 +1,426 @@
+{
+  "note": "The authorization store cache in an admin request's transaction spans: with `admin-fine-grained-authz` v2 on (a default feature) every `MgmtPermissions` of a realm has an `AuthorizationProvider` (`MgmtPermissions.java:76-80`), and the first `users()`, `clients()`, `groups()` or `roles()` builds its `*Permissions`, whose constructor calls `authz.getStoreFactory()`: `StoreFactoryCacheSession$1` (prepare) and `$2` (after completion), once per session (`StoreFactoryCacheSession.java:122-123`), whatever the realm's own admin permissions setting. Setup (master's access token lifespan raised to an hour so the run outlasts no token, a group, a `viewer` user with master-realm's `view-users` only, and the tokens) is drained unseen. Then a full admin's realm list (`AdminPermissions.realms` has no realm, so no `AuthorizationProvider`), realm, user, clients, groups, a group, realm roles and events config (realm checks only), and the viewer's realm, whose name-list answer asks `auth.users().canView()`. Customizer, JDBC and password-hashing spans are not selected.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm0": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm0}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"accessTokenLifespan\":3600}"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/groups",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"g0882\"}",
+      "capture": {
+        "gid": {
+          "header": "Location",
+          "regex": "/groups/([0-9a-f-]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"viewer\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"viewer\",\"temporary\":false}]}",
+      "capture": {
+        "vid": {
+          "header": "Location",
+          "regex": "/users/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=master-realm",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "mrc": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{mrc}}/roles/view-users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "vur": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{vid}}/role-mappings/clients/{{mrc}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{vur}}\",\"name\":\"view-users\"}]"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=viewer&password=viewer",
+      "capture": {
+        "vtok": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=admin-cli",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/groups",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/groups/{{gid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/roles",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/events/config",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{vtok}}"
+      }
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.realmId",
+        "kc.userId",
+        "kc.sessionId",
+        "kc.token.sid",
+        "kc.token.id"
+      ]
+    }
+  ]
+}

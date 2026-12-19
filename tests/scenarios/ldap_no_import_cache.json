@@ -1,0 +1,430 @@
+{
+  "note": "the user cache holds a federated user of an ldap component without import (UserCacheSession.cacheUser, lifespan from the component's cache policy). Three realms read one directory: ca (MAX_LIFESPAN 600000), cl (MAX_LIFESPAN 1 ms, expired by the next request) and cb (NO_CACHE). cb writes the directory (PUT lastName, DELETE). ca answers the cached user by id (getUserById) and in searches (returnFromCacheIfPresent) until clear-user-cache; a search skips the deleted entry. Upstream: LDAPProvidersIntegrationNoImportTest#testCacheUser, #testAlwaysReadValueFromLdapCached, #testLDAPUserRefreshCache.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee1\", \"realm\": \"ca\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ca/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-ca\", \"name\": \"ldap-ca\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee1\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"], \"cachePolicy\": [\"MAX_LIFESPAN\"], \"maxLifespan\": [\"600000\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/components?parent=ldap-ca&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapca": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ca/components/{{cdldapca}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/components?parent=ldap-ca&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapca": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ca/components/{{mdldapca}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee2\", \"realm\": \"cl\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cl/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-cl\", \"name\": \"ldap-cl\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee2\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"], \"cachePolicy\": [\"MAX_LIFESPAN\"], \"maxLifespan\": [\"1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cl/components?parent=ldap-cl&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapcl": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cl/components/{{cdldapcl}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cl/components?parent=ldap-cl&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapcl": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cl/components/{{mdldapcl}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cl/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee3\", \"realm\": \"cb\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cb/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-cb\", \"name\": \"ldap-cb\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee3\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"], \"cachePolicy\": [\"NO_CACHE\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cb/components?parent=ldap-cb&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapcb": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cb/components/{{cdldapcb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cb/components?parent=ldap-cb&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapcb": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cb/components/{{mdldapcb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cb/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?username=jbrown&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "a search does not cache"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/f:ldap-ca:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "getUserById caches"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/f:ldap-ca:bwilson",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?email=bwilson%40keycloak.org&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cl/users/f:ldap-cl:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cb/users/f:ldap-cb:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ldapid": "\"LDAP_ID\":\\[\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cb/users/f:ldap-cb:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"f:ldap-cb:jbrown\", \"username\": \"jbrown\", \"email\": \"jbrown@keycloak.org\", \"emailVerified\": false, \"firstName\": \"James\", \"lastName\": \"Modified\", \"enabled\": true, \"federationLink\": \"ldap-cb\", \"attributes\": {\"LDAP_ID\": [\"{{ldapid}}\"], \"LDAP_ENTRY_DN\": [\"uid=jbrown,ou=People,dc=keycloak,dc=org\"]}}",
+      "note": "cb writes sn in the directory"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cb/users/f:ldap-cb:bwilson",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "cb removes the bwilson entry"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cb/users/f:ldap-cb:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "NO_CACHE: the directory's value"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cb/users/f:ldap-cb:bwilson",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cl/users/f:ldap-cl:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "1 ms lifespan: expired, the directory's value"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/f:ldap-ca:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "cached: the old value"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?username=jbrown&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "returnFromCacheIfPresent: the cached user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?search=jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/f:ldap-ca:bwilson",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "cached although the entry is gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?username=bwilson&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory search no longer finds it"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ca/clear-user-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/f:ldap-ca:jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "after clear-user-cache: the directory's value"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users/f:ldap-ca:bwilson",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ca/users?username=jbrown&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

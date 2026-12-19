@@ -1,0 +1,1037 @@
+{
+  "note": "Account REST organizations and resources: GET organizations is a list of the user's organizations (OrganizationsResource.getOrganizations), with the realm's organizations on, off and a disabled organization; the UMA resources service with authorization services off (always empty lists, 404 for an id); 401 without a token, 403 with neither manage-account nor view-profile, the versioned path. Single domain per organization: the domain set's order is not contract.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate|lastUpdatedDate)\":[0-9]+",
+    "^[0-9]+$",
+    "ConsentScopeRepresentation@[0-9a-f]+",
+    "\"time\":(?<masked>[0-9]+)",
+    "\"(ipAddress)\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"orgs\",\"enabled\":true,\"organizationsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"ann\",\"enabled\":true,\"email\":\"ann@example.org\",\"firstName\":\"Ann\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"bob\",\"enabled\":true,\"email\":\"bob@example.org\",\"firstName\":\"Bob\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"dan\",\"enabled\":true,\"email\":\"dan@example.org\",\"firstName\":\"Dan\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"eli\",\"enabled\":true,\"email\":\"eli@example.org\",\"firstName\":\"Eli\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/users?username=ann&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_ann": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/users?username=dan&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_dan": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Org One\",\"alias\":\"one\",\"description\":\"The first\",\"domains\":[{\"name\":\"x.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Org Two\",\"alias\":\"two\",\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/organizations?search=one",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/organizations?search=two",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/organizations/{{o1}}/members",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{id_ann}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/organizations/{{o2}}/members",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{id_dan}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=ann&password=pw",
+      "capture": {
+        "t_ann": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=bob&password=pw",
+      "capture": {
+        "t_bob": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=dan&password=pw",
+      "capture": {
+        "t_dan": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=eli&password=pw",
+      "capture": {
+        "t_eli": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations/",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_bob}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_dan}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations/x",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations?first=0&max=1",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/v1/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/v1alpha1/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Accept": "application/json",
+        "Origin": "http://x.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources?first=1&max=5",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources?name=a",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/shared-with-me",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/shared-with-me?name=a&first=0&max=3",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/shared-with-others",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/shared-with-others?first=0&max=2",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/pending-requests",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/abc",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/abc/permissions",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/abc/permissions/def",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/abc/user",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/account/resources",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/orgs/account/resources/abc",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/orgs/account/resources/abc",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/account/resources/pending-requests",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/account/resources/abc/permissions",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/v1/resources",
+      "headers": {
+        "Authorization": "Bearer {{t_ann}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"orgoff\",\"enabled\":true,\"organizationsEnabled\":false,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgoff/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"fay\",\"enabled\":true,\"email\":\"fay@example.org\",\"firstName\":\"Fay\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgoff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=fay&password=pw",
+      "capture": {
+        "t_fay": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgoff/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_fay}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgs",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"orgs\",\"organizationsEnabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=ann&password=pw",
+      "capture": {
+        "t_ann2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_ann2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgs",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"orgs\",\"organizationsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/clients/{{acc}}/roles/manage-account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "r_manage_account": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/orgs/roles/default-roles-orgs/composites",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r_manage_account}}\",\"name\":\"manage-account\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/clients/{{acc}}/roles/view-profile",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "r_view_profile": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/orgs/roles/default-roles-orgs/composites",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r_view_profile}}\",\"name\":\"view-profile\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/users?username=eli&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_eli": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs/clients/{{acc}}/roles/view-applications",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "gr": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs/users/{{id_eli}}/role-mappings/clients/{{acc}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{gr}}\",\"name\":\"view-applications\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=eli&password=pw",
+      "capture": {
+        "t_eli2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=bob&password=pw",
+      "capture": {
+        "t_bob2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_eli2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources",
+      "headers": {
+        "Authorization": "Bearer {{t_eli2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/shared-with-me",
+      "headers": {
+        "Authorization": "Bearer {{t_eli2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources/abc",
+      "headers": {
+        "Authorization": "Bearer {{t_eli2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_bob2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs/account/resources",
+      "headers": {
+        "Authorization": "Bearer {{t_bob2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"orgs3\",\"enabled\":true,\"organizationsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"kim\",\"enabled\":true,\"email\":\"kim@example.org\",\"firstName\":\"Kim\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs3/users?username=kim&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_kim": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Org A\",\"alias\":\"a\",\"domains\":[{\"name\":\"a.org\",\"verified\":true},{\"name\":\"a1.org\",\"verified\":false},{\"name\":\"a2.org\",\"verified\":true}],\"description\":\"first\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs3/organizations?search=a",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o_a": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Org B\",\"alias\":\"b\",\"domains\":[{\"name\":\"b.org\",\"verified\":true},{\"name\":\"b2.org\",\"verified\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs3/organizations?search=b",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o_b": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Org C\",\"alias\":\"c\",\"domains\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs3/organizations?search=c",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o_c": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Org D\",\"alias\":\"d\",\"domains\":[{\"name\":\"d.org\",\"verified\":true},{\"name\":\"d1.org\",\"verified\":false},{\"name\":\"d2.org\",\"verified\":true},{\"name\":\"d3.org\",\"verified\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs3/organizations?search=d",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o_d": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations/{{o_a}}/members",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{id_kim}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations/{{o_b}}/members",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{id_kim}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations/{{o_c}}/members",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{id_kim}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgs3/organizations/{{o_d}}/members",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"{{id_kim}}\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs3/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=kim&password=pw",
+      "capture": {
+        "t_kim": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs3/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_kim}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs3/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{t_kim}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgs3/account/organizations?first=1&max=2",
+      "headers": {
+        "Authorization": "Bearer {{t_kim}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgs3/organizations",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "note": "The admin API's bearer `setUserSession` on `AdminRoot`'s locator span: a service account's token carries no `sid`, so `UserSessionUtil.findValidSessionForAccessToken` makes a transient user session for the request (`createTransientSessionForClient`) and `verifyIdentityToken` sets it as the context's (`AuthenticationManager.java:1594`): `kc.sessionId` (a fresh id) beside the token's client, after the transient session's own authentication session (`attachAuthenticationSession`: `kc.authenticationSessionId`, `kc.authenticationTabId`); all three are masked. `RealmsAdminResource` does not carry the transient session again, as it does a stored one. Setup (a confidential client with a service account granted master's `admin` role, and its client-credentials token) is drained unseen; masked bodies have their Content-Length follow (mask_content_length): the service account's token answer is 3 bytes shorter on keyclaw only through its clientHost/clientAddress claims, the target's peer address (Docker bridge vs loopback; service_account_admin_token compares those claims). Server and customizer scopes only.",
+  "otlp": true,
+  "mask_content_length": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"tracing-sa\",\"secret\":\"secret\",\"publicClient\":false,\"serviceAccountsEnabled\":true}",
+      "capture": {
+        "cid": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}/service-account-user",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/roles/admin",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "rid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{uid}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{rid}}\",\"name\":\"admin\"}]",
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=tracing-sa&client_secret=secret",
+      "capture": {
+        "sat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/roles/admin",
+      "headers": {
+        "Authorization": "Bearer {{sat}}"
+      },
+      "compare_body": false
+    },
+    {
+      "spans": 10,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,207 @@
+{
+  "note": "Admin read-only attributes configured through spi-user-profile-declarative-user-profile-admin-read-only-attributes (a name and a trailing-* prefix, case-insensitive), as UserAttributesTest.updateUserWithReadOnlyAttributes.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-user-profile-declarative-user-profile-admin-read-only-attributes=deniedSomeAdmin,pre*"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ro\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ro/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ro/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"LDAP_ID\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"LDap_Id\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"deniedSomeAdmin\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"DENIEDSOMEADMIN\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"deniedSomeAdmin2\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"PREfixed\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"pre\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"],\"pr\":[\"baz\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true,\"attributes\":{\"usercertificate\":[\"foo\"],\"saml.persistent.name.id.for.foo\":[\"bar\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ro/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ro/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user2\",\"enabled\":true,\"attributes\":{\"deniedSomeAdmin\":[\"x\"],\"prefix\":[\"y\"],\"keep\":[\"z\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ro/users?username=user2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ro/users/profile/metadata",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

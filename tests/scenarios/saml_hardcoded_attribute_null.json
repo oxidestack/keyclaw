@@ -1,0 +1,125 @@
+{
+ "note": "a hardcoded attribute mapper without a value (null) emits one AttributeValue with xsi:nil (ProtocolMapperTest.hardcodedAttributeMapperWithNullValueTest); an empty value and a set one for comparison. Logged in through the ECP profile. One mapper per client: several mappers of a client come back in Java hash-set order of random mapper ids, which is not contract.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_saml": {
+  "mask": [
+   "X509Certificate",
+   "KeyName",
+   "MessageSigningKeyId"
+  ]
+ },
+ "mask_content_length": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "execution=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate|start|lastAccess)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "(?<masked>ID_[0-9a-f-]{36})",
+  "[?&]Signature=(?<masked>[^&\"]+)",
+  "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+  "(IssueInstant|NotBefore|NotOnOrAfter|AuthnInstant|SessionNotOnOrAfter)=\"(?<masked>[^\"]+)\"",
+  "<(?:ds|dsig):(?:SignatureValue|DigestValue|X509Certificate|KeyName)>(?<masked>[^<]*)<",
+  "MessageSigningKeyId=\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"ha\",\"enabled\":true,\"users\":[{\"id\":\"20000000-0000-4000-8000-000000000001\",\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@example.com\",\"emailVerified\":true,\"firstName\":\"U1\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"id\":\"10000000-0000-4000-8000-000000000001\",\"clientId\":\"null-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"false\",\"saml.allow.ecp.flow\":\"true\"},\"protocolMappers\":[{\"name\":\"hc\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-attribute-mapper\",\"config\":{\"attribute.name\":\"HARDCODED_ATTRIBUTE\",\"attribute.nameformat\":\"Basic\",\"attribute.value\":null}}]},{\"id\":\"10000000-0000-4000-8000-000000000002\",\"clientId\":\"absent-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"false\",\"saml.allow.ecp.flow\":\"true\"},\"protocolMappers\":[{\"name\":\"hc\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-attribute-mapper\",\"config\":{\"attribute.name\":\"HARDCODED_ATTRIBUTE\",\"attribute.nameformat\":\"Basic\"}}]},{\"id\":\"10000000-0000-4000-8000-000000000010\",\"clientId\":\"a-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"false\",\"saml.allow.ecp.flow\":\"true\"},\"protocolMappers\":[{\"name\":\"a\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-attribute-mapper\",\"config\":{\"attribute.name\":\"A\",\"attribute.nameformat\":\"Basic\",\"attribute.value\":\"v\"}}]},{\"id\":\"10000000-0000-4000-8000-000000000011\",\"clientId\":\"b-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"false\",\"saml.allow.ecp.flow\":\"true\"},\"protocolMappers\":[{\"name\":\"b\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-attribute-mapper\",\"config\":{\"attribute.name\":\"B\",\"attribute.nameformat\":\"Basic\",\"attribute.value\":\"\"}}]},{\"id\":\"10000000-0000-4000-8000-000000000012\",\"clientId\":\"c-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"false\",\"saml.allow.ecp.flow\":\"true\"},\"protocolMappers\":[{\"name\":\"c\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-attribute-mapper\",\"config\":{\"attribute.name\":\"C\",\"attribute.nameformat\":\"Basic\",\"attribute.value\":null,\"friendly.name\":\"Cee\"}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ha/protocol/saml",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "text/xml",
+    "Authorization": "Basic dTE6cHc="
+   },
+   "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/ha/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">null-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+   "note": "ecp success: null-sp"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ha/protocol/saml",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "text/xml",
+    "Authorization": "Basic dTE6cHc="
+   },
+   "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/ha/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">absent-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+   "note": "ecp success: absent-sp"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ha/protocol/saml",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "text/xml",
+    "Authorization": "Basic dTE6cHc="
+   },
+   "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/ha/protocol/saml\" ID=\"ID_e3\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">a-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+   "note": "ecp success: a-sp"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ha/protocol/saml",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "text/xml",
+    "Authorization": "Basic dTE6cHc="
+   },
+   "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/ha/protocol/saml\" ID=\"ID_e4\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">b-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+   "note": "ecp success: b-sp"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ha/protocol/saml",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "text/xml",
+    "Authorization": "Basic dTE6cHc="
+   },
+   "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/ha/protocol/saml\" ID=\"ID_e5\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">c-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+   "note": "ecp success: c-sp"
+  }
+ ]
+}

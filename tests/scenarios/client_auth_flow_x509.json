@@ -1,0 +1,975 @@
+{
+  "note": "client-x509 in a realm's bound custom client flow (ClientAuthenticationFlow.findExecutionsToRun) over HTTPS with --https-client-auth=request: client-x509 ALTERNATIVE among client-secret, REQUIRED alone, the only ALTERNATIVE, DISABLED, both REQUIRED in either priority order, and reordered alternatives; each phase sends an x509 client with a matching certificate, without one, with a non-matching subject, a secret client with and without a certificate, a certificate without a client id and the x509 client over plain HTTP, then reads the realm's events. Certificates as in client_x509 (x509-client.pem trusted by x509-truststore.jks).",
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/x509-truststore.jks",
+      "--https-trust-store-password=password"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/x509-truststore.jks": {
+      "fixture": "https/x509-truststore.jks"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"time\":(?<masked>[0-9]+)",
+    "\"(ipAddress)\":\"(?<masked>[^\"]*)\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cafx\",\"enabled\":true,\"eventsEnabled\":true,\"clientAuthenticationFlow\":\"cafx-clients\",\"clients\":[{\"clientId\":\"x5\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"(.*?)(?:$)\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"x5my\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=myclient\",\"x509.allow.regex.pattern.comparison\":\"false\"}},{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"}],\"authenticationFlows\":[{\"alias\":\"cafx-clients\",\"description\":\"custom client flow with client-x509\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"DISABLED\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"DISABLED\",\"priority\":40,\"userSetupAllowed\":false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "x-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\"",
+        "x-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\""
+      }
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"REQUIRED\",\"priority\":10}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":10}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"DISABLED\",\"priority\":20}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"DISABLED\",\"priority\":10}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":20}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"REQUIRED\",\"priority\":10}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"REQUIRED\",\"priority\":20}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"REQUIRED\",\"priority\":30}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":30}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":20}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5my",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "client_certificate": "https/x509-client.pem"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cafx/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=x5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cafx/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cafx/authentication/flows/cafx-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

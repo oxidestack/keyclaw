@@ -1,0 +1,437 @@
+{
+  "note": "Account REST linked accounts, supported locales and groups: SpiffeConfigTest's /account//linked-accounts (unnormalised, then as its HTTP client sends it) for a realm with only a SPIFFE provider; the deprecated listing over social, OIDC, hidden (NEVER, WHEN_LINKED), disabled and SPIFFE providers with links and guiOrder sorting, linked=true and false; supportedLocales with internationalization on and off (one locale: the list is a set, its order not contract); groups without and with view-groups, brief and full.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin",
+      "KC_FEATURES": "spiffe"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"spf\",\"enabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}],\"identityProviders\":[{\"alias\":\"testConfig\",\"providerId\":\"spiffe\",\"enabled\":true,\"config\":{\"trustDomain\":\"spiffe://test\",\"bundleEndpoint\":\"https://localhost\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/spf/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/spf/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=basic-user&password=password",
+      "capture": {
+        "b": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/spf/account//linked-accounts",
+      "headers": {
+        "Authorization": "Bearer {{b}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/spf/account/linked-accounts",
+      "headers": {
+        "Authorization": "Bearer {{b}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"res\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"de\"],\"defaultLocale\":\"de\",\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"http://good.example\"]}],\"identityProviders\":[{\"alias\":\"google\",\"providerId\":\"google\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\"}},{\"alias\":\"gh\",\"providerId\":\"github\",\"displayName\":\"GH\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"guiOrder\":\"2\"}},{\"alias\":\"corp\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"guiOrder\":\"1\"}},{\"alias\":\"named\",\"providerId\":\"keycloak-oidc\",\"displayName\":\"Named IdP\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\"}},{\"alias\":\"never\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"showInAccountConsole\":\"NEVER\"}},{\"alias\":\"when\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"showInAccountConsole\":\"WHEN_LINKED\"}},{\"alias\":\"when2\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"showInAccountConsole\":\"WHEN_LINKED\",\"guiOrder\":\"0\"}},{\"alias\":\"off\",\"providerId\":\"oidc\",\"enabled\":false,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\"}},{\"alias\":\"sp\",\"providerId\":\"spiffe\",\"enabled\":true,\"config\":{\"trustDomain\":\"spiffe://test\",\"bundleEndpoint\":\"https://localhost\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"frank\",\"enabled\":true,\"email\":\"frank@example.org\",\"firstName\":\"Frank\",\"lastName\":\"F\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/res/users?username=frank&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "fid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/users/{{fid}}/federated-identity/when2",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"identityProvider\":\"when2\",\"userId\":\"u2\",\"userName\":\"frank-w2\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/users/{{fid}}/federated-identity/google",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"identityProvider\":\"google\",\"userId\":\"g1\",\"userName\":\"frank@gmail\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/users/{{fid}}/federated-identity/never",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"identityProvider\":\"never\",\"userId\":\"n1\",\"userName\":\"frank-n\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/res/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=frank&password=pw",
+      "capture": {
+        "f": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/linked-accounts",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/linked-accounts/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/linked-accounts?linked=true",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/linked-accounts?linked=false",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/res/account/linked-accounts",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/res/account/linked-accounts",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/v1alpha1/linked-accounts",
+      "headers": {
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/res/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/res",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"res\",\"internationalizationEnabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/groups",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"g1\",\"attributes\":{\"a\":[\"1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/res/groups?search=g1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "g1": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/groups/{{g1}}/children",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"sub\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/res/groups/{{g1}}/children",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "sub": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/groups",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"g2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/res/groups?search=g2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "g2": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/res/users/{{fid}}/groups/{{sub}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/res/users/{{fid}}/groups/{{g2}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/groups",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/res/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "acid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/res/clients/{{acid}}/roles/view-groups",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "vg": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/res/users/{{fid}}/role-mappings/clients/{{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{vg}}\",\"name\":\"view-groups\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/res/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=frank&password=pw",
+      "capture": {
+        "f2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/groups",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f2}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/groups?briefRepresentation=false",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/res/account/groups?briefRepresentation=nope",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/res/account/groups",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{f2}}"
+      }
+    }
+  ]
+}

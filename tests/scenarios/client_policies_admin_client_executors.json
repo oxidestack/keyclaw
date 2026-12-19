@@ -1,0 +1,1132 @@
+{
+  "note": "client policies on POST/PUT/GET/DELETE /admin/realms/{realm}/clients[/{id}] (AdminClientRegister/Registered/Update/Updated/View/UnregisterContext): executors on the proposed representation, conditions on the admin contexts, the order against the permission checks, rollback.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|not-before-policy)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"secret\":\"[^\"]*\"",
+    "\"value\":\"[^\"]{20,}\"",
+    "\"client\\.secret\\.[a-z.]*time\":\"[0-9]+\"",
+    "\"client\\.secret\\.rotated\":\"[^\"]*\"",
+    "\"(time|createdTimestamp)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"saml\\.signing\\.(certificate|private\\.key)\":\"[^\"]*\"",
+    "^[0-9]{3,4}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpac\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"pre\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"secret\":\"pre-secret\",\"publicClient\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=pre",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "pre": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/users",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"nobody\",\"enabled\":true,\"firstName\":\"nobody\",\"lastName\":\"nobody\",\"email\":\"nobody@example.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpac/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=pw",
+      "capture": {
+        "n": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"sig\",\"executors\":[{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"ES256\"}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"sig\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sig1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=sig1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "sig1": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{sig1}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "every target defaulted to ES256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sig2\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"attributes\":{\"access.token.signed.response.alg\":\"RS256\"}}",
+      "note": "the admin-only target"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sig3\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"attributes\":{\"id.token.signed.response.alg\":\"HS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sig4\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"attributes\":{\"access.token.signed.response.alg\":\"PS512\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=sig4",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "sig4": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{sig4}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{sig4}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sig4\",\"attributes\":{\"access.token.signed.response.alg\":\"RS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{sig4}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "unchanged"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"pre\",\"attributes\":{\"user.info.response.signature.alg\":\"PS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "the absent targets defaulted on update"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/admin-events?operationTypes=CREATE&resourceTypes=CLIENT&max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "the event representation is the rewritten one"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"misc\",\"executors\":[{\"executor\":\"secure-ciba-req-sig-algorithm\",\"configuration\":{}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":false}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"misc\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"u1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"rootUrl\":\"http://app.example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"u2\",\"protocol\":\"openid-connect\",\"redirectUris\":[],\"rootUrl\":\"https://app.example.org\",\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}",
+      "note": "the root URL becomes the redirect URI"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=u2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "u2": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"u3\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"plain\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"u4\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"implicitFlowEnabled\":true,\"attributes\":{\"pkce.code.challenge.method\":\"S256\",\"ciba.backchannel.auth.request.signing.alg\":\"RS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"u2\",\"webOrigins\":[\"http://x.example.org\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"u2\",\"implicitFlowEnabled\":true,\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "implicit flow forced off on update"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"ru\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":false}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"ru\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"r1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"http://app.example.org/*\"],\"consentRequired\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"r2\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"consentRequired\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"r3\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"pre\",\"redirectUris\":[\"https://app.example.org/cb\"]}",
+      "note": "consent not required by the target client nor the representation"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-access-type\",\"configuration\":{\"type\":[\"public\"]}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"publicClient\":true}",
+      "note": "REGISTER: the proposed client is public"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a0\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}",
+      "note": "REGISTERED: OIDC's setupClientDefaults made the new client public"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=a0",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rolled back"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a2\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"publicClient\":false}",
+      "note": "REGISTER, REGISTERED: confidential"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=a2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "a2": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{a2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a2\",\"description\":\"x\"}",
+      "note": "UPDATE, UPDATED: the session's client is the target client (the client locator sets it)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{a2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a2\",\"publicClient\":true}",
+      "note": "UPDATED: the updated client is public"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{a2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rolled back; VIEW: the condition abstains"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-access-type\",\"configuration\":{\"type\":[\"confidential\"]}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a3\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}",
+      "note": "REGISTERED: the new client is public"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a4\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"bearerOnly\":true}",
+      "note": "bearer-only"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{a2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a2\",\"description\":\"y\"}",
+      "note": "UPDATE: the stored client"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{a2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"k\\\", \\\"value\\\": \\\"v\\\"}]\"}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"at1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"attributes\":{\"k\":\"v\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=at1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "REGISTERED refused: nothing created"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"at2\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"],\"attributes\":{\"k\":\"w\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=at2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "at2": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{at2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"at2\",\"attributes\":{\"k\":\"v\"}}",
+      "note": "UPDATED reads the updated client"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{at2}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByAuthenticatedUser\"]}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"c1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"pre\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "VIEW: abstains"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-source-roles\",\"configuration\":{\"roles\":[\"admin\"]}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"c2\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}",
+      "note": "the master admin has the realm role admin of master, not of this realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=c2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "c2": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-source-groups\",\"configuration\":{\"groups\":[\"g\"]}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"c3\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=c3",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "c3": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"x1\",\"protocol\":\"openid-connect\",\"redirectUris\":[\"https://app.example.org/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      },
+      "note": "VIEW comes before requireView"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{n}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"pre\"}",
+      "note": "requireConfigure comes first"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"pre\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "account": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cpac/clients/{{account}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "UNREGISTER before removeClient's internal-client refusal"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=pre",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "the list triggers nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{pre}}/client-secret",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "sub-resources trigger nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/nosuch",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"rej\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":false,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"rej\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{pre}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cpac/clients/{{account}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cpac/clients/{{c3}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/admin-events?operationTypes=DELETE&max=3",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

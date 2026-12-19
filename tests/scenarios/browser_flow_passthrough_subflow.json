@@ -1,0 +1,122 @@
+{
+  "note": "testsuite-dummy-passthrough inside a sub-flow. Realm bpsf: browser flow `dummy` = a REQUIRED sub-flow `inner` holding a REQUIRED testsuite-dummy-passthrough; realm bpsfalt: `dummy` = ALTERNATIVE auth-cookie, ALTERNATIVE sub-flow `inner` (REQUIRED pass-through), ALTERNATIVE auth-username-password-form. /auth logs the static's user in without a page; an unknown user is UNKNOWN_USER. The realms' events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"bpsf\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"login-test\", \"enabled\": true, \"email\": \"login@test.com\", \"firstName\": \"L\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"flowAlias\": \"inner\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": true, \"userSetupAllowed\": false}]}, {\"alias\": \"inner\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"bpsfalt\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"login-test\", \"enabled\": true, \"email\": \"login@test.com\", \"firstName\": \"L\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"flowAlias\": \"inner\", \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-username-password-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"inner\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"login-test\", \"clientId\": \"test-app\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/bpsf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=a"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/bpsfalt/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=a"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"nobody\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/bpsf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/bpsfalt/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bpsf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bpsfalt/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

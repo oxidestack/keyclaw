@@ -1,0 +1,936 @@
+{
+  "note": "the cases 1138 left for user-session-limits. nc: execution without configuration (direct grant, browser); nn: non-numeric limit; rc: realm and client limits together (Terminate oldest); rs: reset credentials denial (Deny new session) and its events; ot: limits after an OTP step in the browser flow (execution order).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"(exp|iat|expiration|time)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|id|sessionId|code_id|realmId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]{36})",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "executions/(?<masked>[0-9a-f-]{36})/config",
+    "/config/(?<masked>[0-9a-f-]{36})",
+    "[?&]iss=(?<masked>[^&\"]+)",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(?:time|createdTimestamp|lastAccess|start)\":(?<masked>[0-9]+)",
+    "\"(?:token_id|refresh_token_id)\":\"(?<masked>[^\"]+)\"",
+    "\"clients\":\\{\"(?<masked>[0-9a-f-]{36})\"",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "name=\"selectedCredentialId\" value=\"(?<masked>[0-9a-f-]{36})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"nc\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGOUT\", \"LOGIN\", \"LOGIN_ERROR\", \"RESOURCE_OWNER_PASSWORD_CREDENTIALS_LOGIN_ERROR\", \"RESET_PASSWORD\", \"RESET_PASSWORD_ERROR\"], \"browserFlow\": \"b\", \"directGrantFlow\": \"dg\", \"authenticationFlows\": [{\"alias\": \"b\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"bf\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"bf\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"dg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"web\", \"enabled\": true, \"publicClient\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://127.0.0.1:8500/*\"]}], \"users\": [{\"id\": \"33333333-3333-4333-8333-000000000101\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@example.org\", \"emailVerified\": true, \"firstName\": \"u\", \"lastName\": \"L\", \"realmRoles\": [\"default-roles-nc\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}",
+      "compare_body": false,
+      "note": "nc: realm"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": true,
+      "note": "nc dg (no configuration)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nc/users/33333333-3333-4333-8333-000000000101/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "nc after dg: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nc/events?user=33333333-3333-4333-8333-000000000101",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "nc after dg: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nc/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "code1": "session_code=([A-Za-z0-9_-]+)",
+        "exec1": "execution=([0-9a-f-]+)",
+        "tab1": "tab_id=([A-Za-z0-9_-]+)",
+        "data1": "client_data=([A-Za-z0-9_-]+)",
+        "as1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "nc browser (no configuration) login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nc/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=web&tab_id={{tab1}}&client_data={{data1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as1}}; KC_AUTH_SESSION_HASH={{ah1}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "note": "nc browser (no configuration) submit"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nc/users/33333333-3333-4333-8333-000000000101/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "nc after browser: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nc/events?user=33333333-3333-4333-8333-000000000101",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "nc after browser: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nc/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "nc: LOGIN_ERROR events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"nn\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGOUT\", \"LOGIN\", \"LOGIN_ERROR\", \"RESOURCE_OWNER_PASSWORD_CREDENTIALS_LOGIN_ERROR\", \"RESET_PASSWORD\", \"RESET_PASSWORD_ERROR\"], \"browserFlow\": \"b\", \"directGrantFlow\": \"dg\", \"authenticationFlows\": [{\"alias\": \"b\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"bf\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"bf\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"dg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"web\", \"enabled\": true, \"publicClient\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://127.0.0.1:8500/*\"]}], \"users\": [{\"id\": \"33333333-3333-4333-8333-000000000102\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@example.org\", \"emailVerified\": true, \"firstName\": \"u\", \"lastName\": \"L\", \"realmRoles\": [\"default-roles-nn\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}",
+      "compare_body": false,
+      "note": "nn: realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/authentication/flows/bf/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cb": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "nn: bf executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/authentication/executions/{{cb}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"nn-bf\", \"config\": {\"userRealmLimit\": \"abc\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\"}}",
+      "compare_body": false,
+      "note": "nn: configure bf"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/authentication/flows/dg/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cd": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "nn: dg executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/authentication/executions/{{cd}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"nn-dg\", \"config\": {\"userRealmLimit\": \"abc\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\"}}",
+      "compare_body": false,
+      "note": "nn: configure dg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nn/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": true,
+      "note": "nn dg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/users/33333333-3333-4333-8333-000000000102/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "nn after dg: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/events?user=33333333-3333-4333-8333-000000000102",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "nn after dg: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nn/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "code2": "session_code=([A-Za-z0-9_-]+)",
+        "exec2": "execution=([0-9a-f-]+)",
+        "tab2": "tab_id=([A-Za-z0-9_-]+)",
+        "data2": "client_data=([A-Za-z0-9_-]+)",
+        "as2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "nn browser login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nn/login-actions/authenticate?session_code={{code2}}&execution={{exec2}}&client_id=web&tab_id={{tab2}}&client_data={{data2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as2}}; KC_AUTH_SESSION_HASH={{ah2}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "note": "nn browser submit"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/users/33333333-3333-4333-8333-000000000102/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "nn after browser: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/events?user=33333333-3333-4333-8333-000000000102",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "nn after browser: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "nn: LOGIN_ERROR events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/authentication/executions/{{cd}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"nn-dg2\", \"config\": {\"userRealmLimit\": \"-1\", \"userClientLimit\": \"x1\", \"behavior\": \"Terminate oldest session\"}}",
+      "compare_body": false,
+      "note": "nn: second config (non-numeric client limit)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nn/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": true,
+      "note": "nn dg with non-numeric client limit"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rc\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGOUT\", \"LOGIN\", \"LOGIN_ERROR\", \"RESOURCE_OWNER_PASSWORD_CREDENTIALS_LOGIN_ERROR\", \"RESET_PASSWORD\", \"RESET_PASSWORD_ERROR\"], \"browserFlow\": \"b\", \"directGrantFlow\": \"dg\", \"authenticationFlows\": [{\"alias\": \"b\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"bf\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"bf\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"dg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"app2\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"web\", \"enabled\": true, \"publicClient\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://127.0.0.1:8500/*\"]}], \"users\": [{\"id\": \"33333333-3333-4333-8333-000000000103\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@example.org\", \"emailVerified\": true, \"firstName\": \"u\", \"lastName\": \"L\", \"realmRoles\": [\"default-roles-rc\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}",
+      "compare_body": false,
+      "note": "rc: realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/authentication/flows/bf/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cb": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "rc: bf executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/authentication/executions/{{cb}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"rc-bf\", \"config\": {\"userRealmLimit\": \"2\", \"userClientLimit\": \"1\", \"behavior\": \"Terminate oldest session\"}}",
+      "compare_body": false,
+      "note": "rc: configure bf"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/authentication/flows/dg/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cd": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "rc: dg executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rc/authentication/executions/{{cd}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"rc-dg\", \"config\": {\"userRealmLimit\": \"2\", \"userClientLimit\": \"1\", \"behavior\": \"Terminate oldest session\"}}",
+      "compare_body": false,
+      "note": "rc: configure dg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "rc dg app #1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app2&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "rc dg app2 #1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/users/33333333-3333-4333-8333-000000000103/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "note": "rc two sessions: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/events?user=33333333-3333-4333-8333-000000000103",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rc two sessions: events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "rc dg app #2 (realm and client limits)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/users/33333333-3333-4333-8333-000000000103/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "note": "rc after app #2: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/events?user=33333333-3333-4333-8333-000000000103",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rc after app #2: events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app2&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "rc dg app2 #2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/users/33333333-3333-4333-8333-000000000103/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "note": "rc after app2 #2: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/events?user=33333333-3333-4333-8333-000000000103",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rc after app2 #2: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rc/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "code3": "session_code=([A-Za-z0-9_-]+)",
+        "exec3": "execution=([0-9a-f-]+)",
+        "tab3": "tab_id=([A-Za-z0-9_-]+)",
+        "data3": "client_data=([A-Za-z0-9_-]+)",
+        "as3": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah3": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "rc browser login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rc/login-actions/authenticate?session_code={{code3}}&execution={{exec3}}&client_id=web&tab_id={{tab3}}&client_data={{data3}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as3}}; KC_AUTH_SESSION_HASH={{ah3}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "note": "rc browser submit"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/users/33333333-3333-4333-8333-000000000103/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "note": "rc after browser: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rc/events?user=33333333-3333-4333-8333-000000000103",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rc after browser: events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rs\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGOUT\", \"LOGIN\", \"LOGIN_ERROR\", \"RESOURCE_OWNER_PASSWORD_CREDENTIALS_LOGIN_ERROR\", \"RESET_PASSWORD\", \"RESET_PASSWORD_ERROR\"], \"browserFlow\": \"b\", \"directGrantFlow\": \"dg\", \"authenticationFlows\": [{\"alias\": \"b\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"bf\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"bf\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"dg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"userSetupAllowed\": false}]}, {\"alias\": \"rf\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"reset-credentials-choose-user\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 90, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"web\", \"enabled\": true, \"publicClient\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://127.0.0.1:8500/*\"]}], \"users\": [{\"id\": \"33333333-3333-4333-8333-000000000104\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@example.org\", \"emailVerified\": true, \"firstName\": \"u\", \"lastName\": \"L\", \"realmRoles\": [\"default-roles-rs\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"resetPasswordAllowed\": true, \"sslRequired\": \"none\", \"resetCredentialsFlow\": \"rf\"}",
+      "compare_body": false,
+      "note": "rs: realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/authentication/flows/rf/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cr": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "rs: rf executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rs/authentication/executions/{{cr}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"rs-rf\", \"config\": {\"userRealmLimit\": \"1\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\", \"errorMessage\": \"Too many\"}}",
+      "compare_body": false,
+      "note": "rs: configure rf"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/authentication/flows/dg/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cd": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "rs: dg executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rs/authentication/executions/{{cd}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"rs-dg\", \"config\": {\"userRealmLimit\": \"1\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\", \"errorMessage\": \"Too many\"}}",
+      "compare_body": false,
+      "note": "rs: configure dg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/authentication/flows/bf/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cb": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "rs: bf executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rs/authentication/executions/{{cb}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"rs-bf\", \"config\": {\"userRealmLimit\": \"1\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\", \"errorMessage\": \"Too many\"}}",
+      "compare_body": false,
+      "note": "rs: configure bf"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "rs: dg #1 (the session the reset collides with) -- limit config applies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rs/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "tab": "reset-credentials\\?client_id=web&amp;tab_id=([A-Za-z0-9_-]+)",
+        "data": "reset-credentials\\?client_id=web&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "rs: login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rs/login-actions/reset-credentials?client_id=web&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "capture": {
+        "code": "reset-credentials\\?session_code=([A-Za-z0-9_-]+)",
+        "execution": "reset-credentials\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+        "tab": "reset-credentials\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=web&amp;tab_id=([A-Za-z0-9_-]+)",
+        "data": "reset-credentials\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=web&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "rs: the choose-user form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rs/login-actions/reset-credentials?session_code={{code}}&execution={{execution}}&client_id=web&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=u1",
+      "note": "rs: choose-user, then the denial"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/users/33333333-3333-4333-8333-000000000104/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "rs after reset denial: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/events?user=33333333-3333-4333-8333-000000000104",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rs after reset denial: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rs: LOGIN_ERROR events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rs/events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rs: all events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"ot\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGOUT\", \"LOGIN\", \"LOGIN_ERROR\", \"RESOURCE_OWNER_PASSWORD_CREDENTIALS_LOGIN_ERROR\", \"RESET_PASSWORD\", \"RESET_PASSWORD_ERROR\"], \"browserFlow\": \"b\", \"directGrantFlow\": \"dg\", \"authenticationFlows\": [{\"alias\": \"b\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"bf\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"bf\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-otp-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"userSetupAllowed\": false}]}, {\"alias\": \"dg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"web\", \"enabled\": true, \"publicClient\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://127.0.0.1:8500/*\"]}], \"users\": [{\"id\": \"33333333-3333-4333-8333-000000000105\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@example.org\", \"emailVerified\": true, \"firstName\": \"u\", \"lastName\": \"L\", \"realmRoles\": [\"default-roles-ot\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"12345678901234567890\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}]}",
+      "compare_body": false,
+      "note": "ot: realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ot/authentication/flows/bf/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cb": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "ot: bf executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ot/authentication/executions/{{cb}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"ot-bf\", \"config\": {\"userRealmLimit\": \"1\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\"}}",
+      "compare_body": false,
+      "note": "ot: configure bf"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ot/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "ot: dg session (dg flow without OTP or limits)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ot/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "code4": "session_code=([A-Za-z0-9_-]+)",
+        "exec4": "execution=([0-9a-f-]+)",
+        "tab4": "tab_id=([A-Za-z0-9_-]+)",
+        "data4": "client_data=([A-Za-z0-9_-]+)",
+        "as4": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah4": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "ot browser (limits after OTP) login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ot/login-actions/authenticate?session_code={{code4}}&execution={{exec4}}&client_id=web&tab_id={{tab4}}&client_data={{data4}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as4}}; KC_AUTH_SESSION_HASH={{ah4}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "note": "ot browser (limits after OTP) submit"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ot/users/33333333-3333-4333-8333-000000000105/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "ot after browser: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ot/events?user=33333333-3333-4333-8333-000000000105",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "ot after browser: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ot/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "ot: LOGIN_ERROR events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"obs\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGOUT\", \"LOGIN\", \"LOGIN_ERROR\", \"RESOURCE_OWNER_PASSWORD_CREDENTIALS_LOGIN_ERROR\", \"RESET_PASSWORD\", \"RESET_PASSWORD_ERROR\"], \"browserFlow\": \"b\", \"directGrantFlow\": \"dg\", \"authenticationFlows\": [{\"alias\": \"b\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"bf\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"bf\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-otp-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 15, \"userSetupAllowed\": false}]}, {\"alias\": \"dg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"frontchannelLogout\": false}, {\"clientId\": \"web\", \"enabled\": true, \"publicClient\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://127.0.0.1:8500/*\"]}], \"users\": [{\"id\": \"33333333-3333-4333-8333-000000000106\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@example.org\", \"emailVerified\": true, \"firstName\": \"u\", \"lastName\": \"L\", \"realmRoles\": [\"default-roles-obs\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"12345678901234567890\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}]}",
+      "compare_body": false,
+      "note": "obs: realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/obs/authentication/flows/bf/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cb": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false,
+      "note": "obs: bf executions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/obs/authentication/executions/{{cb}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"obs-bf\", \"config\": {\"userRealmLimit\": \"1\", \"userClientLimit\": \"0\", \"behavior\": \"Deny new session\"}}",
+      "compare_body": false,
+      "note": "obs: configure bf"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/obs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=u1&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "obs: dg session (dg flow without OTP or limits)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/obs/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "code4": "session_code=([A-Za-z0-9_-]+)",
+        "exec4": "execution=([0-9a-f-]+)",
+        "tab4": "tab_id=([A-Za-z0-9_-]+)",
+        "data4": "client_data=([A-Za-z0-9_-]+)",
+        "as4": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah4": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "obs browser (limits before OTP) login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/obs/login-actions/authenticate?session_code={{code4}}&execution={{exec4}}&client_id=web&tab_id={{tab4}}&client_data={{data4}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as4}}; KC_AUTH_SESSION_HASH={{ah4}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "note": "obs browser (limits before OTP) submit"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/obs/users/33333333-3333-4333-8333-000000000106/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": true,
+      "note": "obs after browser: sessions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/obs/events?user=33333333-3333-4333-8333-000000000106",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "obs after browser: events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/obs/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "obs: LOGIN_ERROR events"
+    }
+  ]
+}

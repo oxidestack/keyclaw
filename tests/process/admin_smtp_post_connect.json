@@ -1,0 +1,418 @@
+{
+  "note": "SMTP failures after the socket connected (greeting, EHLO/HELO, AUTH, MAIL/RCPT/DATA/message replies, a dropped connection, a read timeout) as the oracle's Angus Mail prints them in KC-SERVICES0029 and testSMTPConnection's `Failed to send email`, through the scripted SMTP sink (tests/common/smtp.rs); testSMTPConnection steps (user actions that send mail: see patch-queue.md of item 1001).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"userProfileMetadata\":.*,\"enabled\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "smtp": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "admin": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+        },
+        {
+          "smtp_script": {
+            "greeting": "554 5.3.2 no service here"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "greeting": "421 4.3.2 shutting down"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "greeting": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "greeting": "554-first\n554 second line"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "554 5.5.1 no EHLO",
+            "helo": "554 5.5.1 no HELO"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "502 not implemented",
+            "helo": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "250-sink\n250 AUTH LOGIN PLAIN",
+            "auth": "535 5.7.8 Authentication credentials invalid"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"auth\": \"true\", \"user\": \"u\", \"password\": \"p\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "250-sink\n250 AUTH LOGIN PLAIN",
+            "auth_final": "535 5.7.8 bad credentials"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"auth\": \"true\", \"user\": \"u\", \"password\": \"p\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "250-sink\n250 AUTH LOGIN PLAIN",
+            "auth": "504 5.5.4 mechanism not supported"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"auth\": \"true\", \"user\": \"u\", \"password\": \"p\"}"
+        },
+        {
+          "smtp_script": {
+            "ehlo": "250-sink\n250 AUTH LOGIN PLAIN",
+            "auth": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"auth\": \"true\", \"user\": \"u\", \"password\": \"p\"}"
+        },
+        {
+          "smtp_script": {
+            "mail": "550 5.1.0 sender rejected"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "mail": "452 4.3.1 insufficient storage"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "mail": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "rcpt": "550 5.1.1 no such user"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "rcpt": "553 5.1.3 bad address syntax"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "rcpt": "450 4.2.0 mailbox busy"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "rcpt": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "data": "554 5.3.0 no data"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "data": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "message": "554 5.6.0 message rejected"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "message": "451 4.3.0 try later"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "message": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "quit": "drop"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        },
+        {
+          "smtp_script": {
+            "greeting": "hang"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"timeout\": \"1000\"}"
+        },
+        {
+          "smtp_script": {
+            "mail": "hang"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"timeout\": \"1000\"}"
+        },
+        {
+          "smtp_script": {
+            "greeting": "garbage without a code"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+        }
+      ]
+    }
+  ]
+}

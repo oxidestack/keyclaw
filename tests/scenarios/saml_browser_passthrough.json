@@ -1,0 +1,210 @@
+{
+  "description": "testsuite-dummy-passthrough at the SAML endpoint. Realm samlpt binds browser flow `dummy` = REQUIRED testsuite-dummy-passthrough (a SAML client sp1, the redirect-binding AuthnRequest of saml_browser_override_push_button): the static's user logs in without a page (a), an unknown one gets the error page (b). Realm samlpt2: `dummy` = REQUIRED pass-through, REQUIRED auth-otp-form: the OTP form of the static's user, its code the SAML response (c). The realms' events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"samlpt\", \"enabled\": true, \"eventsEnabled\": true, \"browserFlow\": \"dummy\", \"users\": [{\"username\": \"basic-user\", \"enabled\": true, \"email\": \"basic@localhost\", \"firstName\": \"First\", \"lastName\": \"Last\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"id\": \"c1603-samlpt\", \"clientId\": \"sp1\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"http://sp.example/*\"], \"attributes\": {\"saml.client.signature\": \"false\"}}], \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"samlpt2\", \"enabled\": true, \"eventsEnabled\": true, \"browserFlow\": \"dummy\", \"users\": [{\"username\": \"basic-user\", \"enabled\": true, \"email\": \"basic@localhost\", \"firstName\": \"First\", \"lastName\": \"Last\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"12345678901234567890\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}], \"clients\": [{\"id\": \"c1603-samlpt2\", \"clientId\": \"sp1\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"http://sp.example/*\"], \"attributes\": {\"saml.client.signature\": \"false\"}}], \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-otp-form\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"basic-user\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlpt/protocol/saml?SAMLRequest=fZBLC8JADIT%2FSsndttuDYGgLxV4KeqmPgxdZSsBC9%2BEmK%2F58qyLoRcgl32SGISVrM3lsolxsT9dILMndTJbxJVQQg0WneWS02hCjDLhrthss0hx9cOIGN8GX5b9DM1OQ0VlIuraCrj0HuipIjhR4phXMR7PEHKmzLNrKjPJiuVBqUaz2Ksf8OSdImk%2FS2lmOhsKOwm0c6NBvKriIeMwy9indtfETZXpgqMtnQXylh5q9KrNv8N5%2Bf1E%2FAA%3D%3D&RelayState=rs1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"nobody\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlpt/protocol/saml?SAMLRequest=fZBLC8JADIT%2FSsndttuDYGgLxV4KeqmPgxdZSsBC9%2BEmK%2F58qyLoRcgl32SGISVrM3lsolxsT9dILMndTJbxJVQQg0WneWS02hCjDLhrthss0hx9cOIGN8GX5b9DM1OQ0VlIuraCrj0HuipIjhR4phXMR7PEHKmzLNrKjPJiuVBqUaz2Ksf8OSdImk%2FS2lmOhsKOwm0c6NBvKriIeMwy9indtfETZXpgqMtnQXylh5q9KrNv8N5%2Bf1E%2FAA%3D%3D&RelayState=rs2",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"basic-user\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlpt2/protocol/saml?SAMLRequest=fZBLC8JADIT%2FSsndttuDYGgLxV4KeqmPgxdZSsBC9%2BEmK%2F58qyLoRcgl32SGISVrM3lsolxsT9dILMndTJbxJVQQg0WneWS02hCjDLhrthss0hx9cOIGN8GX5b9DM1OQ0VlIuraCrj0HuipIjhR4phXMR7PEHKmzLNrKjPJiuVBqUaz2Ksf8OSdImk%2FS2lmOhsKOwm0c6NBvKriIeMwy9indtfETZXpgqMtnQXylh5q9KrNv8N5%2Bf1E%2FAA%3D%3D&RelayState=rs3",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "totp": {
+        "secret": "12345678901234567890",
+        "into": "code-c"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/samlpt2/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=sp1&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "otp={{code-c}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/samlpt/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/samlpt2/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

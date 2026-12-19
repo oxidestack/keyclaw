@@ -1,0 +1,125 @@
+{
+  "note": "the old suite JAR's realm resource `example` authenticates its bearer with AppAuthManager.BearerTokenAuthenticator (AuthenticationManager.verifyIdentityToken), which finds the signature verifier by the header's kid alone (SignatureProvider.verifier(kid)). Tokens signed by the harness with the realm's imported RSA key (azp rs, a real session of rs, the user without realm role admin), issued now, with the key's kid (contrast: 403) and without kid, on `companies-auth`. Ids, tokens and times masked.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(exp|iat|auth_time|nbf)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|at_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(id|sessionId|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"nokidexample\",\"enabled\":true,\"privateKey\":\"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==\",\"clients\":[{\"clientId\":\"rs\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"*\"]}],\"users\":[{\"id\":\"11111111-1111-4111-8111-159700000001\",\"username\":\"u\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}],\"firstName\":\"F\",\"lastName\":\"L\",\"email\":\"u@example.org\",\"emailVerified\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nokidexample/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=rs&client_secret=secret&username=u&password=p&scope=openid",
+      "capture": {
+        "sid_a": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "33333333-3333-4333-8333-159700000001",
+          "iss": "http://localhost:{{http-port}}/realms/nokidexample",
+          "aud": [
+            "rs",
+            "account"
+          ],
+          "sub": "11111111-1111-4111-8111-159700000001",
+          "typ": "Bearer",
+          "azp": "rs",
+          "sid": "{{sid_a}}",
+          "scope": "openid profile email"
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "kid_a",
+        "header": {
+          "kid": "NPsoQvmjm6EFoj5WIiMhj6VXTmLC2XYeTkWPMai860M"
+        }
+      }
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "33333333-3333-4333-8333-159700000002",
+          "iss": "http://localhost:{{http-port}}/realms/nokidexample",
+          "aud": [
+            "rs",
+            "account"
+          ],
+          "sub": "11111111-1111-4111-8111-159700000001",
+          "typ": "Bearer",
+          "azp": "rs",
+          "sid": "{{sid_a}}",
+          "scope": "openid profile email"
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "nokid_a"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nokidexample/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{kid_a}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nokidexample/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{nokid_a}}"
+      }
+    }
+  ]
+}

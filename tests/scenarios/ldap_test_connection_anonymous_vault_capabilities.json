@@ -1,0 +1,136 @@
+{
+  "note": "UserFederationLdapConnectionTest: testAuthentication with authType none forces an anonymous bind (LDAPServerCapabilitiesManager.testLDAP reconnect(null)), which the directory refuses (400); the bind credential is read through the vault (`${vault.ldap_bindCredential}` = master_ldap__bindCredential); ldap-server-capabilities (LdapServerCapabilitiesResource) lists the rootDSE's controls, extensions and features, 400 when the query fails.",
+  "ldap": "ldap/default-users.ldif",
+  "files": {
+    "conf/vault/master_ldap__bindCredential": "secret"
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--vault=file",
+      "--vault-dir=/opt/keycloak/conf/vault"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testConnection\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"authType\": \"none\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"authType\": \"none\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"authType\": \"simple\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"${vault.ldap_bindCredential}\", \"authType\": \"simple\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"${vault.absent}\", \"authType\": \"simple\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/ldap-server-capabilities",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"queryServerCapabilities\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"authType\": \"simple\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/ldap-server-capabilities",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"queryServerCapabilities\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"${vault.ldap_bindCredential}\", \"authType\": \"simple\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/ldap-server-capabilities",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"queryServerCapabilities\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"foo\", \"bindCredential\": \"bar\", \"authType\": \"simple\", \"useTruststoreSpi\": \"false\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/ldap-server-capabilities",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testConnection\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/ldap-server-capabilities",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"unknown\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"authType\": \"none\"}"
+    }
+  ]
+}

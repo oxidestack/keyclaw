@@ -1,0 +1,312 @@
+{
+ "note": "access.tokenResponse.claim (OIDCAccessTokenResponseMapper: hardcoded claim, user session note and deployed script mappers) adds the claim to the AccessTokenResponse JSON in the password, refresh, client-credentials, authorization-code and code-refresh responses. Reserved response properties (scope, access_token) are ignored with a warning; mappers of other types and flags off add nothing.",
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=scripts"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(jti|session_state)\" ?: ?\"(?<masked>[^\"]+)\"",
+  "\"(nbf|expires_in|refresh_expires_in)\":(?<masked>[0-9]+)",
+  "\"(clientHost|clientAddress)\":\"(?<masked>[^\"]+)\"",
+  "\"note\":\"(?<masked>[0-9]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"tr1\", \"enabled\": true, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@localhost\", \"emailVerified\": true, \"firstName\": \"Alice\", \"lastName\": \"Liddell\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"standardFlowEnabled\": true, \"serviceAccountsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/tr1/clients?clientId=app",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "compare_body": false,
+   "capture": {
+    "cid": "\"id\":\"([0-9a-f-]{36})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-resp\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"hc\", \"claim.value\": \"v1\", \"jsonType.label\": \"String\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-both\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"hc_both\", \"claim.value\": \"v2\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-off\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"hc_off\", \"claim.value\": \"v3\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-nested\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"a.b\", \"claim.value\": \"v4\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-scope\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"scope\", \"claim.value\": \"evil\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-token\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"access_token\", \"claim.value\": \"evil\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-sub\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"sub\", \"claim.value\": \"evil\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"hc-int\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"hc_int\", \"claim.value\": \"42\", \"jsonType.label\": \"int\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"note-resp\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usersessionmodel-note-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"note\", \"user.session.note\": \"AUTH_TIME\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"attr-resp\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-property-mapper\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"em\", \"user.attribute\": \"email\", \"access.tokenResponse.claim\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"m1-resp\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"script-scripts/test-script-mapper1.js\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"hello_resp\", \"access.tokenResponse.claim\": \"true\", \"multivalued\": \"false\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"m2-resp\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"script-scripts/test-script-mapper2.js\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"list_resp\", \"access.tokenResponse.claim\": \"true\", \"multivalued\": \"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"m3-resp\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"script-scripts/test-script-mapper3.js\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"obj_resp\", \"access.tokenResponse.claim\": \"true\", \"jsonType.label\": \"JSON\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/tr1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"m1-off\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"script-scripts/test-script-mapper1.js\", \"config\": {\"id.token.claim\": \"false\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"false\", \"introspection.token.claim\": \"false\", \"claim.name\": \"hello_off\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/tr1/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&client_secret=secret&username=alice&password=pw&scope=openid",
+   "capture": {
+    "rt": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/tr1/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&client_id=app&client_secret=secret&refresh_token={{rt}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/tr1/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=client_credentials&client_id=app&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/tr1/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/tr1/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=alice&password=pw&credentialId=",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "identity": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kcsession": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/tr1/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "capture": {
+    "rt2": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/tr1/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&client_id=app&client_secret=secret&refresh_token={{rt2}}"
+  }
+ ],
+ "mask_content_length": true
+}

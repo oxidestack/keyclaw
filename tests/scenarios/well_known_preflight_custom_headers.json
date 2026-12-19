@@ -1,0 +1,400 @@
+{
+  "note": "OPTIONS on a realm's .well-known (RealmsResource.getVersionPreflight) for a realm with custom browserSecurityHeaders, versus master and an unknown realm. An OPTIONS with an HTML Accept answers the login theme page on every realm (not covered here). The realm's own preflights (userinfo) are included for contrast: there the realm is resolved.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^Origin, .*, Authorization$",
+    "\"public_key\":\"[^\"]*\"",
+    "\"kid\":\"[^\"]*\"",
+    "\"x5c\":\\[\"[^\"]*\"\\]",
+    "\"x5t\":\"[^\"]*\"",
+    "\"x5t#S256\":\"[^\"]*\"",
+    "\"n\":\"[^\"]*\"",
+    "\"alg\":\"(RS256|RSA-OAEP)\",\"use\":\"(sig|enc)\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"hdrs\", \"enabled\": true, \"browserSecurityHeaders\": {\"xFrameOptions\": \"DENY\", \"contentSecurityPolicy\": \"frame-src 'none'\", \"xContentTypeOptions\": \"\", \"xRobotsTag\": \"noindex\", \"xXSSProtection\": \"0\", \"strictTransportSecurity\": \"max-age=1\", \"contentSecurityPolicyReportOnly\": \"default-src 'self'\", \"referrerPolicy\": \"origin\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hdrs",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/oauth-authorization-server"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/foo"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/oauth-authorization-server"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/foo"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/oauth-authorization-server"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/oauth-authorization-server",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/foo"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nope/.well-known/foo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/protocol/openid-connect/userinfo"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/protocol/openid-connect/userinfo",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/protocol/openid-connect/userinfo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/hdrs/protocol/openid-connect/userinfo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/userinfo"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/userinfo",
+      "headers": {
+        "Origin": "http://localhost"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/userinfo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/userinfo",
+      "headers": {
+        "Origin": "http://localhost",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    }
+  ],
+  "sort_scopes": true
+}

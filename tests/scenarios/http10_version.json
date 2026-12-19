@@ -1,0 +1,33 @@
+{
+  "note": "HTTP/1.0 requests on both interfaces (behaviour of 0551): the answer's status line is `HTTP/1.0` (recorded as `\"version\": \"HTTP/1.0\"`), the connection closes after it by default (no `connection` header), and with `Connection: keep-alive` it stays open and carries `connection: keep-alive`. The step's `version` field sets the request line's version.",
+  "options": {
+    "args": ["start-dev"],
+    "env": { "KC_HEALTH_ENABLED": "true", "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" }
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\"",
+    "\"public_key\":\"(?P<masked>[^\"]+)\""
+  ],
+  "steps": [
+    { "note": "management: HTTP/1.0, default close", "port": "management", "method": "GET", "path": "/health/ready", "version": "HTTP/1.0" },
+    { "note": "management: HTTP/1.0 keep-alive", "port": "management", "method": "GET", "path": "/health/ready", "version": "HTTP/1.0", "headers": { "Connection": "keep-alive" } },
+    { "note": "management: keep-alive, any case", "port": "management", "method": "GET", "path": "/health/ready", "version": "HTTP/1.0", "headers": { "Connection": "Keep-Alive" } },
+    { "note": "management: keep-alive among tokens is not the whole value", "port": "management", "method": "GET", "path": "/health/ready", "version": "HTTP/1.0", "headers": { "Connection": "keep-alive, foo" } },
+    { "note": "management: HTTP/1.0 close", "port": "management", "method": "GET", "path": "/health/ready", "version": "HTTP/1.0", "headers": { "Connection": "close" } },
+    { "note": "management: HEAD", "port": "management", "method": "HEAD", "path": "/health/ready", "version": "HTTP/1.0" },
+    { "port": "management", "method": "GET", "path": "/nope", "version": "HTTP/1.0" },
+    { "note": "management: explicit HTTP/1.1 is the default", "port": "management", "method": "GET", "path": "/health/ready", "version": "HTTP/1.1" },
+    { "note": "main: redirect", "port": "http", "method": "GET", "path": "/", "version": "HTTP/1.0" },
+    { "port": "http", "method": "GET", "path": "/", "version": "HTTP/1.0", "headers": { "Connection": "keep-alive" } },
+    { "note": "main: explicit content-length", "port": "http", "method": "GET", "path": "/realms/master", "version": "HTTP/1.0" },
+    { "port": "http", "method": "GET", "path": "/realms/master", "version": "HTTP/1.0", "headers": { "Connection": "keep-alive" } },
+    { "port": "http", "method": "GET", "path": "/realms/nope", "version": "HTTP/1.0" },
+    { "port": "http", "method": "HEAD", "path": "/realms/master", "version": "HTTP/1.0", "headers": { "Connection": "keep-alive" } },
+    { "note": "main: template/static page", "port": "http", "method": "GET", "path": "/admin/master/console/", "version": "HTTP/1.0", "headers": { "Connection": "keep-alive" } },
+    { "port": "http", "method": "POST", "path": "/realms/master/protocol/openid-connect/token", "version": "HTTP/1.0", "headers": { "Content-Type": "application/x-www-form-urlencoded" }, "body": "a=b" },
+    { "port": "http", "method": "POST", "path": "/realms/master/protocol/openid-connect/token", "headers": { "Content-Type": "application/x-www-form-urlencoded" }, "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin", "capture": { "token": "\"access_token\":\"([^\"]+)\"" }, "compare_body": false },
+    { "note": "main: a body of unknown length (chunked in HTTP/1.1) is sent unframed and delimited by the close; with keep-alive the oracle keeps the connection open after it, which the harness cannot delimit, so only the close case is a step", "port": "http", "method": "GET", "path": "/admin/serverinfo", "version": "HTTP/1.0", "headers": { "Authorization": "Bearer {{token}}" }, "compare_body": false },
+    { "note": "main: 204", "port": "http", "method": "PUT", "path": "/admin/realms/master", "version": "HTTP/1.0", "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json", "Connection": "keep-alive" }, "body": "{}" }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "note": "Request spans across upstream's JAX-RS resources: the admin API refusing a request without a bearer token, the account REST API likewise, the admin API's CORS preflight, a theme resource and a path no resource matches. One `spans` step at the end: with a step per request the oracle's exporter sends some batches twice to the sink (same span ids), which a golden cannot hold. The server and customizer scopes only (JDBC and transaction spans are not ported). Requests with a bearer token, the token endpoint and login actions (whose method span carries the `LOGIN_ERROR` event and an ERROR status) wait for the sink to drop repeated spans and for the endpoints to report their context and events to the request's trace (follow-ups of 0848); keyclaw does not serve the account console page yet.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/admin/realms"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/master/account/",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/admin/realms",
+      "headers": {
+        "Origin": "http://example.org",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/resources/zzzzz/login/keycloak.v2/css/styles.css"
+    },
+    {
+      "method": "GET",
+      "path": "/no/such/resource"
+    },
+    {
+      "spans": 9,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    }
+  ]
+}

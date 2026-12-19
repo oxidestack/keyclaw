@@ -1,0 +1,406 @@
+{
+  "note": "the global saml-security-profile (saml-secure-client-uris, saml-signature-enforcer, saml-avoid-redirect) on AdminClientRegisteredContext / AdminClientUpdatedContext's target client.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|not-before-policy)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"secret\":\"[^\"]*\"",
+    "\"value\":\"[^\"]{20,}\"",
+    "\"client\\.secret\\.[a-z.]*time\":\"[0-9]+\"",
+    "\"client\\.secret\\.rotated\":\"[^\"]*\"",
+    "\"(time|createdTimestamp)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"saml\\.signing\\.(certificate|private\\.key)\":\"[^\"]*\"",
+    "^[0-9]{3,4}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"accessTokenLifespan\":3600}",
+      "note": "Stretch master's access-token lifespan to an hour and log in again, so the run's length (a loaded runner takes 5-8 s a step) never expires the admin token; the first token only lives 60 s."
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpac\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"saml\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"saml-security-profile\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ok\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=ok",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "ok": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s1\",\"protocol\":\"saml\",\"rootUrl\":\"http://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=s1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rolled back"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s2\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"},\"adminUrl\":\"http://sp.example.org/saml\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s3\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"},\"baseUrl\":\"http://sp.example.org/home\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s4\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/*\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s5\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/*?x\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}",
+      "note": "a query keeps the wildcard"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s6\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"/relative/*\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s7\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"http://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s8\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\",\"saml_assertion_consumer_url_post\":\"http://sp.example.org/acs\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s9\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\",\"saml_single_logout_service_url_redirect\":\"http://sp.example.org/slo\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s10\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\",\"saml_artifact_resolution_service_url\":\"  \"}}",
+      "note": "blank passes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s11\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"false\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s12\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s13\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"true\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s14\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"false\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s15\",\"protocol\":\"saml\",\"rootUrl\":\"http://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/acs\"],\"attributes\":{\"saml.force.post.binding\":\"false\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}",
+      "note": "the first executor fails first"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"s16\",\"protocol\":\"saml\"}",
+      "note": "the SAML defaults"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"o1\",\"protocol\":\"openid-connect\",\"rootUrl\":\"http://app.example.org\"}",
+      "note": "not a SAML client"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ok\",\"attributes\":{\"saml.force.post.binding\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "rolled back"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ok\",\"redirectUris\":[\"https://sp.example.org/a*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ok\",\"rootUrl\":\"http://sp.example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ok\",\"description\":\"fine\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{ok}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"w\",\"executors\":[{\"executor\":\"saml-secure-client-uris\",\"configuration\":{\"allow-wildcard-redirects\":true}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpac/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"saml\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"w\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpac/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"w1\",\"protocol\":\"saml\",\"rootUrl\":\"https://sp.example.org\",\"redirectUris\":[\"https://sp.example.org/*\"],\"attributes\":{\"saml.force.post.binding\":\"false\",\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients?clientId=w1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "w1": "^\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpac/clients/{{w1}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

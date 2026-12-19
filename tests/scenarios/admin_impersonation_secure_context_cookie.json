@@ -1,0 +1,125 @@
+{
+  "note": "SecureContextResolver.isSecureContext's Safari downgrade on admin impersonation's KEYCLOAK_IDENTITY and KEYCLOAK_SESSION cookies (AuthenticationManager.createLoginCookie through DefaultCookieProvider): over plain http on a local host Desktop and Mobile Safari get SameSite=Lax without Secure, Chrome, curl and no User-Agent keep Secure;SameSite=None; the provider's first use expires the *_LEGACY cookies the request carries. Cookie values and bodies are not compared (admin_user_impersonation covers them).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "KEYCLOAK_(IDENTITY|SESSION)=(?P<masked>[A-Za-z0-9._-]+);",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"sc\",\"enabled\":true,\"users\":[{\"username\":\"target\",\"enabled\":true,\"email\":\"target@example.org\",\"emailVerified\":true,\"firstName\":\"My\",\"lastName\":\"Target\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sc/users?username=target&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "User-Agent": "curl/8.7.1"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+        "Cookie": "KEYCLOAK_SESSION_LEGACY=x; KEYCLOAK_IDENTITY_LEGACY=y"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sc/users/{{u}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Cookie": "AUTH_SESSION_ID_LEGACY=x"
+      },
+      "compare_body": false
+    }
+  ]
+}

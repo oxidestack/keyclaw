@@ -1,0 +1,57 @@
+{
+  "note": "Client certificate handshakes: https-client-auth=request with a PKCS12 trust store over a legacy (PBE-SHA1-3DES) PKCS12 key store. A client without a certificate is served on HTTPS and on the inherited management interface.",
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/server.p12": {
+      "fixture": "https/server.p12"
+    },
+    "conf/server-legacy.p12": {
+      "fixture": "https/server-legacy.p12"
+    },
+    "conf/server.bin": {
+      "fixture": "https/server.p12"
+    },
+    "conf/corrupt.p12": {
+      "fixture": "https/corrupt.p12"
+    },
+    "conf/truststore.jks": {
+      "fixture": "https/truststore.jks"
+    },
+    "conf/truststore.p12": {
+      "fixture": "https/truststore.p12"
+    },
+    "conf/truststore.bin": {
+      "fixture": "https/truststore.p12"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server-legacy.p12",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/truststore.p12",
+      "--https-trust-store-password=password",
+      "--health-enabled=true"
+    ],
+    "env": {}
+  },
+  "mask": [
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/master"
+    },
+    {
+      "port": "management",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/health/ready"
+    }
+  ]
+}

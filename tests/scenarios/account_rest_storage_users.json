@@ -1,0 +1,602 @@
+{
+  "note": "Account REST API for users of a user storage provider: a user linked to a Kerberos provider (no KDC, password grant from its stored credential) reads and writes its account under editMode UNSYNCED and READ_ONLY, after the provider is disabled (the token issued before; a new password grant), and after it is enabled again.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate|lastUpdatedDate)\":[0-9]+",
+    "^[0-9]+$",
+    "ConsentScopeRepresentation@[0-9a-f]+",
+    "\"time\":(?<masked>[0-9]+)",
+    "\"(ipAddress)\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sid)\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(started|lastAccess)\":[0-9]+",
+    "\"expires\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fed\",\"enabled\":true,\"eventsEnabled\":true,\"eventsListeners\":[\"jboss-logging\"],\"enabledEventTypes\":[\"UPDATE_PROFILE\"],\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"directAccessGrantsEnabled\":true}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"name\":\"krb\",\"providerId\":\"kerberos\",\"config\":{\"kerberosRealm\":[\"EX.COM\"],\"serverPrincipal\":[\"HTTP/h@EX.COM\"],\"keyTab\":[\"/tmp/k\"],\"editMode\":[\"UNSYNCED\"],\"allowPasswordAuthentication\":[\"false\"],\"enabled\":[\"true\"]}}]},\"users\":[{\"id\":\"bbbbbbbb-0000-0000-0000-000000000001\",\"username\":\"fed1\",\"enabled\":true,\"federationLink\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"email\":\"fed1@ex.com\",\"firstName\":\"F\",\"lastName\":\"One\",\"clientRoles\":{\"account\":[\"manage-account\",\"view-profile\",\"view-applications\",\"view-consent\",\"manage-consent\",\"view-groups\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw1\"}]},{\"id\":\"bbbbbbbb-0000-0000-0000-000000000003\",\"username\":\"local1\",\"enabled\":true,\"email\":\"local1@ex.com\",\"firstName\":\"L\",\"lastName\":\"One\",\"clientRoles\":{\"account\":[\"manage-account\",\"view-profile\",\"view-applications\",\"view-consent\",\"manage-consent\",\"view-groups\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw1\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=fed1&password=pw1",
+      "capture": {
+        "f_a": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=local1&password=pw1",
+      "capture": {
+        "l_a": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"username\":\"fed1\",\"firstName\":\"Changed\",\"lastName\":\"One\",\"email\":\"fed1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/credentials",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/credentials?type=password",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/fed/account/credentials/password-id",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/linked-accounts",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/sessions",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/sessions/devices",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/groups",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{l_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fed/components/aaaaaaaa-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"name\":\"krb\",\"providerId\":\"kerberos\",\"providerType\":\"org.keycloak.storage.UserStorageProvider\",\"config\":{\"kerberosRealm\":[\"EX.COM\"],\"serverPrincipal\":[\"HTTP/h@EX.COM\"],\"keyTab\":[\"/tmp/k\"],\"editMode\":[\"READ_ONLY\"],\"allowPasswordAuthentication\":[\"false\"],\"enabled\":[\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=fed1&password=pw1",
+      "capture": {
+        "f_b": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"username\":\"fed1\",\"firstName\":\"Again\",\"lastName\":\"One\",\"email\":\"fed1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/credentials",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/credentials?type=password",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/fed/account/credentials/password-id",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/linked-accounts",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/groups",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"username\":\"fed1\",\"firstName\":\"Again2\",\"lastName\":\"One\",\"email\":\"fed1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fed/components/aaaaaaaa-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"name\":\"krb\",\"providerId\":\"kerberos\",\"providerType\":\"org.keycloak.storage.UserStorageProvider\",\"config\":{\"kerberosRealm\":[\"EX.COM\"],\"serverPrincipal\":[\"HTTP/h@EX.COM\"],\"keyTab\":[\"/tmp/k\"],\"editMode\":[\"READ_ONLY\"],\"allowPasswordAuthentication\":[\"false\"],\"enabled\":[\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"username\":\"fed1\",\"firstName\":\"Never\",\"lastName\":\"One\",\"email\":\"fed1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/credentials",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/credentials?type=password",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/fed/account/credentials/password-id",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/linked-accounts",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/groups",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/organizations",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{l_a}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=fed1&password=pw1",
+      "capture": {
+        "f_c": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fed/components/aaaaaaaa-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"name\":\"krb\",\"providerId\":\"kerberos\",\"providerType\":\"org.keycloak.storage.UserStorageProvider\",\"config\":{\"kerberosRealm\":[\"EX.COM\"],\"serverPrincipal\":[\"HTTP/h@EX.COM\"],\"keyTab\":[\"/tmp/k\"],\"editMode\":[\"UNSYNCED\"],\"allowPasswordAuthentication\":[\"false\"],\"enabled\":[\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"username\":\"fed1\",\"firstName\":\"Final\",\"lastName\":\"One\",\"email\":\"fed1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/account",
+      "headers": {
+        "Authorization": "Bearer {{f_b}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/events?max=50&type=UPDATE_PROFILE",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

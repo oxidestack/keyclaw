@@ -1,0 +1,129 @@
+{
+  "note": "a user-profile attribute without a displayName (or a blank one) is labelled with its name (AttributeMetadata.getAttributeDisplayName) on registration, UPDATE_PROFILE and the admin profile metadata.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"nodn\", \"enabled\": true, \"registrationAllowed\": true, \"users\": [{\"username\": \"ulla\", \"enabled\": true, \"email\": \"ulla@localhost\", \"emailVerified\": true, \"firstName\": \"Ulla\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PROFILE\"]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/nodn/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"born\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"nick\", \"displayName\": \"   \", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}]}",
+      "note": "born has no displayName, nick a blank one"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nodn/users/profile/metadata",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UserProfileUtil.createUserProfileMetadata: getAttributeDisplayName falls back to the name"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nodn/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nodn/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nodn/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=ulla&password=password&credentialId=",
+      "note": "hands over to UPDATE_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nodn/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "note": "login-update-profile.ftl without a display name"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nodn/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-c",
+      "note": "register.ftl without a display name"
+    }
+  ]
+}

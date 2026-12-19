@@ -1,0 +1,607 @@
+{
+  "note": "The old suite's testing providers JAR in providers/: `testing/cache/{name}` (TestCacheResource) on the public key cache `keys`. Two client-jwt clients with the same kid (jwks.string, assertions static with exp 3000000000 and a fixed Host); entries appear on a login, go with remove-key, clear, a client update, a client or realm removal, and after 3600 s idle on the caches' clock (testing Infinispan time service + time-offset). contains-uuid parses with UUID.fromString (an IllegalArgumentException or NumberFormatException is a 500). Routing as RESTEasy Reactive does it for the sub-resource; an unknown cache name fails in the locator (ISPN000436) on every method and path.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"currentTime\":\"?(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"c764\", \"realm\": \"c764\", \"enabled\": true, \"clients\": [{\"id\": \"00000001-0000-4000-8000-000000000000\", \"clientId\": \"jwt-one\", \"enabled\": true, \"publicClient\": false, \"serviceAccountsEnabled\": true, \"standardFlowEnabled\": false, \"clientAuthenticatorType\": \"client-jwt\", \"attributes\": {\"use.jwks.string\": \"true\", \"jwks.string\": \"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"a1\\\", \\\"use\\\": \\\"sig\\\", \\\"alg\\\": \\\"RS256\\\", \\\"n\\\": \\\"2wO4XtfY3AuV57-woUYkacfsMWdwSrorEScXD5dQbWS1oI6rNne7iqlTuq4XKKPbN1MMqlXir6V_pB6_wWGaPDIV-nV3--PwTy_yEc5GzjdM_GaCfSpvY3xX7mgwekn3EAuryOq-BSOd1SGNriAjFmZgdO8CrLE_nplS68pmW5-QWcJJh6a7bYk1DhILHFvGuu0QWJlvHXLMvtCQdi9KqRT3dpQZ5tIYrIex2-GVGNA8hX-SN2rprG7nDWJU5gxx3OHYvl388BXW-ispA_LHjWxac9bh2PTx9za5tP9eVqzHN33-REzpJ_ugCBDYUr8zQxZMPGvKcm9P9ikNkJP0Yw\\\", \\\"e\\\": \\\"AQAB\\\"}]}\", \"token.endpoint.auth.signing.max.exp\": \"2000000000\"}}, {\"id\": \"00000002-0000-4000-8000-000000000000\", \"clientId\": \"jwt-two\", \"enabled\": true, \"publicClient\": false, \"serviceAccountsEnabled\": true, \"standardFlowEnabled\": false, \"clientAuthenticatorType\": \"client-jwt\", \"attributes\": {\"use.jwks.string\": \"true\", \"jwks.string\": \"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"a1\\\", \\\"use\\\": \\\"sig\\\", \\\"alg\\\": \\\"RS256\\\", \\\"n\\\": \\\"wrE5SJUIoL6da0T_r15kksWY1SrSl0NxxSRXdfzNhIF2wL1tBmTDUZ-FxqbIG50PLpWtL0CJYa7W_1QeFbjRjUWlrNJr9irIDQN4Ns1hC2DH8AwHLw2_19WL4iLsGL8TRFq4NbMQSENK50JjoFTpZrWc25-kjS7iJJlueNNwmJUexIrRWl59ghUBoeCP68gEzoF7wR3nFpKqx4rTpRD5irceSYyNjirhVzMRRH6HaIUoQO4neH5YYmJ1JCUcyLfGoHcTGvuuhvS6-e_P8I4OCcWnYsjqJEaCfWNViZ1mYKhci99E2-8rEaJ4ccDhlgN5dKQdyVD4Znckx04hFQynIQ\\\", \\\"e\\\": \\\"AQAB\\\"}]}\", \"token.endpoint.auth.signing.max.exp\": \"2000000000\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000001-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTEiLCJpc3MiOiJqd3Qtb25lIiwic3ViIjoiand0LW9uZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.txMYDtYcUB8x6URhsoaGA9KiZn32oZWEr9-YxQYYLIwI_ZDNt2D_zJ_jbNvUBXPZ-XyANHIZWoRcSSF-GA7ff6ONmXNwtF2yqp1ue01U1MDRsJ5GO0ZLggYgh2ZkJka_U8TYjVHVuJhZFAq91KEIyYGoJE47c_yJRtWbpQH01P0X1DGqy8farlPX-ITtQvaVy-poVmg34o70EwmmV-1IFVa5D0pdLdrNFjl4TwTmfuZ7EllPE49uKK8UttJSJX9t2fUBd5UwEgOa4HqBg4PLlr6bozxzWPKXeULIQ_x38f0wxc6IrfHR03f93F7_nX-Cz7ROccGaw9Fo0WihTof9Cw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000001-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/c764/testing/cache/keys/contains/c764::client::00000001-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000002-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/a%2Fb"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/00000001-0000-4000-8000-000000000000"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/00000001-0000-4000-8000-00000000000"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/+1-2-3-4-5"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/1-2-3-4-5-6"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/1-2-3-4-zz"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/1--3-4-5"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/00000001-0000-4000-8000-0000000000000"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTIiLCJpc3MiOiJqd3QtdHdvIiwic3ViIjoiand0LXR3byIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.Yyv4xxwo8_BW3rT8AuiOxKTITa3uptQU7QYfoIMOZvMQfDh1jG4ix9zGejWgkiboyM0s6vzdCd3dBI2w4nwcNODkyXZMvfs7U1-Wg2eLxldig7nl088Ke6r0rZO4iEiH6c07IIe9uqZayOkXIF3qg6e458lGJ31FPZSSsiJBeR4Jpm1AOxilcimTLNXLqbLP6jFgt9Wi9vAmgW_gZjAMqZuPfdLj5G_QY9bzZIfoP5ciQlBzr-J5PV1-U8tQffezm9B32XAgU3LdO-2VyztA9u4XCx9oYWjuFDcAfoMfr-TLXTuIhB7yvK6nY0rSOyzA3_QWxfbUpRdH__fXfomSIQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000002-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/keys/remove-key/c764::client::00000002-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/keys/remove-key/nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000002-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/c764/clients/00000001-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"description\": \"updated\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000001-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTMiLCJpc3MiOiJqd3Qtb25lIiwic3ViIjoiand0LW9uZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.wBCZfzeP_GdfAONhm2_k0J158ri31ngRnB-uRglySur8NO2QWT9ma8MkP9E1O1kS0IVXpjZBT55tuFWVs6QYpNj0TrqTeRsixz7bjYWsNt9jquTT5Th2Ws7ytbYdYSYu4yz-sYPQkSzNXcla37u5xt6ZrftcObPSnJMx98YoCRHchVKxk2EHsZfMv-zyI6CtQlaTDoUDJUgYr_9UJK6l8SEQ7nGbqSWEGdN6yd1zdJtT8IL0-LvlhMKohB7JxTvuF0629BR1vL-JlYrb6ZYS6bwnpPgGeJzCZ2Mlz6hNJlviH64FDR1qI9oI_ygVOPpWTsVjKNrjQot_wzOkJtD2QQ"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTQiLCJpc3MiOiJqd3QtdHdvIiwic3ViIjoiand0LXR3byIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.lkOTmTRDHm6eBdxoDmhmdFZ-uKQCu3QDsqpt4AVWiz0ynH69R1oNUvkscuiQD7Lcjn61gQ7JRHDBfvvAe7JHawJTDIAwNLCgJVp52ibeJeju4UmLDO6HaoRbg01aqJbXKecB6mUB0dSf0P9lY44MkGmiyrx7uSSV0rBzJVS1ey0apT9xxSUA7bUb3uDcB_PF4UcNjaUq0gY6htVDEzfZkwr3NZ5xLUnZyxVjuS5mKnLp4wyJPsJw0MsZ3WQxucge7BVFfTUwfx1tfUB_GLuAw0Yi64MqGKwSk6TWshfnR5qbnsyV-SASVzbry_8OQ5rU0tk9sAu5YHPoQB3VSaPDzw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/clear"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTUiLCJpc3MiOiJqd3Qtb25lIiwic3ViIjoiand0LW9uZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.ieevOvuB97HfNy5hmWVeMEBCNvpLOp7Ui0Kxs7uoHQiN5PXZe5v5yxauSQGRw9fKxQTtbe4Tq27rkIeyJm_zkGvD-nI8t5p5kt5aeqiO9mjQ47JS7pzI5NjQozOKEdQK7m7d0beD5_srAdY9YNUwfYb1Iz1BiNpnvb5XylhGV_1vO6LASYHUk55BGgo8pO7JxPy0KT4sUNtg22EMtkh3USu4zET3NL6MnHChKwnkFkjLmibR6CEZBWfY7gRwpUr4FzPmcIwkvO1XxqxiQS9yK9HZEHyTaSWdUjkuqweq5AslpBON2kp-eAXO32D_BMN2NDQpjRbMMfQawOJghcpQlw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTYiLCJpc3MiOiJqd3QtdHdvIiwic3ViIjoiand0LXR3byIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.L8iQ8Us15BOcNL3kisIzT2FuuY9R8EcTTPQPg3dTyus4D6s-mtYNmwJTXYrln9hYycKCboavZ_7vs_suDtUDu0sp3P6Z-k1gCZHU3nVY5CwCLMtMoNswuhcS1sAZtO6FpRgmMzf76U3CuHTqS4ax4AaAdoXJLouq-n7IoF21i4V10PWjI_1hRfz9_4EVOVzHT2vdfvFFQFUq3Spw6i4v-YKzZBQyx_du6FnhlBGWrhi8aq2PVD7hoRYFt0oKidB-Eu78UP01yK0ErjGpb2qFnAyZc5LznamOSKuV5M0M4SrPPKCiyjO86DzAr20SMkzTeOMJEAyTMugnMtFgraF8wA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"3000\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTciLCJpc3MiOiJqd3Qtb25lIiwic3ViIjoiand0LW9uZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.VZi4Z2WM4wIbnm-tp8f4EhpjbNW2s4P1yqpJ-m-qAxkXc-cQcM9CR83sDsxkOFomUMilpQXGhYjHJLQcOM_S7Q5rzSrPtm_md1WDgUR2K7675wsFCgD4hhka_sRLsoZyxA34rqPL2ZjMnLnuS62-D_VCEfok6aenQQMXXric8GgKL3DPuBXvcXBzYCDAxWKrc_BZ2aanz5f9SeZHpNRdp9MJ50LWkN8OP6vmkbZjiQfrgv1hq9kHdJvG-iGO0-q3fr78js3LgUFO-N_P-6uyN6L2YFhDPzJCfL6yBZ2m3dUFd-wG_7UsmwE0kP57amEMpNmMlIGuNJB6deqk0Be_xw"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"3700\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c764::client::00000002-0000-4000-8000-000000000000::keyuse::SIG"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/keys/process-expiration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/c764/clients/00000001-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c764/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6ImExIiwidHlwIjoiSldUIn0.eyJqdGkiOiJjLTgiLCJpc3MiOiJqd3QtdHdvIiwic3ViIjoiand0LXR3byIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYzc2NCIsImV4cCI6MzAwMDAwMDAwMH0.mIqA9uxXhH6kUAsEba1crDr8GESE3c3DIh8q0FP4sltbcJ_zkvhgaZjL9uDGTwn0xY8ZfCqquzlZA3QlNZfV8AmbKJ3H3imB_w-shZPku5Mj9QzERRN00LkSVC0EFjlg8hYcq-4CQ14wtokL8uwe58HMnTlNjlZldSYi662jS-rr3ACYQ63RbEdj_7BwifFyCBQmkO8AAtQoQZJt1kFZg0rXgjC_CdAm_yxGEsZ2yfjrMg-0CB_xP1Y1RgpavAqqFbzCuonVkXIAutJ21jJdtHztPHhJPNDau1le8IOvxPJ_7l5p9XxmNL9WiTOk9KIcdTVxvPeNApBFo6hAP5Jllw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/c764",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/bogus"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/realms/master/testing/cache/keys/contains/x"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/testing/cache/keys"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/testing/cache/keys/bogus"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/keys/contains/x"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/keys/clear"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/keys/bogus"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/keys/remove-key/x"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/keys/size",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/x",
+      "headers": {
+        "Accept": "text/plain, application/json;q=0.1"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/enumerate-keys",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/x",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains-uuid/00000001-0000-4000-8000-000000000000",
+      "headers": {
+        "Accept": "application/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/clear",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/clear",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/keys/remove-key/x",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "application/xml"
+      },
+      "body": "<x/>"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/keys/process-expiration",
+      "headers": {
+        "Content-Type": "application/xml"
+      },
+      "body": "<x/>"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/a/b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/nope/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/KEYS/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/nope/bogus"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/nope/remove-key/x"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/testing/cache/nope/size"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/testing/cache/nope/size"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/nope/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/nope"
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+{
+  "note": "the OTP form (auth-otp-form) answered with a valid code computed by the harness's `totp` step from a literal secret: otp-user's credential (raw secret, HmacSHA1, 6 digits, 30 s) logs in (302 to the client with a code); a second login posting the same code again is refused (the realm OTP policy's codeReusable is false), and otp8-user's (secretEncoding BASE32, HmacSHA256, 8 digits, 60 s; the step reads the secret as the page groups it) logs in; then the LOGIN and LOGIN_ERROR events. Masked: signed cookie values, ids, session codes, tab ids, codes, times and lengths.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "%3A(?<masked>[0-9]+)%2Frealms"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"otpv\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"otp-user\",\"enabled\":true,\"email\":\"otp@localhost\",\"firstName\":\"Otp\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"},{\"type\":\"otp\",\"userLabel\":\"Phone\",\"secretData\":\"{\\\"value\\\": \\\"12345678901234567890\\\"}\",\"credentialData\":\"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]},{\"username\":\"otp8-user\",\"enabled\":true,\"email\":\"otp8@localhost\",\"firstName\":\"Otp\",\"lastName\":\"Eight\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"},{\"type\":\"otp\",\"userLabel\":\"Token\",\"secretData\":\"{\\\"value\\\": \\\"JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP\\\"}\",\"credentialData\":\"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 8, \\\"counter\\\": 0, \\\"period\\\": 60, \\\"algorithm\\\": \\\"HmacSHA256\\\", \\\"secretEncoding\\\": \\\"BASE32\\\"}\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/otpv/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_1": "session_code=([A-Za-z0-9_-]+)",
+        "execution_1": "execution=([0-9a-f-]+)",
+        "tab_1": "tab_id=([A-Za-z0-9_-]+)",
+        "data_1": "client_data=([A-Za-z0-9_-]+)",
+        "session_1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/otpv/login-actions/authenticate?session_code={{code_1}}&execution={{execution_1}}&client_id=test-app&tab_id={{tab_1}}&client_data={{data_1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_1}}; KC_AUTH_SESSION_HASH={{hash_1}}; KC_RESTART={{restart_1}}"
+      },
+      "body": "username=otp-user&password=password&credentialId=",
+      "capture": {
+        "code_o_1": "session_code=([A-Za-z0-9_-]+)",
+        "execution_o_1": "execution=([0-9a-f-]+)"
+      }
+    },
+    {
+      "totp": {
+        "secret": "12345678901234567890",
+        "into": "otp1"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/otpv/login-actions/authenticate?session_code={{code_o_1}}&execution={{execution_o_1}}&client_id=test-app&tab_id={{tab_1}}&client_data={{data_1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_1}}; KC_AUTH_SESSION_HASH={{hash_1}}; KC_RESTART={{restart_1}}"
+      },
+      "body": "selectedCredentialId=&otp={{otp1}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/otpv/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st2",
+      "capture": {
+        "code_2": "session_code=([A-Za-z0-9_-]+)",
+        "execution_2": "execution=([0-9a-f-]+)",
+        "tab_2": "tab_id=([A-Za-z0-9_-]+)",
+        "data_2": "client_data=([A-Za-z0-9_-]+)",
+        "session_2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/otpv/login-actions/authenticate?session_code={{code_2}}&execution={{execution_2}}&client_id=test-app&tab_id={{tab_2}}&client_data={{data_2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_2}}; KC_AUTH_SESSION_HASH={{hash_2}}; KC_RESTART={{restart_2}}"
+      },
+      "body": "username=otp-user&password=password&credentialId=",
+      "capture": {
+        "code_o_2": "session_code=([A-Za-z0-9_-]+)",
+        "execution_o_2": "execution=([0-9a-f-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/otpv/login-actions/authenticate?session_code={{code_o_2}}&execution={{execution_o_2}}&client_id=test-app&tab_id={{tab_2}}&client_data={{data_2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_2}}; KC_AUTH_SESSION_HASH={{hash_2}}; KC_RESTART={{restart_2}}"
+      },
+      "body": "selectedCredentialId=&otp={{otp1}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/otpv/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st3",
+      "capture": {
+        "code_3": "session_code=([A-Za-z0-9_-]+)",
+        "execution_3": "execution=([0-9a-f-]+)",
+        "tab_3": "tab_id=([A-Za-z0-9_-]+)",
+        "data_3": "client_data=([A-Za-z0-9_-]+)",
+        "session_3": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_3": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_3": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/otpv/login-actions/authenticate?session_code={{code_3}}&execution={{execution_3}}&client_id=test-app&tab_id={{tab_3}}&client_data={{data_3}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_3}}; KC_AUTH_SESSION_HASH={{hash_3}}; KC_RESTART={{restart_3}}"
+      },
+      "body": "username=otp8-user&password=password&credentialId=",
+      "capture": {
+        "code_o_3": "session_code=([A-Za-z0-9_-]+)",
+        "execution_o_3": "execution=([0-9a-f-]+)"
+      }
+    },
+    {
+      "totp": {
+        "secret": "jbsw y3dp ehpk 3pxp jbsw y3dp ehpk 3pxp",
+        "encoding": "base32",
+        "algorithm": "HmacSHA256",
+        "digits": 8,
+        "period": 60,
+        "into": "otp3"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/otpv/login-actions/authenticate?session_code={{code_o_3}}&execution={{execution_o_3}}&client_id=test-app&tab_id={{tab_3}}&client_data={{data_3}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_3}}; KC_AUTH_SESSION_HASH={{hash_3}}; KC_RESTART={{restart_3}}"
+      },
+      "body": "selectedCredentialId=&otp={{otp3}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/otpv/events?type=LOGIN&type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "note": "testcontainers-keycloak's HttpsLegacyTest#shouldStartKeycloakWithMutualTlsRequestWithMutualTls: the trust store is a JKS holding the client's own key entry (https/client-keyentry.jks: client.p12's PrivateKeyEntry), no trusted-certificate entry. The JDK's TrustManagerFactory trusts a key entry's certificate too (TrustStoreUtil.getTrustedCerts), so the client's certificate is accepted under https-client-auth=request; an untrusted one is not.",
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/truststore.jks": {
+      "fixture": "https/client-keyentry.jks"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/truststore.jks",
+      "--https-trust-store-password=password"
+    ],
+    "env": {}
+  },
+  "mask": [
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/master",
+      "client_certificate": "https/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/master",
+      "client_certificate": "https/untrusted.pem"
+    }
+  ]
+}

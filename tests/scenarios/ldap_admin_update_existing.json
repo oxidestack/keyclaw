@@ -1,0 +1,240 @@
+{
+  "note": "admin PUT users changing username or email to that of an LDAP user not yet imported, with import (dui) and without (dun); the user is local, created before the component.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/mapper-sync.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"(?<masked>[0-9]+)\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"createTimestamp\":\\[\"[0-9]{14}\\.[0-9]+Z\"\\]",
+    "^[0-9]{4,5}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeee21\", \"realm\": \"dui\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dui/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"localone\", \"email\": \"localone@example.org\", \"enabled\": true}",
+      "note": "local user, created before the LDAP component exists"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dui/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dui\", \"name\": \"ldap-dui\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeee21\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dui/users?username=localone&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "fetch local user id (masked, so use capture)",
+      "capture": {
+        "uid": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dui/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"email\": \"localone@example.org\", \"enabled\": true}",
+      "note": "username of an LDAP user not yet imported"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dui/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"localone\", \"email\": \"jbrown@keycloak.org\", \"enabled\": true}",
+      "note": "email of an LDAP user not yet imported"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dui/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "unchanged?"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dui/users?username=jbrown&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "did the failed lookup import the user?"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dui/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"email\": \"localone@example.org\", \"enabled\": true}",
+      "note": "same again, now maybe imported"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dui/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeee22\", \"realm\": \"dun\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dun/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"localone\", \"email\": \"localone@example.org\", \"enabled\": true}",
+      "note": "local user, created before the LDAP component exists"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dun/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dun\", \"name\": \"ldap-dun\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeee22\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dun/users?username=localone&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "fetch local user id (masked, so use capture)",
+      "capture": {
+        "uid": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dun/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"email\": \"localone@example.org\", \"enabled\": true}",
+      "note": "username of an LDAP user not yet imported"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dun/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"localone\", \"email\": \"jbrown@keycloak.org\", \"enabled\": true}",
+      "note": "email of an LDAP user not yet imported"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dun/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "unchanged?"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dun/users?username=jbrown&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "did the failed lookup import the user?"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dun/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"email\": \"localone@example.org\", \"enabled\": true}",
+      "note": "same again, now maybe imported"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dun/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

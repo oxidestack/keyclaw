@@ -1,0 +1,33 @@
+{
+  "note": "needs the OIDC call sites: a password grant with a wrong password sets the client and the authentication session in the context, so its WARN carries kc.authenticationSessionId, kc.authenticationTabId, kc.clientId and kc.realmName (sorted by key; the event details are a HashMap, masked); the next request, for an unknown client, carries only {kc.realmName=master}: the MDC is cleared between requests (ClearMappedDiagnosticContextFilter). log-mdc-keys lists every key, so a successful grant's DEBUG line would add kc.ipAddress, kc.sessionId and kc.userId. the MDC values on each line are envelope and no longer compared; what remains is which records each request logs, with their level and text, and the HTTP answers.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "ipAddress=\"[^\"]*\"",
+    "kc\\.authentication(Session|Tab)Id=[^,}]+",
+    ", (auth_method|grant_type|client_auth_method|username)=\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--db=dev-mem", "--log-mdc-enabled=true",
+        "--log-mdc-keys=realmName,clientId,userId,ipAddress,org,sessionId,authenticationSessionId,authenticationTabId"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=nope&username=admin&password=admin"
+        }
+      ]
+    }
+  ]
+}

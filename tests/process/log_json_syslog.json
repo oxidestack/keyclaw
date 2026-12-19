@@ -1,0 +1,22 @@
+{
+  "note": "the syslog handler's log-syslog-json-format=ecs and its include-trace / include-mdc options, captured by a listener on the host. The payload layout is envelope: each payload's record is compared by level and text, which the comparison reads out of the ECS keys log.level / log.logger / message; the header as the log-semantics rule's syslog exception says. The ECS invocation also asserts that every payload parses as JSON with the ECS keys (as log_json_console and log_json_file do on their handlers); no mask, since a mask would replace whole JSON members and leave the payload unparseable.",
+  "invocations": [
+    {
+      "test": "syslogEcs",
+      "args": ["start-dev", "--log=syslog", "--log-syslog-endpoint={{syslog-endpoint}}", "--log-syslog-output=json", "--log-syslog-json-format=ecs"],
+      "server": true,
+      "ready": "http",
+      "syslog": "tcp",
+      "asserts": [
+        { "test": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/LoggingPropertyMappers.java:222", "in": "syslog", "json_keys": ["@timestamp", "log.level", "message", "ecs.version"] }
+      ]
+    },
+    {
+      "test": "syslogTraceAndMdc",
+      "args": ["start-dev", "--log=console,syslog", "--log-syslog-endpoint={{syslog-endpoint}}", "--log-mdc-enabled=true", "--log-console-include-mdc=false", "--tracing-enabled=true", "--tracing-sampler-type=always_off", "--log-syslog-include-trace=true", "--log-syslog-include-mdc=false"],
+      "server": true,
+      "ready": "http",
+      "syslog": "tcp"
+    }
+  ]
+}

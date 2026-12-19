@@ -1,0 +1,1047 @@
+{
+  "note": "Admin partial import: POST /admin/realms/{realm}/partialImport for users, groups, clients (internal ones filtered, service accounts), realm and client roles, identity providers and their mappers under FAIL (409), SKIP and OVERWRITE; a missing, null or unknown policy; binding failures; duplicates inside one import; 412 for client roles of a missing client; the default role overwritten; the rows read back and the admin events (resourceType REALM). Role overwrites answer two results in Java HashSet order, compared as a set (tests/common/canonical.rs, `results`); so are role composites and a client's default client scopes (root arrays grouped by `name`). Realm pisa: upstream PartialImportClientTest/PartialImportRealmTest *WithServiceAccounts* flows (AbstractPartialImportTest.addClients(true) with sample-authz-partial-import.json): clients with service accounts and authorizationSettings plus their service-account users under FAIL, SKIP, OVERWRITE, and an overwrite without service accounts removing the users; the \"Default Policy\" is a built-in time policy instead of script-scripts/default-policy.js, which needs the keycloak-tests-custom-scripts JAR.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"secret\":\"[A-Za-z0-9]{32}\"",
+    "^(1112|1113|1114|1501|1502|1503|1504|2766|2767|2768|2769|2770|3112|3113|3114|3115|3116|3117|519|520|521)$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"pi\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"User1\",\"email\":\"User1@Foo.com\",\"firstName\":\"foo\",\"lastName\":\"bar\",\"enabled\":true,\"attributes\":{\"a\":[\"1\",\"2\"]},\"requiredActions\":[\"terms_and_conditions\"],\"credentials\":[{\"type\":\"password\",\"value\":\"Secret-1\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users?username=user1&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users/{{u1}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users/{{u1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"user1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"other\",\"email\":\"user1@foo.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"users\":[{\"username\":\"user1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"users\":[{\"username\":\"other\",\"email\":\"USER1@foo.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"users\":[{\"username\":\"user1\",\"email\":\"new@foo.com\",\"enabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users?username=user1&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"users\":[{\"username\":\"u2\",\"id\":\"1c4ab2f6-a4a3-4c6b-b4d8-1d7e3b1a4c11\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users/1c4ab2f6-a4a3-4c6b-b4d8-1d7e3b1a4c11",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":null,\"users\":[{\"username\":\"u3\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":null,\"users\":[{\"username\":\"u3\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"BOGUS\",\"users\":[{\"username\":\"u4\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"u4\",\"nope\":1}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"u4\"}],\"nope\":{\"x\":[1]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"u5\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"dup\"},{\"username\":\"dup\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"d1\",\"email\":\"x@foo.com\"},{\"username\":\"d2\",\"email\":\"x@foo.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"email\":\"only@foo.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/admin-events?max=3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"groups\":[{\"name\":\"g1\",\"path\":\"/g1\",\"description\":\"G\",\"attributes\":{\"a\":[\"1\"]},\"realmRoles\":[\"offline_access\"],\"subGroups\":[{\"name\":\"sub\",\"path\":\"/g1/sub\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/groups?briefRepresentation=false&populateHierarchy=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"groups\":[{\"name\":\"g1\",\"path\":\"/g1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"groups\":[{\"name\":\"g1\",\"path\":\"/g1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"groups\":[{\"name\":\"g1\",\"path\":\"/g1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"clients\":[{\"clientId\":\"c1\",\"name\":\"c1\",\"redirectUris\":[\"http://localhost/c1/*\"],\"protocolMappers\":[{\"name\":\"m1\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-hardcoded-claim-mapper\",\"config\":{\"claim.name\":\"x\",\"claim.value\":\"y\"}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"clients\":[{\"clientId\":\"c1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"clients\":[{\"clientId\":\"c1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s3cr3t\",\"attributes\":{\"post.logout.redirect.uris\":\"http://x\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"account\"},{\"clientId\":\"pi-realm\"},{\"clientId\":\"realm-management\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"clients\":[{\"clientId\":\"sa\",\"serviceAccountsEnabled\":true,\"publicClient\":false,\"secret\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"service-account-sa\",\"enabled\":true,\"serviceAccountClientId\":\"sa\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users?username=service-account-sa&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"sa\",\"serviceAccountsEnabled\":true,\"publicClient\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/users?username=service-account-sa&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"realm\":[{\"name\":\"rr1\",\"description\":\"R\",\"attributes\":{\"k\":[\"v\"]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/rr1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"realm\":[{\"name\":\"rr1\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"roles\":{\"realm\":[{\"name\":\"rr1\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"roles\":{\"realm\":[{\"name\":\"rr1\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/rr1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"client\":{\"c1\":[{\"name\":\"cr0\"}]}}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"realm\":[{\"name\":\"comp\",\"composites\":{\"realm\":[\"rr1\"],\"client\":{\"c1\":[\"cr0\"]}}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/comp",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/comp/composites/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/comp/composites/clients/{{c1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/comp/composites",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/clients/{{c1}}/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"realm\":[{\"description\":\"no name\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/admin-events?operationTypes=UPDATE",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"client\":{\"c1\":[{\"name\":\"cr1\",\"description\":\"C\"}]}}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/clients/{{c1}}/roles/cr1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"client\":{\"c1\":[{\"name\":\"cr1\"}]}}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"roles\":{\"client\":{\"c1\":[{\"name\":\"cr1\"}]}}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"roles\":{\"client\":{\"c1\":[{\"name\":\"cr1\"}]}}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/clients/{{c1}}/roles/cr1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"roles\":{\"client\":{\"nope\":[{\"name\":\"r\"}]}}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/admin-events?operationTypes=UPDATE",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"identityProviders\":[{\"alias\":\"github\",\"providerId\":\"github\",\"enabled\":true,\"authenticateByDefault\":false,\"firstBrokerLoginFlowAlias\":\"first broker login\",\"config\":{\"clientSecret\":\"secret\",\"clientId\":\"github\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/identity-provider/instances/github",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"identityProviders\":[{\"alias\":\"github\",\"providerId\":\"github\",\"enabled\":true,\"authenticateByDefault\":false,\"firstBrokerLoginFlowAlias\":\"first broker login\",\"config\":{\"clientSecret\":\"secret\",\"clientId\":\"github\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"identityProviders\":[{\"alias\":\"github\",\"providerId\":\"github\",\"enabled\":true,\"authenticateByDefault\":false,\"firstBrokerLoginFlowAlias\":\"first broker login\",\"config\":{\"clientSecret\":\"secret\",\"clientId\":\"github\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"identityProviders\":[{\"alias\":\"github\",\"providerId\":\"github\",\"enabled\":true,\"authenticateByDefault\":false,\"firstBrokerLoginFlowAlias\":\"first broker login\",\"config\":{\"clientSecret\":\"secret\",\"clientId\":\"github\"},\"displayName\":\"GitHub\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/identity-provider/instances/github",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"identityProviderMappers\":[{\"name\":\"github_mapper\",\"identityProviderAlias\":\"github\",\"identityProviderMapper\":\"keycloak-oidc-role-to-role-idp-mapper\",\"config\":{\"external.role\":\"IDP.TEST_ROLE\",\"syncMode\":\"FORCE\",\"role\":\"TEST_ROLE\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/identity-provider/instances/github/mappers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"identityProviderMappers\":[{\"name\":\"github_mapper\",\"identityProviderAlias\":\"github\",\"identityProviderMapper\":\"keycloak-oidc-role-to-role-idp-mapper\",\"config\":{\"external.role\":\"IDP.TEST_ROLE\",\"syncMode\":\"FORCE\",\"role\":\"TEST_ROLE\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"identityProviderMappers\":[{\"name\":\"github_mapper\",\"identityProviderAlias\":\"github\",\"identityProviderMapper\":\"keycloak-oidc-role-to-role-idp-mapper\",\"config\":{\"external.role\":\"IDP.TEST_ROLE\",\"syncMode\":\"FORCE\",\"role\":\"TEST_ROLE\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"identityProviderMappers\":[{\"name\":\"github_mapper\",\"identityProviderAlias\":\"github\",\"identityProviderMapper\":\"keycloak-oidc-role-to-role-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"role\":\"rr1\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/identity-provider/instances/github/mappers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pi/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"roles\":{\"realm\":[{\"name\":\"default-roles-pi\",\"description\":\"${role_default-roles}\",\"composite\":true}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pi/roles/default-roles-pi",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nope/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"pisa\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pisa/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"service-account-sa0\",\"enabled\":true,\"email\":\"service-account-sa0@placeholder.org\",\"serviceAccountClientId\":\"sa0\"},{\"username\":\"service-account-sa1\",\"enabled\":true,\"email\":\"service-account-sa1@placeholder.org\",\"serviceAccountClientId\":\"sa1\"}],\"clients\":[{\"clientId\":\"sa0\",\"name\":\"sa0\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true},{\"clientId\":\"sa1\",\"name\":\"sa1\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients?clientId=sa0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c0": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients/{{c0}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients/{{c0}}/service-account-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/users?username=service-account-sa&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pisa/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"service-account-sa0\",\"enabled\":true,\"email\":\"service-account-sa0@placeholder.org\",\"serviceAccountClientId\":\"sa0\"},{\"username\":\"service-account-sa1\",\"enabled\":true,\"email\":\"service-account-sa1@placeholder.org\",\"serviceAccountClientId\":\"sa1\"}],\"clients\":[{\"clientId\":\"sa0\",\"name\":\"sa0\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true},{\"clientId\":\"sa1\",\"name\":\"sa1\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pisa/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"SKIP\",\"users\":[{\"username\":\"service-account-sa0\",\"enabled\":true,\"email\":\"service-account-sa0@placeholder.org\",\"serviceAccountClientId\":\"sa0\"},{\"username\":\"service-account-sa1\",\"enabled\":true,\"email\":\"service-account-sa1@placeholder.org\",\"serviceAccountClientId\":\"sa1\"}],\"clients\":[{\"clientId\":\"sa0\",\"name\":\"sa0\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true},{\"clientId\":\"sa1\",\"name\":\"sa1\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pisa/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"users\":[{\"username\":\"service-account-sa0\",\"enabled\":true,\"email\":\"service-account-sa0@placeholder.org\",\"serviceAccountClientId\":\"sa0\"},{\"username\":\"service-account-sa1\",\"enabled\":true,\"email\":\"service-account-sa1@placeholder.org\",\"serviceAccountClientId\":\"sa1\"}],\"clients\":[{\"clientId\":\"sa0\",\"name\":\"sa0\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true},{\"clientId\":\"sa1\",\"name\":\"sa1\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients?clientId=sa0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c0": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients/{{c0}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/users?username=service-account-sa&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pisa/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"sa0\",\"name\":\"sa0\"},{\"clientId\":\"sa1\",\"name\":\"sa1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients?clientId=sa0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c0": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/users?username=service-account-sa",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/clients/{{c0}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pisa/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"OVERWRITE\",\"users\":[{\"username\":\"service-account-sa0\",\"enabled\":true,\"email\":\"service-account-sa0@placeholder.org\",\"serviceAccountClientId\":\"sa0\"},{\"username\":\"service-account-sa1\",\"enabled\":true,\"email\":\"service-account-sa1@placeholder.org\",\"serviceAccountClientId\":\"sa1\"}],\"clients\":[{\"clientId\":\"sa0\",\"name\":\"sa0\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true},{\"clientId\":\"sa1\",\"name\":\"sa1\",\"serviceAccountsEnabled\":true,\"bearerOnly\":false,\"publicClient\":false,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"resources\":[{\"name\":\"Default Resource\",\"type\":\"urn:default:resources:default\",\"ownerManagedAccess\":false,\"attributes\":{},\"uris\":[\"/*\"]},{\"name\":\"default\",\"type\":\"default\",\"ownerManagedAccess\":true,\"displayName\":\"default\",\"attributes\":{},\"uris\":[\"/default\"]}],\"policies\":[{\"name\":\"Default Policy\",\"description\":\"A policy that grants access only for users within this realm\",\"type\":\"time\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"nbf\":\"2000-01-01 00:00:00\"}},{\"name\":\"Default Permission\",\"description\":\"A permission that applies to the default resource type\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"defaultResourceType\":\"urn:default:resources:default\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}},{\"name\":\"default-permission\",\"description\":\"default-permission\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"default\\\"]\",\"applyPolicies\":\"[\\\"Default Policy\\\"]\"}}],\"scopes\":[],\"decisionStrategy\":\"UNANIMOUS\"},\"authorizationServicesEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pisa/users?username=service-account-sa",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/pisa",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

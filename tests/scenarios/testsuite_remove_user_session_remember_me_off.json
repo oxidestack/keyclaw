@@ -1,0 +1,158 @@
+{
+  "note": "TestingResourceProvider.removeUserSession goes through UserSessionProvider.getUserSession (the session provider's timeouts only), not AuthenticationManager.isSessionValid: a remember-me browser session (a) is still read (get-last-session-refresh) and removed (204) after the realm turns rememberMe off; a second remove answers 404 and the user has no session left. Also the null session id. Old suite's testing providers JAR in providers/ (fixture). Ids, tokens and times masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "java_exceptions": true,
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|start|lastAccess|createdTimestamp|started|expires|lastAccessed|currentTime)\":\"?(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"rmt\",\"enabled\":true,\"rememberMe\":true,\"users\":[{\"id\":\"11111111-1111-4111-8111-158700000001\",\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"realmRoles\":[\"default-roles-rmt\"]}],\"clients\":[{\"id\":\"11111111-1111-4111-8111-158700000002\",\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"ssoSessionMaxLifespanRememberMe\":72000,\"ssoSessionIdleTimeoutRememberMe\":7200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rmt/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rs": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmt/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{rs}}"
+      },
+      "body": "username=basic-user&password=password&rememberMe=on&credentialId=",
+      "capture": {
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rmt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "sid_a": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rmt",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"rememberMe\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=rmt&session={{sid_a}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-user-session?realm=rmt"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-user-session?realm=rmt&session={{sid_a}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-user-session?realm=rmt&session={{sid_a}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=rmt&session={{sid_a}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rmt/users/11111111-1111-4111-8111-158700000001/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,298 @@
+{
+  "note": "RegisterTest.configureRegistrationFlowWithCustomRegistrationPageForm (KEYCLOAK-14161, KEYCLOAK-15244) over the admin REST API: the realm's registration flow is `auth-cookie` ALTERNATIVE | `Sub Flow` (basic-flow) ALTERNATIVE > `Sub sub Form Flow` (form-flow, `registration-page-form`) REQUIRED with user creation and password REQUIRED, reCAPTCHA DISABLED, terms REQUIRED. Without a cookie the cookie alternative is attempted and the walk reaches the nested form: the form page, a POST without `termsAccepted` refused, one with it registering the user. Masks as in registration_terms.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rnest\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"reg-nested\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"auth-cookie\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"Sub Flow\", \"type\": \"basic-flow\", \"description\": \"\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/Sub%20Flow/executions/flow",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"Sub sub Form Flow\", \"type\": \"form-flow\", \"provider\": \"registration-page-form\", \"description\": \"\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/Sub%20sub%20Form%20Flow/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"registration-user-creation\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/Sub%20sub%20Form%20Flow/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"registration-password-action\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/Sub%20sub%20Form%20Flow/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"registration-recaptcha-action\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rnest/authentication/flows/Sub%20sub%20Form%20Flow/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"registration-terms-and-conditions\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cookie": "\\{\"id\":\"([0-9a-f-]+)\"[^{}]*\"providerId\":\"auth-cookie\"",
+        "sub": "\\{\"id\":\"([0-9a-f-]+)\"[^{}]*\"displayName\":\"Sub Flow\"",
+        "form": "\\{\"id\":\"([0-9a-f-]+)\"[^{}]*\"displayName\":\"Sub sub Form Flow\"",
+        "user": "\\{\"id\":\"([0-9a-f-]+)\"[^{}]*\"providerId\":\"registration-user-creation\"",
+        "pwd": "\\{\"id\":\"([0-9a-f-]+)\"[^{}]*\"providerId\":\"registration-password-action\"",
+        "terms": "\\{\"id\":\"([0-9a-f-]+)\"[^{}]*\"providerId\":\"registration-terms-and-conditions\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{cookie}}\", \"requirement\": \"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{sub}}\", \"requirement\": \"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{form}}\", \"requirement\": \"REQUIRED\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{user}}\", \"requirement\": \"REQUIRED\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{pwd}}\", \"requirement\": \"REQUIRED\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{terms}}\", \"requirement\": \"REQUIRED\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rnest/authentication/flows/reg-nested/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rnest",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"registrationFlow\": \"reg-nested\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rnest/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rnest/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=newbie&email=newbie%40example.org&firstName=New&lastName=Bie&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rnest/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=newbie&email=newbie%40example.org&firstName=&lastName=Bie&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rnest/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=newbie&email=newbie%40example.org&firstName=New&lastName=Bie&password=pass1234&password-confirm=pass1234&termsAccepted=on"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rnest/users?username=newbie&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rnest/events?type=REGISTER_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

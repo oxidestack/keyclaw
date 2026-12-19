@@ -1,0 +1,67 @@
+{
+  "note": "oid4vc-vci adds PreAuthorizedCodeGrantTypeFactory to grant_types_supported, OID4VCAuthorizationDetailsProcessorFactory to authorization_details_types_supported, and the oid4vc_natural_person default client scope (protocol oid4vc, so not in scopes_supported). OID4VCAuthorizationDetailsProcessor.isSupported reads the realm's verifiableCredentialsEnabled, so the type shows only on a realm created with it (vc), not on master.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=oid4vc-vci"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/oauth-authorization-server"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/uma2-configuration"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"ffffffff-ffff-4fff-bfff-ffffffffffff\",\"realm\":\"vc\",\"enabled\":true,\"verifiableCredentialsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vc/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vc/.well-known/oauth-authorization-server"
+    }
+  ],
+  "mask": [
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ]
+}

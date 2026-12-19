@@ -1,0 +1,105 @@
+{
+  "note": "TokenManager.refreshAccessToken copies the refresh token's authorization into the new access and refresh tokens: an RPT (UMA grant) is refreshed twice; the tokens are decoded.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":[0-9]+",
+    "\"(sid|jti|session_state|at_hash)\":\"[^\"]*\"",
+    "\"kid\" ?: ?\"[^\"]*\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"u\",\"enabled\":true,\"roles\":{\"realm\":[{\"name\":\"uma_authorization\"},{\"name\":\"admin\"}]},\"users\":[{\"username\":\"alice\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"L\",\"email\":\"alice@x.y\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}],\"realmRoles\":[\"uma_authorization\",\"admin\"]},{\"username\":\"bob\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"L\",\"email\":\"bob@x.y\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}],\"realmRoles\":[\"uma_authorization\"]}],\"clients\":[{\"clientId\":\"rs\",\"enabled\":true,\"serviceAccountsEnabled\":true,\"authorizationServicesEnabled\":true,\"publicClient\":false,\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"authorizationSettings\":{\"allowRemoteResourceManagement\":true,\"policyEnforcementMode\":\"ENFORCING\",\"decisionStrategy\":\"UNANIMOUS\",\"resources\":[{\"name\":\"r1\",\"uris\":[\"/api/r1\"],\"scopes\":[{\"name\":\"view\"},{\"name\":\"edit\"}]},{\"name\":\"r2\",\"type\":\"t\",\"uris\":[\"/api/r2/*\"],\"scopes\":[{\"name\":\"view\"}]},{\"name\":\"r3\",\"scopes\":[{\"name\":\"delete\"}]}],\"scopes\":[{\"name\":\"view\"},{\"name\":\"edit\"},{\"name\":\"delete\"},{\"name\":\"orphan\"}],\"policies\":[{\"name\":\"admin-only\",\"type\":\"role\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"roles\":\"[{\\\"id\\\":\\\"admin\\\",\\\"required\\\":false}]\"}},{\"name\":\"any-uma\",\"type\":\"role\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"roles\":\"[{\\\"id\\\":\\\"uma_authorization\\\",\\\"required\\\":false}]\"}},{\"name\":\"app-client\",\"type\":\"client\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"clients\":\"[\\\"app\\\"]\"}},{\"name\":\"r1-perm\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"r1\\\"]\",\"applyPolicies\":\"[\\\"any-uma\\\"]\"}},{\"name\":\"r1-edit\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"r1\\\"]\",\"scopes\":\"[\\\"edit\\\"]\",\"applyPolicies\":\"[\\\"admin-only\\\"]\"}},{\"name\":\"r2-perm\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"config\":{\"resources\":\"[\\\"r2\\\"]\",\"applyPolicies\":\"[\\\"admin-only\\\"]\"}},{\"name\":\"r3-perm\",\"type\":\"resource\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"AFFIRMATIVE\",\"config\":{\"resources\":\"[\\\"r3\\\"]\",\"applyPolicies\":\"[\\\"any-uma\\\",\\\"app-client\\\"]\"}}]}},{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":false,\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"webOrigins\":[\"http://foo\"]},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=s&username=alice&password=p",
+      "capture": {
+        "alice": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=s&username=bob&password=p",
+      "capture": {
+        "bob": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Bearer {{bob}}"
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&permission=r1%23view",
+      "capture": {
+        "rptrt": "\"refresh_token\":\"([^\"]+)\"",
+        "rpt": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&refresh_token={{rptrt}}&client_id=app&client_secret=s",
+      "capture": {
+        "rptrt2": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&refresh_token={{rptrt2}}&client_id=app&client_secret=s"
+    }
+  ],
+  "decode_jwt": true
+}

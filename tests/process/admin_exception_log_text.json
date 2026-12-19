@@ -1,0 +1,76 @@
+{
+  "note": "admin records logged with an exception carry the exception after the message, as the oracle prints it (level and text). POST users with a password the realm policy refuses (WARN `Password policy not met for user <name>: <PasswordPolicyNotMetException>`, `Caused by:` the policy's ModelException), reset-password with it (`Could not update user password.: <ModelException>`), PUT realm with an unknown password blacklist (RealmAdminResource `logger.error(e.getMessage(), e)` before `Failed to update realm`), and POST realms with it (`Uncaught server error: <IllegalArgumentException>`). POST realms whose user's password the imported policy refuses (RealmsAdminResource ERROR `Password policy not met for user <name>: <PasswordPolicyNotMetException>` + `Caused by:`), and a partial import of such a user. Java stack frames are dropped from the comparison; the token's `scope` is masked (the oracle orders it either way).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--db=dev-mem"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\": \"policy\", \"enabled\": true, \"passwordPolicy\": \"length(8)\", \"users\": [{\"id\": \"ffffffff-ffff-4fff-bfff-fffffffffff1\", \"username\": \"bob\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/policy/users",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"username\": \"alice\", \"credentials\": [{\"type\": \"password\", \"value\": \"short\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/policy/users/ffffffff-ffff-4fff-bfff-fffffffffff1/reset-password",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"type\": \"password\", \"value\": \"short\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/policy",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"passwordPolicy\": \"passwordBlacklist(nosuch)\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\": \"blacklist\", \"passwordPolicy\": \"passwordBlacklist(nosuch)\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\": \"importpolicy\", \"enabled\": true, \"passwordPolicy\": \"length(8)\", \"users\": [{\"username\": \"carol\", \"credentials\": [{\"type\": \"password\", \"value\": \"short\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/policy/partialImport",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"username\": \"dave\", \"credentials\": [{\"type\": \"password\", \"value\": \"short\"}]}]}"
+        }
+      ]
+    }
+  ]
+}

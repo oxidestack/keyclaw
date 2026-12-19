@@ -1,0 +1,143 @@
+{
+  "note": "Client list visibility without fine-grained admin permissions (PermissionsTest.clients): ClientsResource.getClientModels keeps a client only when the admin can view clients or can view that client, so a realm admin holding only query-clients (or only query-users) lists nothing in every query form, while view-clients lists them.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lv\",\"enabled\":true,\"users\":[{\"username\":\"q\",\"enabled\":true,\"firstName\":\"q\",\"lastName\":\"q\",\"email\":\"q@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-clients\"]}},{\"username\":\"u\",\"enabled\":true,\"firstName\":\"u\",\"lastName\":\"u\",\"email\":\"u@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-users\"]}},{\"username\":\"v\",\"enabled\":true,\"firstName\":\"v\",\"lastName\":\"v\",\"email\":\"v@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"view-clients\"]}}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/lv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&client_secret=mysecret&username=q&password=password",
+      "capture": {
+        "qt": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients",
+      "headers": {
+        "Authorization": "Bearer {{qt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients?clientId=myclient",
+      "headers": {
+        "Authorization": "Bearer {{qt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients?clientId=my&search=true",
+      "headers": {
+        "Authorization": "Bearer {{qt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients?q=foo:bar",
+      "headers": {
+        "Authorization": "Bearer {{qt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients?first=0&max=1",
+      "headers": {
+        "Authorization": "Bearer {{qt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/lv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&client_secret=mysecret&username=u&password=password",
+      "capture": {
+        "ut": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients",
+      "headers": {
+        "Authorization": "Bearer {{ut}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/lv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&client_secret=mysecret&username=v&password=password",
+      "capture": {
+        "vt": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients?clientId=myclient",
+      "headers": {
+        "Authorization": "Bearer {{vt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lv/clients?first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{vt}}"
+      }
+    }
+  ]
+}

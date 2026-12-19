@@ -1,0 +1,92 @@
+{
+  "note": "AbstractWellKnownProviderTest (OIDCWellKnownProviderTest, OAuth2WellKnownProviderTest, RFC8414CompliantOAuth2WellKnownProviderTest) on the suite's testrealm.json (verbatim fixture, imported as the old suite does): the discovery documents of realm test over both routes, then after a client scope show-scope and one hidden from the metadata (include.in.openid.provider.metadata=false) are created. scopes_supported and the rest are compared.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "fixture": "upstream-it/testrealm.json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/.well-known/oauth-authorization-server"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/oauth-authorization-server/realms/test"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"show-scope\", \"protocol\": \"openid-connect\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"hidden-scope\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.openid.provider.metadata\": \"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/.well-known/oauth-authorization-server"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/oauth-authorization-server/realms/test"
+    }
+  ]
+}

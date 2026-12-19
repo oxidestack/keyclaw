@@ -1,0 +1,88 @@
+{
+  "note": "success lines carry the request context's authentication session (authSessionParentId, authSessionTabId) wherever upstream sets it (here the browser logout: LogoutEndpoint.java:258, AuthenticationManager.java:430); error lines never do (EventBuilder.error runs in a session of its own, cloneContextRealmClientToSession), even after the context got one (a logout of an expired session, an authorization request failing after AuthorizationEndpointBase.java:213). The browser login, required action and registration half needs header captures in tests/process.rs. org.keycloak.events at DEBUG. Ids, IP addresses, tokens, cookies, the session and tab values and the event details (HashMap order) are masked; the authSession keys stay visible as authSession<masked>.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(?:Parent|Tab)Id=[^,]*",
+    "sessionId=[^,]*",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "/resources/[0-9a-z]{5}/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=[^;]+;",
+    "session_code=[A-Za-z0-9_-]+",
+    "tab_id=[A-Za-z0-9_-]{11}",
+    "client_data=[A-Za-z0-9_-]+",
+    "checkAuthSession\\(\\s*\"[^\"]+\"",
+    "[?&](session_state|code)=[^&\"]+",
+    "%3A[0-9]+%2F"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log-level=info,org.keycloak.events:debug"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "cli": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{cli}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\":\"ev\",\"enabled\":true,\"users\":[{\"username\":\"user\",\"enabled\":true,\"email\":\"user@example.org\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"Ser\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ev/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=test-app&client_secret=secret&username=user&password=pw&scope=openid",
+          "capture": {
+            "idt": "\"id_token\":\"([^\"]+)\""
+          },
+          "note": "LOGIN: the grant's own authentication session"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/protocol/openid-connect/logout?id_token_hint={{idt}}&client_id=test-app",
+          "note": "LOGOUT success: the logout session is the context's (LogoutEndpoint.java:258, AuthenticationManager.java:430)"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/protocol/openid-connect/logout?id_token_hint={{idt}}&client_id=test-app",
+          "note": "LOGOUT_ERROR session_expired after the logout session was made the context's: an error line, no fields"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/ev/protocol/openid-connect/auth?client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&claims=%7B%22id_token%22%3A%7B%22acr%22%3A%7B%22essential%22%3Atrue%2C%22values%22%3A%5B%22gold%22%5D%7D%7D%7D",
+          "note": "LOGIN_ERROR after AuthorizationEndpointBase made the new authentication session the context's: no fields"
+        }
+      ]
+    }
+  ]
+}

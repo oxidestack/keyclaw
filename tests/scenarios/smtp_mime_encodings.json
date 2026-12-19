@@ -1,0 +1,164 @@
+{
+  "note": "the SMTP sender's non-ASCII subjects (B-encoded and folded for Cyrillic, Q-encoded for German umlauts) and base64 bodies, sent through testSMTPConnection to the master admin (given an email first) on a realm with internationalization and `ru` as default locale (the provider resolves the locale from Accept-Language, then the realm default): the `ru` bundle's test mail (base64 text and HTML parts with a partial last line), the `de` one (7bit) and with a `de` subject override (Q), then `ru` realm overrides whose text body is exactly 57 and then 114 bytes, so the base64 ends on a full 76-character line (Angus BASE64EncoderStream is flushed, not closed, by MimeBodyPart.writeTo: a CRLF after each full line only, then the multipart's own CRLF). Masks: as admin_smtp_test_connection (EHLO argument, Date, Message-ID, boundary).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "admin": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/users/{{admin}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"admin\", \"email\": \"admin@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"mailru\", \"enabled\": true, \"internationalizationEnabled\": true, \"supportedLocales\": [\"en\", \"de\", \"ru\"], \"defaultLocale\": \"ru\", \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}, \"sslRequired\": \"none\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Accept-Language": "de"
+      },
+      "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/localization/de",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"emailTestSubject\": \"SMTP-Prüfung für Umlaute\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Accept-Language": "de"
+      },
+      "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/localization/ru",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"emailTestBody\": \"Ровно одна строка base64: проверка\", \"emailTestSubject\": \"Проверка SMTP для очень длинной темы письма с кириллицей и переносом строк\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/localization/ru",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"emailTestBody\": \"Письмо ровно на две строки base64 без остатка, проверка конца 1234567\", \"emailTestBodyHtml\": \"<p>Письмо ровно на две строки base64 без остатка, проверка конца 1234567</p>\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/mailru/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    }
+  ]
+}

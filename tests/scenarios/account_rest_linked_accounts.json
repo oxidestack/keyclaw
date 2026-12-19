@@ -1,0 +1,1023 @@
+{
+ "note": "Account REST linked accounts beyond the plain listing (LinkedAccountsResource): linked=true|false with search, first and max, GET {alias} (the link URI, 500 without redirectUri, preconditions), DELETE {alias} (unlink; last link without a password refused; event REMOVE_FEDERATED_IDENTITY), roles and parameter conversion. Nonce and hash are masked.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"session_state\":\"[^\"]*\"",
+  "\"(createdTimestamp|createdDate)\":[0-9]+",
+  "^[0-9]+$",
+  "\"time\":(?<masked>[0-9]+)",
+  "\"(ipAddress)\":\"(?<masked>[^\"]*)\"",
+  "hash=[A-Za-z0-9_-]{43}",
+  "\"hash\":\"[A-Za-z0-9_-]{43}\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "adm": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"link\",\"enabled\":true,\"organizationsEnabled\":true,\"eventsEnabled\":true,\"eventsListeners\":[\"jboss-logging\"],\"enabledEventTypes\":[\"REMOVE_FEDERATED_IDENTITY\"],\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"http://good.example\"]}],\"identityProviders\":[{\"alias\":\"idp-a\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-a\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"guiOrder\":\"2\"}},{\"alias\":\"idp-b\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-b\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"guiOrder\":\"1\"},\"displayName\":\"Beta\"},{\"alias\":\"idp-gh\",\"providerId\":\"github\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-gh\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"guiOrder\":\"3\"}},{\"alias\":\"idp-c\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"showInAccountConsole\":\"WHEN_LINKED\",\"guiOrder\":\"4\"}},{\"alias\":\"idp-d\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-d\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"showInAccountConsole\":\"NEVER\"}},{\"alias\":\"idp-e\",\"providerId\":\"oidc\",\"enabled\":false,\"config\":{\"clientId\":\"c-idp-e\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\"}},{\"alias\":\"idp-z\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-z\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\"},\"displayName\":\"Zed IdP\"},{\"alias\":\"idp-y\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-y\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\"}},{\"alias\":\"idp-org\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"c-idp-org\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"guiOrder\":\"5\"}}],\"users\":[{\"username\":\"lia\",\"enabled\":true,\"email\":\"lia@example.org\",\"firstName\":\"lia\",\"lastName\":\"X\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}],\"clientRoles\":{\"account\":[\"manage-account\",\"view-profile\"]},\"federatedIdentities\":[{\"identityProvider\":\"idp-a\",\"userId\":\"lia-idp-a\",\"userName\":\"lia@a\"},{\"identityProvider\":\"idp-b\",\"userId\":\"lia-idp-b\",\"userName\":\"lia@b\"},{\"identityProvider\":\"idp-gh\",\"userId\":\"lia-idp-gh\",\"userName\":\"lia-gh\"},{\"identityProvider\":\"idp-c\",\"userId\":\"lia-idp-c\",\"userName\":\"lia@c\"},{\"identityProvider\":\"idp-d\",\"userId\":\"lia-idp-d\",\"userName\":\"lia@d\"},{\"identityProvider\":\"idp-e\",\"userId\":\"lia-idp-e\",\"userName\":\"lia@e\"},{\"identityProvider\":\"idp-org\",\"userId\":\"lia-idp-org\",\"userName\":\"lia@org\"}]},{\"username\":\"vic\",\"enabled\":true,\"email\":\"vic@example.org\",\"firstName\":\"vic\",\"lastName\":\"X\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}],\"clientRoles\":{\"account\":[\"view-profile\"]},\"federatedIdentities\":[{\"identityProvider\":\"idp-a\",\"userId\":\"vic-idp-a\",\"userName\":\"vic@a\"}]},{\"username\":\"lone\",\"enabled\":true,\"email\":\"lone@example.org\",\"firstName\":\"lone\",\"lastName\":\"X\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}],\"clientRoles\":{\"account\":[\"manage-account\",\"view-profile\"]},\"federatedIdentities\":[{\"identityProvider\":\"idp-a\",\"userId\":\"lone-idp-a\",\"userName\":\"lone@a\"}]},{\"username\":\"zed\",\"enabled\":true,\"email\":\"zed@example.org\",\"firstName\":\"zed\",\"lastName\":\"X\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}],\"clientRoles\":{\"account\":[]},\"federatedIdentities\":[]},{\"username\":\"two\",\"enabled\":true,\"email\":\"two@example.org\",\"firstName\":\"two\",\"lastName\":\"X\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}],\"clientRoles\":{\"account\":[\"manage-account\",\"view-profile\"]},\"federatedIdentities\":[{\"identityProvider\":\"idp-a\",\"userId\":\"two-idp-a\",\"userName\":\"two@a\"},{\"identityProvider\":\"idp-b\",\"userId\":\"two-idp-b\",\"userName\":\"two@b\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=lia&password=pw",
+   "capture": {
+    "l": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=vic&password=pw",
+   "capture": {
+    "v": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=lone&password=pw",
+   "capture": {
+    "o": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=zed&password=pw",
+   "capture": {
+    "z": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=two&password=pw",
+   "capture": {
+    "t": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/link/organizations",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"Org1\",\"alias\":\"org1\",\"domains\":[{\"name\":\"org1.example\"}]}",
+   "capture": {
+    "org": {
+     "header": "Location",
+     "regex": "/organizations/([0-9a-f-]+)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/link/organizations/{{org}}/identity-providers",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "\"idp-org\""
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/link/users?username=lone&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "loneid": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/link/users/{{loneid}}/credentials",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "lonecred": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/link/users/{{loneid}}/credentials/{{lonecred}}",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "note": "lone has no password any more"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}",
+    "Origin": "http://good.example"
+   },
+   "note": "legacy listing"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "trailing slash"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?first=1&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "paging is not applied to the legacy listing"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}",
+    "Origin": "http://good.example"
+   },
+   "note": "linked, ordered by guiOrder"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=TRUE",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available realm-level providers"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=junk",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "Boolean.valueOf: false"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search idp-a"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=Beta",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search Beta"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=b*",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search b*"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=*-g*",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search *-g*"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=%22idp-a%22",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search \"idp-a\""
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=%22Beta%22",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search \"Beta\""
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=zzz",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search zzz"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=*",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search *"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=**",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search **"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=%22",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search \""
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=idp-",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search idp-"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&search=IDP-A",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked search IDP-A"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=idp-z",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search idp-z"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=%22Zed%20IdP%22",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search \"Zed IdP\""
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=zed*",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search zed*"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=*z*",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search *z*"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=idp*",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search idp*"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=IDP-Y",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search IDP-Y"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=_",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search _"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=%25",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search %25"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&search=a_b",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available search a_b"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=2&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=2&max=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked max=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&max=0",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked max=0"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&max=-1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked max=-1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=-1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=-1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=0&max=2",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=0&max=2"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=99",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=99"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=abc",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=abc"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&max=abc",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked max=abc"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=&max=",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=&max="
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true&first=1&max=2",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "linked first=1&max=2"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&first=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available first=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available max=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&first=1&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available first=1&max=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&first=2&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available first=2&max=1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&max=0",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available max=0"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&first=-1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available first=-1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false&first=1&max=-1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "available first=1&max=-1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?first=abc",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "conversion before the legacy listing"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?first=abc",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{z}}"
+   },
+   "note": "conversion before the role check"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{v}}"
+   },
+   "note": "view-profile reads"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{z}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts",
+   "headers": {
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/account/linked-accounts",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/v1alpha1/linked-accounts?linked=true&max=1",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}",
+    "Origin": "http://good.example"
+   },
+   "note": "link URI"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=%2Frelative",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "empty redirect"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=%7Euser%20a%2Bb%C3%A9%21%27%28%29%2A-._",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "redirect encoding"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a/",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "trailing slash"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "no redirect: 500"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-e?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "disabled provider"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-org?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "organization provider"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/nope?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "unknown provider"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/nope",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "unknown provider without redirect"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{v}}"
+   },
+   "note": "view-profile"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{z}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a?redirectUri=http%3A%2F%2Fapp.example%2Fcb%3Fa%3Db%26c%3Dd",
+   "headers": {
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts/idp-a/more",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{v}}"
+   },
+   "note": "view-profile"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{z}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/nope",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "unknown provider"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-z",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "not linked"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{o}}"
+   },
+   "note": "the last link of a user without a password"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{t}}",
+    "Origin": "http://good.example"
+   },
+   "note": "two links, a password"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-a",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{t}}"
+   },
+   "note": "gone"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-b",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{t}}"
+   },
+   "note": "last link with a password is fine"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{t}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-org",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "unmanaged organization provider"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-e",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "disabled provider link"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/realms/link/account/linked-accounts/idp-d",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=true",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts?linked=false",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   },
+   "note": "the unlinked ones come back"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/link/account/linked-accounts",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{l}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/link/events?max=50&type=REMOVE_FEDERATED_IDENTITY",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "note": "events"
+  }
+ ]
+}

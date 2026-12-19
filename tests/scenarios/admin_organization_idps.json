@@ -1,0 +1,635 @@
+{
+  "note": "Organization identity providers: link an existing broker by alias or internal id (quotes and whitespace trimmed; unknown, already linked here, linked elsewhere, empty body, non-JSON media type), list, get and unlink (not linked, unknown alias), the unmatched methods, RepresentationToModel.updateOrganizationBroker on broker create/update (organizationId and kc.org, kc.org.domain blank/ANY/foreign, unknown organization, the link never moved by an update), kc.org.domain cleared by unlinking, by an organization dropping the domain and by deleting the organization, another realm's organization (the ModelException 500) and the error order against the provider id and URL checks, and the admin events (none for link/unlink). Lists of brokers created already linked are not read: the oracle answers them from a stale organization cache.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^[0-9]{4,5}$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"oi\",\"enabled\":true,\"organizationsEnabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"acme\",\"domains\":[{\"name\":\"acme.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"beta\",\"domains\":[{\"name\":\"beta.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "acme": "\"id\":\"([^\"]+)\",\"name\":\"acme\"",
+        "beta": "\"id\":\"([^\"]+)\",\"name\":\"beta\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b1\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"acme.org\",\"kc.org.broker.redirect.mode.email-matches\":\"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b2\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "b2id": "\"internalId\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "  \"b1\" "
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{beta}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{{b2id}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "\"b2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{beta}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/zz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b2\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"beta.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b2\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"ANY\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b2\",\"providerId\":\"oidc\",\"organizationId\":\"{{beta}}\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"  \"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b2\",\"providerId\":\"oidc\",\"organizationId\":\"nope\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"acme.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b3\",\"providerId\":\"oidc\",\"organizationId\":\"{{beta}}\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"beta.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{beta}}/identity-providers/b3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b4\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org\":\"{{beta}}\",\"kc.org.domain\":\"acme.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b5\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org\":\"{{beta}}\",\"kc.org.domain\":\"ANY\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b6\",\"providerId\":\"oidc\",\"organizationId\":\"nope\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b6",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/organizations/{{beta}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/zz",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/organizations/{{beta}}/identity-providers/b5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/organizations/{{beta}}/identity-providers/b5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b7\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/identity-provider/instances/b7",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"b7\",\"providerId\":\"oidc\",\"organizationId\":\"{{beta}}\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\",\"kc.org.domain\":\"beta.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b7",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/organizations/{{acme}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"acme\",\"alias\":\"acme\",\"domains\":[{\"name\":\"acme.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/identity-provider/instances/b2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/{{acme}}/identity-providers/b1/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/organizations/nope/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"oi2\",\"enabled\":true,\"organizationsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi2/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"zeta\",\"domains\":[{\"name\":\"zeta.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi2/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "zeta": "\"id\":\"([^\"]+)\",\"name\":\"zeta\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x1\",\"providerId\":\"oidc\",\"organizationId\":\"{{zeta}}\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x2\",\"providerId\":\"nope\",\"organizationId\":\"nope\",\"config\":{\"clientId\":\"c\",\"clientSecret\":\"s\",\"authorizationUrl\":\"https://x.example/a\",\"tokenUrl\":\"https://x.example/t\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"x3\",\"providerId\":\"oidc\",\"organizationId\":\"nope\",\"config\":{\"clientId\":\"c\",\"authorizationUrl\":\"http://x.example/a\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/oi2/organizations/{{zeta}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "b1"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/oi/organizations/{{acme}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/identity-provider/instances/b1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/oi/admin-events?first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

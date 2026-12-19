@@ -1,0 +1,284 @@
+{
+  "mask_content_length": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": false,
+  "sort_scopes": true,
+  "note": "old suite IdTokenEncryptionTest: ID token encryption (DefaultTokenManager.encodeAndEncrypt for TokenCategory.ID) at the token endpoint: id.token.encrypted.response.alg/enc with the client's jwks.string ENC key, every key management family and content encryption, enc defaulting to A128CBC-HS256 with a PS256-signed token, a client with no ENC key (invalid_request 'can not get encryption KEK' for the code and client-credentials grants, an uncaught 500 for the password grant), an unknown alg or enc. The JWE is compared by its protected header (RSA ones carry the client's kid; the ECDH ones' header holds a random epk and is masked) and its segment count; its encrypted parts are random. Decryptability is unit-tested in src/oidc/authorize/response_jwe.rs.",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&#](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|s_hash|code|sessionId|code_id|ipAddress|access_token)\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "NAME=\"code\" VALUE=\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sid|session_state|at_hash|sessionId|code_id|ipAddress|access_token|refresh_token)\":\"(?<masked>[^\"]*)\"",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)",
+    "\"id_token\":\"(?<masked>eyJhbGciOiJFQ0RILUVT[^\".]*)",
+    "\"id_token\":\"(?<masked>eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6[^\".]*)",
+    "\"id_token\":\"[^\".]*(?:\\.[^\".]*){0}\\.(?<masked>[^\".]*)",
+    "\"id_token\":\"[^\".]*(?:\\.[^\".]*){1}\\.(?<masked>[^\".]*)",
+    "\"id_token\":\"[^\".]*(?:\\.[^\".]*){2}\\.(?<masked>[^\".]*)",
+    "\"id_token\":\"[^\".]*(?:\\.[^\".]*){3}\\.(?<masked>[^\".]*)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"enabledEventTypes\":[\"USER_INFO_REQUEST\",\"USER_INFO_REQUEST_ERROR\",\"LOGIN\"],\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"t-oaep\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-sig\\\", \\\"use\\\": \\\"sig\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RS256\\\"}, {\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA-OAEP\",\"id.token.encrypted.response.enc\":\"A128GCM\"}},{\"clientId\":\"t-oaep256\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc-256\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP-256\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA-OAEP-256\",\"id.token.encrypted.response.enc\":\"A256CBC-HS512\"}},{\"clientId\":\"t-rsa15\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc-15\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA1_5\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA1_5\",\"id.token.encrypted.response.enc\":\"A192GCM\"}},{\"clientId\":\"t-default-enc\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-sig\\\", \\\"use\\\": \\\"sig\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RS256\\\"}, {\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA-OAEP\",\"id.token.signed.response.alg\":\"PS256\"}},{\"clientId\":\"t-ecdh-kw\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"EC\\\", \\\"kid\\\": \\\"ec-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"alg\\\": \\\"ECDH-ES+A128KW\\\", \\\"crv\\\": \\\"P-256\\\", \\\"x\\\": \\\"a_yPY_9DE692d7oi6oLfIsLuery_53TlTeeCLHFXZuA\\\", \\\"y\\\": \\\"JUsjTLiorQqMb1iD5kJS7A-GwTrOg8uZJRvo0KUnSw4\\\"}]}\",\"id.token.encrypted.response.alg\":\"ECDH-ES+A128KW\",\"id.token.encrypted.response.enc\":\"A128GCM\"}},{\"clientId\":\"t-ecdh\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"EC\\\", \\\"kid\\\": \\\"ec-enc-direct\\\", \\\"use\\\": \\\"enc\\\", \\\"alg\\\": \\\"ECDH-ES\\\", \\\"crv\\\": \\\"P-256\\\", \\\"x\\\": \\\"a_yPY_9DE692d7oi6oLfIsLuery_53TlTeeCLHFXZuA\\\", \\\"y\\\": \\\"JUsjTLiorQqMb1iD5kJS7A-GwTrOg8uZJRvo0KUnSw4\\\"}]}\",\"id.token.encrypted.response.alg\":\"ECDH-ES\",\"id.token.encrypted.response.enc\":\"A256CBC-HS512\"}},{\"clientId\":\"t-no-key\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc-noalg\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA1_5\",\"id.token.encrypted.response.enc\":\"A128CBC-HS256\"}},{\"clientId\":\"t-bad-alg\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-sig\\\", \\\"use\\\": \\\"sig\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RS256\\\"}, {\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"id.token.encrypted.response.alg\":\"bogus\",\"id.token.encrypted.response.enc\":\"A128GCM\"}},{\"clientId\":\"t-bad-enc\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-sig\\\", \\\"use\\\": \\\"sig\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RS256\\\"}, {\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA-OAEP\",\"id.token.encrypted.response.enc\":\"bogus\"}},{\"clientId\":\"t-plain\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{}},{\"clientId\":\"t-hybrid\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-sig\\\", \\\"use\\\": \\\"sig\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RS256\\\"}, {\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"id.token.encrypted.response.alg\":\"RSA-OAEP\",\"id.token.encrypted.response.enc\":\"A128GCM\"},\"implicitFlowEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-plain&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-oaep&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-oaep256&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-rsa15&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-default-enc&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-ecdh-kw&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-ecdh&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-no-key&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-bad-alg&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=t-bad-enc&client_secret=secret&username=basic-user&password=password&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=t-oaep&client_secret=secret&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=t-no-key&client_secret=secret&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=t-bad-alg&client_secret=secret&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=t-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=t-oaep&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=t-oaep&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=t-no-key&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=t-no-key&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=t-no-key&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=CODE_TO_TOKEN_ERROR&client=t-no-key",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

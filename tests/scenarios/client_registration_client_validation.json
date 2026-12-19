@@ -1,0 +1,438 @@
+{
+  "note": "Client validation on client registration: AbstractClientRegistrationProvider.validateClient after the default provider's create and update (ClientRepresentation, validatePairwiseInClientModel) and after the openid-connect provider's (metadata, validatePairwiseInOIDCClient, no jwks or session-timeout checks): 400 invalid_redirect_uri when a redirect URI is refused, else invalid_client_metadata, with the unlocalized messages; nothing written and the initial access token not used. UUIDs, times, secrets and tokens are masked; so are the listed clients' scope lists and attributes (HashMap order).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|time|timestamp|expiration)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|value)\":\"[A-Za-z0-9]{32}\"",
+    "\"(token|registrationAccessToken)\":\"[^\"]*\"",
+    "\"(defaultClientScopes|optionalClientScopes)\":\\[[^\\]]*\\]",
+    "\"attributes\":\\{(\"[^\"]*\":\"[^\"]*\",?)*\\}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rv\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/rv/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\": 100, \"expiration\": 0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d1\", \"redirectUris\": [\"http://redhat.com/abcd#someFragment\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d2\", \"redirectUris\": [\"javascript:alert(1)\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d3\", \"rootUrl\": \"invalid\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d4\", \"rootUrl\": \"http://redhat.com/abcd#someFragment\", \"redirectUris\": [\"/cb#x\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d5\", \"baseUrl\": \"myapp://x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d6\", \"attributes\": {\"backchannel.logout.url\": \"http://{a/x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d7\", \"attributes\": {\"logoUri\": \"javascript:alert(1)\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d8\", \"attributes\": {\"use.jwks.url\": \"true\", \"use.jwks.string\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d9\", \"attributes\": {\"default.acr.values\": \"gold\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d10\", \"attributes\": {\"client.session.idle.timeout\": \"999999\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d11\", \"attributes\": {\"ciba.backchannel.token.delivery.mode\": \"push\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d12\", \"redirectUris\": [\"https://a.example/cb\", \"https://b.example/cb\"], \"protocolMappers\": [{\"name\": \"pairwise\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"salt\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d13\", \"protocol\": \"saml\", \"attributes\": {\"saml_single_logout_service_url_post\": \"data:x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d-ok\", \"redirectUris\": [\"https://ok.example/cb\"]}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/rv/clients-registrations/default/d-ok",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d-ok\", \"redirectUris\": [\"https://ok.example/cb#x\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/rv/clients-registrations/default/d-ok",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"d-ok\", \"rootUrl\": \"invalid\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"http://redhat.com/abcd#someFragment\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"javascript:alert(1)\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"client_uri\": \"javascript:alert(1)\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"logo_uri\": \"javascript:alert(1)\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"policy_uri\": \"invalid\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"tos_uri\": \"data:text/html,x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"backchannel_logout_uri\": \"invalid\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"default_acr_values\": [\"gold\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://a.example/cb\", \"https://b.example/cb\"], \"subject_type\": \"pairwise\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"sector_identifier_uri\": \"http://localhost:1/sector.json\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"sector_identifier_uri\": \"not a uri\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"backchannel_token_delivery_mode\": \"push\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\": [\"https://app.example/cb\"], \"backchannel_token_delivery_mode\": \"ping\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rv/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\": \"o-ok\", \"redirect_uris\": [\"https://ok.example/cb\"]}",
+      "capture": {
+        "orat": "\"registration_access_token\":\"([^\"]+)\"",
+        "ocid": "\"client_id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/rv/clients-registrations/openid-connect/{{ocid}}",
+      "headers": {
+        "Authorization": "Bearer {{orat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_id\":\"{{ocid}}\",\"redirect_uris\":[\"https://ok.example/cb#x\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/rv/clients-registrations/openid-connect/{{ocid}}",
+      "headers": {
+        "Authorization": "Bearer {{orat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_id\":\"{{ocid}}\",\"redirect_uris\":[\"https://ok.example/cb\"],\"logo_uri\":\"javascript:x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rv/clients/{{ocid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/rv/clients-registrations/openid-connect/{{ocid}}",
+      "headers": {
+        "Authorization": "Bearer {{orat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rv/clients?clientId=d&search=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rv/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

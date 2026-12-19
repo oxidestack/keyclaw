@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Builds upstream's old-suite provider JARs, org.keycloak.testsuite:integration-arquillian-testsuite-providers and
+# integration-arquillian-testsuite-providers-deployment 26.5.3, from the upstream/keycloak submodule (they are not
+# on Maven Central). Maven runs in a container on a copy of the modules and their pom chain, so the submodule stays
+# untouched; the dependencies (keycloak-services & co. 26.5.3) come from Maven Central into a named volume.
+#
+# usage: bin/build-testsuite-providers <output dir>  (or `make testsuite-providers`)
+set -euo pipefail
+REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+OUT=${1:?output directory}
+MAVEN_IMAGE=${MAVEN_IMAGE:-maven:3.9-eclipse-temurin-21}
+M2_VOLUME=${M2_VOLUME:-keycloak-rs-testsuite-providers-m2}
+UP=$REPO/upstream/keycloak
+SERVICES=testsuite/integration-arquillian/servers/auth-server/services
+# Under the repository (gitignored target/): Docker Desktop shares the home directory, not $TMPDIR.
+WORK=$REPO/target/testsuite-providers-build
+rm -rf "$WORK"; mkdir -p "$WORK"
+trap 'rm -rf "$WORK"' EXIT
+for pom in pom.xml testsuite/pom.xml testsuite/integration-arquillian/pom.xml \
+    testsuite/integration-arquillian/servers/pom.xml testsuite/integration-arquillian/servers/auth-server/pom.xml \
+    $SERVICES/pom.xml; do
+  mkdir -p "$WORK/$(dirname "$pom")"
+  cp "$UP/$pom" "$WORK/$pom"
+done
+cp -R "$UP/$SERVICES/testsuite-providers" "$UP/$SERVICES/testsuite-providers-deployment" "$WORK/$SERVICES/"
+docker run --rm -v "$M2_VOLUME":/root/.m2 -v "$WORK":/build -w /build/$SERVICES "$MAVEN_IMAGE" \
+  mvn -B -q -DskipTests package
+mkdir -p "$OUT"
+cp "$WORK/$SERVICES/testsuite-providers/target/integration-arquillian-testsuite-providers-26.5.3.jar" \
+   "$WORK/$SERVICES/testsuite-providers-deployment/target/integration-arquillian-testsuite-providers-deployment-26.5.3.jar" \
+   "$OUT/"

@@ -1,0 +1,97 @@
+{
+  "note": "`/admin` and the console landing page under `hostname` and `hostname-admin` (upstream AdminRootTest): redirected at the admin URL, 404 at the frontend URL from a non-local client (X-Forwarded-For or Forwarded makes any client non-local, WelcomeResource.isLocal); the landing page at the admin URL allows the server origin in the CSP frame-src.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname=http://localtest.me:8080",
+      "--hostname-admin=http://admin.localtest.me:8080"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "Host": "admin.localtest.me:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "Host": "admin.localtest.me:8080",
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "Host": "localtest.me:8080",
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "Host": "localhost:8080",
+        "Forwarded": "for=192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/index.html",
+      "headers": {
+        "Host": "localtest.me:8080",
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/admin",
+      "headers": {
+        "Host": "localtest.me:8080",
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/",
+      "headers": {
+        "Host": "admin.localtest.me:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console",
+      "headers": {
+        "Host": "localtest.me:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Host": "localtest.me:8080"
+      }
+    }
+  ]
+}

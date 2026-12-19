@@ -1,0 +1,113 @@
+{
+  "note": "client-description-converter with a SAML 1.1 message whose hand-written upstream parser has a loop that never advances: text directly in a SubjectConfirmation, an unknown child of a KeyInfo, text directly in a query, an AuthorityBinding. The oracle never answers -- it burns CPU and memory until the JVM OOMs and the whole server dies after a few minutes (~130-230s; see the ticket Progress), so a fresh token is taken before each stall because the previous one expires while the connection is held. keycloak-rs reproduces only the wire-visible part -- the connection held open with no byte ever sent -- by parking the request at no CPU or worker cost. Each stall step's golden is the harness no-answer value.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "note": "SubjectConfirmation with text directly inside (parseSAML11SubjectConfirmation loop)",
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:1.0:assertion\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" AssertionID=\"a\" MajorVersion=\"1\" MinorVersion=\"1\" IssueInstant=\"2024-01-01T00:00:00Z\"><saml:Subject><saml:SubjectConfirmation>x</saml:SubjectConfirmation></saml:Subject></saml:Assertion><!--EntityDescriptor-->"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "fresh admin token: the preceding stall held the connection for the step timeout, so the previous token has expired"
+    },
+    {
+      "note": "unknown child of a KeyInfo (parseKeyInfo loop)",
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:1.0:assertion\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" AssertionID=\"a\" MajorVersion=\"1\" MinorVersion=\"1\" IssueInstant=\"2024-01-01T00:00:00Z\"><saml:Subject><saml:SubjectConfirmation><saml:SubjectConfirmationData><saml:SubjectConfirmationData><ds:KeyInfo><ds:KeyName>k</ds:KeyName></ds:KeyInfo></saml:SubjectConfirmationData></saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject></saml:Assertion><!--EntityDescriptor-->"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "fresh admin token: the preceding stall held the connection for the step timeout, so the previous token has expired"
+    },
+    {
+      "note": "text directly inside a query (parseSAML11*Query loop)",
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<saml:Request xmlns:saml=\"urn:oasis:names:tc:SAML:1.0:assertion\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" RequestID=\"r\" IssueInstant=\"2024-01-01T00:00:00Z\"><saml:AttributeQuery>x</saml:AttributeQuery></saml:Request><!--EntityDescriptor-->"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "fresh admin token: the preceding stall held the connection for the step timeout, so the previous token has expired"
+    },
+    {
+      "note": "AuthorityBinding in an AuthenticationStatement (parseAuthenticationStatement loop)",
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-description-converter",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/xml"
+      },
+      "body": "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:1.0:assertion\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" AssertionID=\"a\" MajorVersion=\"1\" MinorVersion=\"1\" IssueInstant=\"2024-01-01T00:00:00Z\"><saml:AuthenticationStatement AuthenticationMethod=\"urn:m\" AuthenticationInstant=\"2024-01-01T00:00:00Z\"><saml:AuthorityBinding AuthorityKind=\"k\" Location=\"urn:l\" Binding=\"urn:b\"/></saml:AuthenticationStatement></saml:Assertion><!--EntityDescriptor-->"
+    }
+  ]
+}

@@ -1,0 +1,488 @@
+{
+  "note": "key-info Extensions on messages sent as artifacts.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "MessageSigningKeyId"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "MessageSigningKeyId=\"(?<masked>[^\"]+)\"",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+    "NAME=\"SAMLart\" VALUE=\"AAQAAKMzAgn98pf/zr7O14cPQekYlGov(?<masked>[^\"]+)\"",
+    "SAMLart=(?<masked>[^&\"]+)",
+    "(IssueInstant|NotBefore|NotOnOrAfter|AuthnInstant|SessionNotOnOrAfter)=\"(?<masked>[^\"]+)\"",
+    "<(?:dsig:|ds:)?(?:SignatureValue|DigestValue|X509Certificate|KeyName)>(?<masked>[^<]+)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"arte\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"20000000-0000-4000-8000-000000000001\",\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@example.com\",\"emailVerified\":true,\"firstName\":\"U1\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000002\",\"username\":\"u2\",\"enabled\":true,\"email\":\"u2@example.com\",\"emailVerified\":true,\"firstName\":\"U2\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000003\",\"username\":\"u3\",\"enabled\":true,\"email\":\"u3@example.com\",\"emailVerified\":true,\"firstName\":\"U3\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000004\",\"username\":\"u4\",\"enabled\":true,\"email\":\"u4@example.com\",\"emailVerified\":true,\"firstName\":\"U4\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"id\":\"10000000-0000-4000-8000-000000000001\",\"clientId\":\"ext-plain\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.artifact.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\"}},{\"id\":\"10000000-0000-4000-8000-000000000002\",\"clientId\":\"ext-art\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"true\",\"saml.server.signature.keyinfo.ext\":\"true\",\"saml.force.post.binding\":\"false\",\"saml.artifact.binding\":\"true\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml_single_logout_service_url_artifact\":\"http://sp.example/slo-art\"}},{\"id\":\"10000000-0000-4000-8000-000000000003\",\"clientId\":\"ext-art-post\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"true\",\"saml.assertion.signature\":\"true\",\"saml.server.signature.keyinfo.ext\":\"true\",\"saml.force.post.binding\":\"true\",\"saml.artifact.binding\":\"true\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml_single_logout_service_url_artifact\":\"http://sp.example/slo-art\"}},{\"id\":\"10000000-0000-4000-8000-000000000004\",\"clientId\":\"ext-art-unsigned\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"true\",\"saml.force.post.binding\":\"false\",\"saml.artifact.binding\":\"true\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml_single_logout_service_url_artifact\":\"http://sp.example/slo-art\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBasMwDP0Vo3vqNIceRBLIlsMCLQtNtsMuw83EaojtzHJGPn9JukIHo6CDhJ703pNSVqYfsBjD2R7payQOYjK9ZVwbGYzeolOsGa0yxBg6bIrDHpNNjIN3wXWuB1Ewkw%2Fa2UdneTTkG%2FLfuqOX4z6DcwgDSsnDhiZlhp6k6hhEOXNpq5ap%2FzCeVG9YKh9IXonkIgpEVWZQle9qO6fMI1WWg7IhgyROdlG8naONY1zjDUT9O%2F2g7Ye2n%2Fc9nS4gxqe2raP6uWlBvJLnVeUMgDxdROBK7G9udX%2Btuh4IcppCNLtK5c2e%2FFL9fUT%2BAw%3D%3D&RelayState=rs-ID_a1",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u1tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u1cd": "client_data=([A-Za-z0-9_-]+)",
+        "u1sc": "session_code=([A-Za-z0-9_-]+)",
+        "u1ex": "execution=([A-Za-z0-9_-]+)",
+        "u1auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u1: AuthnRequest of ext-art"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/login-actions/authenticate?session_code={{u1sc}}&execution={{u1ex}}&client_id=ext-art&tab_id={{u1tab}}&client_data={{u1cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u1auth}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "capture": {
+        "u1id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "art1": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u1: credentials, the artifact response of ext-art"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_1\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art</saml:Issuer><samlp:Artifact>{{art1}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u1: ext-art login artifact: Extensions?"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHLasNADPyVZe%2FOOj70IGxDWh9qSKmJ3R56KRtXNAveR1dy8efXdhpIoQR0kNBIMyPlpO0QYDfyyR3wa0RiMdnBEayNQo7RgddkCJy2SMA9tLunPWSbFEL07Hs%2FSLEjwsjGuwfvaLQYW4zfpseXw76QJ%2BYASlHY4KRtGFDpnqSoZi7j9DL1HyaiHiwpHRnVhUgtoqSoq0LW1bveHuecaMTaEWvHhczS7C5Jt3N0aQprvEnR%2FI7fG%2Fdh3OdtU8cziOCx65qkeW47KV4x0ipzBsgyX1TAShyvjnV7rb5cSJY4cTLbSoInztXVsvJc%2FX1H%2BQM%3D&RelayState=rs-ID_a1b",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u1auth}}; KEYCLOAK_IDENTITY={{u1id}}"
+      },
+      "capture": {
+        "art1b": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u1: AuthnRequest of ext-art-post with the identity cookie (SSO)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_1b\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art-post</saml:Issuer><samlp:Artifact>{{art1b}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u1: ext-art-post login artifact"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqNIcdRBLIlsMCHQtNtsMuw01Fa0jkzLJHPn9JukIHo6CDhJ703pNS1kM%2FQhH8mfb4FZC9mIaeGNZGJoMjsJoNA%2BkBGXwHTfGyg2QTw%2Bist53tpSiY0Xlj6ckShwFdg%2B7bdPi232Xy7P0ISvG4wUkPY49KdyxFOXMZ0svUfxiHuh9YaedRXYnUIkqKqsxkVX7qbTfnzAErYq%2FJZzKJk4co3s7RxjGs8SFF%2FTv%2BaOho6HTf1OECYnhu2zqqX5tWind0vMqcATJPFxWwErubY91fq68XkjlOPpptRYHYnAiPqbpZmF%2Bqvy%2FJfwA%3D&RelayState=rs-ID_a1c",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u1auth}}; KEYCLOAK_IDENTITY={{u1id}}"
+      },
+      "capture": {
+        "art1c": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u1: AuthnRequest of ext-art-unsigned with the identity cookie (SSO)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_1c\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art-unsigned</saml:Issuer><samlp:Artifact>{{art1c}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u1: ext-art-unsigned login artifact (ext without signature)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBSsRADP2VYe7dqT14CG2h2oOFFcu2evAisQZ3YGY6TqbSz7fturCCLOSQkJe8l5ec0RoP1RSP7kBfE3EUszWOYWsUcgoORmTN4NASQxygqx73kO1S8GGM4zAaKSpmClGP7n50PFkKHYVvPdDzYV%2FIY4welGK%2FoxmtN6RwYCnqhUs7XKf%2BwwRCY1lhiKTORGoVJUVTF7Kp3zBbUuaJGscRXSxklma3SXqzRJ%2BmsMWrFO3v9J12H9p9Xr%2Fp%2FQRieOj7Nmmful6KFwq8qVwAssxXEbARhwuvrq%2FFs0GypDkm3qB2ubrYVJ6qv68ofwA%3D&RelayState=rs-ID_a2",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u2tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u2cd": "client_data=([A-Za-z0-9_-]+)",
+        "u2sc": "session_code=([A-Za-z0-9_-]+)",
+        "u2ex": "execution=([A-Za-z0-9_-]+)",
+        "u2auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u2: AuthnRequest of ext-plain"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/login-actions/authenticate?session_code={{u2sc}}&execution={{u2ex}}&client_id=ext-plain&tab_id={{u2tab}}&client_data={{u2cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}"
+      },
+      "body": "username=u2&password=pw&credentialId=",
+      "capture": {
+        "u2id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u2: credentials, the artifact response of ext-plain"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIceRBLImkMDHQtNtsMuw83EaojtzFJGPn9JukIHo6CDhJ703pNS0rYfoBj57I74NSKxmGzvCNZGJsfgwGsyBE5bJOAOmuLpAMkmhiF49p3vpSiIMLDxbucdjRZDg%2BHbdPhyPGTyzDyAUjRscNJ26FHpjqQoZy7j9DL1Hyag7i0pHRjVlUgtoqSoykxW5btOTnNONGLliLXjTCZxso3ihznaOIY13qSof8cfjfsw7vO%2BqdMFRLBv2zqqn5tWilcMtMqcATJPFxWwEoebY91fq68XkjlOHM22UnWzJ79Ufz%2BR%2FwA%3D&RelayState=rs-ID_a2b",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}; KEYCLOAK_IDENTITY={{u2id}}"
+      },
+      "capture": {
+        "art2b": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u2: AuthnRequest of ext-art with the identity cookie (SSO)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcdRBLIlsMCHQtNtsMuw0tFa4jlzLJHPn9pukIHo6CDhJ703pNy1nacoIrhSDv8ishBzHYkhrVRyOgJnGbDQNoiQxigq563kG1SmLwLbnCjFBUz%2BmAcPTriaNF36L%2FNgK%2B7bSGPIUygFE8bnLWdRlR6YCnqhcuQPk39h%2FGoR8tK%2B4DqQqROoqRo6kI29YfOhiVnjtgQB02hkFma3Sfp3RJ9msIa71K0v%2BMPhvaGDrdNfZ5BDE993ybtS9dL8YaeV5kLQJb5SQWsxP7qWLfX6suFZIlzSBZbSSQ2B8J9rq4Wlufq70vKHw%3D%3D&RelayState=rs-ID_a2c",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}; KEYCLOAK_IDENTITY={{u2id}}"
+      },
+      "capture": {
+        "art2c": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u2: AuthnRequest of ext-art-unsigned with the identity cookie (SSO)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=nZA%2Fa8NADMW%2Firk9uesNHYRtKHgxpB2akCFLEUG0hvuXkw788XN2EggdOhTeICHe7z3UMnqXYBe%2FY5FPuhRiaWbvAsN66VTJASLyxBDQE4OcYf%2F2vgO7NZBylHiOTjVD9U0BZYqhUz8iCbTmtKUZfXKkM6HzrDEL6YdJLwGqGYdOjcOXs3VkLjQGFgzSKWvs68a8VB2MgVUn1Rwp8xpS81XfLgxYffmp9t%2BtkZny0lT1NMsmOZxCq59Id%2BxHdY7Df7DF3nk3RH%2Fbfr25vwI%3D&RelayState=rs-l2",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}; KEYCLOAK_IDENTITY={{u2id}}"
+      },
+      "capture": {
+        "lart2": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u2: ext-plain's LogoutRequest: first front channel as an artifact"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_l2\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art</saml:Issuer><samlp:Artifact>{{lart2}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u2: ext-art front-channel LogoutRequest artifact"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}; KEYCLOAK_IDENTITY={{u2id}}"
+      },
+      "body": "SAMLResponse=PHNhbWxwOkxvZ291dFJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIERlc3RpbmF0aW9uPSJodHRwOi8vc3AuZXhhbXBsZS9yZWFsbXMvYXJ0ZS9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjIiIEluUmVzcG9uc2VUbz0iSURfeCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2BZXh0LWFydDwvc2FtbDpJc3N1ZXI%2BPHNhbWxwOlN0YXR1cz48c2FtbHA6U3RhdHVzQ29kZSBWYWx1ZT0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnN0YXR1czpTdWNjZXNzIj48L3NhbWxwOlN0YXR1c0NvZGU%2BPC9zYW1scDpTdGF0dXM%2BPC9zYW1scDpMb2dvdXRSZXNwb25zZT4%3D",
+      "capture": {
+        "lart2b": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u2: ext-art's LogoutResponse resumes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_l2b\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art-unsigned</saml:Issuer><samlp:Artifact>{{lart2b}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u2: ext-art-unsigned front-channel LogoutRequest artifact"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBasMwDP0Vo3vqLIUdRBLIlkMDHQtNtsMuw83EaojtzHJGPn9JukIHo6CDhJ703pNSVqYfsBjDyR7oayQOYjK9ZVwbGYzeolOsGa0yxBg6bIqnPSabGAfvgutcD6JgJh%2B0s4%2FO8mjIN%2BS%2FdUcvh30GpxAGlJKHDU3KDD1J1TGIcubSVi1T%2F2E8qd6wVD6QvBDJRRSIqsygKt%2FVdk6ZR6osB2VDBkmc3Efx3RxtHOMabyDq3%2BkHbT%2B0%2Fbzt6XgGMe7ato7q56YF8UqeV5UzAPJ0EYErsb%2B61e216nIgyGkK0ewqlVd78nP19xH5Dw%3D%3D&RelayState=rs-ID_a3",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u3tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u3cd": "client_data=([A-Za-z0-9_-]+)",
+        "u3sc": "session_code=([A-Za-z0-9_-]+)",
+        "u3ex": "execution=([A-Za-z0-9_-]+)",
+        "u3auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u3: AuthnRequest of ext-art"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/login-actions/authenticate?session_code={{u3sc}}&execution={{u3ex}}&client_id=ext-art&tab_id={{u3tab}}&client_data={{u3cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u3auth}}"
+      },
+      "body": "username=u3&password=pw&credentialId=",
+      "capture": {
+        "u3id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "art3": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u3: credentials, the artifact response of ext-art"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_3\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art</saml:Issuer><samlp:Artifact>{{art3}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u3: login artifact"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u3auth}}; KEYCLOAK_IDENTITY={{u3id}}"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9hcnRlL3Byb3RvY29sL3NhbWwiIElEPSJJRF9sMyIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2BZXh0LWFydDwvc2FtbDpJc3N1ZXI%2BPHNhbWw6TmFtZUlEIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnUzPC9zYW1sOk5hbWVJRD48L3NhbWxwOkxvZ291dFJlcXVlc3Q%2B&RelayState=rs-l3",
+      "capture": {
+        "lart3": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u3: ext-art's LogoutRequest"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_l3\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art</saml:Issuer><samlp:Artifact>{{lart3}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u3: the LogoutResponse artifact"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/arte/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIwdRBLIlsMCHQtNtsMuw01Fa0jkzLJHPn9JukIHo6CDhJ703pNS1kM%2FQhH8iXb4FZC9mIaeGNZGJoMjsJoNA%2BkBGXwHTfGyhWQTw%2Bist53tpSiY0Xlj6ckShwFdg%2B7bdPi222by5P0ISvG4wUkPY49KdyxFOXMZ0svUfxiHuh9YaedRXYjUIkqKqsxkVX7q%2BzllDlgRe00%2Bk0mcPETx3RxtHMMaH1LUv9OPhg6Gjrc97c8ghue2raP6tWmleEfHq8oZIPN0EQErsbu61e21%2BnIgmePko9lVFIjNkfCQqquF%2Bbn6%2B5H8Bw%3D%3D&RelayState=rs-ID_a4",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u4tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u4cd": "client_data=([A-Za-z0-9_-]+)",
+        "u4sc": "session_code=([A-Za-z0-9_-]+)",
+        "u4ex": "execution=([A-Za-z0-9_-]+)",
+        "u4auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u4: AuthnRequest of ext-art-unsigned"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/login-actions/authenticate?session_code={{u4sc}}&execution={{u4ex}}&client_id=ext-art-unsigned&tab_id={{u4tab}}&client_data={{u4cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u4auth}}"
+      },
+      "body": "username=u4&password=pw&credentialId=",
+      "capture": {
+        "u4id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "art4": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u4: credentials, the artifact response of ext-art-unsigned"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u4auth}}; KEYCLOAK_IDENTITY={{u4id}}"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9hcnRlL3Byb3RvY29sL3NhbWwiIElEPSJJRF9sNCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2BZXh0LWFydC11bnNpZ25lZDwvc2FtbDpJc3N1ZXI%2BPHNhbWw6TmFtZUlEIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnU0PC9zYW1sOk5hbWVJRD48L3NhbWxwOkxvZ291dFJlcXVlc3Q%2B&RelayState=rs-l4",
+      "capture": {
+        "lart4": "NAME=\"SAMLart\" VALUE=\"([^\"]+)\""
+      },
+      "note": "u4: ext-art-unsigned's LogoutRequest"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/arte/protocol/saml/resolve",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml; charset=utf-8",
+        "SOAPAction": "http://www.oasis-open.org/committees/security"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:ArtifactResolve xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_resolve_l4\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">ext-art-unsigned</saml:Issuer><samlp:Artifact>{{lart4}}</samlp:Artifact></samlp:ArtifactResolve></soap:Body></soap:Envelope>",
+      "note": "u4: the unsigned LogoutResponse artifact"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/arte/users/20000000-0000-4000-8000-000000000002/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u2: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/arte/users/20000000-0000-4000-8000-000000000003/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u3: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/arte/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

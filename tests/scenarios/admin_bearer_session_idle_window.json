@@ -1,0 +1,331 @@
+{
+  "note": "the admin and account bearer paths refuse a session idle past ssoSessionIdleTimeout (10 s; wide margins for a loaded host) at once: with persistent user sessions isSessionValid has no 120 s cluster window. A remember-me session lives by max(ssoSessionIdleTimeout, ssoSessionIdleTimeoutRememberMe) (30 s). Session p (plain) and m (remember me) from browser logins; tokens signed by the harness with the realm's imported key, issued after each wait, so only the session decides. Ids, tokens and times masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|start|lastAccess|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"idle\",\"enabled\":true,\"users\":[{\"id\":\"11111111-1111-4111-8111-158500000003\",\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"realmRoles\":[\"default-roles-idle\"],\"clientRoles\":{\"realm-management\":[\"view-users\"]}}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"privateKey\":\"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==\",\"rememberMe\":true,\"ssoSessionIdleTimeout\":10,\"ssoSessionIdleTimeoutRememberMe\":30}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/idle/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_p": "session_code=([A-Za-z0-9_-]+)",
+        "exec_p": "execution=([0-9a-f-]+)",
+        "tab_p": "tab_id=([A-Za-z0-9_-]+)",
+        "data_p": "client_data=([A-Za-z0-9_-]+)",
+        "as_p": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_p": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rs_p": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/idle/login-actions/authenticate?session_code={{code_p}}&execution={{exec_p}}&client_id=test-app&tab_id={{tab_p}}&client_data={{data_p}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as_p}}; KC_AUTH_SESSION_HASH={{hash_p}}; KC_RESTART={{rs_p}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "authcode_p": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "id_p": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/idle/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_p}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "at_p": "\"access_token\":\"([^\"]+)\"",
+        "rt_p": "\"refresh_token\":\"([^\"]+)\"",
+        "sid_p": "\"session_state\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/idle/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_m": "session_code=([A-Za-z0-9_-]+)",
+        "exec_m": "execution=([0-9a-f-]+)",
+        "tab_m": "tab_id=([A-Za-z0-9_-]+)",
+        "data_m": "client_data=([A-Za-z0-9_-]+)",
+        "as_m": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_m": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rs_m": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/idle/login-actions/authenticate?session_code={{code_m}}&execution={{exec_m}}&client_id=test-app&tab_id={{tab_m}}&client_data={{data_m}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as_m}}; KC_AUTH_SESSION_HASH={{hash_m}}; KC_RESTART={{rs_m}}"
+      },
+      "body": "username=basic-user&password=password&rememberMe=on&credentialId=",
+      "capture": {
+        "authcode_m": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "id_m": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/idle/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_m}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "at_m": "\"access_token\":\"([^\"]+)\"",
+        "rt_m": "\"refresh_token\":\"([^\"]+)\"",
+        "sid_m": "\"session_state\":\"([^\"]+)\""
+      }
+    },
+    {
+      "sleep_ms": 12000
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "44444444-4444-4444-8444-158500000001",
+          "iss": "http://localhost:{{http-port}}/realms/idle",
+          "aud": "account",
+          "sub": "11111111-1111-4111-8111-158500000003",
+          "typ": "Bearer",
+          "azp": "test-app",
+          "sid": "{{sid_p}}",
+          "scope": "openid profile email",
+          "resource_access": {
+            "account": {
+              "roles": [
+                "manage-account",
+                "view-profile"
+              ]
+            },
+            "realm-management": {
+              "roles": [
+                "view-users"
+              ]
+            }
+          }
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "f_p",
+        "header": {
+          "kid": "NPsoQvmjm6EFoj5WIiMhj6VXTmLC2XYeTkWPMai860M"
+        }
+      }
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "44444444-4444-4444-8444-158500000002",
+          "iss": "http://localhost:{{http-port}}/realms/idle",
+          "aud": "account",
+          "sub": "11111111-1111-4111-8111-158500000003",
+          "typ": "Bearer",
+          "azp": "test-app",
+          "sid": "{{sid_m}}",
+          "scope": "openid profile email",
+          "resource_access": {
+            "account": {
+              "roles": [
+                "manage-account",
+                "view-profile"
+              ]
+            },
+            "realm-management": {
+              "roles": [
+                "view-users"
+              ]
+            }
+          }
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "f_m",
+        "header": {
+          "kid": "NPsoQvmjm6EFoj5WIiMhj6VXTmLC2XYeTkWPMai860M"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idle/users/11111111-1111-4111-8111-158500000003",
+      "headers": {
+        "Authorization": "Bearer {{f_p}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/idle/account/",
+      "headers": {
+        "Authorization": "Bearer {{f_p}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idle/users/11111111-1111-4111-8111-158500000003",
+      "headers": {
+        "Authorization": "Bearer {{f_m}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/idle/account/",
+      "headers": {
+        "Authorization": "Bearer {{f_m}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "sleep_ms": 20000
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "44444444-4444-4444-8444-158500000003",
+          "iss": "http://localhost:{{http-port}}/realms/idle",
+          "aud": "account",
+          "sub": "11111111-1111-4111-8111-158500000003",
+          "typ": "Bearer",
+          "azp": "test-app",
+          "sid": "{{sid_m}}",
+          "scope": "openid profile email",
+          "resource_access": {
+            "account": {
+              "roles": [
+                "manage-account",
+                "view-profile"
+              ]
+            },
+            "realm-management": {
+              "roles": [
+                "view-users"
+              ]
+            }
+          }
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "g_m",
+        "header": {
+          "kid": "NPsoQvmjm6EFoj5WIiMhj6VXTmLC2XYeTkWPMai860M"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idle/users/11111111-1111-4111-8111-158500000003",
+      "headers": {
+        "Authorization": "Bearer {{g_m}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/idle/account/",
+      "headers": {
+        "Authorization": "Bearer {{g_m}}",
+        "Accept": "application/json"
+      }
+    }
+  ]
+}

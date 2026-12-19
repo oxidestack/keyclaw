@@ -1,0 +1,251 @@
+{
+  "note": "`keycloak-tests-custom-providers` 26.5.3 (Maven Central's bytes in `tests/fixtures/providers`, SHA-1 in the `.sha1` next to it) with a `user-password-map-arq` user storage (import disabled) and a `hardcoded-client` client storage in realm `cs`. Users created through the admin API go to the factory's map and are federated users `f:<component>:<username>` (attributes, credentials in the `fed_user_*` tables); they are listed after the local users, counted as the map's size, and the map's query filters only on `username`/`search`. The storage client answers `clientId` lookups and searches and its own id, read-only; `GET clients` without `clientId` lists only local clients.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"secret\":\"(?<masked>[A-Za-z0-9]{32})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cs\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}], \"org.keycloak.storage.client.ClientStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"name\": \"hardcoded\", \"providerId\": \"hardcoded-client\", \"config\": {\"client_id\": [\"hardcoded-client\"], \"redirect_uri\": [\"http://localhost:8180/*\"], \"consent\": [\"true\"]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"Fed-User1\", \"email\": \"feduser1@mail.com\", \"firstName\": \"F\", \"lastName\": \"L\", \"enabled\": true, \"requiredActions\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"fed-user2\", \"enabled\": false, \"emailVerified\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"fed-cred\", \"email\": \"fedcred@mail.com\", \"enabled\": true, \"requiredActions\": [], \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"credentials\": [{\"type\": \"password\", \"userLabel\": \"label\", \"createdDate\": 1001, \"secretData\": \"{\\\"value\\\":\\\"ABC\\\",\\\"salt\\\":\\\"dGhlU2FsdA==\\\",\\\"additionalParameters\\\":{}}\", \"credentialData\": \"{\\\"hashIterations\\\":22,\\\"algorithm\\\":\\\"my-algorithm\\\",\\\"additionalParameters\\\":{}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users?search=user1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users?username=FED-USER2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users?email=nomatch",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users?first=1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/count?search=fed",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/count?email=nomatch",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:fed-user1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:FED-USER1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:nobody",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:fed-user1/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:fed-cred/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cred": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:fed-cred/credentials/{{cred}}/userLabel",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "updatedLabel"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:fed-cred/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients?clientId=hardcoded-client",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients?clientId=HARD&search=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:hardcoded-client",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

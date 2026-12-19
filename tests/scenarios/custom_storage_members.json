@@ -1,0 +1,218 @@
+{
+  "note": "group membership of `user-password-map-arq` users through the map's `userGroups` (`GET groups/{id}/members`, paged and brief; with import disabled the provider registers every new user, so both users are map users; the user's own groups read the empty federated storage), the `hardcoded-client` storage client's scope mappings through the read-only adapter, and a password grant and refresh on the storage client. The realm has a fixed id: the map's `userGroups` (a `ConcurrentHashMap` keyed `<realmId>/<username>`) orders the members by hash, and `first`/`max` page that order before filtering, so a random realm id reorders them between recordings.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"cs\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}], \"org.keycloak.storage.client.ClientStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"name\": \"hardcoded\", \"providerId\": \"hardcoded-client\", \"config\": {\"client_id\": [\"direct-client\"], \"redirect_uri\": [\"http://localhost:8180/*\"], \"consent\": [\"false\"]}}]}, \"clients\": [{\"clientId\": \"local\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}], \"groups\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000001\", \"name\": \"g1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"MapUser\", \"email\": \"m@x.com\", \"firstName\": \"M\", \"lastName\": \"U\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"zlocal\", \"enabled\": true}",
+      "capture": {
+        "local": {
+          "header": "Location",
+          "regex": "/users/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/groups/bbbbbbbb-0000-0000-0000-000000000001/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser/groups/bbbbbbbb-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cs/users/{{local}}/groups/bbbbbbbb-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/groups/bbbbbbbb-0000-0000-0000-000000000001/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"New\", \"email\": \"new@x.com\", \"emailVerified\": true, \"requiredActions\": [\"UPDATE_PASSWORD\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/groups/bbbbbbbb-0000-0000-0000-000000000001/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/groups/bbbbbbbb-0000-0000-0000-000000000001/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/groups/bbbbbbbb-0000-0000-0000-000000000001/members?first=0&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/scope-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/scope-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/scope-mappings/realm/composite",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/scope-mappings/realm/available",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredActions\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-client&client_secret=password&username=mapuser&password=secret",
+      "capture": {
+        "refresh": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-client&client_secret=password&refresh_token={{refresh}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/session-count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

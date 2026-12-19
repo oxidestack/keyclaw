@@ -1,0 +1,120 @@
+{
+  "note": "realm import and partial import of user consents whose grantedClientScopes name a client (KeycloakModelUtils.getClientScopeByName falls back to realm.getClientByClientId); read back via GET users/{id}/consents (ModelToRepresentation.toRepresentation(UserConsentModel) names a client scope that is a ClientModel by its clientId) and partial export of the service account.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(createdDate|lastUpdatedDate)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"icc\",\"enabled\":true,\"clientScopes\":[{\"name\":\"extra\",\"protocol\":\"openid-connect\"}],\"clients\":[{\"clientId\":\"sa\",\"enabled\":true,\"publicClient\":false,\"secret\":\"s3cret\",\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false},{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"redirectUris\":[\"http://localhost/*\"],\"consentRequired\":true}],\"users\":[{\"username\":\"service-account-sa\",\"enabled\":true,\"serviceAccountClientId\":\"sa\",\"clientConsents\":[{\"clientId\":\"sa\",\"grantedClientScopes\":[\"app\"]}]},{\"username\":\"alice\",\"enabled\":true,\"clientConsents\":[{\"clientId\":\"app\",\"grantedClientScopes\":[\"sa\"]}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/icc/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "alice": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/icc/users/{{alice}}/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/icc/users?username=service-account-sa&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "sau": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/icc/users/{{sau}}/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/icc/partial-export?exportClients=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/icc/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"users\":[{\"username\":\"bob\",\"enabled\":true,\"clientConsents\":[{\"clientId\":\"app\",\"grantedClientScopes\":[\"sa\"]}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/icc/users?username=bob&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bob": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/icc/users/{{bob}}/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

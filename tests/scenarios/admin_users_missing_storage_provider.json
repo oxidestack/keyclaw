@@ -1,0 +1,155 @@
+{
+  "note": "a user whose federationLink names no component is removed when it is looked up (`UserStorageManager.getUserStorageProviderModel` -> `deleteInvalidUser`): `GET users/{id}` and its sub-resources answer 404 \"User not found\", `GET users` leaves it out, the password grant answers invalid_grant \"Invalid user credentials\", and `users/count` (which does not validate) drops after each lookup. A user of a disabled provider with `removeInvalidUsersEnabled` stays: it is `ReadOnlyUserModelDelegate(user, false)` (enabled:false, \"Account disabled\").",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"fed\", \"enabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"krb1\", \"providerId\": \"kerberos\", \"config\": {\"enabled\": [\"false\"], \"removeInvalidUsersEnabled\": [\"true\"], \"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"UNSYNCED\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000001\", \"username\": \"m1\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"m1@ex.com\", \"federationLink\": \"cccccccc-0000-0000-0000-000000000009\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000002\", \"username\": \"m2\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"m2@ex.com\", \"federationLink\": \"cccccccc-0000-0000-0000-000000000009\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000003\", \"username\": \"m3\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"m3@ex.com\", \"federationLink\": \"cccccccc-0000-0000-0000-000000000009\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000004\", \"username\": \"m4\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"m4@ex.com\", \"federationLink\": \"cccccccc-0000-0000-0000-000000000009\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000005\", \"username\": \"d1\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"d1@ex.com\", \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000006\", \"username\": \"local1\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"local1@ex.com\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/bbbbbbbb-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/bbbbbbbb-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/bbbbbbbb-0000-0000-0000-000000000002/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=m3&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=d1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/bbbbbbbb-0000-0000-0000-000000000005",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/bbbbbbbb-0000-0000-0000-000000000005/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

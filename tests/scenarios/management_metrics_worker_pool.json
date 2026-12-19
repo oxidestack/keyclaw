@@ -1,0 +1,99 @@
+{
+  "note": "the Vert.x worker pool's meters (worker_pool_*, pool vert.x-worker-thread) measured. On the oracle the pool runs the management interface's blocking handlers: one task per answer of the Prometheus route past its produces match (GET, HEAD, POST, sub-paths) and per answer of a health group with a blocking check (with metrics on, the database check of /health and /health/ready); /health/live, /health/started, the 406 fallback route, /, 404s and the main interface run none. A scrape sees its own task in use (active 1, queue delay count = earlier tasks + 1, completed and usage counts = earlier tasks). The pool's size is http-pool-max-threads (7 here: idle 6, ratio 1/7 during a scrape; the default depends on the processor count). The vert.x-internal-blocking pool keeps its idle values. Bodies are compared in sort_metrics order. Masked by design: the values of the JVM, Agroal, Infinispan, Netty, process, system and HTTP server families (other scenarios own the last), the worker-pool timers' sums and maxima, the jvm_gc_pause_seconds series, the Infinispan node name and the content lengths of 200 answers.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--http-pool-max-threads=7"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_HEALTH_ENABLED": "true"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|process_|system_|http_server_|keycloak_session_expiration_task_seconds_(?:bucket|sum|max)|worker_pool_(?:queue_delay|usage)_seconds_(?:sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$"
+  ],
+  "steps": [
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/ready"
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/health/live"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/started"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/nothing"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/x"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "port": "management",
+      "method": "HEAD",
+      "path": "/metrics"
+    },
+    {
+      "port": "management",
+      "method": "POST",
+      "path": "/metrics",
+      "body": "",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics/x",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

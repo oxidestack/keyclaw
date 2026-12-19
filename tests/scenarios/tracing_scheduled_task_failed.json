@@ -1,0 +1,101 @@
+{
+  "note": "A failed scheduled task's exception event: with the `workflows` feature, a workflow with `schedule.after` 20s is put on the timer as `ScheduledWorkflowRunner` (task `workflow-<id>`, `DefaultWorkflowProvider.scheduleWorkflow`); removing its component through the components API (not `removeWorkflow`, which cancels the task) leaves the task scheduled, so its next run throws `IllegalStateException: Scheduled workflow not found: <id>`. `ScheduledTaskRunner` traces the run as a root span `<task>.run` whose `OTelTracingProvider.trace` records the exception (`error`: an `exception` event, ERROR status with the message) after the job's session rolled back. `exception.stacktrace` is masked: past its first line it holds the JVM's frames.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}",
+      "--features=workflows"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "ldap://(?<masked>[^\"/ ]+)"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"wfx\", \"enabled\": true}"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/wfx/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"sched\", \"schedule\": {\"after\": \"20s\"}, \"steps\": [{\"uses\": \"disable-user\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/realms/wfx/components/{{wf}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "sleep_ms": 2000
+    },
+    {
+      "spans": 0,
+      "scopes": [],
+      "note": "Drains the setup's spans."
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "ScheduledTaskRunner",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "exception.stacktrace"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "note": "the order of the brokers on the login pages of a realm with organizations (IdentityProviderBean.IDP_COMPARATOR over IdentityProviderStorageProvider.getForLogin: the realm's brokers, then the organization's, each fetched in the store's order, then a stable sort by guiOrder as an int, 10000 when absent or not a number): the identity-first page (realm brokers only), a member's password page (realm and organization brokers) and an unknown user of another organization's domain (that organization's public brokers only, each with a guiOrder: OrganizationModel.getIdentityProviders comes from a HashSet of ids upstream, so brokers of equal order have no defined order there). Masked: signed cookie values, ids, session codes, tab ids and lengths.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId|sid|session_state|jti|at_hash|kid|sub)\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(Max-Age)\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgidp\", \"enabled\": true, \"organizationsEnabled\": true, \"users\": [{\"username\": \"member@neworg.org\", \"email\": \"member@neworg.org\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"identityProviders\": [{\"alias\": \"realm-zeta\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"5\"}}, {\"alias\": \"realm-omega\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"realm-alpha\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"realm-mid\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"3\"}}, {\"alias\": \"org-zeta\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"1\"}}, {\"alias\": \"org-omega\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"org-alpha\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"org-mid\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"4\"}}, {\"alias\": \"org-beta\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"x\"}}, {\"alias\": \"other-b\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"2\"}}, {\"alias\": \"other-a\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"7\"}}, {\"alias\": \"other-c\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\", \"guiOrder\": \"1\"}}], \"organizations\": [{\"name\": \"New Org\", \"alias\": \"neworg\", \"domains\": [{\"name\": \"neworg.org\"}], \"members\": [{\"username\": \"member@neworg.org\"}], \"identityProviders\": [{\"alias\": \"org-zeta\"}, {\"alias\": \"org-omega\"}, {\"alias\": \"org-alpha\"}, {\"alias\": \"org-mid\"}, {\"alias\": \"org-beta\"}]}, {\"name\": \"Other Org\", \"alias\": \"otherorg\", \"domains\": [{\"name\": \"other.org\"}], \"identityProviders\": [{\"alias\": \"other-b\"}, {\"alias\": \"other-a\"}, {\"alias\": \"other-c\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgidp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgidp/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=member%40neworg.org"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgidp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgidp/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=nobody%40other.org"
+    }
+  ]
+}

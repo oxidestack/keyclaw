@@ -1,0 +1,193 @@
+{
+  "note": "verifyIdentityToken (account REST, admin REST) finds the signature verifier by the header's kid alone, with no fallback to the realm's active key. Tokens signed by the harness with the realm's imported RSA key (jws rsa_pem), issued now: with the key's kid (contrast) and without kid, on account REST and admin REST; userinfo with the kid. Ids, tokens and times masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|start|lastAccess|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"nokid\",\"enabled\":true,\"privateKey\":\"MIIEpAIBAAKCAQEAtxj8k4ukAnuSD4tLpMtVnUS/RQSX59FN5gOFBof4gwv6pQop0azK4RzNkj/dt77lNQuN9uNI0QJNkdFweiNOa+loGvQ29kFXgbFAcfudjbLeaU8OdLKxn7vmqOe51XgbtOCENICpZIJNugGK4BTI4nJNUIp+PjcczQzSpbcC0z80rxx1lOWnB05VfVvngIajmgUNiUlrSL3wEk4U1MPMFDP5QtsXIQ4//FArQnhTfU4kMmnY7EpS7j5XGHb6bAtryPsLBYdQJoy52Wca1z/Oc/Pv7QGRRPZlle8tXAP3bLZJ5m0F+ic0aRoMxW+3zAoflJV3ZsWfrPtvdWXSIg7SowIDAQABAoIBABJeLNRmYU0odVYe3LdK+Ks+vstfMxf73Msy1jD6CfmnhXzyAJD6ux2LJKpDwuvQeDDymErIsUDacMqsjpKKIS9dKmbt0eexVWR60iK9IaiZ5Yr99c7KMFx8Xp7aJD/gfTMPhOO5doTRN5ft2K8zFpX07oGiaxi1sat2WllqexuS4zkyoHVuYHyZsMjbCt4xEjfViT8OiJkK1et45tAEJyrWtoM8czPWMef/ivhg1anS6vpca7TStdfMp/kkW0FIGRjlg92MopqrUtXr16/d1aEAYrUyOGX2KccRrbeIOkNdaMhGqlNAMPQHfP1j0Arw74qwJL8YMfaCEtLc2f6cnfUCgYEA+6q3rX65h1ywL/4fhlkh+NFLR74m4i3qURYmCNnYdJOJ6t4zszfEdmUV8ffr31j6uL5HAQaExIpTL5M7AqlFtHiS1v00vtSAiPWPP0lAXdZA0isGG0iyVkjTH+48yxLWK/2SHes8Q98NJn3+TBQoaii0Gcr4cUmYpqEI3qyTG98CgYEAukAIlsnXFenOyPBWxV87sCRMeDmImzpFnUx0RuWkDt0M1D2jnZtRd+P/DujwGGCoWhiEp17zdUFXZG2HBoNY9083DYoam3i3WBxf7GMqMcGonT0WrNKtZekUKAP3HUJFqYkCrZOAiF7juLTeD7J4V506Obe4+FB/1sqaKuiUob0CgYEA9Y+nd79eMmlLdRjGE+Ym0s0NYmx1Ll7U8tfktuAxZ9aKTUURNz8kEM4jsp1RZvZAdkEbsTF2HPxHnPVRMBCQ9j5sMSCR9d4NqRXJ91t3Vdh4GVpns/mkIbMfZlmkshWoKvZaO51LiYI8J6HqnrtQj/01drFo58mDDJu2tue3BwsCgYBNf7OTOu16us1Go2sXuabWhmQjap1DKh4pc9S2Y3u+i5B5CCT6wdRGdOJ+y8KMAjxLMQSRuFrJoaTBrymONj1gut+HjL3Bj5uK2FO5wxGdnp2QwAidZRSt4Sx38h5zWE4wW0h3/XZwSDutceUs1vBoVI4T0jTvbl+jeq5nyFuAaQKBgQDiUi4urs7DqYlKkhxSapJ3zaWGER6uPZ3bC8dVpYgQcTtu4GGZ4KF3Y3sX4pB3tjdP/4I973OSyzSNMCwHc6vWCd53p2PIbMNLCA2zws5BDtqpV0XWzY5tbhzvlSTwl9UBJLP4izV2LP9py+g/9kU3CCp4izxGj6lnBMi6+BOx6A==\",\"clients\":[{\"clientId\":\"c\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"*\"]}],\"users\":[{\"id\":\"11111111-1111-4111-8111-158500000002\",\"username\":\"u\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}],\"firstName\":\"F\",\"lastName\":\"L\",\"email\":\"u@example.org\",\"emailVerified\":true,\"realmRoles\":[\"default-roles-nokid\"],\"clientRoles\":{\"realm-management\":[\"view-users\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nokid/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c&username=u&password=p&scope=openid",
+      "capture": {
+        "at_a": "\"access_token\":\"([^\"]+)\"",
+        "sid_a": "\"session_state\":\"([^\"]+)\""
+      }
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "33333333-3333-4333-8333-158500000001",
+          "iss": "http://localhost:{{http-port}}/realms/nokid",
+          "aud": "account",
+          "sub": "11111111-1111-4111-8111-158500000002",
+          "typ": "Bearer",
+          "azp": "c",
+          "sid": "{{sid_a}}",
+          "scope": "openid profile email",
+          "resource_access": {
+            "account": {
+              "roles": [
+                "manage-account",
+                "view-profile"
+              ]
+            },
+            "realm-management": {
+              "roles": [
+                "view-users"
+              ]
+            }
+          }
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "kid_a",
+        "header": {
+          "kid": "NPsoQvmjm6EFoj5WIiMhj6VXTmLC2XYeTkWPMai860M"
+        }
+      }
+    },
+    {
+      "jws": {
+        "rsa_pem": "jws/rsa-realm-key.pem",
+        "claims": {
+          "jti": "33333333-3333-4333-8333-158500000002",
+          "iss": "http://localhost:{{http-port}}/realms/nokid",
+          "aud": "account",
+          "sub": "11111111-1111-4111-8111-158500000002",
+          "typ": "Bearer",
+          "azp": "c",
+          "sid": "{{sid_a}}",
+          "scope": "openid profile email",
+          "resource_access": {
+            "account": {
+              "roles": [
+                "manage-account",
+                "view-profile"
+              ]
+            },
+            "realm-management": {
+              "roles": [
+                "view-users"
+              ]
+            }
+          }
+        },
+        "iat_offset": 0,
+        "exp_offset": 300,
+        "into": "nokid_a"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nokid/account/",
+      "headers": {
+        "Authorization": "Bearer {{kid_a}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nokid/account/",
+      "headers": {
+        "Authorization": "Bearer {{nokid_a}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nokid/users/11111111-1111-4111-8111-158500000002",
+      "headers": {
+        "Authorization": "Bearer {{kid_a}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nokid/users/11111111-1111-4111-8111-158500000002",
+      "headers": {
+        "Authorization": "Bearer {{nokid_a}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nokid/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{kid_a}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nokid/account/",
+      "headers": {
+        "Authorization": "Bearer {{at_a}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nokid/users/11111111-1111-4111-8111-158500000002/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

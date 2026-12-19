@@ -1,0 +1,231 @@
+{
+ "note": "secure-par-contents on PRE_AUTHORIZATION_REQUEST compares the query's parameter names with the pushed ones (SecureParContentsExecutor.checkValidParContents): PAR not found, PAR request did not include necessary parameters (which removes the pushed request).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+  "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+  "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]+)$",
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"parc\", \"enabled\": true, \"eventsEnabled\": true, \"enabledEventTypes\": [\"LOGIN_ERROR\", \"LOGIN\"], \"users\": [{\"username\": \"basic-user\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"plain\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"https://app.example/cb\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/parc/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"spc\", \"executors\": [{\"executor\": \"secure-par-content\", \"configuration\": {}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/parc/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"any-client\", \"configuration\": {}}], \"profiles\": [\"spc\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/parc/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&state=ps1&nonce=n1",
+   "capture": {
+    "ru1": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru1}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/parc/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&state=ps1",
+   "capture": {
+    "ru2": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru2}}&foo=bar"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru2}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/parc/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&state=ps1",
+   "capture": {
+    "ru3": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru3}}&state=other&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&response_type=code",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/parc/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb",
+   "capture": {
+    "ru4": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?request_uri={{ru4}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/parc/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb",
+   "capture": {
+    "ru5": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru5}}&client_secret=x"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/parc/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb",
+   "capture": {
+    "ru6": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri={{ru6}}&request_uri=a"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Anope"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&request_uri=URN%3AIETF%3APARAMS%3AOAUTH%3AREQUEST_URI%3Anope"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/parc/protocol/openid-connect/auth?client_id=plain&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/parc/events?type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}

@@ -1,0 +1,151 @@
+{
+  "note": "custom account themes in themes/ (parent keycloak.v3): theme.properties title, description, favIcon, favIconType, logo and logoUrl read by the stock index.ftl (HTML-escaped as the template's output format does), the theme's own resource, darkMode of the theme and the realm attribute, a theme overriding index.ftl and reading the data model (entry chunk, resource URLs, locale, flags), an unknown account theme falling back to the default.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "themes/accprops/account/theme.properties": "parent=keycloak.v3\ntitle=My <Account> & more\ndescription=Custom \"description\"\nfavIcon=/img/fav.png\nfavIconType=image/png\nlogo=/img/logo.png\nlogoUrl=http://logo.example/\n",
+    "themes/accprops/account/resources/custom.css": ".x{color:red}\n",
+    "themes/accdark/account/theme.properties": "parent=keycloak.v3\ndarkMode=true\n",
+    "themes/acctmpl/account/theme.properties": "parent=keycloak.v3\n",
+    "themes/acctmpl/account/index.ftl": "<!-- custom index -->\nrealm=${realm.name} locale=${locale} base=${baseUrl} res=${resourceUrl} common=${resourceCommonUrl}\nscript=${entryScript!'none'} styles=<#list entryStyles![] as s>${s},</#list> imports=<#list entryImports![] as i>${i},</#list>\nsecure=${isSecureContext?c} auth=${isAuthorizationEnabled?c} dm=${darkMode?c} scope=${scope!'-'}\n"
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"props\", \"enabled\": true, \"accountTheme\": \"accprops\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dark\", \"enabled\": true, \"accountTheme\": \"accdark\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"darkoff\", \"enabled\": true, \"accountTheme\": \"accdark\", \"attributes\": {\"darkMode\": \"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"tmpl\", \"enabled\": true, \"accountTheme\": \"acctmpl\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"nosuch\", \"enabled\": true, \"accountTheme\": \"nosuchtheme\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/props/account/",
+      "headers": {
+        "Accept": "text/html"
+      },
+      "capture": {
+        "tag": "/resources/([0-9a-z]{5})/"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dark/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/darkoff/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tmpl/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/accprops/custom.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/accprops/favicon.svg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/accprops/assets/main-BigPikZE.css"
+    }
+  ]
+}

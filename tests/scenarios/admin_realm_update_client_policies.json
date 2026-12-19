@@ -1,0 +1,1115 @@
+{
+  "note": "PUT /admin/realms/{realm} with clientProfiles/clientPolicies: DefaultClientPolicyManager.updateRealmModelFromRepresentation with ClientPoliciesUtil's checks (executor providers and configuration binding, condition providers, client-scopes configuration, global profiles and policies, names and profile references), documents that do not bind ignored, the stored JSON (JsonNode configurations with Jackson's number and member normalisation) read back through GET, and the admin events' representations.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cp1\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rep": "^(\\{.*),\"clientProfiles\":"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{{rep}},\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":\"sub\",\"allowed-value\":\"basic-user-id-1\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{{rep}},\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"jc\",\"description\":\"d\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"z\":1,\"claim-name\":\"username\",\"allowed-value\":\"a.*\",\"b\":[1,2.50,null]}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"pol\",\"description\":\"x\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"jc\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"pol2\",\"profiles\":[\"jc\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"executors\":[{\"executor\":\"pkce-enforcer\"}],\"name\":\"n2\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n3\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":null}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"c1\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":\"\"}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n10\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":[1]}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n8\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"yes\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"b6\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":1.5}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"b7\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"1\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"i3\",\"executors\":[{\"executor\":\"secure-request-object\",\"configuration\":{\"available-period\":\"5.5\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"i5\",\"executors\":[{\"executor\":\"secure-request-object\",\"configuration\":{\"available-period\":3000000000}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"l1\",\"executors\":[{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":\"x\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"s2\",\"executors\":[{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":[\"a\"]}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n7\",\"executors\":[{\"executor\":\"secret-rotation\",\"configuration\":{}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n14\",\"executors\":[{\"executor\":\"nope\",\"configuration\":{}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"y1\",\"executors\":[{\"configuration\":{}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"x1\",\"executors\":[null]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"b\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\" true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":2}},{\"executor\":\"secure-request-object\",\"configuration\":{\"available-period\":\"5\",\"verify-nbf\":\"\",\"allowed-clock-skew\":5.5}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[1,true,null,2.5]}},{\"executor\":\"jwt-claim-enforcer\",\"configuration\":{\"claim-name\":true,\"allowed-value\":5.5}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"num\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{\"a\":1e3,\"b\":1E-5,\"c\":12345678.9,\"d\":-0,\"e\":100000000000000000000,\"f\":1.0,\"g\":0.001,\"h\":-1.5e300,\"i\":10000000.0,\"j\":-0.0,\"k\":123456789012,\"a\":2}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"d\"},{\"name\":\"d\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"fapi-1-baseline\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[null]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n13\"}],\"globalProfiles\":[{\"name\":\"g\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"gp\",\"executors\":null,\"description\":null}],\"globalProfiles\":[{\"name\":\"fapi-1-baseline\",\"description\":\"Client profile, which enforce clients to conform 'Financial-grade API Security Profile 1.0 - Part 1: Baseline' specification.\",\"executors\":[{\"executor\":\"secure-session\",\"configuration\":{}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-secret-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"full-scope-disabled\",\"configuration\":{\"auto-configure\":true}}]},{\"name\":\"fapi-1-advanced\",\"description\":\"Client profile, which enforce clients to conform 'Financial-grade API Security Profile 1.0 - Part 2: Advanced' specification.\",\"executors\":[{\"executor\":\"secure-session\",\"configuration\":{}},{\"executor\":\"confidential-client\",\"configuration\":{}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"secure-request-object\",\"configuration\":{\"available-period\":\"3600\",\"verify-nbf\":true}},{\"executor\":\"secure-response-type\",\"configuration\":{\"auto-configure\":true,\"allow-token-response-type\":false}},{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"PS256\"}},{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":false}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"full-scope-disabled\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"holder-of-key-enforcer\",\"configuration\":{\"auto-configure\":true}}]},{\"name\":\"fapi-ciba\",\"description\":\"Client profile, which enforce clients to conform 'Financial-grade API: Client Initiated Backchannel Authentication Profile' specification (Implementer's Draft ver1'). To satisfy FAPI-CIBA, both this profile and fapi-1-advanced global profile need to be used.\",\"executors\":[{\"executor\":\"secure-ciba-req-sig-algorithm\",\"configuration\":{\"default-algorithm\":\"PS256\"}},{\"executor\":\"secure-ciba-session\",\"configuration\":{}},{\"executor\":\"secure-ciba-signed-authn-req\",\"configuration\":{\"available-period\":\"3600\"}}]},{\"name\":\"fapi-2-security-profile\",\"description\":\"Client profile, which enforce clients to conform 'FAPI 2.0 Security Profile Final' specification.\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"PS256\"}},{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":false}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"full-scope-disabled\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"holder-of-key-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"secure-client-authentication-assertion\",\"configuration\":{}},{\"executor\":\"secure-par-content\",\"configuration\":{}}]},{\"name\":\"fapi-2-message-signing\",\"description\":\"Client profile, which enforce clients to conform 'FAPI 2.0 Message Signing Final' specification.\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"PS256\"}},{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":false}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"full-scope-disabled\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"holder-of-key-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"secure-par-content\",\"configuration\":{}},{\"executor\":\"secure-request-object\",\"configuration\":{\"verify-nbf\":true,\"available-period\":\"3600\",\"encryption-required\":false}},{\"executor\":\"secure-client-authentication-assertion\",\"configuration\":{}}]},{\"name\":\"oauth-2-1-for-confidential-client\",\"description\":\"Client profile, which enforce confidential clients to conform 'OAuth 2.1' specification.\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{\"allow-ipv4-loopback-address\":\"true\",\"allow-ipv6-loopback-address\":\"true\",\"allow-private-use-uri-scheme\":\"true\",\"oauth-2-1-compliant\":\"true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"holder-of-key-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"reject-ropc-grant\",\"configuration\":{\"auto-configure\":\"true\"}}]},{\"name\":\"oauth-2-1-for-public-client\",\"description\":\"Client profile, which enforce public clients to conform 'OAuth 2.1' specification.\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{\"allow-ipv4-loopback-address\":\"true\",\"allow-ipv6-loopback-address\":\"true\",\"allow-private-use-uri-scheme\":\"true\",\"oauth-2-1-compliant\":\"true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"dpop-bind-enforcer\",\"configuration\":{\"auto-configure\":\"true\",\"enforce-authorization-code-binding-to-dpop\":\"false\",\"allow-only-refresh-token-binding\":\"false\"}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"reject-ropc-grant\",\"configuration\":{\"auto-configure\":\"true\"}}]},{\"name\":\"fapi-2-dpop-security-profile\",\"description\":\"Client profile, which enforce clients to conform 'FAPI 2.0 Security Profile Final' using DPoP specification.\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"PS256\"}},{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":false}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"full-scope-disabled\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"secure-client-authentication-assertion\",\"configuration\":{}},{\"executor\":\"secure-par-content\",\"configuration\":{}},{\"executor\":\"dpop-bind-enforcer\",\"configuration\":{\"auto-configure\":\"true\",\"enforce-authorization-code-binding-to-dpop\":\"false\",\"allow-only-refresh-token-binding\":\"false\"}}]},{\"name\":\"fapi-2-dpop-message-signing\",\"description\":\"Client profile, which enforce clients to conform 'FAPI 2.0 Message Signing Final' with DPoP specification.\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}},{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\",\"client-x509\"],\"default-client-authenticator\":\"client-jwt\"}},{\"executor\":\"secure-client-uris\",\"configuration\":{}},{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"PS256\"}},{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":false}},{\"executor\":\"consent-required\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"full-scope-disabled\",\"configuration\":{\"auto-configure\":true}},{\"executor\":\"reject-implicit-grant\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"pkce-enforcer\",\"configuration\":{\"auto-configure\":\"true\"}},{\"executor\":\"secure-par-content\",\"configuration\":{}},{\"executor\":\"secure-request-object\",\"configuration\":{\"verify-nbf\":true,\"available-period\":\"3600\",\"encryption-required\":false}},{\"executor\":\"dpop-bind-enforcer\",\"configuration\":{\"auto-configure\":\"true\",\"enforce-authorization-code-binding-to-dpop\":\"false\",\"allow-only-refresh-token-binding\":\"false\"}},{\"executor\":\"secure-client-authentication-assertion\",\"configuration\":{}}]},{\"name\":\"saml-security-profile\",\"description\":\"Client profile that enforces SAML clients to be secure.\",\"executors\":[{\"executor\":\"saml-secure-client-uris\",\"configuration\":{}},{\"executor\":\"saml-signature-enforcer\",\"configuration\":{}},{\"executor\":\"saml-avoid-redirect\",\"configuration\":{}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n5\",\"foo\":1}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"n6\"}],\"foo\":1}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e2\",\"enabled\":\"yes\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e3\",\"profiles\":\"fapi-1-baseline\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"k1\",\"conditions\":[{\"condition\":\"any-client\",\"configuration\":null},{\"condition\":\"any-client\"},{\"condition\":\"any-client\",\"configuration\":{\"is-negative-logic\":\"zz\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":5,\"description\":6,\"enabled\":\"true\",\"profiles\":[]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"c5\",\"enabled\":null,\"description\":null,\"conditions\":null,\"profiles\":null}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":null}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[null]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"p\"},{\"name\":\"p\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"c6\",\"profiles\":[\"fapi-1-baseline\",\"fapi-1-baseline\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"p\",\"profiles\":[\"missing\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"p\",\"conditions\":[{\"condition\":\"nope\"}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"y2\",\"conditions\":[{\"configuration\":{}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e4\",\"conditions\":[null]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"c7\",\"profiles\":[\"fapi-1-baseline\"]}],\"globalPolicies\":[]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"c8\"}],\"globalPolicies\":[{\"name\":\"g\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"cs\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":[\"profile\",\"email\"],\"type\":\"Default\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"c1\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":[\"profile\",\"nope\"]}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"c3\",\"conditions\":[{\"condition\":\"client-scopes\"}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e5\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":[5]}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e6\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":[\"profile\"],\"is-negative-logic\":\"zz\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e7\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"scopes\":\"profile\"}}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"e10\",\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":[]}]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"y3\",\"executors\":[{\"executor\":\"pkce-enforcer\",\"configuration\":{}},{\"executor\":\"pkce-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"y4\",\"description\":\"\",\"enabled\":false,\"profiles\":[\"y3\",\"fapi-ciba\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"y6\",\"profiles\":[\"y3\"]}]},\"clientProfiles\":{\"profiles\":[]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"y5\",\"profiles\":[\"y3\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":null},\"clientPolicies\":{\"policies\":null}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{},\"clientPolicies\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp1/admin-events?direction=asc",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

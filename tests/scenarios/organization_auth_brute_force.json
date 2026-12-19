@@ -1,0 +1,226 @@
+{
+  "note": "with brute-force detection on, the organization authenticator's membership failure (requiresUserMembership, the 403 notMemberOfAnyOrganization page) counts as a login failure of the user (AuthenticationProcessor.logFailure): the attack-detection status after each failure, then the locked-out user's next attempts (at login-actions and with login_hint at the authorization endpoint), and the LOGIN_ERROR events. Masked: signed cookie values, ids, session codes, tab ids, times and lengths.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId|sid|session_state|jti|at_hash|kid|sub)\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(Max-Age)\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(lastFailure|failedLoginNotBefore)\":(?<masked>[1-9][0-9]+)",
+    "\"lastIPFailure\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgbf\", \"enabled\": true, \"eventsEnabled\": true, \"organizationsEnabled\": true, \"bruteForceProtected\": true, \"failureFactor\": 2, \"permanentLockout\": false, \"waitIncrementSeconds\": 60, \"maxFailureWaitSeconds\": 900, \"users\": [{\"username\": \"member@neworg.org\", \"email\": \"member@neworg.org\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"outsider@other.org\", \"email\": \"outsider@other.org\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"organizations\": [{\"name\": \"New Org\", \"alias\": \"neworg\", \"domains\": [{\"name\": \"neworg.org\"}], \"members\": [{\"username\": \"member@neworg.org\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgbf/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "orgexec": "\"id\":\"([0-9a-f-]+)\"[^}]*\"providerId\":\"organization\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgbf/authentication/executions/{{orgexec}}/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"org-membership\", \"config\": {\"requiresUserMembership\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgbf/users?username=outsider%40other.org&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([0-9a-f-]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgbf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgbf/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=outsider%40other.org"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgbf/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgbf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgbf/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=outsider%40other.org"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgbf/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgbf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgbf/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=outsider%40other.org"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgbf/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1&login_hint=outsider%40other.org",
+      "capture": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgbf/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgbf/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "note": "`GET broker/{alias}/endpoint/descriptor` (SAMLEndpoint.getSPDescriptor, SAMLIdentityProvider.export) of a redirect-binding and a POST-binding SAML provider. Realms as in saml_broker_response.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<",
+    "ID=\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"users\":[{\"username\":\"pat\",\"enabled\":true,\"email\":\"pat@example.com\",\"emailVerified\":true,\"firstName\":\"Pat\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"val\",\"enabled\":true,\"email\":\"val@example.com\",\"emailVerified\":true,\"firstName\":\"Val\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"consumer-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}],\"identityProviders\":[{\"alias\":\"saml\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\"}},{\"alias\":\"saml-signed\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"validateSignature\":\"true\",\"signingCertificate\":\"MIIDCzCCAfOgAwIBAgIUPatJhPaZmWZZLaPbpMVTDkPAG0gwDQYJKoZIhvcNAQELBQAwFDESMBAGA1UEAwwJb3RoZXItaWRwMCAXDTI2MTExMDA2MTgyNVoYDzIxMjYxMDE3MDYxODI1WjAUMRIwEAYDVQQDDAlvdGhlci1pZHAwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDFiCbeaZEWtWCoUsX4TQDhYt2N8OJSAKAgY8TFSgjVbDm5HkDoeV3eT4weN4v6OaVjc8VPfVepDLIrxeDOmxgiii8t8stVl1eWgqnnxt2eZezKbWEKRcOlthnm/gJ3Q7L84Pc8IIC10c5sV+sT5YZXY0E1timRKaYWSXr6o5apRK85LPT7QfI490PxqsiWDHrSAj2ja2Cb0r5KK2zJnrg5VGc67LO5ZuIPjUyHw6cIjVb9HOTDuvo2ETiwYO/8NHSrNYceA82QyxMJLQo0Cs2hYiQTRfKr+9LKZQ3Cj5/qcoSQQj3KkakmPQqGQToKOoJySSS4KWFs+DiFWfgqMUCvAgMBAAGjUzBRMB0GA1UdDgQWBBSSSB6dhs5cEij9WIKfch+6VVEE2DAfBgNVHSMEGDAWgBSSSB6dhs5cEij9WIKfch+6VVEE2DAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQCojHH9u+mAqjZ2wyrd5LSuQ2cE718bXJfXkmgPMJsNY4m/ghD9BXoFQfc7EGbal3Cp0o+dKnpKXkquxZrbdsMeJ/kltUNw/R90SB0IFy5m4is+yN39qWc8N8WQ8fWBe0OrAs7ory4qdOdet8wTzXpZ0i/iE4dwJZEksxbx+R+hObbnePO6DV79Z9QBC8bi0SGn4c5/YGuBE3vNtrOHSyhslWDuobdLFAy8NkNVxT3pHFgTIu5FF4lyBHS8cA6wBR0a2JB0BspblcPvY7knGLBqnUAp0KbECSf9MYZx4oob/bpFlQ8mv7rJkbzDb+HUFK1MyNjBuGMjBcgXo8yj5Y62\"}},{\"alias\":\"saml-issuer\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"idpEntityId\":\"http://wrong-issuer.example\"}},{\"alias\":\"saml-post\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"postBindingAuthnRequest\":\"true\",\"postBindingResponse\":\"true\",\"wantAssertionsSigned\":\"true\",\"postBindingLogout\":\"true\",\"attributeConsumingServiceIndex\":\"2\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml/endpoint/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-post/endpoint/descriptor"
+    }
+  ]
+}

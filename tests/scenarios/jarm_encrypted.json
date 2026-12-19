@@ -1,0 +1,246 @@
+{
+  "note": "dispatch 250-3: encrypted (JWE) JWT-mode authorization responses (JARM with authorization.encrypted.response.alg/enc, DefaultTokenManager.encodeAndEncrypt for TokenCategory.AUTHORIZATION_RESPONSE) after an SSO (identity cookie) login: the client's ENC key from its jwks.string (first key of the requested alg), every key management (RSA1_5, RSA-OAEP, RSA-OAEP-256, ECDH-ES, ECDH-ES+A128KW) with a content encryption of each family, in query.jwt, fragment.jwt, form_post.jwt and jwt, for code, token and hybrid responses and an error redirect; a client with alg and no enc (signed only), with no ENC key of the alg, with an unknown alg or enc (the login-error page of an exception after authentication: the LOGIN event, then LOGIN_ERROR invalid_user_credentials). The JWE is compared by its protected header (the RSA ones carry the client's kid; the ECDH ones' header holds a random epk and is masked) and its segment count; its encrypted parts are random. keyclaw's decryptability is unit-tested in src/oidc/authorize/response_jwe.rs. Masks as authorize_response_modes.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&#](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|s_hash|code|sessionId|code_id|ipAddress|access_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "NAME=\"code\" VALUE=\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "(response=|NAME=\"response\" VALUE=\")(?<masked>eyJhbGciOiJFQ0RILUVT[A-Za-z0-9_-]*)",
+    "(response=|NAME=\"response\" VALUE=\")(?<masked>eyJhbGciOiJSUzI1Ni[A-Za-z0-9_-]*)",
+    "(response=|NAME=\"response\" VALUE=\")[^.&\"]*(\\.(<masked>)?){0}\\.(?<masked>[A-Za-z0-9_-]+)",
+    "(response=|NAME=\"response\" VALUE=\")[^.&\"]*(\\.(<masked>)?){1}\\.(?<masked>[A-Za-z0-9_-]+)",
+    "(response=|NAME=\"response\" VALUE=\")[^.&\"]*(\\.(<masked>)?){2}\\.(?<masked>[A-Za-z0-9_-]+)",
+    "(response=|NAME=\"response\" VALUE=\")[^.&\"]*(\\.(<masked>)?){3}\\.(?<masked>[A-Za-z0-9_-]+)"
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"]},{\"clientId\":\"jwe-oaep\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-sig\\\", \\\"use\\\": \\\"sig\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RS256\\\"}, {\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"authorization.encrypted.response.alg\":\"RSA-OAEP\",\"authorization.encrypted.response.enc\":\"A128CBC-HS256\"}},{\"clientId\":\"jwe-oaep256\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc-256\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP-256\\\"}]}\",\"authorization.encrypted.response.alg\":\"RSA-OAEP-256\",\"authorization.encrypted.response.enc\":\"A256GCM\"}},{\"clientId\":\"jwe-rsa15\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc-15\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA1_5\\\"}]}\",\"authorization.encrypted.response.alg\":\"RSA1_5\",\"authorization.encrypted.response.enc\":\"A192GCM\"}},{\"clientId\":\"jwe-ecdh-kw\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"EC\\\", \\\"kid\\\": \\\"ec-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"alg\\\": \\\"ECDH-ES+A128KW\\\", \\\"crv\\\": \\\"P-256\\\", \\\"x\\\": \\\"a_yPY_9DE692d7oi6oLfIsLuery_53TlTeeCLHFXZuA\\\", \\\"y\\\": \\\"JUsjTLiorQqMb1iD5kJS7A-GwTrOg8uZJRvo0KUnSw4\\\"}]}\",\"authorization.encrypted.response.alg\":\"ECDH-ES+A128KW\",\"authorization.encrypted.response.enc\":\"A128GCM\"}},{\"clientId\":\"jwe-ecdh\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"EC\\\", \\\"kid\\\": \\\"ec-enc-direct\\\", \\\"use\\\": \\\"enc\\\", \\\"alg\\\": \\\"ECDH-ES\\\", \\\"crv\\\": \\\"P-256\\\", \\\"x\\\": \\\"a_yPY_9DE692d7oi6oLfIsLuery_53TlTeeCLHFXZuA\\\", \\\"y\\\": \\\"JUsjTLiorQqMb1iD5kJS7A-GwTrOg8uZJRvo0KUnSw4\\\"}]}\",\"authorization.encrypted.response.alg\":\"ECDH-ES\",\"authorization.encrypted.response.enc\":\"A256CBC-HS512\"}},{\"clientId\":\"jwe-alg-only\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"authorization.encrypted.response.alg\":\"RSA-OAEP\"}},{\"clientId\":\"jwe-no-key\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc-noalg\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\"}]}\",\"authorization.encrypted.response.alg\":\"RSA-OAEP\",\"authorization.encrypted.response.enc\":\"A128GCM\"}},{\"clientId\":\"jwe-bad-alg\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"authorization.encrypted.response.alg\":\"bogus\",\"authorization.encrypted.response.enc\":\"A128GCM\"}},{\"clientId\":\"jwe-bad-enc\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"implicitFlowEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"profile\",\"roles\",\"basic\",\"email\"],\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"n\\\": \\\"lDBWX9WItBPGVMqx8O7cskgfYKuMMhNxyc24T7Xg7LGFNomxKfZNuFqISDykjWPL2v8N8w_hBmSmnAJUwMZR1higg26hsBXi1eWNanaX8VmZ91fpznbxrLfFuEWkJrzfC3w-bkRIRFVtMbdG7k3TlwpoInr5Oi_n80RZGxoBgkwbG-LLv9DtY5-Yrz4D-lcGFIVLJUG752nEba-xcc3OfPBwZgHoJVWLhuPei40SFzX157YYxBIIW_OEKJdYpKq3v8ewv6qpkwxztUFOcHX2CVzbf-gIJKqCVUVJIkuPs_sRz8Vi-B6tEHV0BQu_itzStAQeXCpduWE-IFxW0aBHRQ\\\", \\\"e\\\": \\\"AQAB\\\", \\\"alg\\\": \\\"RSA-OAEP\\\"}]}\",\"authorization.encrypted.response.alg\":\"RSA-OAEP\",\"authorization.encrypted.response.enc\":\"bogus\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=fragment.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=form_post.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=token&scope=email&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code%20id_token&scope=openid&nonce=n&state=s1&response_mode=jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid%20bogus&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-oaep256&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-rsa15&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=fragment.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-ecdh-kw&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-ecdh&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=form_post.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-alg-only&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=fragment.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-alg-only&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-no-key&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-bad-alg&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=jwe-bad-enc&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&response_type=code&scope=openid&state=s1&response_mode=query.jwt",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=LOGIN&client=jwe-no-key",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

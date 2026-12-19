@@ -1,0 +1,858 @@
+{
+  "note": "Fine-grained admin permissions v1 evaluation for users (FineGrainedPermissionsV1UsersTest's setup): with --features=admin-fine-grained-authz:v1, an admin of realm v1u holding only query-users counts, searches and reads users (1) before any v1 resource server exists, (2) with grp1 and grp2 permissions enabled but empty, (3) with a user policy for that admin on grp1's view-members permission (DefaultPolicyEvaluator over realm-management), (4) with a Users resource on realm-management too (grantIfNoPermission no longer applies).",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=admin-fine-grained-authz:v1"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"v1u\",\"enabled\":true,\"groups\":[{\"name\":\"grp1\"},{\"name\":\"grp2\"}],\"users\":[{\"username\":\"test-user\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"firstName\":\"a\",\"lastName\":\"b\",\"email\":\"c@d.com\",\"clientRoles\":{\"realm-management\":[\"query-users\"]}},{\"username\":\"user1\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"firstName\":\"user1FirstName\",\"lastName\":\"user1LastName\",\"email\":\"user1@example.com\",\"groups\":[\"/grp1\"]},{\"username\":\"user2\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"firstName\":\"user2FirstName\",\"lastName\":\"user2LastName\",\"email\":\"user2@example.com\",\"groups\":[\"/grp1\"]},{\"username\":\"user3\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"firstName\":\"user3FirstName\",\"lastName\":\"user3LastName\",\"email\":\"user3@example.com\",\"groups\":[\"/grp1\"]},{\"username\":\"user4\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"firstName\":\"user4FirstName\",\"lastName\":\"user4LastName\",\"email\":\"user4@example.com\",\"groups\":[\"/grp2\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=test-user&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "testuser": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=user1&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=user4&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user4": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups?search=grp1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "grp1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups?search=grp2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "grp2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients?clientId=realm-management",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/v1u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test-user&password=password",
+      "capture": {
+        "admintoken": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=*%40example.com*",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?username=user1",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?lastName=LastName&firstName=FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?email=%40example.com&username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?first=0&max=2&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=id:{{user1}}%20{{user4}}&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp2}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/groups/{{grp1}}/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/groups/{{grp2}}/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=*%40example.com*",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?username=user1",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?lastName=LastName&firstName=FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?email=%40example.com&username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?first=0&max=2&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=id:{{user1}}%20{{user4}}&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp2}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"test-policy\",\"users\":[\"{{testuser}}\"]}",
+      "capture": {
+        "policy": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope?name=view.members.permission.group.{{grp1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "perm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope/{{perm}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{perm}}\",\"name\":\"view.members.permission.group.{{grp1}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{policy}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=*%40example.com*",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?username=user1",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?lastName=LastName&firstName=FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?email=%40example.com&username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?first=0&max=2&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=id:{{user1}}%20{{user4}}&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp2}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/resource",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"Users\",\"scopes\":[{\"name\":\"view\"},{\"name\":\"manage\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=*%40example.com*",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?username=user1",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?lastName=LastName&firstName=FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?email=%40example.com&username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/count?search=id:{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=user2FirstName",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=user",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?first=0&max=2&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?search=id:{{user1}}%20{{user4}}&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user4}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users/{{user1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp2}}/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/groups/{{grp1}}",
+      "headers": {
+        "Authorization": "Bearer {{admintoken}}"
+      }
+    }
+  ]
+}

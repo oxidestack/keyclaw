@@ -1,0 +1,672 @@
+{
+  "note": "the UPDATE_EMAIL required action without verification (UpdateEmail): update-email.ftl with the EmailBean, invalid / taken / blank / valid posts, logout-sessions, the UPDATE_EMAIL and LOGIN events; the trigger on kc.email.pending (pre-filled page, emailVerificationPending) and its VERIFY_EMAIL removal; with the provider enabled editEmailCondition / readEmailCondition in UPDATE_PROFILE and ACCOUNT (kc.required.action.supported) and the admin kc.email.pending attribute.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ue\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"ula\",\"enabled\":true,\"firstName\":\"Ula\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"ula@localhost\",\"emailVerified\":true,\"requiredActions\":[\"UPDATE_EMAIL\"]},{\"username\":\"dup\",\"enabled\":true,\"firstName\":\"Dup\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"dup@localhost\",\"emailVerified\":true},{\"username\":\"pia\",\"enabled\":true,\"firstName\":\"Pia\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"pia@localhost\",\"emailVerified\":true},{\"username\":\"vera\",\"enabled\":true,\"firstName\":\"Vera\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vera@localhost\",\"requiredActions\":[\"VERIFY_EMAIL\",\"UPDATE_EMAIL\"]},{\"username\":\"uma\",\"enabled\":true,\"firstName\":\"Uma\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"UPDATE_PROFILE\"]},{\"username\":\"una\",\"enabled\":true,\"firstName\":\"Una\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"una@localhost\",\"emailVerified\":true,\"requiredActions\":[\"UPDATE_PROFILE\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ue/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"acc\",\"enabled\":true,\"firstName\":\"Acc\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"acc@localhost\",\"emailVerified\":true}",
+      "note": "acc through the admin API, with the default roles (account access)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=ula&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ula": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=dup&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "dup": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=pia&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pia": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=vera&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vera": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=uma&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "uma": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=una&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "una": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users?username=acc&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL is disabled in a new realm"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ue/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":70,\"config\":{}}",
+      "note": "enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "ula: UPDATE_EMAIL"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=ula&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "update-email.ftl with the EmailBean"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=not-an-email",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "invalid address"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=dup%40localhost",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "taken address"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "blank address"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=Ula.New%40localhost&logout-sessions=on",
+      "note": "valid: stored lower-cased without verification, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{ula}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "email changed, emailVerified reset, action gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/events?user={{ula}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL and LOGIN events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{pia}}?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "no pending value: kc.email.pending not readable"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ue/users/{{pia}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"pia\",\"email\":\"pia@localhost\",\"firstName\":\"Pia\",\"lastName\":\"User\",\"attributes\":{\"kc.email.pending\":[\"pia.pending@localhost\"]}}",
+      "note": "an admin sets kc.email.pending"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{pia}}?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the pending value is readable and writable for admins"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-b",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "pia: the trigger on kc.email.pending"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=pia&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{pia}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the trigger stored UPDATE_EMAIL"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the pending address pre-filled, emailVerificationPending info"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_b}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "email=pia2%40localhost",
+      "note": "valid: the pending attribute removed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{pia}}?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "no kc.email.pending, no action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-c",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "vera: VERIFY_EMAIL and UPDATE_EMAIL"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=vera&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{vera}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the trigger removed VERIFY_EMAIL"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_c}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "email=vera%40localhost",
+      "note": "the same address"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{vera}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/events?user={{vera}}&type=UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "previous and updated the same"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-d",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)",
+        "exec_d": "execution=([0-9a-f-]+)",
+        "tab_d": "tab_id=([A-Za-z0-9_-]+)",
+        "data_d": "client_data=([A-Za-z0-9_-]+)",
+        "session_d": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "uma: UPDATE_PROFILE without an email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/authenticate?session_code={{code_d}}&execution={{exec_d}}&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "username=uma&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the email is shown while unset"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_d}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "email=uma%40localhost&firstName=Uma&lastName=User",
+      "note": "the email can be set"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{uma}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-e",
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)",
+        "exec_e": "execution=([0-9a-f-]+)",
+        "tab_e": "tab_id=([A-Za-z0-9_-]+)",
+        "data_e": "client_data=([A-Za-z0-9_-]+)",
+        "session_e": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "una: UPDATE_PROFILE with an email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/authenticate?session_code={{code_e}}&execution={{exec_e}}&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "body": "username=una&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the email is hidden"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_e}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "body": "email=una2%40localhost&firstName=Una&lastName=Changed",
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a posted email is read-only"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/login-actions/required-action?session_code={{code_e}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "body": "firstName=Una&lastName=Changed",
+      "note": "without the email"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{una}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "email unchanged"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ue/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=acc&password=password",
+      "capture": {
+        "acc_token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ue/account/?userProfileMetadata=true",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{acc_token}}"
+      },
+      "note": "email read-only with kc.required.action.supported"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ue/users/{{dup}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"dup\",\"email\":\"dup@localhost\",\"firstName\":\"Dup\",\"lastName\":\"User\",\"attributes\":{\"kc.email.pending\":[\"dup.pending@localhost\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ue/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":false,\"defaultAction\":false,\"priority\":70,\"config\":{}}",
+      "note": "disabled again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ue/users/{{dup}}?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "provider off: kc.email.pending hidden"
+    }
+  ]
+}

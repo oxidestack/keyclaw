@@ -1,0 +1,88 @@
+{
+  "note": "StartTLS against the ldap sidecar (ApacheDS, self-signed certificate) with the truststore SPI file trusting it. Recorded from the oracle: useTruststoreSpi always/ldapsOnly, a plain connection, and a wrong bind credential after the handshake.",
+  "ldap": "ldap/default-users.ldif",
+  "files": {
+    "conf/ldap-truststore.jks": {
+      "fixture": "ldap-tls/ldap-truststore.jks"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-truststore-file-file=/opt/keycloak/conf/ldap-truststore.jks",
+      "--spi-truststore-file-password=changeit"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testConnection\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"authType\": \"simple\", \"startTls\": \"true\", \"useTruststoreSpi\": \"always\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"authType\": \"simple\", \"startTls\": \"true\", \"useTruststoreSpi\": \"always\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"authType\": \"simple\", \"startTls\": \"true\", \"useTruststoreSpi\": \"ldapsOnly\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"authType\": \"simple\", \"startTls\": \"false\", \"useTruststoreSpi\": \"always\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testLDAPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"action\": \"testAuthentication\", \"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"wrong\", \"authType\": \"simple\", \"startTls\": \"true\", \"useTruststoreSpi\": \"always\"}"
+    }
+  ]
+}

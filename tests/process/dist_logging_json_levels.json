@@ -1,0 +1,34 @@
+{
+  "note": "LoggingDistTest.testLogLevelSettingsAppliedWhenJsonEnabled on a fresh database (the test deletes data/h2 first): the JSON keys `loggerName` then `level` adjacent, with JUL's FINE for Liquibase. `testJsonFormatApplied` is dist_logging_json_defaults.",
+  "invocations": [
+    {
+      "test": "testLogLevelSettingsAppliedWhenJsonEnabled",
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak:debug,liquibase:debug",
+        "--log-console-output=json"
+      ],
+      "server": true,
+      "ready": "http",
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:111",
+          "absent": "\"loggerName\":\"io.quarkus\",\"level\":\"INFO\")"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:112",
+          "contains": "\"loggerName\":\"org.keycloak.services.resources.KeycloakApplication\",\"level\":\"DEBUG\""
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:113",
+          "contains": "\"loggerName\":\"liquibase.servicelocator\",\"level\":\"FINE\"",
+          "ported_by": "tests/upstream/logging.rs::log_level_settings_applied_when_json_enabled_migration_target_debug_113"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:114",
+          "contains": "UPDATE SUMMARY"
+        }
+      ]
+    }
+  ]
+}

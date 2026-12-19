@@ -1,0 +1,492 @@
+{
+  "note": "The realm users-management-permissions endpoints (UserPermissions setup) and client-scope role mapping (RolePermissions.canMapClientScope) with --features=admin-fine-grained-authz:v1: the reference before and after enabling, the Users resource, its six permissions and scopes, disabling, the view-realm / manage-realm checks, unmatched methods; then an admin who may manage app2 maps r1 (map-role-client-scope), r2 (no permission) and app1-role (app1 map-roles-client-scope): canMapClientScope filters the available listings only.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=admin-fine-grained-authz:v1"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(session_state|ipAddress|sessionId)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|createdDate|time|start|lastAccess|notBefore)\":[0-9]+",
+    "KEYCLOAK_SESSION=(?P<masked>[A-Za-z0-9_-]{43});",
+    "\"(exp|iat)\":(?P<masked>[0-9]+)",
+    "\"(sid|state_checker)\":\"(?P<masked>[^\"]*)\"",
+    "\"jti\":\"(?P<masked>[^\"]*)\"",
+    "\"kid\" ?: ?\"(?P<masked>[^\"]*)\"",
+    "\"value\":\"(?P<masked>[^\"]*)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"v1u\",\"enabled\":true,\"roles\":{\"realm\":[{\"name\":\"r1\"},{\"name\":\"r2\"}]},\"clients\":[{\"clientId\":\"app1\",\"publicClient\":false,\"secret\":\"s1\"},{\"clientId\":\"app2\",\"publicClient\":false,\"secret\":\"s2\"}],\"users\":[{\"username\":\"viewer\",\"enabled\":true,\"firstName\":\"f\",\"lastName\":\"l\",\"email\":\"viewer@example.com\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"view-realm\",\"query-clients\"]}},{\"username\":\"sadmin\",\"enabled\":true,\"firstName\":\"f\",\"lastName\":\"l\",\"email\":\"sadmin@example.com\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"view-clients\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users?username=sadmin&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "sadmin": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients?clientId=app1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients?clientId=app2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients?clientId=realm-management",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/roles/r1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "r1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/roles/r2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "r2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/v1u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=viewer&password=password",
+      "capture": {
+        "vt": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/v1u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=sadmin&password=password",
+      "capture": {
+        "st": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{vt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{vt}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{st}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{vt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/resource?name=Users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission?first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/resource?name=Users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission?first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/v1u/users-management-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/clients/{{app1}}/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/clients/{{app2}}/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/roles-by-id/{{r1}}/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/roles-by-id/{{r2}}/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/clients/{{app1}}/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"app1-role\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{app1}}/roles/app1-role",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app1role": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"sadmin-policy\",\"users\":[\"{{sadmin}}\"]}",
+      "capture": {
+        "sp": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope?name=manage.permission.client.{{app2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{p1}}\",\"name\":\"manage.permission.client.{{app2}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{sp}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope?name=map-roles-client-scope.permission.client.{{app1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope/{{p2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{p2}}\",\"name\":\"map-roles-client-scope.permission.client.{{app1}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{sp}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope?name=map-role-client-scope.permission.{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p3": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/v1u/clients/{{rm}}/authz/resource-server/permission/scope/{{p3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{p3}}\",\"name\":\"map-role-client-scope.permission.{{r1}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{sp}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{app2}}/scope-mappings/realm/available",
+      "headers": {
+        "Authorization": "Bearer {{st}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{app2}}/scope-mappings/clients/{{app1}}/available",
+      "headers": {
+        "Authorization": "Bearer {{st}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/clients/{{app2}}/scope-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{st}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r1}}\",\"name\":\"r1\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1u/clients/{{app2}}/scope-mappings/clients/{{app1}}",
+      "headers": {
+        "Authorization": "Bearer {{st}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{app1role}}\",\"name\":\"app1-role\"}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{app2}}/scope-mappings",
+      "headers": {
+        "Authorization": "Bearer {{st}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1u/clients/{{app2}}/scope-mappings/realm/available",
+      "headers": {
+        "Authorization": "Bearer {{st}}"
+      }
+    }
+  ]
+}

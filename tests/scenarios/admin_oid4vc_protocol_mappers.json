@@ -1,0 +1,257 @@
+{
+  "note": "protocol mappers of the oid4vc provider family (oid4vc-vci on): create, effective read, OID4VCTargetRoleMapper.validateConfig.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=oid4vc-vci"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"vc-map\", \"enabled\": true, \"verifiableCredentialsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0\", \"name\": \"vc-map-scope\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.format\": \"jwt_vc\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc1\", \"name\": \"m-user\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"email\", \"userAttribute\": \"email\", \"aggregateAttributes\": \"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc2\", \"name\": \"m-static\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-static-claim-mapper\", \"config\": {\"claim.name\": \"scope-name\", \"staticValue\": \"x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc3\", \"name\": \"m-jti\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-generated-id-mapper\", \"config\": {\"claim.name\": \"jti\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc4\", \"name\": \"m-iat\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-issued-at-time-claim-mapper\", \"config\": {\"claim.name\": \"iat\", \"truncateToTimeUnit\": \"HOURS\", \"valueSource\": \"COMPUTE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc5\", \"name\": \"m-id\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-subject-id-mapper\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc6\", \"name\": \"m-type\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-vc-type-mapper\", \"config\": {\"claim.name\": \"type\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc7\", \"name\": \"m-ctx\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-context-mapper\", \"config\": {\"claim.name\": \"@context\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc8\", \"name\": \"m-role-ok\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-target-role-mapper\", \"config\": {\"claim.name\": \"roles\", \"clientId\": \"account\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc9\", \"name\": \"m-role-none\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-target-role-mapper\", \"config\": {\"claim.name\": \"roles\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc10\", \"name\": \"m-role-bad\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-target-role-mapper\", \"config\": {\"claim.name\": \"roles\", \"clientId\": \"nope\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc11\", \"name\": \"m-oidc-in-oid4vc\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"config\": {\"claim.name\": \"a\", \"user.attribute\": \"a\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc12\", \"name\": \"m-unknown\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-nothing-mapper\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc3",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc4",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc5",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc6",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc7",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models/cccccccc-cccc-4ccc-8ccc-ccccccccccc8",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-map/client-scopes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-ccccccccccc1\", \"name\": \"m-user\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"email\", \"userAttribute\": \"email\", \"aggregateAttributes\": \"false\"}}"
+    }
+  ]
+}

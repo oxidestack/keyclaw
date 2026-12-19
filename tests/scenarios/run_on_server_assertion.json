@@ -1,0 +1,107 @@
+{
+  "note": "Run-on-server answers that need the test JVM's classes: the oracle loads them from a class-server sidecar on :8500 (`class_server`, JARs from Maven Central in `tests/fixtures/class-server/`, each with Central's `.sha1`); keycloak-rs recognises them natively. The server runs in `/opt/keycloak/bin` (`options.workdir`), as upstream's test framework starts the distribution there (`WelcomePageWithServiceAccountTest`'s lambdas read `testframework.config.Config`, whose initialiser fails with `user.dir` `/`). Steps 0-2: the `org.keycloak.tests.workflow` lambdas A, B and F of dispatch item 180 (`oracle-check/*.b64`), each an `AssertionFailedError`. Steps 3-6: `RunTestOnServer(CredentialModelTest, testCredentialCRUD)` in a realm `test` whose `test-user@localhost` has no credential: `RuntimeException(InvocationTargetException(AssertionFailedError))`. Not compared, as `docs/divergences.md` (`testing-run-on-server` lambdas) says: stack traces, and the `expected`/`actual` `ValueWrapper`s of `AssertionFailedError` (masked; their identity hash is random).",
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/keycloak-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-26.5.3.jar",
+    "class-server/keycloak-test-framework-remote-26.5.3.jar",
+    "class-server/keycloak-test-framework-core-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/opentest4j-1.3.0.jar",
+    "class-server/junit-jupiter-api-5.13.4.jar",
+    "class-server/junit-platform-commons-1.13.4.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "workdir": "/opt/keycloak/bin",
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdDate\":(?<masked>[0-9]+)",
+    "\\\\\"(value|salt)\\\\\":\\\\\"(?<masked>[^\\\\\"]+)\\\\\"",
+    "\"(?:expected|actual)\":(?<masked>null|\\{\"annotations\":\\[\\],\"class\":\"org\\.opentest4j\\.ValueWrapper\",\"fields\":\\{[^{}]*(?:\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}[^{}]*)*\\}\\})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAnQABm5vYm9keXNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAF2cgBFb3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LmNvbmRpdGlvbi5FeHByZXNzaW9uQ29uZGl0aW9uV29ya2Zsb3dUZXN0AAAAAAAAAAAAAAB4cHQAQ29yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvUnVuT25TZXJ2ZXJ0AANydW50ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWdABFb3JnL2tleWNsb2FrL3Rlc3RzL3dvcmtmbG93L2NvbmRpdGlvbi9FeHByZXNzaW9uQ29uZGl0aW9uV29ya2Zsb3dUZXN0dAAqbGFtYmRhJGNoZWNrV29ya2Zsb3dSdW5zRm9yVXNlciQ0MTdmYTJjOSQxdAA7KExqYXZhL2xhbmcvU3RyaW5nO1pMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADg=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQABWFkbWludnIARW9yZy5rZXljbG9hay50ZXN0cy53b3JrZmxvdy5hY3RpdmF0aW9uLlVzZXJBdXRoZW50aWNhdGlvbldvcmtmbG93VGVzdAAAAAAAAAAAAAAAeHB0AENvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQARW9yZy9rZXljbG9hay90ZXN0cy93b3JrZmxvdy9hY3RpdmF0aW9uL1VzZXJBdXRoZW50aWNhdGlvbldvcmtmbG93VGVzdHQAOmxhbWJkYSR0ZXN0QWN0aXZhdGVXb3JrZmxvd09uVXNlckF1dGhlbnRpY2F0aW9uJGE4Mjg4NGQ4JDV0ADooTGphdmEvbGFuZy9TdHJpbmc7TG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAw="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAnQABWFkbWluc3IAEWphdmEubGFuZy5Cb29sZWFuzSBygNWc+u4CAAFaAAV2YWx1ZXhwAXZyAEhvcmcua2V5Y2xvYWsudGVzdHMud29ya2Zsb3cuY29uZGl0aW9uLlVzZXJBdHRyaWJ1dGVXb3JrZmxvd0NvbmRpdGlvblRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AEhvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvY29uZGl0aW9uL1VzZXJBdHRyaWJ1dGVXb3JrZmxvd0NvbmRpdGlvblRlc3R0ACVsYW1iZGEkYXNzZXJ0VXNlckF0dHJpYnV0ZSRiODFjOGIwYSQxdAA7KExqYXZhL2xhbmcvU3RyaW5nO1pMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADg=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"test\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"test-user@localhost\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyAD1vcmcua2V5Y2xvYWsudGVzdGZyYW1ld29yay5yZW1vdGUucnVub25zZXJ2ZXIuUnVuVGVzdE9uU2VydmVyAVdhDGcctsYCAAJMAAl0ZXN0Q2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAAp0ZXN0TWV0aG9kcQB+AAF4cHQALG9yZy5rZXljbG9hay50ZXN0cy5tb2RlbC5DcmVkZW50aWFsTW9kZWxUZXN0dAASdGVzdENyZWRlbnRpYWxDUlVE"
+    }
+  ]
+}

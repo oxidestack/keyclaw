@@ -1,0 +1,108 @@
+{
+  "note": "Login cookies' Secure and SameSite follow the request URI (SecureContextResolver.isSecureContext(session) reads getUri().getRequestUri()), not the realm frontendUrl: realms whose frontendUrl is a non-local http or https host or a local one, the authorize endpoint called on localhost, on a non-local Host and on a loopback Host. Bodies are not compared.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART)=(?<masked>[^;]+);"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"f1\", \"enabled\": true, \"attributes\": {\"frontendUrl\": \"http://kc.example.com\"}, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"redirectUris\": [\"*\"], \"standardFlowEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"f2\", \"enabled\": true, \"attributes\": {\"frontendUrl\": \"https://kc.example.com/auth\"}, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"redirectUris\": [\"*\"], \"standardFlowEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"f3\", \"enabled\": true, \"attributes\": {\"frontendUrl\": \"http://localhost:9999\"}, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"redirectUris\": [\"*\"], \"standardFlowEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/f1/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s&nonce=n",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/f2/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s&nonce=n",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/f3/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s&nonce=n",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/f1/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s&nonce=n",
+      "headers": {
+        "Host": "other.example.org"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/f2/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s&nonce=n",
+      "headers": {
+        "Host": "127.0.0.1"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/f1/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s&nonce=n",
+      "headers": {
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "kc.example.com"
+      },
+      "compare_body": false
+    }
+  ]
+}

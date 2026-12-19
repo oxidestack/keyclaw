@@ -1,0 +1,216 @@
+{
+  "note": "an admin API sub-resource locator that throws a 404 for a missing entity (user, client, group, client scope, identity provider, organization, a client inside role and scope mappings, a role container of evaluate-scopes) keeps its own `uri` template in http_server_requests_seconds; roles, roles-by-id and components look their entity up in resource methods, so those keep the method's template. Masks as in management_metrics_main_plane.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_bytes_|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$",
+    "\"public_key\":\"(?P<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "compare_body": false,
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "user": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=admin-cli",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "client": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "scope": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/00000000-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/00000000-0000-4000-8000-000000000000/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/00000000-0000-4000-8000-000000000000/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{user}}/role-mappings/clients/00000000-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/00000000-0000-4000-8000-000000000000/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/00000000-0000-4000-8000-000000000000/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{client}}/evaluate-scopes/scope-mappings/00000000-0000-4000-8000-000000000000/granted",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{client}}/scope-mappings/clients/00000000-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/groups/00000000-0000-4000-8000-000000000000/children",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/groups/00000000-0000-4000-8000-000000000000/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/roles/nope/composites",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/roles-by-id/00000000-0000-4000-8000-000000000000/composites",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/00000000-0000-4000-8000-000000000000/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{scope}}/scope-mappings/clients/00000000-0000-4000-8000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/identity-provider/instances/nope/mappers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/components/00000000-0000-4000-8000-000000000000/sub-component-types?type=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/organizations/00000000-0000-4000-8000-000000000000/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

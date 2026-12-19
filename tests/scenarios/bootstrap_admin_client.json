@@ -1,0 +1,76 @@
+{
+  "note": "The temporary admin service account as upstream's test framework starts every server (AbstractKeycloakServerSupplier: --bootstrap-admin-client-id/-secret beside the admin user) and uses it (AdminClientSupplier, mode BOOTSTRAP): a client_credentials token for temp-admin, which is lightweight and of a transient session (jti trltcc:, sub but no sid), its introspection, the admin API with it, the same grant with HTTP Basic client authentication, and a wrong secret.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--bootstrap-admin-client-id=temp-admin",
+      "--bootstrap-admin-client-secret=mysecret",
+      "--bootstrap-admin-username=admin",
+      "--bootstrap-admin-password=admin"
+    ]
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"access_token\":\"[^\"]*\"",
+    "\"(exp|iat)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=temp-admin&client_secret=mysecret",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=temp-admin&client_secret=mysecret&token={{token}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic dGVtcC1hZG1pbjpteXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=temp-admin&client_secret=wrong"
+    }
+  ]
+}

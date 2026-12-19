@@ -1,0 +1,124 @@
+{
+ "note": "createLDAPProvider with LDAPRule's own config (usernameLDAPAttribute, rdnLDAPAttribute and userObjectClasses are null: the defaults 'uid', the username attribute and inetOrgPerson,organizationalPerson apply) followed by configure-groups, as OrganizationMemberWithLdapTest.importTestRealms does. The component listings are left out: a null value lists as [null] on the oracle.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "ldap": "ldap/testing-ldap.ldif",
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\"",
+  "\"createdTimestamp\":[0-9]+",
+  "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+  "\"time\":[0-9]+",
+  "^[A-Za-z0-9_-]{22}$",
+  "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+  "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+  "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+ ],
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"nc\", \"enabled\": true}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/testing/ldap/nc/create-ldap-provider?import=true",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"connectionUrl\":\"ldap://{{ldap-host}}:{{ldap-port}}\",\"baseDn\":\"dc=keycloak,dc=org\",\"usersDn\":\"ou=People,dc=keycloak,dc=org\",\"bindDn\":\"uid=admin,ou=system\",\"bindCredential\":\"secret\",\"vendor\":\"other\",\"connectionPooling\":\"true\",\"pagination\":\"true\",\"batchSizeForSync\":\"3\",\"usernameLDAPAttribute\":null,\"rdnLDAPAttribute\":null,\"userObjectClasses\":null,\"editMode\":\"READ_ONLY\",\"useTruststoreSpi\":\"always\",\"allowKerberosAuthentication\":\"false\",\"kerberosRealm\":\"KEYCLOAK.ORG\",\"serverPrincipal\":\"HTTP/localhost@KEYCLOAK.ORG\",\"krbPrincipalAttribute\":\"krb5PrincipalName\",\"debug\":\"true\",\"allowPasswordAuthentication\":\"true\",\"updateProfileFirstLogin\":\"true\",\"useKerberosForPasswordAuthentication\":\"false\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/testing/ldap/nc/configure-groups",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/nc/groups?briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/nc/users?search=johnkeycloak&briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/nc/users?search=mary&briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/nc/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=johnkeycloak&password=Password1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/nc/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=marykeycloak&password=Password1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/nc/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=mary&password=password-app"
+  }
+ ]
+}

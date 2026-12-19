@@ -1,0 +1,210 @@
+{
+  "note": "GET of login-actions/authenticate whose tab_id belongs to another browser's root session (not the AUTH_SESSION_ID cookie's): with KC_RESTART the login restarts (new AUTH_SESSION_ID and KC_AUTH_SESSION_HASH cookies, LOGIN_ERROR expired_code restart_after_timeout), without it the cookie-not-found page; the restarted session's tab; the original tab still works; the events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|id)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "\"reason\":\"Invalid client data: (?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabA": "tab_id=([A-Za-z0-9_-]+)",
+        "dataA": "client_data=([A-Za-z0-9_-]+)",
+        "sessionA": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashA": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartA": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabB": "tab_id=([A-Za-z0-9_-]+)",
+        "dataB": "client_data=([A-Za-z0-9_-]+)",
+        "sessionB": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashB": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartB": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabB}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionA}}; KC_AUTH_SESSION_HASH={{hashA}}; KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabB}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionA}}; KC_AUTH_SESSION_HASH={{hashA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabB}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionA}}; KC_AUTH_SESSION_HASH={{hashA}}; KC_RESTART={{restartA}}"
+      },
+      "capture": {
+        "rs": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "rh": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rtab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{rtab}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{rs}}; KC_AUTH_SESSION_HASH={{rh}}; KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabA}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionA}}; KC_AUTH_SESSION_HASH={{hashA}}; KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabB}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=AAAAAAAAAAA&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionA}}; KC_AUTH_SESSION_HASH={{hashA}}; KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabB}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionA}}; KC_AUTH_SESSION_HASH={{hashA}}; KC_RESTART={{restartB}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabB}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionB}}; KC_AUTH_SESSION_HASH={{hashB}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabA}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionB}}; KC_AUTH_SESSION_HASH={{hashB}}; KC_RESTART={{restartB}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabA}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID=ffffffff-ffff-4fff-bfff-ffffffffffff.node1; KC_AUTH_SESSION_HASH=x; KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id={{tabA}}&client_data={{dataA}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID=ffffffff-ffff-4fff-bfff-ffffffffffff; KC_RESTART={{restartA}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

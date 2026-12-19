@@ -1,0 +1,81 @@
+{
+  "note": "the counters' tag options. spi-credential--keycloak-password--validations-counter-tags=realm (PasswordValidationMetricCustomTagsTest: the invalid and the valid validation in one series) and the user event listener's event-metrics-user-tags=realm,idp,clientId with event-metrics-user-events=login,logout (an unknown client is tagged client_id unknown; the token endpoint's other events are not counted). Bodies are compared in sort_metrics order. Masked by design: the values of the JVM, Agroal, Infinispan, Netty, worker-pool, process and system families (the oracle's own values vary from run to run), the open connections' durations (http_server_connections_seconds), the jvm_gc_pause_seconds series, the Infinispan node name, the content lengths of 200 answers and the request timers' sums and maxima (the main-plane requests are recorded; their counts are compared).",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-credential--keycloak-password--validations-counter-tags=realm",
+      "--event-metrics-user-tags=realm,idp,clientId",
+      "--event-metrics-user-events=login,logout"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_FEATURES": "user-event-metrics",
+      "KC_EVENT_METRICS_USER_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$"
+  ],
+  "steps": [
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "compare_body": false,
+      "capture": {
+        "refresh": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=nope&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=admin-cli&refresh_token={{refresh}}",
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

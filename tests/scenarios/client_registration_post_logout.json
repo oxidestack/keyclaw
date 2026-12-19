@@ -1,0 +1,162 @@
+{
+  "note": "Explicitly registered multi-URI post_logout_redirect_uris: the openid-connect provider answers a stored list in its stored order (OIDCAdvancedConfigWrapper.getPostLogoutRedirectUris, :486-487), so no set rule applies here: create, read, admin read of the stored attribute, update with a reordered list, an update without the field, and a client with post-logout URIs but no redirect URIs. UUIDs, times, secrets and token signatures are masked.",
+  "decode_jwt": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(timestamp|client_id_issued_at|time|exp|iat)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "body": "{\"realm\":\"cpl\",\"enabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpl/clients-initial-access",
+      "body": "{\"count\":100,\"expiration\":0}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"o1\",\"redirect_uris\":[\"https://app/cb\"],\"post_logout_redirect_uris\":[\"https://z/out\",\"https://a/out\",\"https://m/out\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat1": "\"registration_access_token\":\"([^\"]+)\"",
+        "cid1": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cpl/clients-registrations/openid-connect/{{cid1}}",
+      "headers": {
+        "Authorization": "Bearer {{rat1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpl/clients?clientId={{cid1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpl/clients-registrations/openid-connect/{{cid1}}",
+      "body": "{\"client_id\":\"{{cid1}}\",\"client_name\":\"o1\",\"redirect_uris\":[\"https://app/cb\"],\"post_logout_redirect_uris\":[\"https://m/out\",\"https://z/out\",\"https://b/out\",\"https://a/out\"]}",
+      "headers": {
+        "Authorization": "Bearer {{rat1}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat1b": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cpl/clients-registrations/openid-connect/{{cid1}}",
+      "headers": {
+        "Authorization": "Bearer {{rat1b}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpl/clients?clientId={{cid1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpl/clients-registrations/openid-connect/{{cid1}}",
+      "body": "{\"client_id\":\"{{cid1}}\",\"client_name\":\"o1\",\"redirect_uris\":[\"https://app/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{rat1b}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat1c": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cpl/clients-registrations/openid-connect/{{cid1}}",
+      "headers": {
+        "Authorization": "Bearer {{rat1c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"o2\",\"post_logout_redirect_uris\":[\"https://z/out\",\"https://a/out\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat2": "\"registration_access_token\":\"([^\"]+)\"",
+        "cid2": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cpl/clients-registrations/openid-connect/{{cid2}}",
+      "headers": {
+        "Authorization": "Bearer {{rat2}}"
+      }
+    }
+  ]
+}

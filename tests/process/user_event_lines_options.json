@@ -1,0 +1,68 @@
+{
+  "note": "user event lines of the jboss-logging listener follow its options (JBossLoggingEventListenerProviderFactory.init: quotes=none, success-level=info, error-level=error). The LOGIN success goes through the request's EventListenerTransaction (logged after the commit); EventBuilder.error() sends at once in a transaction of its own (runJobInTransaction), so LOGIN_ERROR is logged even when the request then rolls back (resolve_required_actions answers with a thrown CorsErrorResponseException). The admin event of the user's creation is logged at success-level too. Ids, IP addresses, tokens and the event details (HashMap order) are masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "(sessionId|authSessionParentId|authSessionTabId)=[^,]*"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--spi-events-listener--jboss-logging--quotes=none",
+        "--spi-events-listener--jboss-logging--success-level=info",
+        "--spi-events-listener--jboss-logging--error-level=error"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"pending\",\"enabled\":true,\"firstName\":\"P\",\"lastName\":\"Q\",\"email\":\"pending@example.org\",\"emailVerified\":true,\"requiredActions\":[\"UPDATE_PASSWORD\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=pending&password=pw"
+        }
+      ]
+    }
+  ]
+}

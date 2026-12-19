@@ -1,0 +1,233 @@
+{
+ "note": "mails built by FreeMarkerEmailTemplateProvider that the admin API and the email event listener trigger, captured through the SMTP sink: testSMTPConnection by the master admin on a realm with internationalization and a `de` realm localization override (English: the provider resolves the admin's locale; the admin's `locale` attribute is not stored while master has internationalization off), send-verify-email to a `de` user (realm override of emailVerificationSubject, Q-encoded subject), execute-actions-email to a `ru` user (B-encoded subject, quoted-printable Cyrillic body), organization invite-existing-user (`de`) and invite-user for a new address (registration link, `en`), a LOGIN_ERROR event mail to the `ru` user (non-ASCII subject, base64 body), and testSMTPConnection with the realm's email theme from a provider JAR whose html/email-test.ftl is empty (the HTML part is sent empty, not left out: a template-built mail is never text-only). Masks: the new organization's id in Location; as admin_smtp_test_connection (EHLO argument, Date, Message-ID, boundary); the action tokens in the links (signed, with the realm key's kid, issue time and a nonce) from `key=`/`token=` to the end of their lines and every whole line of token or base64 text (a line without spaces holding a lower-case letter), which also masks the event mail's base64 body (its send-time date); the decoded mails are compared in full by src/email/templates.rs (src/email/golden/captures.json).",
+ "options": {
+  "args": [
+   "start-dev",
+   "--proxy-headers=xforwarded"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "smtp": true,
+ "files": {
+  "providers/plaintext-theme.jar": {
+   "base64": "UEsDBAoAAAAAAGlJR10AAAAAAAAAAAAAAAAJAAAATUVUQS1JTkYvUEsDBBQAAAAIAGlJR11zSruKQQAAAEsAAAAdAAAATUVUQS1JTkYva2V5Y2xvYWstdGhlbWVzLmpzb26r5lJQUCrJSM1NLVayUoiuBnKBAnmJualKClYKSgU5iZl5JakVJUo6EJmSygKISgWl1NzEzBwlhVigRG0sVy0XAFBLAwQKAAAAAABpSUddAAAAAAAAAAAAAAAABgAAAHRoZW1lL1BLAwQKAAAAAABpSUddAAAAAAAAAAAAAAAAEAAAAHRoZW1lL3BsYWludGV4dC9QSwMECgAAAAAAaUlHXQAAAAAAAAAAAAAAABYAAAB0aGVtZS9wbGFpbnRleHQvZW1haWwvUEsDBAoAAAAAAGlJR11R2a+BDAAAAAwAAAAmAAAAdGhlbWUvcGxhaW50ZXh0L2VtYWlsL3RoZW1lLnByb3BlcnRpZXNwYXJlbnQ9YmFzZQpQSwMECgAAAAAAaUlHXQAAAAAAAAAAAAAAABsAAAB0aGVtZS9wbGFpbnRleHQvZW1haWwvaHRtbC9QSwMECgAAAAAAaUlHXQAAAAAAAAAAAAAAACkAAAB0aGVtZS9wbGFpbnRleHQvZW1haWwvaHRtbC9lbWFpbC10ZXN0LmZ0bFBLAQIeAwoAAAAAAGlJR10AAAAAAAAAAAAAAAAJAAAAAAAAAAAAEADtQQAAAABNRVRBLUlORi9QSwECHgMUAAAACABpSUddc0q7ikEAAABLAAAAHQAAAAAAAAABAAAApIEnAAAATUVUQS1JTkYva2V5Y2xvYWstdGhlbWVzLmpzb25QSwECHgMKAAAAAABpSUddAAAAAAAAAAAAAAAABgAAAAAAAAAAABAA7UGjAAAAdGhlbWUvUEsBAh4DCgAAAAAAaUlHXQAAAAAAAAAAAAAAABAAAAAAAAAAAAAQAO1BxwAAAHRoZW1lL3BsYWludGV4dC9QSwECHgMKAAAAAABpSUddAAAAAAAAAAAAAAAAFgAAAAAAAAAAABAA7UH1AAAAdGhlbWUvcGxhaW50ZXh0L2VtYWlsL1BLAQIeAwoAAAAAAGlJR11R2a+BDAAAAAwAAAAmAAAAAAAAAAEAAACkgSkBAAB0aGVtZS9wbGFpbnRleHQvZW1haWwvdGhlbWUucHJvcGVydGllc1BLAQIeAwoAAAAAAGlJR10AAAAAAAAAAAAAAAAbAAAAAAAAAAAAEADtQXkBAAB0aGVtZS9wbGFpbnRleHQvZW1haWwvaHRtbC9QSwECHgMKAAAAAABpSUddAAAAAAAAAAAAAAAAKQAAAAAAAAAAAAAApIGyAQAAdGhlbWUvcGxhaW50ZXh0L2VtYWlsL2h0bWwvZW1haWwtdGVzdC5mdGxQSwUGAAAAAAgACAAsAgAA+QEAAAAA"
+  }
+ },
+ "mail_mask": ["(key|token)(=3D|&#61;|=)(?<masked>[A-Za-z0-9_.-]*(=\n[A-Za-z0-9_.-]*)*)"],
+ "mask": [
+  "^Origin, .*, Authorization$",
+  "^EHLO (?<masked>.+)$",
+  "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+  "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+  "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+  "^0LjRgdGM(?<masked>[A-Za-z0-9+/]{24})INGBIDIwMy4wLjExMy43LiDQldGB0LvQuCDRjdGC0L4g$",
+  "^tNCwINCyINCS0LDRiNGDINGD0YfQtdGC0L3Rg9GOINC30LDQv9C40YHR(?<masked>[A-Za-z0-9+/]{20})$",
+  "^(?<masked>[A-Za-z0-9+/]{8})gSAyMDMuMC4xMTMuNy4g0JXRgdC70Lgg0Y3RgtC\\+INCx0YvQu9C4INC90LUg0JLRiywg$",
+  "/organizations/(?<masked>[0-9a-f-]{36})$"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master/users?username=admin&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "admin": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/master/users/{{admin}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\": \"admin\", \"email\": \"admin@example.org\", \"firstName\": \"Ada\", \"lastName\": \"Min\", \"attributes\": {\"locale\": [\"de\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"mailtpl\", \"enabled\": true, \"displayName\": \"Mail & Templates\", \"internationalizationEnabled\": true, \"supportedLocales\": [\"en\", \"de\", \"ru\"], \"defaultLocale\": \"en\", \"organizationsEnabled\": true, \"eventsListeners\": [\"email\"], \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}, \"sslRequired\": \"none\", \"users\": [{\"username\": \"hans\", \"enabled\": true, \"email\": \"hans@example.org\", \"emailVerified\": false, \"firstName\": \"Hans\", \"lastName\": \"Müller\", \"attributes\": {\"locale\": [\"de\"]}}, {\"username\": \"ivan\", \"enabled\": true, \"email\": \"ivan@example.org\", \"emailVerified\": true, \"firstName\": \"Иван\", \"lastName\": \"Петров\", \"attributes\": {\"locale\": [\"ru\"]}, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/mailtpl/localization/de",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"emailTestSubject\": \"SMTP-Prüfung für {0}\", \"emailTestBodyHtml\": \"<p>Testnachricht für {0} 😀 &amp; mehr</p>\", \"emailVerificationSubject\": \"E-Mail bestätigen\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/mailtpl/testSMTPConnection",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+  },
+  {
+   "mail": 1
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/mailtpl/users?username=hans&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "hans": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/mailtpl/users?username=ivan&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "ivan": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/mailtpl/users/{{hans}}/send-verify-email",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "mail": 1
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/mailtpl/users/{{ivan}}/execute-actions-email?lifespan=3600",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[\"UPDATE_PASSWORD\",\"CONFIGURE_TOTP\"]"
+  },
+  {
+   "mail": 1
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/mailtpl/organizations",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"Ärzte & Co\", \"alias\": \"aerzte\", \"domains\": [{\"name\": \"example.org\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/mailtpl/organizations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "org": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/mailtpl/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{hans}}"
+  },
+  {
+   "mail": 1
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/mailtpl/organizations/{{org}}/members/invite-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "email=neu%40example.org&firstName=Neu&lastName=Nutzer"
+  },
+  {
+   "mail": 1
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/mailtpl/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "X-Forwarded-For": "203.0.113.7"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=ivan&password=invalid"
+  },
+  {
+   "mail": 1
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/mailtpl",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"emailTheme\":\"plaintext\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/mailtpl/testSMTPConnection",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}"
+  },
+  {
+   "mail": 1
+  }
+ ]
+}

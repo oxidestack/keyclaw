@@ -1,0 +1,30 @@
+{
+  "note": "kc.sh --debug: every JVM it launches prints the JDWP agent's line, once per process (build, help) and twice for a re-augmenting start-dev; KC_DEBUG/KC_DEBUG_PORT and a jdwp agent already in JAVA_OPTS.",
+  "invocations": [
+    {
+      "args": ["build", "--debug", "--db=dev-file"],
+      "asserts": [
+        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/StartDevCommandDistTest.java:76", "in": "stdout", "contains": "Listening for transport dt_socket at address:" }
+      ]
+    },
+    {
+      "args": ["start-dev", "--debug", "--features=oid4vc-vci:v1"],
+      "server": true,
+      "asserts": [
+        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/StartDevCommandDistTest.java:65", "in": "stdout", "contains": "Listening for transport dt_socket at address:" }
+      ]
+    },
+    {
+      "args": ["--debug", "start", "-h"],
+      "asserts": [
+        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/HelpCommandDistTest.java:207", "in": "stdout", "contains": "Listening for transport dt_socket" }
+      ]
+    },
+    { "args": ["--debug", "9000", "--version"] },
+    { "args": ["--version"], "env": { "KC_DEBUG": "true", "KC_DEBUG_PORT": "7001" } },
+    { "args": ["--version"], "env": { "DEBUG": "true", "DEBUG_PORT": "7002" } },
+    { "args": ["--debug", "--version"], "env": { "JAVA_OPTS": "-Xmx1g -agentlib:jdwp=transport=dt_socket,address=7003,server=y,suspend=n" } },
+    { "args": ["--version"], "env": { "JAVA_OPTS": "-Xmx1g -agentlib:jdwp=transport=dt_socket,address=7004,server=y,suspend=n" } }
+  ],
+  "mask": ["(?m)^OS: .*$"]
+}

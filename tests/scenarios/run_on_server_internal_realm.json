@@ -1,0 +1,59 @@
+{
+  "note": "`RunHelpers.internalRealm()` (`FetchOnServer`): `ModelToRepresentation.toRepresentation(session, realm, true)` of a new realm `t211`, as JSON. The oracle loads `RunHelpers$1` from the class-server sidecar (`class_server`). Ids (UUIDs) masked.",
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/keycloak-tests-utils-26.5.3.jar"
+  ],
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "workdir": "/opt/keycloak/bin",
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"t211\",\"realm\":\"t211\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t211/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyADFvcmcua2V5Y2xvYWsudGVzdHMudXRpbHMucnVub25zZXJ2ZXIuUnVuSGVscGVycyQxAAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAMW9yZy9rZXljbG9hay90ZXN0cy91dGlscy9ydW5vbnNlcnZlci9SdW5IZWxwZXJzJDF0ACBsYW1iZGEkZ2V0UnVuT25TZXJ2ZXIkMzk0YzYxMzIkMXQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAL"
+    }
+  ]
+}

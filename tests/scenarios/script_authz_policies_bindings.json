@@ -1,0 +1,1374 @@
+{
+ "note": "bindings of deployed script policies beyond the basic ones: group and client role mappings (isGroupInRole with a parent group, isUserInClientRole, getUserClientRoles over every client), the request's context.attributes (they replace kc.client.network.ip_address and add claims, values split at commas), the identity's realm roles and token claims, and a resource without stored attributes. The admin-permissions client refuses resources through the admin API, so stored resource attributes have no oracle step.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"(createdTimestamp|time)\":[0-9]+",
+  "\"session_state\":\"[^\"]*\"",
+  "\"secret\":\"[^\"]*\"",
+  "\"client.secret.creation.time\":\"[0-9]+\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"sb\",\"enabled\":true,\"adminPermissionsEnabled\":true,\"roles\":{\"realm\":[{\"name\":\"role-a\"},{\"name\":\"role-b\"},{\"name\":\"client-role-b\"}],\"client\":{\"role-mapping-client\":[{\"name\":\"client-role-a\"},{\"name\":\"client-role-c\"}],\"other-client\":[{\"name\":\"other-role\"}]}},\"clients\":[{\"clientId\":\"role-mapping-client\",\"enabled\":true},{\"clientId\":\"other-client\",\"enabled\":true}],\"groups\":[{\"name\":\"Group A\",\"realmRoles\":[\"role-a\"],\"subGroups\":[{\"name\":\"Group D\",\"realmRoles\":[\"role-b\"],\"subGroups\":[{\"name\":\"Group E\"}]}]},{\"name\":\"Group C\"}],\"users\":[{\"username\":\"marta\",\"email\":\"marta@keycloak.org\",\"enabled\":true,\"groups\":[\"/Group A\"]},{\"username\":\"alice\",\"enabled\":true},{\"username\":\"trinity\",\"enabled\":true,\"realmRoles\":[\"client-role-b\"],\"clientRoles\":{\"role-mapping-client\":[\"client-role-a\"]}}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sb/clients?clientId=admin-permissions",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "ap": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sb/users?username=marta&exact=true&briefRepresentation=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "marta": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sb/users?username=alice&exact=true&briefRepresentation=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "alice": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sb/users?username=trinity&exact=true&briefRepresentation=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "trinity": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sb/clients?clientId=other-client",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "oc": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-group-in-role-policy\",\"type\":\"script-scripts/allow-group-in-role-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-group-in-role-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-group-in-role-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-child-group-in-role-policy\",\"type\":\"script-scripts/allow-child-group-in-role-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-child-group-in-role-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-child-group-in-role-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-group-name-in-role-policy\",\"type\":\"script-scripts/allow-group-name-in-role-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-group-name-in-role-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-group-name-in-role-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-trinity-in-client-roles-policy\",\"type\":\"script-scripts/allow-trinity-in-client-roles-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-trinity-in-client-roles-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-trinity-in-client-roles-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-trinity-in-client-role-b-policy\",\"type\":\"script-scripts/allow-trinity-in-client-role-b-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-trinity-in-client-role-b-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-trinity-in-client-role-b-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-user-client-roles-policy\",\"type\":\"script-scripts/allow-user-client-roles-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-user-client-roles-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-user-client-roles-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sb/clients/{{oc}}/roles/other-role",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "orole": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/users/{{trinity}}/role-mappings/clients/{{oc}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{orole}}\",\"name\":\"other-role\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-trinity-in-client-roles-policy\",\"type\":\"script-scripts/allow-trinity-in-client-roles-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-trinity-in-client-roles-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-trinity-in-client-roles-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-user-client-roles-policy\",\"type\":\"script-scripts/allow-user-client-roles-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-user-client-roles-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-user-client-roles-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-only-from-specific-address-policy\",\"type\":\"script-scripts/only-from-specific-address-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-only-from-specific-address-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-only-from-specific-address-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"kc.client.network.ip_address\":\"127.0.0.1\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-only-from-specific-address-policy\",\"type\":\"script-scripts/only-from-specific-address-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-only-from-specific-address-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-only-from-specific-address-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"kc.client.network.ip_address\":\"0:0:0:0:0:0:0:1\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-only-from-specific-address-policy\",\"type\":\"script-scripts/only-from-specific-address-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-only-from-specific-address-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-only-from-specific-address-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"kc.client.network.ip_address\":\"10.1.2.3\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-deny-from-specific-address-policy\",\"type\":\"script-scripts/deny-from-specific-address-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-deny-from-specific-address-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-deny-from-specific-address-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"kc.client.network.ip_address\":\"127.3.3.3\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-withdraw-limit-policy\",\"type\":\"script-scripts/withdraw-limit-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-withdraw-limit-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-withdraw-limit-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"my.bank.account.withdraw.value\":\"50\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-withdraw-limit-policy\",\"type\":\"script-scripts/withdraw-limit-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-withdraw-limit-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-withdraw-limit-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"my.bank.account.withdraw.value\":\"150\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-enforce-withdraw-limit-policy\",\"type\":\"script-scripts/enforce-withdraw-limit-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-enforce-withdraw-limit-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-enforce-withdraw-limit-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"withdrawal.amount\":\"100\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-enforce-withdraw-limit-policy\",\"type\":\"script-scripts/enforce-withdraw-limit-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-enforce-withdraw-limit-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-enforce-withdraw-limit-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"withdrawal.amount\":\"101\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-value-from-request-claim\",\"type\":\"script-scripts/allow-value-from-request-claim.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-value-from-request-claim\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-value-from-request-claim\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"request-claim\":\"expected-value\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-value-from-request-claim\",\"type\":\"script-scripts/allow-value-from-request-claim.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-value-from-request-claim\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-value-from-request-claim\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"request-claim\":\"other,expected-value\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-value-from-request-claim\",\"type\":\"script-scripts/allow-value-from-request-claim.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-value-from-request-claim\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-value-from-request-claim\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}],\"context\":{\"attributes\":{\"request-claim\":\"expected-value,other\"}}}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-allow-resources-with-attributes\",\"type\":\"script-scripts/allow-resources-with-attributes.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-allow-resources-with-attributes\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-allow-resources-with-attributes\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-resource-visibility-attribute-policy\",\"type\":\"script-scripts/resource-visibility-attribute-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-resource-visibility-attribute-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-resource-visibility-attribute-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-only-from-specific-domain-or-admin-policy\",\"type\":\"script-scripts/only-from-specific-domain-or-admin-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-only-from-specific-domain-or-admin-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-only-from-specific-domain-or-admin-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{marta}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"p-only-from-specific-domain-or-admin-policy\",\"type\":\"script-scripts/only-from-specific-domain-or-admin-policy.js\"}",
+   "capture": {
+    "pid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/permission/scope",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"perm-only-from-specific-domain-or-admin-policy\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"p-only-from-specific-domain-or-admin-policy\"]}",
+   "capture": {
+    "mid": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/evaluate",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"userId\":\"{{alice}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{mid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sb/clients/{{ap}}/authz/resource-server/policy/{{pid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  }
+ ],
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+  }
+ }
+}

@@ -1,0 +1,103 @@
+{
+  "note": "A character outside the BMP (U+1F600) in JSON answers: Jackson's UTF8JsonGenerator writes it as an upper-case surrogate-pair escape in the realm list, the realm's admin representation, its public metadata, an admin user representation and userinfo. The realm is created with an id that sorts after any random UUID: GET /admin/realms lists in `select realm.id from RealmEntity` order, on H2 by id, so with a random id the order against master (a random UUID) would be a coin flip.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"public_key\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"x😀y\",\"id\":\"ffffffff-ffff-4fff-bfff-ffffffffffff\",\"enabled\":true,\"displayName\":\"d😀\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/x%F0%9F%98%80y?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/x%F0%9F%98%80y"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/x%F0%9F%98%80y/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"emoji\",\"enabled\":true,\"firstName\":\"A😀\",\"lastName\":\"B\",\"email\":\"emoji@example.org\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"p\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/x%F0%9F%98%80y/users?username=emoji&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/x%F0%9F%98%80y/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=emoji&password=p&scope=openid",
+      "capture": {
+        "user": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/x%F0%9F%98%80y/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{user}}"
+      }
+    }
+  ]
+}

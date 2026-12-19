@@ -1,0 +1,121 @@
+{
+  "note": "ClientSearchTest.testQuerySearch: GET clients?q= with the JPA client provider's searchable-attributes option set (url, org, test \"123\"), so q= matches on those attributes and still refuses one outside the list (filtered, 400). UUIDs masked.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-client-jpa-searchable-attributes=url,org,test \"123\""
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"qs\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/qs/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"client1\",\"publicClient\":true,\"attributes\":{\"org\":\"Test_\\\"organisation\\\"\",\"url\":\"https://foo.bar/clflds\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/qs/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"client2\",\"publicClient\":true,\"attributes\":{\"url\":\"https://foo.bar/clflds\",\"filtered\":\"does_not_matter\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/qs/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"client3\",\"publicClient\":true,\"attributes\":{\"org\":\"fake val\",\"test \\\"123\\\"\":\"field=\\\"blah blah\\\"\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/qs/clients?q=org%3ATest_%22organisation%22",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/qs/clients?q=url%3Ahttps%3A%2F%2Ffoo.bar%2Fclflds",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/qs/clients?q=org%3ATest_%22organisation%22%20url%3Ahttps%3A%2F%2Ffoo.bar%2Fclflds",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/qs/clients?q=org%3Awrong%20val%20url%3Ahttps%3A%2F%2Ffoo.bar%2Fclflds",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/qs/clients?q=%22test%20%5C%22123%5C%22%22%3A%22field%3D%5C%22blah%20blah%5C%22%22",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/qs/clients?q=url%3Ahttps%3A%2F%2Ffoo.bar%2Fclflds%20filtered%3Adoes_not_matter",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

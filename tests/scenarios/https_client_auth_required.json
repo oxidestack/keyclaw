@@ -1,0 +1,51 @@
+{
+  "note": "Client certificate authentication: https-client-auth=required with a JKS trust store over a JKS key store starts in development mode, and plain HTTP is untouched. The failed handshakes of a client without a certificate (HTTPS, and the inherited management interface, which takes https-client-auth and trusts the default trust store) are not steps here: under TLS 1.3 the failure arrives after the client's handshake as an empty read, which tests/oracle.rs rewrites to `connection refused` for the oracle only (Docker's port proxy rule). They and the trusted/untrusted certificate handshakes are unit tests in src/tls/tests.rs, measured on the oracle with curl.",
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/server.p12": {
+      "fixture": "https/server.p12"
+    },
+    "conf/server-legacy.p12": {
+      "fixture": "https/server-legacy.p12"
+    },
+    "conf/server.bin": {
+      "fixture": "https/server.p12"
+    },
+    "conf/corrupt.p12": {
+      "fixture": "https/corrupt.p12"
+    },
+    "conf/truststore.jks": {
+      "fixture": "https/truststore.jks"
+    },
+    "conf/truststore.p12": {
+      "fixture": "https/truststore.p12"
+    },
+    "conf/truststore.bin": {
+      "fixture": "https/truststore.p12"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=required",
+      "--https-trust-store-file=/opt/keycloak/conf/truststore.jks",
+      "--https-trust-store-password=password",
+      "--health-enabled=true"
+    ],
+    "env": {}
+  },
+  "mask": [
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "scheme": "http",
+      "method": "GET",
+      "path": "/realms/master"
+    }
+  ]
+}

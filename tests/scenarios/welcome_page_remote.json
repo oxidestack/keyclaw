@@ -1,0 +1,67 @@
+{
+  "note": "The welcome page before any master user exists (upstream WelcomePageTest's remote cases): from a non-local client (X-Forwarded-For) the page asks for local access and posting the form is a 400. The local branch (CSRF cookie, form, user creation) needs a loopback client on both sides, which the oracle container never sees; the upstream tests cover it.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {}
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/?a=b",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=x&password=y&passwordConfirmation=y"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    }
+  ]
+}

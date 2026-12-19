@@ -1,0 +1,41 @@
+{
+  "note": "LiquibaseDistTest#dbLockMultipleExecution. The first start-dev on a fresh home creates and initialises the DATABASECHANGELOGLOCK table (CustomLockService.init's TRACE/DEBUG records); the second, on the same home, finds both and logs neither.",
+  "invocations": [
+    {
+      "test": "dbLockMultipleExecution, first run",
+      "args": [
+        "start-dev",
+        "--log-level=org.keycloak.connections.jpa.updater.liquibase.lock.CustomLockService:trace"
+      ],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LiquibaseDistTest.java:18",
+          "contains": "Initialize Database Lock Table, current locks []"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LiquibaseDistTest.java:19",
+          "contains": "Initialized record in the database lock table"
+        }
+      ]
+    },
+    {
+      "test": "dbLockMultipleExecution, second run",
+      "args": [
+        "start-dev",
+        "--log-level=org.keycloak.connections.jpa.updater.liquibase.lock.CustomLockService:trace"
+      ],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LiquibaseDistTest.java:23",
+          "absent": "Initialize Database Lock Table, current locks"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LiquibaseDistTest.java:24",
+          "absent": "Initialized record in the database lock table"
+        }
+      ]
+    }
+  ]
+}

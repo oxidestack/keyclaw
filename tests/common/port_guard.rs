@@ -1,0 +1,154 @@
+//! A harness-started keyclaw's port must lead to keyclaw.
+//!
+//! keyclaw binds `[::]:<port>` with `SO_REUSEADDR`, as the JVM does. macOS then lets another process bind
+//! `127.0.0.1:<same port>` beside it (`ssh -L`, a Docker VM's port forwarder: both set `SO_REUSEADDR`), and a connection
+//! to `127.0.0.1:<port>` goes to the more specific listener. A whole scenario got an OpenSSH banner from "keyclaw's"
+//! port that way (`SSH-2.0-OpenSSH_9.6p1 ... Invalid SSH identification string`: 33 differences, the shard-2/3 run of
+//! CI). Linux refuses the second bind, so there the listing never shows a stranger. [`foreign_listeners`]
+//! names any listener on the ports that is not the server, so the harness restarts the server on other ports, or
+//! fails with the culprit named instead of a behaviour difference.
+
+#![allow(dead_code)] // each test binary uses part of this
+
+/// The pids listening on TCP `port` on this host (`lsof`); `None` where `lsof` is not installed.
+pub fn listeners(port: u16) -> Option<Vec<u32>> {
+    let out = std::process::Command::new("lsof")
+        .args(["-nP", "-Fp", &format!("-iTCP:{port}"), "-sTCP:LISTEN"])
+        .output()
+        .ok()?;
+    // lsof exits 1 when nothing matches: an empty list, not a failure.
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut pids: Vec<u32> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix('p')?.parse().ok())
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    Some(pids)
+}
+
+/// A description of every listener on `ports` that is not process `server`, empty when the ports are the server's alone.
+pub fn foreign_listeners(server: u32, ports: &[u16]) -> Vec<String> {
+    let mut found = Vec::new();
+    for &port in ports {
+        for pid in listeners(port).unwrap_or_default() {
+            if pid != server {
+                let command = std::process::Command::new("ps")
+                    .args(["-o", "command=", "-p", &pid.to_string()])
+                    .output()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+                    .unwrap_or_default();
+                found.push(format!("port {port}: pid {pid} `{command}`"));
+            }
+        }
+    }
+    found
+}
+
+/// How many times a harness starts keyclaw before it gives up on finding ports no stranger listens on.
+pub const ATTEMPTS: usize = 5;
+
+/// The ports keyclaw reports in its ports file (`http=54321,management=54322`): the roles it bound, nothing else.
+pub fn bound_ports(ports_file: &std::path::Path) -> Vec<u16> {
+    std::fs::read_to_string(ports_file)
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|pair| pair.split_once('=')?.1.trim().parse().ok())
+        .filter(|port| *port != 0)
+        .collect()
+}
+
+/// Lists the strangers on the ports `ports_file` names. When there are some, kills and reaps `child` (a restart, or
+/// the culprit in the failure, must not leave a server running) and returns the description.
+pub fn check(child: &mut std::process::Child, ports_file: &std::path::Path) -> Result<(), String> {
+    let strangers = foreign_listeners(child.id(), &bound_ports(ports_file));
+    if strangers.is_empty() {
+        return Ok(());
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(strangers.join("; "))
+}
+
+/// The panic for a harness whose server state outlives a restart (a database, a data directory): it cannot start
+/// again on other ports, so the failure names the culprit instead of a behaviour difference.
+pub fn fail(what: &str, culprit: &str) -> ! {
+    panic!("harness error: another process listens on the port keyclaw bound for {what}: {culprit}")
+}
+
+/// Copies `home` without its `bin` (the server binary, hard-linked or large) to `<home>.snapshot`.
+pub fn snapshot(home: &std::path::Path) -> std::path::PathBuf {
+    let mut name = home.as_os_str().to_owned();
+    name.push(".snapshot");
+    let snap = std::path::PathBuf::from(name);
+    let _ = std::fs::remove_dir_all(&snap);
+    copy_tree(home, &snap, true);
+    snap
+}
+
+/// Puts `home` back as [`snapshot`] found it (its `bin` stays).
+pub fn restore(home: &std::path::Path, snap: &std::path::Path) {
+    for entry in std::fs::read_dir(home).unwrap().flatten() {
+        if entry.file_name() != "bin" {
+            let path = entry.path();
+            if path.is_dir() {
+                let _ = std::fs::remove_dir_all(path);
+            } else {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    copy_tree(snap, home, false);
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path, skip_bin: bool) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        if skip_bin && entry.file_name() == "bin" {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => copy_tree(&entry.path(), &target, false),
+            Ok(t) if t.is_symlink() => {
+                if let Ok(link) = std::fs::read_link(entry.path()) {
+                    let _ = std::os::unix::fs::symlink(link, target);
+                }
+            }
+            _ => {
+                let _ = std::fs::copy(entry.path(), target);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bound_ports_reads_the_roles_the_server_bound() {
+        let file = std::env::temp_dir().join(format!("pg-ports-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::write(&file, "http=1234,management=5678").unwrap();
+        assert_eq!(bound_ports(&file), vec![1234, 5678]);
+        let _ = std::fs::remove_file(&file);
+        assert!(bound_ports(&file).is_empty());
+    }
+
+    #[test]
+    fn a_listener_that_is_not_the_server_is_named() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let me = std::process::id();
+        if listeners(port).is_none() {
+            return; // no lsof here
+        }
+        assert_eq!(listeners(port), Some(vec![me]));
+        assert!(foreign_listeners(me, &[port]).is_empty());
+        let named = foreign_listeners(me + 1, &[port]);
+        assert_eq!(named.len(), 1, "{named:?}");
+        assert!(named[0].contains(&format!("port {port}: pid {me}")));
+        drop(held);
+        assert!(foreign_listeners(me, &[port]).is_empty());
+    }
+}

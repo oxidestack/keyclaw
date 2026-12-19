@@ -1,0 +1,115 @@
+{
+  "note": "the registrations endpoint without exactly one client_id (AuthorizationEndpoint.register, then process's getClientId): no client_id, two, the trailing-slash path, an empty client_id parameter, a POST whose client_id is only in the query, an unparsable invitation token (register's pre-handle first), a realm without registration (registrationNotAllowedMessage before the client_id check), and the REGISTER_ERROR events with the reason. Masked: cookie values, ids, times, ip addresses and content lengths.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"reg\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"organizationsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"noreg\", \"enabled\": true, \"eventsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/reg/protocol/openid-connect/registrations"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/reg/protocol/openid-connect/registrations?client_id=account&client_id=account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/reg/protocol/openid-connect/registrations/?response_type=code"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/reg/protocol/openid-connect/registrations?client_id"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/reg/protocol/openid-connect/registrations?client_id=account",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "response_type=code"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/reg/protocol/openid-connect/registrations?token=not-a-token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/noreg/protocol/openid-connect/registrations"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/noreg/protocol/openid-connect/registrations?client_id=a&client_id=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/reg/events?type=REGISTER&type=REGISTER_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/noreg/events?type=REGISTER&type=REGISTER_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

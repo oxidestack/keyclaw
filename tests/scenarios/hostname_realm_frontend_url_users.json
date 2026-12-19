@@ -1,0 +1,572 @@
+{
+  "note": "Realm `frontendUrl` in the other issuer users: token `iss` and its checks, introspection, installation `auth-server-url`, management URLs from `${authBaseUrl}` and `replacePath`, impersonation redirect and cookies (path from the raw realm path: user info kept, none for an opaque base), client registration tokens and URIs. A query and fragment follow the path; `{b}` is a 500 on every realm endpoint and the admin calls that read the realm URI; an opaque base makes discovery a 500 (`extension`) and the rest 200.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_scopes": true,
+  "mask": [
+    "\"public_key\":\"[^\"]*\"",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token|token|registration_access_token|client_secret)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|exp|iat|auth_time|client_id_issued_at|client_secret_expires_at|timestamp|createdTimestamp)\":[0-9]+",
+    "\"(session_state|sid|jti)\":\"[^\"]*\"",
+    "KEYCLOAK_(IDENTITY|SESSION)=(?P<masked>[^;]*)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fq\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/auth?q=1#f\"},\"users\":[{\"username\":\"u1\",\"enabled\":true,\"firstName\":\"a\",\"lastName\":\"b\",\"email\":\"u1@x.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}]}],\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"publicClient\":false,\"rootUrl\":\"${authBaseUrl}\",\"adminUrl\":\"/mgmt\"},{\"clientId\":\"c2\",\"secret\":\"s\",\"publicClient\":false,\"adminUrl\":\"/k_admin\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fq/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&client_secret=s&username=u1&password=p",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\"",
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fq/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c1&client_secret=s&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fq/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=c1&client_secret=s&refresh_token={{rt}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fq/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fq/clients/{{cid}}/installation/providers/keycloak-oidc-keycloak-json",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fq/push-revocation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fq/users?username=u1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fq/users/{{uid}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fq/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":2,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fq/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"https://a.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fq/clients-registrations/install/c1",
+      "headers": {
+        "Authorization": "Basic YzE6cw=="
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fq/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fq"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fu\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://u:p@kc.example/auth\"},\"users\":[{\"username\":\"u1\",\"enabled\":true,\"firstName\":\"a\",\"lastName\":\"b\",\"email\":\"u1@x.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}]}],\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"publicClient\":false,\"rootUrl\":\"${authBaseUrl}\",\"adminUrl\":\"/mgmt\"},{\"clientId\":\"c2\",\"secret\":\"s\",\"publicClient\":false,\"adminUrl\":\"/k_admin\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fu/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&client_secret=s&username=u1&password=p",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\"",
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fu/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c1&client_secret=s&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fu/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=c1&client_secret=s&refresh_token={{rt}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fu/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fu/clients/{{cid}}/installation/providers/keycloak-oidc-keycloak-json",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fu/push-revocation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fu/users?username=u1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fu/users/{{uid}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fu/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":2,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fu/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"https://a.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/clients-registrations/install/c1",
+      "headers": {
+        "Authorization": "Basic YzE6cw=="
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fb\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/a{b}\"},\"users\":[{\"username\":\"u1\",\"enabled\":true,\"firstName\":\"a\",\"lastName\":\"b\",\"email\":\"u1@x.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}]}],\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"publicClient\":false,\"rootUrl\":\"${authBaseUrl}\",\"adminUrl\":\"/mgmt\"},{\"clientId\":\"c2\",\"secret\":\"s\",\"publicClient\":false,\"adminUrl\":\"/k_admin\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&client_secret=s&username=u1&password=p",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\"",
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fb/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c1&client_secret=s&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=c1&client_secret=s&refresh_token={{rt}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fb/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fb/clients/{{cid}}/installation/providers/keycloak-oidc-keycloak-json",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fb/push-revocation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fb/users?username=u1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fb/users/{{uid}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fb/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":2,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fb/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"https://a.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fb/clients-registrations/install/c1",
+      "headers": {
+        "Authorization": "Basic YzE6cw=="
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fb/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fb"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fb/protocol/openid-connect/certs"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fo\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https:kc.example/x\"},\"users\":[{\"username\":\"u1\",\"enabled\":true,\"firstName\":\"a\",\"lastName\":\"b\",\"email\":\"u1@x.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}]}],\"clients\":[{\"clientId\":\"c1\",\"secret\":\"s\",\"directAccessGrantsEnabled\":true,\"publicClient\":false,\"rootUrl\":\"${authBaseUrl}\",\"adminUrl\":\"/mgmt\"},{\"clientId\":\"c2\",\"secret\":\"s\",\"publicClient\":false,\"adminUrl\":\"/k_admin\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&client_secret=s&username=u1&password=p",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\"",
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fo/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c1&client_secret=s&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=c1&client_secret=s&refresh_token={{rt}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/clients/{{cid}}/installation/providers/keycloak-oidc-keycloak-json",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/push-revocation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fo/users?username=u1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/users/{{uid}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fo/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":2,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fo/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirect_uris\":[\"https://a.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fo/clients-registrations/install/c1",
+      "headers": {
+        "Authorization": "Basic YzE6cw=="
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fo/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fo"
+    }
+  ]
+}

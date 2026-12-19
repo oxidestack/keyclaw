@@ -1,0 +1,21 @@
+{
+  "note": "Syslog records cut at log-syslog-max-length. Contract: the option is accepted, below 128 the handler warns and uses 128, every record fits the length with its header (an octet count in front not counted; tests/process.rs adds one '{{a record longer than log-syslog-max-length}}' entry per record that does not), octet counting is exact over TCP, the header is compared as the log-semantics rule's syslog exception keeps it, and the records arrive in number and order. Where a cut falls, and so whether a record was cut at all (a cut one has no trailing newline), depends on the envelope's length (hostname, process id, the payload's layout): the payload is masked and the trailing newline is not compared where log-syslog-max-length is set. Every category under org and com is switched off (a cut line no longer parses as a record), which leaves Quarkus' io.quarkus records.",
+  "mask": [
+    "\\x{feff}[^\\n]*",
+    "\\]: \\{\\{timestamp\\}\\} [^\\n]*"
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--log=syslog", "--log-syslog-endpoint={{syslog-endpoint}}", "--log-syslog-max-length=120", "--log-level=info,org:off,com:off"],
+      "server": true,
+      "ready": "http",
+      "syslog": "tcp"
+    },
+    {
+      "args": ["start-dev", "--log=syslog", "--log-syslog-endpoint={{syslog-endpoint}}", "--log-syslog-max-length=150", "--log-syslog-protocol=udp", "--log-syslog-type=rfc3164", "--log-level=info,org:off,com:off"],
+      "server": true,
+      "ready": "http",
+      "syslog": "udp"
+    }
+  ]
+}

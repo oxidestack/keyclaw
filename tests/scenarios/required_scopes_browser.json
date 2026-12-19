@@ -1,0 +1,347 @@
+{
+  "note": "user profile required.scopes in the browser login (VERIFY_PROFILE trigger), registration and the account profile: required only where its scope is requested (not in the account context).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"rqs\",\"enabled\":true,\"registrationAllowed\":true}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"sel\",\"protocol\":\"openid-connect\"}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"optionalClientScopes\":[\"sel\"]}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"defaultClientScopes\":[\"web-origins\",\"acr\",\"profile\",\"roles\",\"basic\",\"email\"],\"optionalClientScopes\":[\"sel\"]}",
+      "port": "http"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/rqs/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\",\"validations\":{\"email\":{}}},{\"name\":\"firstName\"},{\"name\":\"lastName\"},{\"name\":\"badge\",\"displayName\":\"Badge\",\"required\":{\"scopes\":[\"sel\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}]}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usa\",\"enabled\":true,\"email\":\"usa@localhost\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usb\",\"enabled\":true,\"email\":\"usb@localhost\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usc\",\"enabled\":true,\"email\":\"usc@localhost\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"attributes\":{\"badge\":[\"b1\"]}}",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/rqs/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usd\",\"enabled\":true,\"email\":\"usd@localhost\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"attributes\":{\"badge\":[\"b1\"]}}",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=sta&scope=openid",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)",
+        "execa": "execution=([0-9a-f-]+)",
+        "taba": "tab_id=([A-Za-z0-9_-]+)",
+        "dataa": "client_data=([A-Za-z0-9_-]+)",
+        "sessiona": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hasha": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restarta": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "session a: login page, scope openid",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/login-actions/authenticate?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "body": "username=usa&password=password&credentialId=",
+      "note": "scope openid: badge is not required, the login completes",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=sta&scope=openid%20sel",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)",
+        "execb": "execution=([0-9a-f-]+)",
+        "tabb": "tab_id=([A-Za-z0-9_-]+)",
+        "datab": "client_data=([A-Za-z0-9_-]+)",
+        "sessionb": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashb": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartb": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "session b: login page, scope openid%20sel",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/login-actions/authenticate?session_code={{codeb}}&execution={{execb}}&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "username=usb&password=password&credentialId=",
+      "note": "scope sel: badge is required, VERIFY_PROFILE",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/login-actions/required-action?execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "session b: the VERIFY_PROFILE form",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/login-actions/required-action?session_code={{codeb}}&execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "email=ub@localhost&firstName=U&lastName=User&badge=",
+      "note": "session b: badge empty is an error",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=usc&password=password&scope=openid",
+      "capture": {
+        "tok": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "usc token with scope openid",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/account/?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{tok}}",
+        "Accept": "application/json"
+      },
+      "note": "account: the attribute is never required by scope",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=usd&password=password&scope=openid%20sel",
+      "capture": {
+        "tok": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "usd token with scope openid%20sel",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/account/?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{tok}}",
+        "Accept": "application/json"
+      },
+      "note": "account: the attribute is never required by scope",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=sta&scope=openid",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)",
+        "execc": "execution=([0-9a-f-]+)",
+        "tabc": "tab_id=([A-Za-z0-9_-]+)",
+        "datac": "client_data=([A-Za-z0-9_-]+)",
+        "sessionc": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "session c: registration page, scope openid",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/login-actions/registration?session_code={{codec}}&execution={{execc}}&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "body": "username=reg1&email=reg1@localhost&firstName=N&lastName=B&password=pass1234&password-confirm=pass1234",
+      "note": "session c: badge omitted: an error only where scope sel is requested",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/rqs/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=sta&scope=openid%20sel",
+      "capture": {
+        "coded": "session_code=([A-Za-z0-9_-]+)",
+        "execd": "execution=([0-9a-f-]+)",
+        "tabd": "tab_id=([A-Za-z0-9_-]+)",
+        "datad": "client_data=([A-Za-z0-9_-]+)",
+        "sessiond": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashd": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartd": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "session d: registration page, scope openid%20sel",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/rqs/login-actions/registration?session_code={{coded}}&execution={{execd}}&client_id=test-app&tab_id={{tabd}}&client_data={{datad}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiond}}; KC_AUTH_SESSION_HASH={{hashd}}; KC_RESTART={{restartd}}"
+      },
+      "body": "username=reg2&email=reg2@localhost&firstName=N&lastName=B&password=pass1234&password-confirm=pass1234",
+      "note": "session d: badge omitted: an error only where scope sel is requested",
+      "port": "http"
+    }
+  ]
+}

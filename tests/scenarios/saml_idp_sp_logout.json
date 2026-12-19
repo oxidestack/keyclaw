@@ -1,0 +1,676 @@
+{
+  "note": "SP-initiated logout at the IdP with the browser's identity cookie (SamlService.logoutRequest's authenticateIdentityCookie branch: the SAML logout notes on the user session, the requesting client's session LOGGED_OUT, AuthenticationManager.browserLogout; SamlProtocol.finishBrowserLogout's LogoutResponse and LOGOUT event) over the redirect and POST bindings, from plain-sp (unsigned) and sig-sp (signed requests, realm-signed responses with the key-info extension); an SSO session whose logout passes plain-sp's front channel first; force-sp (forced POST); nourl-sp (no logout URL: failedLogout); sig-sp's cookie-less requests (the realm-signed default response). Sessions after each logout, events at the end. Requests carry Host sp.example so Destination is fixed. (keys there).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "MessageSigningKeyId"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "[?&]Signature=(?<masked>[^&\"]+)",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"slo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"20000000-0000-4000-8000-000000000001\",\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@example.com\",\"emailVerified\":true,\"firstName\":\"U1\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000002\",\"username\":\"u2\",\"enabled\":true,\"email\":\"u2@example.com\",\"emailVerified\":true,\"firstName\":\"U2\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000003\",\"username\":\"u3\",\"enabled\":true,\"email\":\"u3@example.com\",\"emailVerified\":true,\"firstName\":\"U3\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000004\",\"username\":\"u4\",\"enabled\":true,\"email\":\"u4@example.com\",\"emailVerified\":true,\"firstName\":\"U4\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000005\",\"username\":\"u5\",\"enabled\":true,\"email\":\"u5@example.com\",\"emailVerified\":true,\"firstName\":\"U5\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000006\",\"username\":\"u6\",\"enabled\":true,\"email\":\"u6@example.com\",\"emailVerified\":true,\"firstName\":\"U6\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000007\",\"username\":\"u7\",\"enabled\":true,\"email\":\"u7@example.com\",\"emailVerified\":true,\"firstName\":\"U7\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"id\":\"10000000-0000-4000-8000-000000000001\",\"clientId\":\"plain-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\"}},{\"id\":\"10000000-0000-4000-8000-000000000002\",\"clientId\":\"sig-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.server.signature.keyinfo.ext\":\"true\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.signing.certificate\":\"MIICqDCCAZCgAwIBAgIURCc7fGGiKN5kS07OPM+YOQporoUwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVFgf6c99CWsK0yJF8X+XlSATBYUIIU/UFGIiHq+CNdnrICVFoToEgxRbc57jhadqgmmV2GMzRf+uwzO7FFxgHUmJSE5H9iSNDCfHr6rTk7uiZEb4Rapu0My8zRGY4Ku6fJVV0MFyEIKqJNHR75VyHaQghkV04vI9Tm+vzR5w0gWDCBPuDOSzXjtFZGSA6YNQC489Nt2lT89hNmrvH299T2upC/vkazOaBPJqZdmGhB25y64LwAFGNIqAozR/WCIp/mehnRcfSsqfMDxoCQbBfJJUR0zbPFE2q3tmKAWdZYIp/AvF7FZ4MIOcnVYqHecrhFYQxhuyDKAv4UddKQctwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQCSNweIbFYV98+URMVT2hI7E1Lrzhw9eTQ20UvNx3oFAvrXTqZnV2qIHZFbx4OKNaUJlCs8U/A0G7y2HFdQak08iXweF8V47J2fXsCMH1PaDWtjUBERrGCMRixc5T4xj9BR5AzJh5k/SDKnh78QL+4arBZjt6/TYhX2uNF6zosMGz/xnqxTrYrf5Lc4pMavkSmHRkYdqGHoWRPMJHxl4EfcXE5uVvUwzWHDvgvMbn4YKScF/UQ/gXf9j3/H1Nmb+9sOtkc1Omb/pAA2SW6V6rz50FOMe5vKQOa8PhPxs/faKXnFBsF+xAytRN0wSKPzEXOapddiJ8p8JtFZLtUi0r/d\"}},{\"id\":\"10000000-0000-4000-8000-000000000003\",\"clientId\":\"force-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"true\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\"}},{\"id\":\"10000000-0000-4000-8000-000000000004\",\"clientId\":\"nourl-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvqNIcdRBLIlsMCHQtNtsMuw83EarBlz3JGP39JukIHo6CDhJ70np4KVtZ4qKd4pD1%2BTcgxOVlDDGujFFMgcIo1AymLDHGEvn7aQb7JwAcX3eiMSGpmDFE7enDEk8XQY%2FjWI77sd6U4xuhBSvYbPCnrDUo1skiamUuTWqb%2BwwRUxrJk4%2BSFRy6aRNI2pWibd7WdU%2BYJW%2BKoKJYiz%2FK7NNvOMWQZrPEmku53%2Bl7Th6bP2ycdziCGx2Ho0u65H0TyioFXkTNAVMUiAlbicGXV7bXq4o%2BovFGaUvaFvFpUnau%2Fj6h%2BAA%3D%3D&RelayState=rs-ID_a1",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u1tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u1cd": "client_data=([A-Za-z0-9_-]+)",
+        "u1sc": "session_code=([A-Za-z0-9_-]+)",
+        "u1ex": "execution=([A-Za-z0-9_-]+)",
+        "u1auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u1: AuthnRequest of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u1sc}}&execution={{u1ex}}&client_id=plain-sp&tab_id={{u1tab}}&client_data={{u1cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u1auth}}"
+      },
+      "body": "username=u1&password=pw&credentialId=",
+      "capture": {
+        "u1id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u1: credentials, the SAML response of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000001/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u1: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFPS8QwEMW%2FSsm9m7SIyNAWhF4Cu3twxYMXCeuwFtIkZhLoxzfJtrB6UHAYhvx7v%2FcgHalZO9jbi43hCT8jUqiWWRuCctOz6A1YRROBUTMShDOcHg97aHcCnLfBnq1m1Zh0k1FhsqZnHyE44JzcDhc1O43co9IzcdKWbxqe%2BaySY8%2Fk%2BKabtCSKKA0FZULPWtHe16JJ%2FSwElH5l1Qt6Kh7Jng1dZkDR%2BZvUv4dWROhzUDY4rSZTk%2Bv4DWilHpNQjv%2BhxmblXRFXnoMTUo4uzTsug1irLuMuj4dtuxVA8%2Fer1esHfjv89q%2FDFw%3D%3D&RelayState=rs-l1",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u1auth}}; KEYCLOAK_IDENTITY={{u1id}}"
+      },
+      "note": "u1: plain-sp LogoutRequest, redirect, with the identity cookie"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000001/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u1: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcdRBLIlsMCHQtttsMuw8vEarBlz3JGP39JukIHo6CDhJ70np5K1s4GaKZ0oB1%2BTchJHJ0lhrVRySkSeM2GgbRDhjTCvnncQrHJIUSf%2FOitFA0zxmQ83XviyWHcY%2Fw2Iz7vtpU8pBRAKQ4bPGoXLCo9shTtzGVIL1P%2FYSJq61ix9erMoxZNUnRtJbv2TRdzyjxhR5w0pUoWeXGb5TdzDHkOa7xK0f9O3xn6MPR5%2FaT3E4jhYRj6rH%2FaD1K8YORV5AyQdbmIgJU4Xlh1fa0%2B%2ByPrYLWhjEOpLhbVp%2BrvI%2Bof&RelayState=rs-ID_a2",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u2tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u2cd": "client_data=([A-Za-z0-9_-]+)",
+        "u2sc": "session_code=([A-Za-z0-9_-]+)",
+        "u2ex": "execution=([A-Za-z0-9_-]+)",
+        "u2auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u2: AuthnRequest of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u2sc}}&execution={{u2ex}}&client_id=plain-sp&tab_id={{u2tab}}&client_data={{u2cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}"
+      },
+      "body": "username=u2&password=pw&credentialId=",
+      "capture": {
+        "u2id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u2: credentials, the SAML response of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u2auth}}; KEYCLOAK_IDENTITY={{u2id}}"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zbG8vcHJvdG9jb2wvc2FtbCIgSUQ9IklEX2wyIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5wbGFpbi1zcDwvc2FtbDpJc3N1ZXI%2BPHNhbWw6TmFtZUlEIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnUyPC9zYW1sOk5hbWVJRD48c2FtbHA6U2Vzc2lvbkluZGV4PjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMDo6MTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxPC9zYW1scDpTZXNzaW9uSW5kZXg%2BPC9zYW1scDpMb2dvdXRSZXF1ZXN0Pg%3D%3D&RelayState=rs-l2",
+      "note": "u2: plain-sp LogoutRequest, POST, with the identity cookie"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000002/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u2: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVFNS8RADP0rw9y7M1bwENpCtQcLK5Zt9eBFxhp2B%2BbLyVT259t2XVhBFnJIyEvey0tBypoA9ZQObodfE1JiR2scwdoo%2BRQdeEWawCmLBGmEvn7aQr6REKJPfvSGs5oIY9LePXhHk8XYY%2FzWI77stiU%2FpBRACAobPCobDAo1EmfNzKWdWqb%2Bw0RUxpIg48WZRyyaOGubkrfNu7qdU6IJW0dJuVTyXOZ3mbyZY5AS1njjrPudvtfuU7v99ZM%2BTiCCx2Hosu65Hzh7xUiryBnAq2IRAStxvLDq%2Blp19odXpPcZhUJcrKlO1d83VD8%3D&RelayState=rs-ID_a3&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=N%2Bqx944DTIyGL%2BQQOq9g2VzKUqriGvvrp8fI0uXKcyuw%2BDzKBTKhy6FjrAoeEIwjT6mNoeSzJXn0LnwBLbyMbAH3JQ25TpLTOG4xzGnbVMla%2FRFlpcwGHSM7KXYeneIogO3uPEi1Pv4BbsvtBAbdj4wHVXvY9JJ2wzj87lW9boGYPFXHupKbZXttlZvdg3wP6ZmFYfW%2FTKA3sIpGA3YKNZj5%2F25DWj8QLixjDrNxLjD5aNYA0gnlnPkzJND5ZjG8OiFfOqJ1%2BIng598a8BcU5OXig6j7vGTd%2FPTiqGSQY95ieDe2t9azqsIYm%2B%2B5c5HBgmZyVwSx2Vs9edDJjfDT4Q%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u3tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u3cd": "client_data=([A-Za-z0-9_-]+)",
+        "u3sc": "session_code=([A-Za-z0-9_-]+)",
+        "u3ex": "execution=([A-Za-z0-9_-]+)",
+        "u3auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u3: AuthnRequest of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u3sc}}&execution={{u3ex}}&client_id=sig-sp&tab_id={{u3tab}}&client_data={{u3cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u3auth}}"
+      },
+      "body": "username=u3&password=pw&credentialId=",
+      "capture": {
+        "u3id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u3: credentials, the SAML response of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFNS8QwEIb%2FSsm9m2xXRIa2IPQSWD244sGLhHVYC%2Fkyk0B%2Fvk3awupBwWEY8vU%2B7wtpSRnt4eguLsUn%2FExIsZqMtgTlpmMpWHCKRgKrDBLEM5zuH47Q7AT44KI7O82qYdaNVsXR2Y59xOiBc%2FI7nJTxGnlApQ1x0o5vGp75rJJDx%2BTwpg%2FzkiihtBSVjR1rRHNbi%2F3cz0JA6VdWvWCg4jHbs77NDCi6cJX699CKCEMOynoaLzX5ll9hVubjLJPDf5jpsPIWxMLzcELKwaV9x6kXa9Vl3ORxt223Atj%2F%2FapZvH7gt8Nvv9p%2FAQ%3D%3D&RelayState=rs-l3&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=aQFIWaProIqcx9gvtjZiNt8QTlLDiahwD0LH1MQnTIQ%2FjONSkMOt76%2BKCoNsS9qbnAe8xXv%2F%2B85ujcMUzHLzr6Gdau1FUyUhY%2BxpL%2BOdyNL2vqhm3WDkA886qUX7EoylU0PcEO%2F5KFpEBoDC6VAnR%2FxfBKSg7KUW%2FGpyi2swv%2FB%2BlY7sJubJXECvla7Y8Fn4%2Bmmj9oVmi%2BG7lFS79XTDFcwEq1NtyD5E8ouQDwRQKISYWqIM08OuH%2F80c%2Fm4KJ9L40hmctwRhPZk72cTg%2BU2u%2FvUqHyElPsLOE7oizEuRri0am2DBqkMa7H6aWA5YF7VdaTdU1Qa8s3P3YCKJy6tFA%3D%3D",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u3auth}}; KEYCLOAK_IDENTITY={{u3id}}"
+      },
+      "note": "u3: sig-sp signed LogoutRequest, redirect, with the identity cookie"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000003/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u3: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVFNS8RADP0rw9y7MxbxENpCtQcLK5Zt9eBFxhp2B%2BbLyVT259t2XVhBFnJIyEvey0tBypoA9ZQObodfE1JiR2scwdoo%2BRQdeEWawCmLBGmEvn7aQr6REKJPfvSGs5oIY9LePXhHk8XYY%2FzWI77stiU%2FpBRACAobPCobDAo1EmfNzKWdWqb%2Bw0RUxpIg48WZRyyaOGubkrfNu7qdU6IJW0dJuVTyXOZ3mbyZY5AS1njjrPudvtfuU7v99ZM%2BTiCCx2Hosu65Hzh7xUiryBnAq2IRAStxvLDq%2Blp19odXpPcZhUJcrKlO1d83VD8%3D&RelayState=rs-ID_a4&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=kAXMhF8%2BYOwZ9F4G2yPK3DFHqLLcILy96PlGZPGJcgGZj3QMKEgLg6pes3WeBnluc54o00UqXCip5q7eyqNi8jyEuTYym9Z4kx3W0OwJEAwLpoqIPzW5WkCAq0%2F7%2B6zx3NiYrt4sWmaIhj08XI9PhgPQgHZyU5rMPT%2FBrJllkrC69VBjgCowx4d7UR4ZEe6MAmZtkrOp17RmOfYB%2FAKun4t8BHYrKUGkpVu1D4M6AgXkEC%2BGd1aUuLMwC%2BCONlhsDmyZoIAG7QD4%2B98KiJ1l%2FyHAxNLahN3QxRnxAdA6y7koxf2WpSMNaKJ83B2t2jezhK%2FMSkYFaA6y9ygCx1oOqw%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u4tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u4cd": "client_data=([A-Za-z0-9_-]+)",
+        "u4sc": "session_code=([A-Za-z0-9_-]+)",
+        "u4ex": "execution=([A-Za-z0-9_-]+)",
+        "u4auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u4: AuthnRequest of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u4sc}}&execution={{u4ex}}&client_id=sig-sp&tab_id={{u4tab}}&client_data={{u4cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u4auth}}"
+      },
+      "body": "username=u4&password=pw&credentialId=",
+      "capture": {
+        "u4id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u4: credentials, the SAML response of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u4auth}}; KEYCLOAK_IDENTITY={{u4id}}"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zbG8vcHJvdG9jb2wvc2FtbCIgSUQ9IklEX2w0IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ij48L2RzOlNpZ25hdHVyZU1ldGhvZD48ZHM6UmVmZXJlbmNlIFVSST0iI0lEX2w0Ij48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BTk9ZUnZscENodjdYNnpQZWxEbWVmblFpTHBPTEtCMVRlZUkwTEhTZU50MD08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BWk15N3hQM3IrZWVzSERXdmptQzJiNHhoWHQ0dU5PYWQyb1EvT25POVZiU2FzenFFTE9nSmJXZEdqRXZsTG9nTVFmZzc0enNITW9lTW9rS3V6eG05WWZWSTUvdHJTbWkxVDdzcThOeUVXUm5TeVp0S2hFenZKZDd2aUZhYmowbnBFczJCbFB1Zm1SUGhtYXE4ZkhJajA4MmxMOGN6ZC9EbGRvVTNGdFVDV3NCUXZpSnQ4bVhubWc2UW56aW1uUDk1SG1lT1FnYjUrNzY3MXdaSzVtMk5PMmZKN0RzR04zZ2dvV2NRYTZYRG4xVTZ5OVg5UHNDZ0pJNUNoMlV1OXBoVUNXMzMyZlVkc1ltd3QxK211U0t6bjkya2pVK1ZLc0VOZDhBVGw2OEU1NjlPQWdqZXpOL216cFpWbndoWFVxNGFKS29rQ0JwU0FBaFN0cW5uODlrMzVBPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNxRENDQVpDZ0F3SUJBZ0lVUkNjN2ZHR2lLTjVrUzA3T1BNK1lPUXBvcm9Vd0RRWUpLb1pJaHZjTkFRRUxCUUF3RFRFTE1Ba0dBMVVFQXd3Q2MzQXdJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1BMHhDekFKQmdOVkJBTU1Bbk53TUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF6VkZnZjZjOTlDV3NLMHlKRjhYK1hsU0FUQllVSUlVL1VGR0lpSHErQ05kbnJJQ1ZGb1RvRWd4UmJjNTdqaGFkcWdtbVYyR016UmYrdXd6TzdGRnhnSFVtSlNFNUg5aVNORENmSHI2clRrN3VpWkViNFJhcHUwTXk4elJHWTRLdTZmSlZWME1GeUVJS3FKTkhSNzVWeUhhUWdoa1YwNHZJOVRtK3Z6UjV3MGdXRENCUHVET1N6WGp0RlpHU0E2WU5RQzQ4OU50MmxUODloTm1ydkgyOTlUMnVwQy92a2F6T2FCUEpxWmRtR2hCMjV5NjRMd0FGR05JcUFvelIvV0NJcC9tZWhuUmNmU3NxZk1EeG9DUWJCZkpKVVIwemJQRkUycTN0bUtBV2RaWUlwL0F2RjdGWjRNSU9jblZZcUhlY3JoRllReGh1eURLQXY0VWRkS1FjdHdJREFRQUJNQTBHQ1NxR1NJYjNEUUVCQ3dVQUE0SUJBUUNTTndlSWJGWVY5OCtVUk1WVDJoSTdFMUxyemh3OWVUUTIwVXZOeDNvRkF2clhUcVpuVjJxSUhaRmJ4NE9LTmFVSmxDczhVL0EwRzd5MkhGZFFhazA4aVh3ZUY4VjQ3SjJmWHNDTUgxUGFEV3RqVUJFUnJHQ01SaXhjNVQ0eGo5QlI1QXpKaDVrL1NES25oNzhRTCs0YXJCWmp0Ni9UWWhYMnVORjZ6b3NNR3oveG5xeFRyWXJmNUxjNHBNYXZrU21IUmtZZHFHSG9XUlBNSkh4bDRFZmNYRTV1VnZVd3pXSER2Z3ZNYm40WUtTY0YvVVEvZ1hmOWozL0gxTm1iKzlzT3RrYzFPbWIvcEFBMlNXNlY2cno1MEZPTWU1dktRT2E4UGhQeHMvZmFLWG5GQnNGK3hBeXRSTjB3U0tQekVYT2FwZGRpSjhwOEp0RlpMdFVpMHIvZDwvZHM6WDUwOUNlcnRpZmljYXRlPjwvZHM6WDUwOURhdGE%2BPC9kczpLZXlJbmZvPjwvZHM6U2lnbmF0dXJlPjxzYW1sOk5hbWVJRCB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj51NDwvc2FtbDpOYW1lSUQ%2BPHNhbWxwOlNlc3Npb25JbmRleD4wMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDA6OjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMjwvc2FtbHA6U2Vzc2lvbkluZGV4Pjwvc2FtbHA6TG9nb3V0UmVxdWVzdD4%3D&RelayState=rs-l4",
+      "note": "u4: sig-sp signed LogoutRequest, POST, with the identity cookie"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000004/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u4: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvqLLAdRBLIlsMCHQtNtsMuw83EarBlz3JGP39JukIHo6CDhJ70np4KVtZ4qKd4oB1%2BTcgxOVpDDGujFFMgcIo1AymLDHGEvn7aQr7JwAcX3eiMSGpmDFE7enDEk8XQY%2FjWI77stqU4xOhBSvYbPCrrDUo1skiamUuTWqb%2BwwRUxrJk4%2BSZRy6aRNI2pWibd3U7p8wTtsRRUSxFnuV3aXYzx5BlsMabSLrf6XtNH5o%2Br5%2B0P4EYHoehS7vnfhDJKwZeRc4AURWLCFiJw4VV19eqsz%2Bi8kZpStkX8mJRdar%2BPqL6AQ%3D%3D&RelayState=rs-ID_a5",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u5tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u5cd": "client_data=([A-Za-z0-9_-]+)",
+        "u5sc": "session_code=([A-Za-z0-9_-]+)",
+        "u5ex": "execution=([A-Za-z0-9_-]+)",
+        "u5auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u5: AuthnRequest of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u5sc}}&execution={{u5ex}}&client_id=plain-sp&tab_id={{u5tab}}&client_data={{u5cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u5auth}}"
+      },
+      "body": "username=u5&password=pw&credentialId=",
+      "capture": {
+        "u5id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u5: credentials, the SAML response of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVFNa8MwDP0rxvfUWaA7iCSQLocGOhaabIddhpuJ1uCvWc7oz1%2BSrtDBKOggoSe9p6ecpNEeqjGe7B6%2FRqTIzkZbgqVR8DFYcJIUgZUGCeIAXfW8g2yVgg8uusFpzioiDFE5%2B%2BQsjQZDh%2BFbDfi63xX8FKMHIciv8CyN1yjkQJzVE5eycp76DxNQakOCtBNXHjFr4qypC97UH3J9mHKiERtLUdpY8CzNHpP0YYo%2BTWGJd87a3%2FGNsp%2FKHu%2FfdLiACLZ93ybtS9dz9oaBFpUTgJf5rAIW4nDj1f218moQL0kdE%2FK5uFlTXqq%2Ffyh%2FAA%3D%3D&RelayState=rs-ID_a5b&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=LEym3Te897KvXgsJm9IU6QCJfe3j5CTPMkZ6snXtZHgvCGPQArYZxNRawo%2FVlIIEpczCNRspXQyoppR3s9NNbOgqQsG8aMoLljPfJLFUoJ%2FBRG9AOZvmYwaZq8OvEkbimjXGZTAlsTnmYebSjPGMf8oT3n0u%2B3gw69oaaqq%2BYdVd%2BZtPCrvVpFPNZJKq0ZKe5zlpJZ1UR%2BnQalsEtcd1U8IMWK3WqnVc3YZC0%2BNhd5frqabgVmq%2BwMvgFerVSdNJ08%2BlZFQ9pQyeuD8ZWL7gVjn6FmH68DxGndlga2MxAH4sFFP1PmnXRvvjJ%2F61FK9hN3qjQ3Nhm6m90ya7FJ%2BU7Q%3D%3D",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u5auth}}; KEYCLOAK_IDENTITY={{u5id}}"
+      },
+      "note": "u5: AuthnRequest of sig-sp with the identity cookie (SSO)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000005/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u5: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFNS8QwEIb%2FSsm9m2xxRYa2IPQSWD244sGLhHVYC%2Fkyk0B%2Fvk3awupBwWEY8vU%2B7wtpSRnt4eguLsUn%2FExIsZqMtgTlpmMpWHCKRgKrDBLEM5zuH47Q7AT44KI7O82qYdaNVsXR2Y59xOiBc%2FI7nJTxGnlApQ1x0o5vGp75rJJDx%2BTwpg%2FzkiihtBSVjR1rRHNbi%2F3cz0JA6VdWvWCg4jHbs77NDCi6cJX699CKCEMOynoaLzX5ll9hVubjLJPDf5jpsPIWxMLzcELKwaV9x6kXa9Vl3ORxt223Atj%2F%2FapZvH7gt8Nvv9p%2FAQ%3D%3D&RelayState=rs-l5&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=AfA%2B7Ak7ixe07crU%2B7VvzQI%2FaJAlJ01xsj9VzyaeFy0Xq5zynZ74HPDYDEXAZjFCpFxxYP4ZtkEqD1oERaamnsLcNGl9SQ5M48jNBxTLyY%2BZZsJUYKf0oz5C5GQWzKaBB4LZkuuCwdH%2BTWreqcw654XtWl7Tr1a8YUiTfi3zDEhHgbJVHnTaTrvk4PwKAlzQqOrMh5iQ860UefyHqLHX%2FcMNjV7i%2Btx%2BPZtjyb3rFjlGEnw95s9w1MUxaBezigPXjqQgvu3xjXothxmU7AtYp5ggoq0z84L7uxfP34KxBRiefpj0FVxieI8voryvcXHlOiJU8TzTDlhsvJcRy6cBnQ%3D%3D",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u5auth}}; KEYCLOAK_IDENTITY={{u5id}}"
+      },
+      "note": "u5: sig-sp signed LogoutRequest with the SSO session: plain-sp's front channel first"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000005/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u5: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLResponse=fZHBasMwDIZfJfjeOgtsB5EExnIJdJel9LDLEJlYA45lLBny%2BEs8OtoeCjpYv6VPv1AtOLsAB%2F7hpB8kgb1QsczOC%2BSvxqTogVEmAY8zCegIw%2Bv7Aap9CSGy8sjOFB2JTh51Yt%2BYs2oAayXsacE5OLKR0M1ixbG99NiNb4q%2Ba0zffcXn9ekvDo6cxWXVRBL1XhS9NqYqq5dd%2BbTGsSwhx6cpThQlz10tmbbeuJD74tUmjxdBEYqbedMGh5PfSajtFeiPGmBQ1CS32Rt%2FU3FCl%2BjxDMnVMKRxJJHVqL2n3En%2F6e152l8%3D",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u5auth}}; KEYCLOAK_IDENTITY={{u5id}}"
+      },
+      "note": "u5: plain-sp's LogoutResponse resumes the logout: sig-sp's LogoutResponse"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000005/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u5: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVFNS8RADP0rw9y7U3vYQ2gL1R4srFi21YMXGcfoDsyXk6nsz7fturCCLOSQkJe8l5eSpDUBmikd3B6%2FJqTEjtY4grVR8Sk68JI0gZMWCZKCoXnYQbHJIUSfvPKGs4YIY9Le3XlHk8U4YPzWCp%2F2u4ofUgogBIUNHqUNBoVUxFk7c2knl6n%2FMBGlsSTIeHHmEYsmzrq24l37KrdzSjRh5yhJlype5MU2y2%2FmGPMc1njhrP%2BdvtXuXbvP6ye9nUAE9%2BPYZ%2F3jMHL2jJFWkTOA1%2BUiAlbieGHV9bXy7A%2BvP3xUmFEoxcWi%2BlT9fUT9Aw%3D%3D&RelayState=rs-ID_a6",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u6tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u6cd": "client_data=([A-Za-z0-9_-]+)",
+        "u6sc": "session_code=([A-Za-z0-9_-]+)",
+        "u6ex": "execution=([A-Za-z0-9_-]+)",
+        "u6auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u6: AuthnRequest of force-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u6sc}}&execution={{u6ex}}&client_id=force-sp&tab_id={{u6tab}}&client_data={{u6cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u6auth}}"
+      },
+      "body": "username=u6&password=pw&credentialId=",
+      "capture": {
+        "u6id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u6: credentials, the SAML response of force-sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFLS8UwEIX%2FSsm%2BN7lVigxtQegmcHXhFRduJNRRC2kSMwn055v0AVcXCg7DkNf5zoE0pCbt4GTfbQwP%2BBmRQjFP2hAsNy2L3oBVNBIYNSFBGOB8e3eC6iDAeRvsYDUr%2BqQbjQqjNS37CMEB5%2BQOOKvJaeQelZ6Ik7Z81%2FDMZ4XsWyb7F12nJVFEaSgoE1pWiaouxTH1oxCw9DMrntDT4pHsWddkBiw6f5H699CKCH0Oyro36wcsyTX8ArRR75NQ9v%2BhxnrjrYiV5%2BCMlKNL84pzJ7Yql3Gdx82%2B3Qvg%2BPerq9XrB34%2F%2FPav3Rc%3D&RelayState=rs-l6",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u6auth}}; KEYCLOAK_IDENTITY={{u6id}}"
+      },
+      "note": "u6: force-sp LogoutRequest, redirect, answered over POST"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000006/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u6: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=fVFNS8RADP0rw9y7U3tQCG2h2oOFFcu2evAiszW4A%2FPlZEb259t2XVhBFnJIyEvey0tJ0mgPTYoHu8OvhBTZ0WhLsDYqnoIFJ0kRWGmQIE4wNE9bKDY5%2BOCim5zmrCHCEJWzD85SMhgGDN9qwpfdtuKHGD0IQX6DR2m8RiEn4qyduZSVy9R%2FmIBSGxKknTjziEUTZ11b8a59l3dzSpSwsxSljRUv8uI2y2%2FmGPMc1njjrP%2Bdvlf2Q9nP6yftTyCCx3Hss%2F55GDl7xUCryBnA63IRAStxuLDq%2Blp59ofX1qWgM%2FKluFhUn6q%2Fj6h%2FAA%3D%3D&RelayState=rs-ID_a7",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u7tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u7cd": "client_data=([A-Za-z0-9_-]+)",
+        "u7sc": "session_code=([A-Za-z0-9_-]+)",
+        "u7ex": "execution=([A-Za-z0-9_-]+)",
+        "u7auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u7: AuthnRequest of nourl-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/login-actions/authenticate?session_code={{u7sc}}&execution={{u7ex}}&client_id=nourl-sp&tab_id={{u7tab}}&client_data={{u7cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u7auth}}"
+      },
+      "body": "username=u7&password=pw&credentialId=",
+      "capture": {
+        "u7id": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      },
+      "note": "u7: credentials, the SAML response of nourl-sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFNS8QwEIb%2FSsm9m2xZXBnagtBLYPXgigcvEtZBC%2Fkyk0B%2Fvk3awupBwWEY8vU%2B7wtpSRnt4eTeXYqP%2BJmQYjUZbQnKTcdSsOAUjQRWGSSIFzjf3Z%2Bg2QnwwUV3cZpVw6wbrYqjsx37iNED5%2BR3OCnjNfKAShvipB3fNDzzWSWHjsnhVR%2FnJVFCaSkqGzvWiOamFvu5n4SA0i%2BsesZAxWO2Z32bGVB04Sr176EVEYYclPXWpaBr8i2%2FAq3Uh1koh%2F9Q03HlLYiF5%2BGMlKNL%2B4ZTL9aqyzjkcbtttwLY%2F%2F3qsHj9wG%2BH3%2F61%2FwI%3D&RelayState=rs-l7",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{u7auth}}; KEYCLOAK_IDENTITY={{u7id}}"
+      },
+      "note": "u7: nourl-sp LogoutRequest with the identity cookie, no logout URL"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/users/20000000-0000-4000-8000-000000000007/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u7: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/slo/protocol/saml?SAMLRequest=nZFNS8QwEIb%2FSsm9m2wVWYa2IPQSWD244sGLhHVYC%2Fkyk0B%2Fvk3awupBwWEY8vU%2B7wtpSRnt4eguLsUn%2FExIsZqMtgTlpmMpWHCKRgKrDBLEM5zuH47Q7AT44KI7O82qYdaNVsXR2Y59xOiBc%2FI7nJTxGnlApQ1x0o5vGp75rJJDx%2BTwpg%2FzkiihtBSVjR1rRHNXi%2F3cz0JA6VdWvWCg4jHbs77NDCi6cJX699CKCEMOynoaLzX5ll9hVubjLJPDf5jpZuUtiIXn4YSUg0v7jlMv1qrLuM3jsG23Atj%2F%2FapZvH7gt8Nvv9p%2FAQ%3D%3D&RelayState=rs-l8&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=t%2BskloC%2F23VYiRWpVG3BMHc%2FFXRo9avI1kO15t0cKIKcSF621mdRj9uzqEQO0aAaR9Yzq2l9Y4tkskIH7xiLRZ3oI0Y6US5iAJ6hnxxAferyk29XOO%2Fbt4eGcgWvASi%2FZLlNCU0NItvyVMJK8iskSTUu8gq%2Bk%2FVagsO97mrFDrRFWO6%2FXTcAdh0EQaGuYJl2Y6wFD03klljidSS6p5AtG%2FBxP63x%2BKSfeBGPqNwjLMSx2IKSn4gmxDXNSZNfbbKHnqcJHnvb8HTkCHOhANpHb%2Bds5B0N6FdB0M95gqdmkjy9Mw59CB53bV8oDmYZc%2F9T4LyaA1DFvwP1PbG%2FSRbsYw%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "sig-sp signed LogoutRequest without cookies, redirect: the realm-signed default LogoutResponse"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/slo/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zbG8vcHJvdG9jb2wvc2FtbCIgSUQ9IklEX2w5IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ij48L2RzOlNpZ25hdHVyZU1ldGhvZD48ZHM6UmVmZXJlbmNlIFVSST0iI0lEX2w5Ij48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BYWI0akxlMTlwRnNQR0J1MHpsK09XUU9uSEZwb2tnamJIUkhZWXVNS0NZOD08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BZ3NWNHdkRUtTNWpTVG1sZkVsNHRPYVkxY1g1TlJNM29rbHdwckt6a0dJcnR6ZEE0UU1YUkppVGsvRUdrbVhTVkNqVlFaYU1sVW9IOXJtbmxJNEN3VmtqUFFHcnZ0U0RpakRPMzVmZXZTek9pdmszOUEyZkRVQjlaQzhGSFN1dFFjYjVNYlVLZjNBVTliMWtJY2lGNWQ3OW1keG1ud0NmSmIwRFdqbTdpV1Vyblp4Z0hrRXRVd0dLeDdCdEJjN0J5SWV5bThRNmVWemx6OUJwdlJwRFJHU294WXl2elNyQU5wRlgwWXNyWEJEL1hTU1F6VDAvSlhjWEJpOHIwTnA3UW91T0RHeWZZd1p6RmJPSW9YV1FTOFZLRm43Z2VvbldXcG16alN1Vk85cEwxZXFXdWpxU1Vuelg3YWg3aitxb2JsMTI0VEJLWEloZ0tXU3FLeW9VOEJBPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNxRENDQVpDZ0F3SUJBZ0lVUkNjN2ZHR2lLTjVrUzA3T1BNK1lPUXBvcm9Vd0RRWUpLb1pJaHZjTkFRRUxCUUF3RFRFTE1Ba0dBMVVFQXd3Q2MzQXdJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1BMHhDekFKQmdOVkJBTU1Bbk53TUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF6VkZnZjZjOTlDV3NLMHlKRjhYK1hsU0FUQllVSUlVL1VGR0lpSHErQ05kbnJJQ1ZGb1RvRWd4UmJjNTdqaGFkcWdtbVYyR016UmYrdXd6TzdGRnhnSFVtSlNFNUg5aVNORENmSHI2clRrN3VpWkViNFJhcHUwTXk4elJHWTRLdTZmSlZWME1GeUVJS3FKTkhSNzVWeUhhUWdoa1YwNHZJOVRtK3Z6UjV3MGdXRENCUHVET1N6WGp0RlpHU0E2WU5RQzQ4OU50MmxUODloTm1ydkgyOTlUMnVwQy92a2F6T2FCUEpxWmRtR2hCMjV5NjRMd0FGR05JcUFvelIvV0NJcC9tZWhuUmNmU3NxZk1EeG9DUWJCZkpKVVIwemJQRkUycTN0bUtBV2RaWUlwL0F2RjdGWjRNSU9jblZZcUhlY3JoRllReGh1eURLQXY0VWRkS1FjdHdJREFRQUJNQTBHQ1NxR1NJYjNEUUVCQ3dVQUE0SUJBUUNTTndlSWJGWVY5OCtVUk1WVDJoSTdFMUxyemh3OWVUUTIwVXZOeDNvRkF2clhUcVpuVjJxSUhaRmJ4NE9LTmFVSmxDczhVL0EwRzd5MkhGZFFhazA4aVh3ZUY4VjQ3SjJmWHNDTUgxUGFEV3RqVUJFUnJHQ01SaXhjNVQ0eGo5QlI1QXpKaDVrL1NES25oNzhRTCs0YXJCWmp0Ni9UWWhYMnVORjZ6b3NNR3oveG5xeFRyWXJmNUxjNHBNYXZrU21IUmtZZHFHSG9XUlBNSkh4bDRFZmNYRTV1VnZVd3pXSER2Z3ZNYm40WUtTY0YvVVEvZ1hmOWozL0gxTm1iKzlzT3RrYzFPbWIvcEFBMlNXNlY2cno1MEZPTWU1dktRT2E4UGhQeHMvZmFLWG5GQnNGK3hBeXRSTjB3U0tQekVYT2FwZGRpSjhwOEp0RlpMdFVpMHIvZDwvZHM6WDUwOUNlcnRpZmljYXRlPjwvZHM6WDUwOURhdGE%2BPC9kczpLZXlJbmZvPjwvZHM6U2lnbmF0dXJlPjxzYW1sOk5hbWVJRCB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj51Mzwvc2FtbDpOYW1lSUQ%2BPHNhbWxwOlNlc3Npb25JbmRleD4wMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDA6OjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMjwvc2FtbHA6U2Vzc2lvbkluZGV4Pjwvc2FtbHA6TG9nb3V0UmVxdWVzdD4%3D&RelayState=rs-l9",
+      "note": "sig-sp signed LogoutRequest without cookies, POST: the realm-signed default LogoutResponse"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/slo/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

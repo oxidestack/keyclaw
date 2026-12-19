@@ -1,0 +1,227 @@
+{
+ "note": "the consent screen order (OAuthGrantBean sorts by gui.order, OrderedModelComparator, a stable sort; ties keep authSession.getClientScopes(), a HashSet of scope ids, so their order is not contract, and the fixed ids of realm fixed make it deterministic).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+  "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+  "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+  "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+  "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+  "\"createdTimestamp\":(?<masked>[0-9]+)",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "\"(createTimestamp|modifyTimestamp)\":\\[\"(?<masked>[0-9.Z]+)\"",
+  "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+  "\"notBefore\":(?<masked>[0-9]{10})",
+  "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\",\"username\"",
+  "\"id\":\"(?<masked>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\"",
+  "[#&]id_token=(?<masked>[^&]+)"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"order\", \"enabled\": true, \"clients\": [{\"clientId\": \"one\", \"enabled\": true, \"publicClient\": true, \"standardFlowEnabled\": true, \"consentRequired\": true, \"redirectUris\": [\"*\"], \"defaultClientScopes\": [\"profile\", \"web-origins\", \"acr\", \"basic\"], \"optionalClientScopes\": [], \"attributes\": {\"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"The app itself\", \"gui.order\": \"1\"}}], \"users\": [{\"id\": \"5f0e0e7a-1111-4a2b-9c3d-000000001066\", \"username\": \"eve\", \"enabled\": true, \"email\": \"eve@example.org\", \"emailVerified\": true, \"firstName\": \"Eve\", \"lastName\": \"Doe\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}",
+   "note": "realm order: imported without clientScopes; the default client scopes are created with random ids and no gui.order"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"fixed\", \"enabled\": true, \"clientScopes\": [{\"id\": \"10660000-0000-4000-8000-000000000050\", \"name\": \"address\", \"description\": \"OpenID Connect built-in scope: address\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\", \"consent.screen.text\": \"${addressScopeConsentText}\", \"display.on.consent.screen\": \"true\", \"gui.order\": \"5\"}, \"protocolMappers\": [{\"name\": \"address\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-address-mapper\", \"consentRequired\": false, \"config\": {\"user.attribute.formatted\": \"formatted\", \"user.attribute.country\": \"country\", \"introspection.token.claim\": \"true\", \"user.attribute.postal_code\": \"postal_code\", \"userinfo.token.claim\": \"true\", \"user.attribute.street\": \"street\", \"id.token.claim\": \"true\", \"user.attribute.region\": \"region\", \"access.token.claim\": \"true\", \"user.attribute.locality\": \"locality\"}}]}, {\"id\": \"10660000-0000-4000-8000-000000000090\", \"name\": \"email\", \"description\": \"OpenID Connect built-in scope: email\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\", \"consent.screen.text\": \"${emailScopeConsentText}\", \"display.on.consent.screen\": \"true\"}, \"protocolMappers\": [{\"name\": \"email verified\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-property-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"emailVerified\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"email_verified\", \"jsonType.label\": \"boolean\"}}, {\"name\": \"email\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"email\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"email\", \"jsonType.label\": \"String\"}}]}, {\"id\": \"10660000-0000-4000-8000-000000000104\", \"name\": \"offline_access\", \"description\": \"OpenID Connect built-in scope: offline_access\", \"protocol\": \"openid-connect\", \"attributes\": {\"consent.screen.text\": \"${offlineAccessScopeConsentText}\", \"display.on.consent.screen\": \"true\", \"gui.order\": \"-1\"}, \"protocolMappers\": []}, {\"id\": \"10660000-0000-4000-8000-000000000113\", \"name\": \"phone\", \"description\": \"OpenID Connect built-in scope: phone\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\", \"consent.screen.text\": \"${phoneScopeConsentText}\", \"display.on.consent.screen\": \"true\", \"gui.order\": \"abc\"}, \"protocolMappers\": [{\"name\": \"phone number\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"phoneNumber\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"phone_number\", \"jsonType.label\": \"String\"}}, {\"name\": \"phone number verified\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"phoneNumberVerified\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"phone_number_verified\", \"jsonType.label\": \"boolean\"}}]}, {\"id\": \"10660000-0000-4000-8000-000000000122\", \"name\": \"profile\", \"description\": \"OpenID Connect built-in scope: profile\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"true\", \"consent.screen.text\": \"${profileScopeConsentText}\", \"display.on.consent.screen\": \"true\"}, \"protocolMappers\": [{\"name\": \"given name\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"firstName\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"given_name\", \"jsonType.label\": \"String\"}}, {\"name\": \"updated at\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"updatedAt\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"updated_at\", \"jsonType.label\": \"long\"}}, {\"name\": \"full name\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-full-name-mapper\", \"consentRequired\": false, \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"true\"}}, {\"name\": \"locale\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"locale\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"locale\", \"jsonType.label\": \"String\"}}, {\"name\": \"gender\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"gender\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"gender\", \"jsonType.label\": \"String\"}}, {\"name\": \"username\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"username\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"preferred_username\", \"jsonType.label\": \"String\"}}, {\"name\": \"zoneinfo\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"zoneinfo\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"zoneinfo\", \"jsonType.label\": \"String\"}}, {\"name\": \"middle name\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"middleName\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"middle_name\", \"jsonType.label\": \"String\"}}, {\"name\": \"nickname\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"nickname\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"nickname\", \"jsonType.label\": \"String\"}}, {\"name\": \"birthdate\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"birthdate\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"birthdate\", \"jsonType.label\": \"String\"}}, {\"name\": \"picture\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"picture\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"picture\", \"jsonType.label\": \"String\"}}, {\"name\": \"profile\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"profile\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"profile\", \"jsonType.label\": \"String\"}}, {\"name\": \"website\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"website\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"website\", \"jsonType.label\": \"String\"}}, {\"name\": \"family name\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-attribute-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"userinfo.token.claim\": \"true\", \"user.attribute\": \"lastName\", \"id.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"family_name\", \"jsonType.label\": \"String\"}}]}, {\"id\": \"10660000-0000-4000-8000-000000000131\", \"name\": \"roles\", \"description\": \"OpenID Connect scope for add user roles to the access token\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"false\", \"consent.screen.text\": \"${rolesScopeConsentText}\", \"display.on.consent.screen\": \"true\"}, \"protocolMappers\": [{\"name\": \"audience resolve\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-audience-resolve-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\"}}, {\"name\": \"client roles\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-client-role-mapper\", \"consentRequired\": false, \"config\": {\"user.attribute\": \"foo\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"resource_access.${client_id}.roles\", \"jsonType.label\": \"String\", \"multivalued\": \"true\"}}, {\"name\": \"realm roles\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-usermodel-realm-role-mapper\", \"consentRequired\": false, \"config\": {\"user.attribute\": \"foo\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"realm_access.roles\", \"jsonType.label\": \"String\", \"multivalued\": \"true\"}}]}, {\"id\": \"10660000-0000-4000-8000-000000000140\", \"name\": \"web-origins\", \"description\": \"OpenID Connect scope for add allowed web origins to the access token\", \"protocol\": \"openid-connect\", \"attributes\": {\"include.in.token.scope\": \"false\", \"consent.screen.text\": \"\", \"display.on.consent.screen\": \"false\"}, \"protocolMappers\": [{\"name\": \"allowed web origins\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-allowed-origins-mapper\", \"consentRequired\": false, \"config\": {\"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\"}}]}], \"defaultDefaultClientScopes\": [\"email\", \"profile\", \"roles\", \"web-origins\"], \"defaultOptionalClientScopes\": [\"address\", \"offline_access\", \"phone\"], \"clients\": [{\"id\": \"10660000-0000-4000-8000-000000000070\", \"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"standardFlowEnabled\": true, \"consentRequired\": true, \"redirectUris\": [\"*\"], \"defaultClientScopes\": [\"email\", \"profile\", \"roles\", \"web-origins\"], \"optionalClientScopes\": [\"address\", \"offline_access\", \"phone\"]}], \"users\": [{\"id\": \"5f0e0e7a-1111-4a2b-9c3d-000000002066\", \"username\": \"eve\", \"enabled\": true, \"email\": \"eve@example.org\", \"emailVerified\": true, \"firstName\": \"Eve\", \"lastName\": \"Doe\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}",
+   "note": "realm fixed: the same default scope definitions imported with fixed ids; gui.order -1 on offline_access, 5 on address, abc (not a number, 10000) on phone"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/order/protocol/openid-connect/auth?response_type=code&client_id=one&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=sta",
+   "capture": {
+    "ca": "session_code=([A-Za-z0-9_-]+)",
+    "ea": "execution=([0-9a-f-]+)",
+    "ta": "tab_id=([A-Za-z0-9_-]+)",
+    "da": "client_data=([A-Za-z0-9_-]+)",
+    "sa": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "ha": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "ra": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/order/login-actions/authenticate?session_code={{ca}}&execution={{ea}}&client_id=one&tab_id={{ta}}&client_data={{da}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sa}}; KC_AUTH_SESSION_HASH={{ha}}; KC_RESTART={{ra}}"
+   },
+   "body": "username=eve&password=password&credentialId=",
+   "capture": {
+    "raa": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/order/login-actions/required-action\\?.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{raa}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sa}}; KC_AUTH_SESSION_HASH={{ha}}; KC_RESTART={{ra}}"
+   },
+   "note": "realm order, one displayed default scope: the client (gui.order 1) first, then profile (no gui.order, 10000). With more than one displayed scope without gui.order the oracle's order follows a HashSet of random scope ids and differs between runs (probe-default.txt), so this realm shows one"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/fixed/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=stb",
+   "capture": {
+    "cb": "session_code=([A-Za-z0-9_-]+)",
+    "eb": "execution=([0-9a-f-]+)",
+    "tb": "tab_id=([A-Za-z0-9_-]+)",
+    "db": "client_data=([A-Za-z0-9_-]+)",
+    "sb": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hb": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "rb": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/fixed/login-actions/authenticate?session_code={{cb}}&execution={{eb}}&client_id=app&tab_id={{tb}}&client_data={{db}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sb}}; KC_AUTH_SESSION_HASH={{hb}}; KC_RESTART={{rb}}"
+   },
+   "body": "username=eve&password=password&credentialId=",
+   "capture": {
+    "rab": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/fixed/login-actions/required-action\\?.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{rab}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sb}}; KC_AUTH_SESSION_HASH={{hb}}; KC_RESTART={{rb}}"
+   },
+   "note": "realm fixed, default scopes only: all three without gui.order (a tie, HashSet order of the fixed ids = name order)"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/fixed/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid%20address%20phone%20offline_access&state=stc",
+   "capture": {
+    "cc": "session_code=([A-Za-z0-9_-]+)",
+    "ec": "execution=([0-9a-f-]+)",
+    "tc": "tab_id=([A-Za-z0-9_-]+)",
+    "dc": "client_data=([A-Za-z0-9_-]+)",
+    "sc": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hc": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "rc": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/fixed/login-actions/authenticate?session_code={{cc}}&execution={{ec}}&client_id=app&tab_id={{tc}}&client_data={{dc}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sc}}; KC_AUTH_SESSION_HASH={{hc}}; KC_RESTART={{rc}}"
+   },
+   "body": "username=eve&password=password&credentialId=",
+   "capture": {
+    "rac": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/fixed/login-actions/required-action\\?.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{rac}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sc}}; KC_AUTH_SESSION_HASH={{hc}}; KC_RESTART={{rc}}"
+   },
+   "note": "realm fixed, default and optional scopes: offline_access (-1), address (5), then the ties at 10000 (phone's abc among them)"
+  }
+ ]
+}

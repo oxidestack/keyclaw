@@ -1,0 +1,91 @@
+# gitleaks (tools/ci/gitleaks.sh, the `gitleaks` job): credentials in the history and the working tree, by gitleaks'
+# own rules. Private names are not its job: `make public-check` holds those, with a denylist that is never tracked.
+#
+# This repository is a protocol reimplementation whose tests replay recordings of a throwaway Keycloak, so it holds
+# hundreds of key-shaped strings that are no credential: the test keys the suites generate, tokens the oracle signed
+# with its throwaway keys, database dumps of throwaway oracle databases, and upstream's own test material, verbatim. An audit of every hit (983 in the tracked tree) found no real credential. Each accepted class is
+# below, narrowed to the rule and the paths it lives in, with the reason; a path outside them, or a rule not named, is
+# still a finding. Never a rule switched off, never a whole directory for every rule. The paths are relative to the
+# repository root.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "private keys the suites generate for themselves: TLS and X.509 fixtures, test CAs, realm-key import bodies; and the keys the oracle's throwaway stands produced (README.md in each directory); every one is self-signed or from a test CA, none protects anything"
+targetRules = ["private-key"]
+paths = [
+  '''^tests/fixtures/''',
+  '''^tests/(mysql|mssql)/tls/''',
+  '''^src/tls/test-key\.pem$''',
+  '''^src/admin/installation/oracle/''',
+  '''^src/realm/saml_metadata/oracle/''',
+  '''^tests/scenarios/''',
+  '''^tests/process/''',
+]
+
+[[allowlists]]
+description = "a generated test key inlined in a Rust test body or a string literal (a realm-key import request, a PEM-parsing case)"
+targetRules = ["private-key"]
+paths = [
+  '''^src/admin/installation\.rs$''',
+  '''^src/tls/tests\.rs$''',
+  '''^tests/(postgres_admin\.rs|mssql/lifecycles\.rs|oracle/lifecycles\.rs)$''',
+]
+
+[[allowlists]]
+description = "vendored crates (third_party/, unmodified): their own test certificates and error-message strings"
+targetRules = ["private-key"]
+paths = [
+  '''^third_party/(tiberius|mysql_async|oracledb)/''',
+]
+
+[[allowlists]]
+description = "PKCS12 and JKS keystores the suites build for themselves (Gen.java beside the crypto testdata, the fixture scripts of the TLS suites) and the trust stores of the test CAs; throwaway passwords"
+targetRules = ["pkcs12-file"]
+paths = [
+  '''^src/crypto/keystore/testdata/''',
+  '''^tests/fixtures/(https|keystore|truststore|vault)/''',
+  '''^tests/(mysql|mssql)/tls/''',
+]
+
+[[allowlists]]
+description = "JWTs in recorded scenarios and goldens: issued by the oracle or by the test itself for example hosts, with throwaway keys and far-future expiry chosen by the test; a captured mail and a unit test's tokens likewise"
+targetRules = ["jwt"]
+paths = [
+  '''^tests/(scenarios|process|swap)/''',
+  '''^src/email/golden/''',
+  '''^src/oidc/(dpop|jose)\.rs$''',
+]
+
+[[allowlists]]
+description = "mysqldump and pg_dump of throwaway oracle databases (DATABASECHANGELOG checksums, per-install realm keys and client secrets generated at the oracle's first start) and the schema goldens made from them"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^tests/mysql/(old-[0-9.]+-(mysql|mariadb)\.sql|upgrade-[0-9.]+-(mysql|mariadb)\.golden\.txt)$''',
+  '''^tests/postgres/old-[0-9.]+\.sql$''',
+  '''^src/storage/mysql/golden/''',
+]
+
+[[allowlists]]
+description = "key-shaped prose and identifiers (an OID name, a changelog line, a provider id), webauthn attestation blobs and alg:none test tokens recorded in goldens, and a test literal for a client secret"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^src/(crypto/keystore/pkcs12|oidc/federated|realm/saml_metadata|storage/mysql/export)\.rs$''',
+  '''^tests/mssql_scenarios\.rs$''',
+  '''^tests/scenarios/''',
+  '''^tests/process/bootstrap_cmd_user_service\.json$''',
+]
+
+[[allowlists]]
+description = "upstream's integration-test realm import, copied verbatim: a client secret of a public test realm"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^tests/fixtures/upstream-it/fgap-realm\.json$''',
+]
+
+[[allowlists]]
+description = "a provider id in a golden (linkedin-openid-connect), not a secret"
+targetRules = ["linkedin-client-secret"]
+paths = [
+  '''^src/admin/golden/idp_providers\.txt$''',
+]

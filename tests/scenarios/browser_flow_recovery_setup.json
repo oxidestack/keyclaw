@@ -1,0 +1,129 @@
+{
+  "note": "a REQUIRED recovery-code form for a user without recovery codes is SETUP_REQUIRED: the step succeeds and CONFIGURE_RECOVERY_AUTHN_CODES is queued, so the login ends on the codes page.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"expires_in\":(?<masked>[0-9]+)",
+    "(KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "name=\"totpSecret\" value=\"(?<masked>[^\"]+)\"",
+    "kc-totp-secret-key\">(?<masked>[^<]+)<",
+    "base64, (?<masked>[^\"]+)\"",
+    "secret=(?<masked>[A-Z2-7]+)",
+    "<li>(?<masked>FreeOTP|Google Authenticator|Microsoft Authenticator)</li>",
+    "\"createdDate\":(?<masked>[0-9]+)",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+    "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "name=\"generatedRecoveryAuthnCodes\" value=\"(?<masked>[^\"]+)\"",
+    "name=\"generatedAt\" value=\"(?<masked>[0-9]+)\"",
+    "<li>(?<masked>[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})</li>",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"scope\":\"(?<masked>(email|profile| )+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rrq\", \"enabled\": true, \"eventsEnabled\": true, \"attributes\": {}, \"browserFlow\": \"setup-browser\", \"authenticationFlows\": [{\"alias\": \"setup-browser\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false}, {\"flowAlias\": \"setup-forms\", \"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false}]}, {\"alias\": \"setup-forms\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-recovery-authn-code-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"rita\", \"enabled\": true, \"email\": \"rita@localhost\", \"emailVerified\": true, \"firstName\": \"Rita\", \"lastName\": \"Codes\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": []}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rrq/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rrq/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=rita&password=password&credentialId=",
+      "note": "the password completes the flow; the recovery form is SETUP_REQUIRED and its required action is next"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rrq/login-actions/required-action?execution=CONFIGURE_RECOVERY_AUTHN_CODES&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a1": "session_code=([A-Za-z0-9_-]+)",
+        "codes_a1": "name=\"generatedRecoveryAuthnCodes\" value=\"([^\"]+)\"",
+        "at_a1": "name=\"generatedAt\" value=\"([0-9]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rrq/login-actions/required-action?session_code={{code_a1}}&execution=CONFIGURE_RECOVERY_AUTHN_CODES&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "generatedRecoveryAuthnCodes={{codes_a1}}&generatedAt={{at_a1}}&userLabel=Recovery+codes",
+      "note": "codes stored; the login completes"
+    }
+  ],
+  "decode_jwt": true
+}

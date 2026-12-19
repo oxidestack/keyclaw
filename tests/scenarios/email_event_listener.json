@@ -1,0 +1,205 @@
+{
+  "note": "the `email` event listener (EmailEventListenerProvider) mails the user the base email theme's event-login_error template on LOGIN_ERROR when the user has an email and it is verified; nothing for unverified, email-less or unknown users, for successful logins, without the listener, or when the SMTP server is unreachable (the answer is unchanged). The client address comes from X-Forwarded-For (proxy-headers=xforwarded) so both targets see the same IP; the IPv6 one is written in full form because Keycloak keeps a forwarded address's text as given while keycloak-rs prints it through InetAddress.getHostAddress (a separate defect, not this scenario's subject). Masks: as admin_smtp_test_connection (EHLO argument, Date, Message-ID, boundary), plus the event date in the bodies (EventBean.getDate through MessageFormat: java.text.DateFormat SHORT/SHORT for en, e.g. `10/6/26, 11:32\\u202fAM`, the send time) and, because its width moves the quoted-printable soft line breaks, the parts of the body lines whose content shifts with it (the IP stays compared): the text after `you, ` up to a soft break, which the widest dates (two-digit month, day and hour) move into `please` itself. The addresses are long enough that the body always wraps onto three lines.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--proxy-headers=xforwarded"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "account on (?<masked>.*)$",
+    "^(?<masked>[0-9=A-F:P]*M) from ",
+    "you, (?<masked>[a-z ]*)=$",
+    "^(?<masked>[a-z ]*)\\.(</p>)?$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"mailev\", \"enabled\": true, \"eventsListeners\": [\"email\"], \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}, \"users\": [{\"username\": \"test\", \"enabled\": true, \"email\": \"test@local\", \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"unverified\", \"enabled\": true, \"email\": \"unverified@local\", \"emailVerified\": false, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"noemail\", \"enabled\": true, \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"sslRequired\": \"none\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=unverified&password=invalid",
+      "compare_body": true
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=noemail&password=invalid",
+      "compare_body": true
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=invalid",
+      "compare_body": true
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=password",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "2001:db8:85a3:0:0:8a2e:370:7334"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/mailev",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"displayName\": \"Mail <Events>\", \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\", \"fromDisplayName\": \"Keycloak Events\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "198.51.100.23"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/mailev",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\": [\"jboss-logging\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/mailev",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\": [\"email\"], \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-closed-port}}\", \"from\": \"auto@keycloak.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/mailev",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

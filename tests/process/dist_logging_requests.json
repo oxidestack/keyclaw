@@ -1,0 +1,61 @@
+{
+  "note": "LoggingDistTest cases that read the envelope of a request's records: the MDC map before the level (testLogMdcShowingInTheLogs) and the access-log category in brackets (httpAccessLogNotNamedPattern; its quotes are passed literally, as ProcessBuilder does).",
+  "mask": [
+    "'[0-9a-f.:]+ GET ",
+    "TransactionImple < [^>]* >",
+    "Transaction #[0-9]+ \\(active\\)",
+    "\"scopes_supported\":\\[[^\\]]*\\]"
+  ],
+  "invocations": [
+    {
+      "test": "testLogMdcShowingInTheLogs",
+      "args": [
+        "start-dev",
+        "--log-mdc-enabled=true",
+        "--log-level=org.keycloak.transaction:debug"
+      ],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/master/.well-known/openid-configuration"
+        }
+      ],
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:275",
+          "contains": "{kc.realmName=master} DEBUG [org.keycloak."
+        }
+      ]
+    },
+    {
+      "test": "httpAccessLogNotNamedPattern",
+      "args": [
+        "start-dev",
+        "--http-access-log-enabled=true",
+        "--http-access-log-pattern='%A %{METHOD} %{REQUEST_URL} %{i,User-Agent}'",
+        "--http-access-log-exclude='/realms/master/clients/.*'"
+      ],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/master/.well-known/openid-configuration"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/master/clients/account/redirect"
+        }
+      ],
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:299",
+          "contains": "[org.keycloak.http.access-log]"
+        }
+      ]
+    }
+  ]
+}

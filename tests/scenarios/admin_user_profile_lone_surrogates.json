@@ -1,0 +1,164 @@
+{
+  "note": "a user profile configuration with lone surrogates (U+D800..U+DFFF as escapes in the stored text) through every rendering keycloak-rs has: the user's profile metadata (`GET users/{id}?userProfileMetadata=true`), `GET users/profile/metadata`, `GET users/profile`, a validator's error message, and `PUT ui-ext/` with its admin event.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"time\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^[0-9]{4,5}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"lsur\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/lsur/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"username\\\",\\\"validations\\\":{\\\"length\\\":{\\\"min\\\":3,\\\"max\\\":255}},\\\"permissions\\\":{\\\"view\\\":[\\\"admin\\\",\\\"user\\\"],\\\"edit\\\":[\\\"admin\\\",\\\"user\\\"]}},{\\\"name\\\":\\\"email\\\",\\\"permissions\\\":{\\\"view\\\":[\\\"admin\\\",\\\"user\\\"],\\\"edit\\\":[\\\"admin\\\",\\\"user\\\"]}},{\\\"name\\\":\\\"a\\\",\\\"displayName\\\":\\\"x\\\\udc00y\\\",\\\"group\\\":\\\"g\\\",\\\"annotations\\\":{\\\"k\\\":\\\"\\\\ud800\\\",\\\"inputHelperTextBefore\\\":\\\"h\\\\udbff\\\"},\\\"validations\\\":{\\\"pattern\\\":{\\\"pattern\\\":\\\"^(v.*|\\\\udc02)$\\\",\\\"error-message\\\":\\\"bad\\\\ud801\\\"},\\\"length\\\":{\\\"max\\\":20}},\\\"permissions\\\":{\\\"view\\\":[\\\"admin\\\",\\\"user\\\"],\\\"edit\\\":[\\\"admin\\\",\\\"user\\\"]},\\\"defaultValue\\\":\\\"v\\\\udfff\\\"}],\\\"groups\\\":[{\\\"name\\\":\\\"g\\\",\\\"displayHeader\\\":\\\"\\\\ud802\\\",\\\"displayDescription\\\":\\\"z\\\\udc01\\\",\\\"annotations\\\":{\\\"g\\\":\\\"\\\\udfff\\\"}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/lsur/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"enabled\": true, \"attributes\": {\"a\": [\"v1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur/users/{{u}}?userProfileMetadata=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur/users/profile/metadata",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/lsur/users/{{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"attributes\": {\"a\": [\"nope\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/lsur/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user2\", \"attributes\": {\"a\": [\"nope\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"lsur2\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/lsur2/ui-ext",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"lsur2\", \"upConfig\": {\"attributes\": [{\"name\": \"username\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"a\", \"displayName\": \"x\\udc00y\", \"group\": \"g\", \"annotations\": {\"k\": \"\\ud800\", \"inputHelperTextBefore\": \"h\\udbff\"}, \"validations\": {\"pattern\": {\"pattern\": \"^v.*$\", \"error-message\": \"bad\\ud801\"}, \"length\": {\"max\": 20}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"defaultValue\": \"v\\udfff\"}], \"groups\": [{\"name\": \"g\", \"displayHeader\": \"\\ud802\", \"displayDescription\": \"z\\udc01\", \"annotations\": {\"g\": \"\\udfff\"}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur2/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur2/users/profile/metadata",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lsur2/admin-events?operationTypes=UPDATE",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

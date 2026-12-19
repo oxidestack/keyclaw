@@ -1,0 +1,719 @@
+{
+  "note": "Client registration leftovers: defaultRoles through the default provider (create, update, read back), inline jwks (JWK to stored public key and pretty-printed jwks.string) and pairwise subjects (mapper, redirect URI host validation) through the openid-connect provider, and the install provider. UUIDs, times, secrets and token signatures are masked; JWTs are compared decoded. Multi-URI registrations (m1 plain, p7 pairwise on one host) send no post_logout_redirect_uris, so its answer falls back to the redirect-URI set; both are declared set-valued in tests/common/canonical.rs.",
+  "decode_jwt": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(timestamp|client_id_issued_at|time|exp|iat)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "body": "{\"realm\":\"crl\",\"enabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/crl/clients-initial-access",
+      "body": "{\"count\":100,\"expiration\":0}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/default",
+      "body": "{\"clientId\":\"dr1\",\"defaultRoles\":[\"r1\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "drat": "\"registrationAccessToken\":\"([^\"]+)\"",
+        "drid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/default/dr1",
+      "headers": {
+        "Authorization": "Bearer {{drat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/roles/default-roles-crl/composites/clients/{{drid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/default/dr1",
+      "body": "{\"clientId\":\"dr1\",\"defaultRoles\":[\"r2\"]}",
+      "headers": {
+        "Authorization": "Bearer {{drat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "drat2": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/roles/default-roles-crl/composites/clients/{{drid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients/{{drid}}/roles?first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/default/dr1",
+      "body": "{\"clientId\":\"dr1\",\"name\":\"kept\"}",
+      "headers": {
+        "Authorization": "Bearer {{drat2}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "drat3": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/default/dr1",
+      "body": "{\"clientId\":\"dr1\",\"defaultRoles\":[]}",
+      "headers": {
+        "Authorization": "Bearer {{drat3}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "drat4": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/roles/default-roles-crl/composites/clients/{{drid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/default",
+      "body": "{\"clientId\":\"dr2\",\"defaultRoles\":[\"r1\",\"r1\"],\"serviceAccountsEnabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId=dr2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"j1\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"teuIh4-4AoOSzds74l07PDTqX502_QvtkXmpOxv2p8U\",\"y\":\"dADN4pVL6R3ohG6p23eQF-26bG-5qS1t9vvVHipsevA\",\"kid\":\"enc\",\"use\":\"enc\"},{\"kty\":\"RSA\",\"n\":\"r3R_LfjHxo_z7FX4dl-VvNn3gRPxORPcYZND5nMTeQMZ5hviYzkCTGXizRE_oIzZqtAEvguaPTERau2zd-HKG2CgTJUATALQbmSTfYrEuRdIcXeBKGY6Bq3nwh4gDk2FV8VSOI1xHktm5E5kyDVO2hRxWOv_bELsjtgl9rSEQfn0qUB7xryDz4ro_1cNtPtUKY2IdXQNiIfzw4jarhBHYLBYoEbQwvdNcjVpt1q93_a9vpPi_gzeNF6ipTQoMQSpYlUWZyOC6OxABqzkPhjvKh2qUsou_j_0JwVBbOisuk1vR2Kwy-7xABDTEcn1uUc6XOaszlDcJGGfJ72_w-5N4w\",\"e\":\"AQAB\",\"kid\":\"rk1\",\"use\":\"sig\",\"alg\":\"RS256\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "j1": "\"client_id\":\"([^\"]+)\"",
+        "j1rat": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{j1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{j1}}",
+      "headers": {
+        "Authorization": "Bearer {{j1rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"j2\",\"jwks\":{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"teuIh4-4AoOSzds74l07PDTqX502_QvtkXmpOxv2p8U\",\"y\":\"dADN4pVL6R3ohG6p23eQF-26bG-5qS1t9vvVHipsevA\",\"kid\":\"ek\",\"use\":\"sig\",\"x5c\":[\"AQID\"]}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "j2": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{j2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"j3\",\"jwks\":{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"qKVIqRsLbq0ZNdhCjZN6eXrof0J_99iEjPwEe6mZALQ\",\"use\":\"sig\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "j3": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{j3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"j4\",\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"n\":\"r3R_LfjHxo_z7FX4dl-VvNn3gRPxORPcYZND5nMTeQMZ5hviYzkCTGXizRE_oIzZqtAEvguaPTERau2zd-HKG2CgTJUATALQbmSTfYrEuRdIcXeBKGY6Bq3nwh4gDk2FV8VSOI1xHktm5E5kyDVO2hRxWOv_bELsjtgl9rSEQfn0qUB7xryDz4ro_1cNtPtUKY2IdXQNiIfzw4jarhBHYLBYoEbQwvdNcjVpt1q93_a9vpPi_gzeNF6ipTQoMQSpYlUWZyOC6OxABqzkPhjvKh2qUsou_j_0JwVBbOisuk1vR2Kwy-7xABDTEcn1uUc6XOaszlDcJGGfJ72_w-5N4w\",\"e\":\"AQAB\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "j4": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{j4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"n\":\"r3R_LfjHxo_z7FX4dl-VvNn3gRPxORPcYZND5nMTeQMZ5hviYzkCTGXizRE_oIzZqtAEvguaPTERau2zd-HKG2CgTJUATALQbmSTfYrEuRdIcXeBKGY6Bq3nwh4gDk2FV8VSOI1xHktm5E5kyDVO2hRxWOv_bELsjtgl9rSEQfn0qUB7xryDz4ro_1cNtPtUKY2IdXQNiIfzw4jarhBHYLBYoEbQwvdNcjVpt1q93_a9vpPi_gzeNF6ipTQoMQSpYlUWZyOC6OxABqzkPhjvKh2qUsou_j_0JwVBbOisuk1vR2Kwy-7xABDTEcn1uUc6XOaszlDcJGGfJ72_w-5N4w\",\"e\":\"AQAB\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"jwks_uri\":\"https://app/jwks\",\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"n\":\"r3R_LfjHxo_z7FX4dl-VvNn3gRPxORPcYZND5nMTeQMZ5hviYzkCTGXizRE_oIzZqtAEvguaPTERau2zd-HKG2CgTJUATALQbmSTfYrEuRdIcXeBKGY6Bq3nwh4gDk2FV8VSOI1xHktm5E5kyDVO2hRxWOv_bELsjtgl9rSEQfn0qUB7xryDz4ro_1cNtPtUKY2IdXQNiIfzw4jarhBHYLBYoEbQwvdNcjVpt1q93_a9vpPi_gzeNF6ipTQoMQSpYlUWZyOC6OxABqzkPhjvKh2qUsou_j_0JwVBbOisuk1vR2Kwy-7xABDTEcn1uUc6XOaszlDcJGGfJ72_w-5N4w\",\"e\":\"AQAB\",\"kid\":\"rk1\",\"use\":\"sig\",\"alg\":\"RS256\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"j5\",\"jwks\":{\"keys\":[]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "j5": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{j5}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{j1}}",
+      "body": "{\"client_id\":\"{{j1}}\",\"client_name\":\"j1b\",\"jwks\":{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"teuIh4-4AoOSzds74l07PDTqX502_QvtkXmpOxv2p8U\",\"y\":\"dADN4pVL6R3ohG6p23eQF-26bG-5qS1t9vvVHipsevA\",\"kid\":\"ek2\",\"use\":\"sig\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{j1rat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{j1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p1\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "p1": "\"client_id\":\"([^\"]+)\"",
+        "p1rat": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{p1rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p2\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://a.example/cb\",\"https://b.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p3\",\"subject_type\":\"pairwise\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p4\",\"subject_type\":\"PAIRWISE\",\"redirect_uris\":[\"/relative\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p5\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://a.example/cb\"],\"sector_identifier_uri\":\"relative/path\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p6\",\"subject_type\":\"other\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId=p2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{p1}}",
+      "body": "{\"client_id\":\"{{p1}}\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://x.example/cb\",\"https://y.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{p1rat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{p1}}",
+      "body": "{\"client_id\":\"{{p1}}\",\"client_name\":\"p1b\",\"subject_type\":\"public\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{p1rat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "p1rat2": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{p1}}",
+      "body": "{\"client_id\":\"{{p1}}\",\"client_name\":\"p1c\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{p1rat2}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "p1rat3": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{p1}}",
+      "body": "{\"client_id\":\"{{p1}}\",\"client_name\":\"p1d\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{p1rat3}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "p1rat4": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"m1\",\"redirect_uris\":[\"https://z.example/cb\",\"https://a.example/cb\",\"https://m.example/cb\",\"https://b.example/cb\",\"https://q.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "m1": "\"client_id\":\"([^\"]+)\"",
+        "m1rat": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{m1}}",
+      "headers": {
+        "Authorization": "Bearer {{m1rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{m1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crl/clients-registrations/openid-connect/{{m1}}",
+      "body": "{\"client_id\":\"{{m1}}\",\"client_name\":\"m1b\",\"redirect_uris\":[\"https://y.example/cb\",\"https://c.example/cb\",\"https://z.example/cb\",\"https://k.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{m1rat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"p7\",\"subject_type\":\"pairwise\",\"redirect_uris\":[\"https://app.example/z\",\"https://app.example/a\",\"https://app.example/m\",\"https://app.example/b\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "p7": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crl/clients?clientId={{p7}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/default",
+      "body": "{\"clientId\":\"pub1\",\"publicClient\":true,\"defaultRoles\":[\"x\"]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "pubrat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/pub1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/pub1",
+      "headers": {
+        "Authorization": "Bearer {{pubrat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/default",
+      "body": "{\"clientId\":\"conf1\",\"secret\":\"s3cr3t\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "confrat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/conf1",
+      "headers": {
+        "Authorization": "Bearer {{confrat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/conf1",
+      "headers": {
+        "Authorization": "Basic Y29uZjE6czNjcjN0"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/conf1",
+      "headers": {
+        "Authorization": "Basic Y29uZjE6d3Jvbmc="
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/conf1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/conf1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/install/conf1",
+      "body": "{}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/crl/clients-registrations/install/conf1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/default",
+      "body": "{\"clientId\":\"bo1\",\"bearerOnly\":true}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "borat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/bo1",
+      "headers": {
+        "Authorization": "Bearer {{borat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"jwtc\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"token_endpoint_auth_signing_alg\":\"PS256\",\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"n\":\"r3R_LfjHxo_z7FX4dl-VvNn3gRPxORPcYZND5nMTeQMZ5hviYzkCTGXizRE_oIzZqtAEvguaPTERau2zd-HKG2CgTJUATALQbmSTfYrEuRdIcXeBKGY6Bq3nwh4gDk2FV8VSOI1xHktm5E5kyDVO2hRxWOv_bELsjtgl9rSEQfn0qUB7xryDz4ro_1cNtPtUKY2IdXQNiIfzw4jarhBHYLBYoEbQwvdNcjVpt1q93_a9vpPi_gzeNF6ipTQoMQSpYlUWZyOC6OxABqzkPhjvKh2qUsou_j_0JwVBbOisuk1vR2Kwy-7xABDTEcn1uUc6XOaszlDcJGGfJ72_w-5N4w\",\"e\":\"AQAB\",\"kid\":\"rk1\",\"use\":\"sig\",\"alg\":\"RS256\"}]}}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "jwtc": "\"client_id\":\"([^\"]+)\"",
+        "jwtcrat": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/{{jwtc}}",
+      "headers": {
+        "Authorization": "Bearer {{jwtcrat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crl/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"sjwt\",\"token_endpoint_auth_method\":\"client_secret_jwt\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "sjwtrat": "\"registration_access_token\":\"([^\"]+)\"",
+        "sjwt": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crl/clients-registrations/install/{{sjwt}}",
+      "headers": {
+        "Authorization": "Bearer {{sjwtrat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/crl",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

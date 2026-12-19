@@ -1,0 +1,695 @@
+{
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=scripts"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"expires_in\":(?<masked>[0-9]+)",
+  "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+  "challenge : \"(?<masked>[^\"]+)\"",
+  "kc-webauthn-authenticator-created-[0-9]+\">\\s*<i>(?<masked>[^<]+)</i>"
+ ],
+ "files": {
+  "providers/script-browser-position-authenticators.jar": {
+   "fixture": "providers/script-browser-position-authenticators.jar"
+  },
+  "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+   "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+  }
+ },
+ "note": "deployed script authenticators run at their place after a recovery-code, click-through or WebAuthn challenge (not right after the password form), and in CONDITIONAL sub-flows only when their conditions hold. Keyclaw's own fixture JAR (preview feature scripts) plus the test providers' click-through; scripts/post.js succeeds for most users and fails for `fail` (INVALID_USER).",
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"sr\",\"enabled\":true,\"eventsEnabled\":true,\"browserFlow\":\"sr-browser\",\"authenticationFlows\":[{\"alias\":\"sr-browser\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"auth-username-password-form\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"auth-recovery-authn-code-form\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"script-scripts/post.js\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":30,\"userSetupAllowed\":false}]}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@localhost\",\"firstName\":\"alice\",\"lastName\":\"L\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"},{\"type\":\"recovery-authn-codes\",\"userLabel\":\"Recovery codes\",\"secretData\":\"{\\\"codes\\\": [{\\\"number\\\": 1, \\\"encodedHashedValue\\\": \\\"s57equqLbLxdCJS9ih6B+uXeQ6PCrEq6EuW3+gjJFF10BrIfSCfwH085KM4RoDXh6x/1WvJGCZEt+MFQUxA0Iw==\\\"}, {\\\"number\\\": 2, \\\"encodedHashedValue\\\": \\\"r9ZBvTmfZJbrIbbnWyammPEX5APNMliEQ7Y2FDd2Io/W8ZkQXCDsr8kr6H9U5kw4/xQt6GX2iPDfbg1TOMgGaw==\\\"}, {\\\"number\\\": 3, \\\"encodedHashedValue\\\": \\\"ScJT6YMPy61GRnjiy+p3zhfg2XQl8kTRZRVwXPdSY241qM9QDwCiqhBRViCbxXJjcDj7A63zPziNuBNcBCuZlA==\\\"}]}\",\"credentialData\":\"{\\\"algorithm\\\": \\\"SHA-512\\\", \\\"totalCodes\\\": 3, \\\"remainingCodes\\\": 3}\"}]},{\"username\":\"fail\",\"enabled\":true,\"email\":\"fail@localhost\",\"firstName\":\"fail\",\"lastName\":\"L\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"},{\"type\":\"recovery-authn-codes\",\"userLabel\":\"Recovery codes\",\"secretData\":\"{\\\"codes\\\": [{\\\"number\\\": 1, \\\"encodedHashedValue\\\": \\\"s57equqLbLxdCJS9ih6B+uXeQ6PCrEq6EuW3+gjJFF10BrIfSCfwH085KM4RoDXh6x/1WvJGCZEt+MFQUxA0Iw==\\\"}, {\\\"number\\\": 2, \\\"encodedHashedValue\\\": \\\"r9ZBvTmfZJbrIbbnWyammPEX5APNMliEQ7Y2FDd2Io/W8ZkQXCDsr8kr6H9U5kw4/xQt6GX2iPDfbg1TOMgGaw==\\\"}, {\\\"number\\\": 3, \\\"encodedHashedValue\\\": \\\"ScJT6YMPy61GRnjiy+p3zhfg2XQl8kTRZRVwXPdSY241qM9QDwCiqhBRViCbxXJjcDj7A63zPziNuBNcBCuZlA==\\\"}]}\",\"credentialData\":\"{\\\"algorithm\\\": \\\"SHA-512\\\", \\\"totalCodes\\\": 3, \\\"remainingCodes\\\": 3}\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a script after the recovery-code form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sr/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=fail&password=pw&credentialId=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "the script has not run: the recovery-code form, not the script's failure"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sr/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "recoveryCodeInput=AAAA-BBBB-CCCC",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "the code accepted: the script runs now and fails (INVALID_USER)"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sr/events?type=LOGIN&type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sr/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=alice&password=pw&credentialId=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sr/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "recoveryCodeInput=ZZZZ-ZZZZ-ZZZZ",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "a wrong code: the form again, the script still not run"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sr/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "recoveryCodeInput=AAAA-BBBB-CCCC",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "the code accepted: the script succeeds, the login completes"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sr/events?type=LOGIN&type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"sc\",\"enabled\":true,\"eventsEnabled\":true,\"browserFlow\":\"sc-browser\",\"authenticationFlows\":[{\"alias\":\"sc-browser\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"auth-username-password-form\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"testsuite-dummy-click-through\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"script-scripts/post.js\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":30,\"userSetupAllowed\":false}]}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@localhost\",\"firstName\":\"alice\",\"lastName\":\"L\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"fail\",\"enabled\":true,\"email\":\"fail@localhost\",\"firstName\":\"fail\",\"lastName\":\"L\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sc/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a script after the click-through form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sc/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=fail&password=pw&credentialId=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "the terms form first, the script has not run"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sc/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "accept=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "accepted: the script runs now and fails"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sc/events?type=LOGIN&type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sc/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sc/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=alice&password=pw&credentialId=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sc/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "cancel=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "cancelled: the terms again"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sc/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "accept=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "accepted: the script succeeds, the login completes"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sc/events?type=LOGIN&type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"sw\",\"enabled\":true,\"eventsEnabled\":true,\"browserFlow\":\"sw-browser\",\"authenticationFlows\":[{\"alias\":\"sw-browser\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"auth-username-password-form\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"webauthn-authenticator\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"script-scripts/post.js\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":30,\"userSetupAllowed\":false}]}],\"users\":[{\"username\":\"pat\",\"enabled\":true,\"email\":\"pat@localhost\",\"firstName\":\"pat\",\"lastName\":\"L\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"},{\"type\":\"webauthn\",\"userLabel\":\"Laptop\",\"secretData\":\"{}\",\"credentialData\":\"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}],\"id\":\"3a3a3a3a-1161-4161-8161-000000000001\"},{\"username\":\"fail\",\"enabled\":true,\"email\":\"fail@localhost\",\"firstName\":\"fail\",\"lastName\":\"L\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"},{\"type\":\"webauthn\",\"userLabel\":\"Laptop\",\"secretData\":\"{}\",\"credentialData\":\"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}],\"id\":\"3a3a3a3a-1161-4161-8161-000000000002\"}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sw/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    },
+    "challenge": "challenge : \"([^\"]+)\""
+   },
+   "note": "a script after the WebAuthn form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sw/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=fail&password=pw&credentialId=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "challenge": "challenge : \"([^\"]+)\""
+   },
+   "note": "the WebAuthn page first, the script has not run"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "good2",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000002"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sw/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{good2-client-data}}&authenticatorData={{good2-authenticator-data}}&signature={{good2-signature}}&credentialId={{good2-id}}&userHandle={{good2-user-handle}}&error=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "challenge": "challenge : \"([^\"]+)\""
+   },
+   "note": "the assertion verified: the script runs now and fails"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sw/events?type=LOGIN&type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sw/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    },
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sw/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&password=pw&credentialId=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    },
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "good1",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sw/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{good1-client-data}}&authenticatorData={{good1-authenticator-data}}&signature={{good1-signature}}&credentialId={{good1-id}}&userHandle={{good1-user-handle}}&error=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "note": "the assertion verified: the script succeeds, the login completes"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sw/events?type=LOGIN&type=LOGIN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}

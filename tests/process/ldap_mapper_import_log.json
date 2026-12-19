@@ -1,0 +1,82 @@
+{
+ "note": "the role mapper's WARN lines for a mapper naming a missing client, compared by level and text: 'Ignored client role grant for federation mapper... as client not found' at the import of a user by a password login (IMPORT mode) and 'Cannot find requested client with clientId...' of getTargetRoleContainer for the IMPORT mapper (import) and for the mappers that proxy (LDAP_ONLY and READ_ONLY), once per imported user.",
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"createdTimestamp\":[0-9]+",
+  "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+  "\"time\":[0-9]+",
+  "\"lastSync_(FULL|CHANGED)\":\\[\"[0-9]+\"\\]",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "lastSync_FULL=\\[(?<masked>[0-9]+)\\]",
+  "\"(session_state|scope)\":\"(?<masked>[^\"]*)\""
+ ],
+ "invocations": [
+  {
+   "args": [
+    "start-dev"
+   ],
+   "env": {
+    "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+    "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+   },
+   "server": true,
+   "ldap": "ldap/mapper-sync.ldif",
+   "steps": [
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/realms/master/protocol/openid-connect/token",
+     "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+     },
+     "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+     "capture": {
+      "token": "\"access_token\":\"([^\"]+)\""
+     },
+     "compare_body": false
+    },
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/admin/realms",
+     "headers": {
+      "Authorization": "Bearer {{token}}",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldapimplog\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-il\", \"name\": \"ldap-il\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-first\", \"name\": \"m-first\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-last\", \"name\": \"m-last\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-mail\", \"name\": \"m-mail\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-role-imp\", \"name\": \"m-role-imp\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"mode\": [\"IMPORT\"], \"use.realm.roles.mapping\": [\"true\"]}}, {\"id\": \"m-role-miss-imp\", \"name\": \"m-role-miss-imp\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=FinanceRoles,dc=keycloak,dc=org\"], \"mode\": [\"IMPORT\"], \"use.realm.roles.mapping\": [\"false\"], \"client.id\": [\"missing-client\"]}}, {\"id\": \"m-role-miss-lo\", \"name\": \"m-role-miss-lo\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=FinanceRoles,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"use.realm.roles.mapping\": [\"false\"], \"client.id\": [\"missing-client\"]}}, {\"id\": \"m-role-miss-ro\", \"name\": \"m-role-miss-ro\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=FinanceRoles,dc=keycloak,dc=org\"], \"mode\": [\"READ_ONLY\"], \"use.realm.roles.mapping\": [\"false\"], \"client.id\": [\"missing-client\"]}}]}}]}}"
+    },
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/realms/ldapimplog/protocol/openid-connect/token",
+     "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+     },
+     "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password",
+     "compare_body": false
+    },
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/realms/ldapimplog/protocol/openid-connect/token",
+     "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+     },
+     "body": "grant_type=password&client_id=admin-cli&username=bwilson&password=password",
+     "compare_body": false
+    },
+    {
+     "port": "http",
+     "method": "POST",
+     "path": "/realms/ldapimplog/protocol/openid-connect/token",
+     "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+     },
+     "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password",
+     "compare_body": false
+    }
+   ]
+  }
+ ]
+}

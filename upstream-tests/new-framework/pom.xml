@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Upstream's new-framework suite (keycloak-tests-base 26.5.3, the published -tests.jar), run unmodified with
+  dependenciesToScan against any target (the upstream test inventory).
+
+  The parent is upstream's own keycloak-tests-parent, so plugin versions, surefire's argLine and dependency management
+  are the ones upstream's tests/base module runs with. The dependencies repeat tests/base/pom.xml one for one.
+
+  Run it through ../run.sh (a throwaway Linux container), not directly: the framework hard-codes localhost:8080/9000.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.keycloak.tests</groupId>
+        <artifactId>keycloak-tests-parent</artifactId>
+        <version>26.5.3</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>keycloak-rs</groupId>
+    <artifactId>keycloak-rs-upstream-new-framework</artifactId>
+    <!-- Upstream's parent manages its modules at ${project.version}, so this module carries 26.5.3 too. -->
+    <version>26.5.3</version>
+    <packaging>jar</packaging>
+    <name>keycloak-rs: upstream new-framework suite</name>
+
+    <properties>
+        <!-- Overridden by run.sh: the tranche's class patterns, the target's report directory, the skip lists. -->
+        <test>org/keycloak/tests/keys/**/*Test</test>
+        <target>oracle-distribution</target>
+        <skipsDir>${project.basedir}/skips</skipsDir>
+        <!-- Seconds a server may take to answer /realms/master/ with 200, the same for every target: upstream's own
+             knob for the distribution (RawKeycloakDistribution.getStartTimeout, default 120) and kc.test.server.start-timeout
+             for the rs supplier (run.sh passes START_TIMEOUT to both). -->
+        <startTimeout>120</startTimeout>
+        <!-- Upstream's tests fail a build; here a red is a result, recorded in the reports. -->
+        <maven.test.failure.ignore>true</maven.test.failure.ignore>
+        <!-- Not an upstream build: no license headers, formatting or enforcer rules of its reactor apply. -->
+        <enforcer.skip>true</enforcer.skip>
+        <spotless.check.skip>true</spotless.check.skip>
+        <spotless.apply.skip>true</spotless.apply.skip>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.keycloak.testframework</groupId>
+                <artifactId>keycloak-test-framework-bom</artifactId>
+                <version>26.5.3</version>
+                <scope>import</scope>
+                <type>pom</type>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- The suite: compiled test classes and realm resources (scanned), and its main jar. -->
+        <dependency>
+            <groupId>org.keycloak.tests</groupId>
+            <artifactId>keycloak-tests-base</artifactId>
+            <version>26.5.3</version>
+            <classifier>tests</classifier>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.tests</groupId>
+            <artifactId>keycloak-tests-base</artifactId>
+            <version>26.5.3</version>
+        </dependency>
+        <!-- tests/base/pom.xml's dependencies, repeated: Maven does not bring the main jar's ones in transitively here. -->
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-junit5-config</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-ui</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-edb</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-mariadb</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-mssql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-mysql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-oracle</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-postgres</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-db-tidb</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-email-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-oauth</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.testframework</groupId>
+            <artifactId>keycloak-test-framework-remote</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.tests</groupId>
+            <artifactId>keycloak-tests-custom-providers</artifactId>
+            <version>26.5.3</version>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.tests</groupId>
+            <artifactId>keycloak-tests-custom-scripts</artifactId>
+            <version>26.5.3</version>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.tests</groupId>
+            <artifactId>keycloak-tests-utils</artifactId>
+            <version>26.5.3</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak.tests</groupId>
+            <artifactId>keycloak-tests-utils-shared</artifactId>
+            <version>26.5.3</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-suite</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.logmanager</groupId>
+            <artifactId>jboss-logmanager</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- One build directory per target, so the three targets can run side by side (each in its own container). -->
+        <directory>${project.basedir}/target/${target}</directory>
+        <plugins>
+            <!-- Upstream runs the suite from target/test-classes, a directory, and some tests resolve their resources as
+                 files (Path.of(getResource(...).toURI()), e.g. JavaKeystoreKeyProviderTest, the JWT authorization grant
+                 tests); from inside the jar that throws FileSystemNotFoundException. So the tests jar is also unpacked
+                 into our test output directory, which comes first on the classpath; dependenciesToScan still selects
+                 the classes to run. -->
+            <plugin>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>unpack-upstream-tests</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>unpack</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.keycloak.tests</groupId>
+                                    <artifactId>keycloak-tests-base</artifactId>
+                                    <version>26.5.3</version>
+                                    <classifier>tests</classifier>
+                                    <type>test-jar</type>
+                                    <outputDirectory>${project.build.testOutputDirectory}</outputDirectory>
+                                    <excludes>META-INF/services/**</excludes>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <dependenciesToScan>
+                        <dependency>org.keycloak.tests:keycloak-tests-base</dependency>
+                    </dependenciesToScan>
+                    <reportsDirectory>${project.build.directory}/surefire-reports</reportsDirectory>
+                    <!-- upstream's tests/base/pom.xml -->
+                    <systemPropertyVariables>
+                        <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                        <java.util.concurrent.ForkJoinPool.common.threadFactory>io.quarkus.bootstrap.forkjoin.QuarkusForkJoinWorkerThreadFactory</java.util.concurrent.ForkJoinPool.common.threadFactory>
+                        <keycloak.distribution.start.timeout>${startTimeout}</keycloak.distribution.start.timeout>
+                        <kc.test.server.start-timeout>${startTimeout}</kc.test.server.start-timeout>
+                        <keycloakrs.target>${target}</keycloakrs.target>
+                        <keycloakrs.skipsDir>${skipsDir}</keycloakrs.skipsDir>
+                    </systemPropertyVariables>
+                    <properties>
+                        <!-- Registers keycloakrs.upstream.SkipList (META-INF/services/org.junit.jupiter.api.extension.Extension). -->
+                        <configurationParameters>junit.jupiter.extensions.autodetection.enabled=true</configurationParameters>
+                    </properties>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

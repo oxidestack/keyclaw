@@ -1,0 +1,211 @@
+{
+  "note": "hardcoded-user-session-attribute-idp-mapper and oidc-user-session-note-idp-mapper on the first broker login; the notes read back as claims (usersessionmodel-note mappers on the user info).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"clients\":[{\"clientId\":\"brokerapp\",\"secret\":\"clientsecret\",\"redirectUris\":[\"*\"],\"protocolMappers\":[{\"name\":\"dept\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"dept\",\"claim.name\":\"dept\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"teams\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"teams\",\"claim.name\":\"teams\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"true\"}},{\"name\":\"tier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"tier\",\"claim.name\":\"tier\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"city\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"city\",\"claim.name\":\"address.city\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"nick\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"nick\",\"claim.name\":\"nick\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}}]}],\"users\":[{\"username\":\"pat\",\"enabled\":true,\"email\":\"pat@example.com\",\"emailVerified\":true,\"firstName\":\"Pat\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"pat-nick\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"],\"protocolMappers\":[{\"name\":\"pm-sn-hard\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"sn-hard\",\"claim.name\":\"sn-hard\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"pm-dept\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"dept\",\"claim.name\":\"dept\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"pm-nick\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"nick\",\"claim.name\":\"nick\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"pm-tier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"tier\",\"claim.name\":\"tier\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"pm-teams\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"teams\",\"claim.name\":\"teams\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"pm-address.city\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"address.city\",\"claim.name\":\"address_city\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}},{\"name\":\"pm-identity_provider\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"identity_provider\",\"claim.name\":\"identity_provider\",\"jsonType.label\":\"String\",\"id.token.claim\":\"false\",\"access.token.claim\":\"false\",\"userinfo.token.claim\":\"true\"}}]}],\"roles\":{\"realm\":[{\"name\":\"r-hard\"},{\"name\":\"r-claim\"},{\"name\":\"r-team\"},{\"name\":\"r-no\"},{\"name\":\"r-adv\"},{\"name\":\"r-regex\"},{\"name\":\"r-advno\"}],\"client\":{\"app\":[{\"name\":\"c-hard\"}]}},\"groups\":[{\"name\":\"staff\"},{\"name\":\"eng\"},{\"name\":\"sales\"}],\"identityProviders\":[{\"alias\":\"kc\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/token\",\"validateSignature\":\"false\",\"syncMode\":\"IMPORT\"}}],\"identityProviderMappers\":[{\"name\":\"hard-note\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"hardcoded-user-session-attribute-idp-mapper\",\"config\":{\"attribute\":\"sn-hard\",\"attribute.value\":\"hv\"}},{\"name\":\"note-dept\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-session-note-idp-mapper\",\"config\":{\"claims\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"}]\"}},{\"name\":\"note-nick\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-session-note-idp-mapper\",\"config\":{\"claims\":\"[{\\\"key\\\":\\\"nick\\\",\\\"value\\\":\\\"usr.*-nick\\\"}]\",\"are.claim.values.regex\":\"true\"}},{\"name\":\"note-tier-no\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-session-note-idp-mapper\",\"config\":{\"claims\":\"[{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"silver\\\"}]\"}},{\"name\":\"note-teams\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-session-note-idp-mapper\",\"config\":{\"claims\":\"[{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"a\\\"}]\"}},{\"name\":\"note-city\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-session-note-idp-mapper\",\"config\":{\"claims\":\"[{\\\"key\\\":\\\"address.city\\\",\\\"value\\\":\\\"Oslo\\\"}]\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "code1": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=app&code={{code1}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "at1": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{at1}}"
+      }
+    }
+  ]
+}

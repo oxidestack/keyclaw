@@ -1,0 +1,173 @@
+{
+  "note": "the login pages of a realm with organizations once a user is in the flow: a user linked to a broker is offered only the brokers it is linked to (IdentityProviderBean.getLinkedBrokerAliases; here a realm-level broker, the organization's broker not shown), an unlinked member the realm's and the organization's; an unknown user of the organization's domain, and the same page reloaded (GET of the authenticate URL after the POST: the organization stays remembered).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId|sid|session_state|jti|at_hash|kid|sub)\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(Max-Age)\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orglinked\", \"enabled\": true, \"organizationsEnabled\": true, \"users\": [{\"username\": \"linked@acme.example\", \"email\": \"linked@acme.example\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"federatedIdentities\": [{\"identityProvider\": \"kc-linked\", \"userId\": \"ext1\", \"userName\": \"ext1\"}]}, {\"username\": \"free@acme.example\", \"email\": \"free@acme.example\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"identityProviders\": [{\"alias\": \"kc-linked\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"realm-other\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"second-idp\", \"providerId\": \"oidc\", \"enabled\": true, \"hideOnLogin\": false, \"config\": {\"authorizationUrl\": \"http://127.0.0.1:8500/auth\", \"tokenUrl\": \"http://127.0.0.1:8500/token\", \"clientId\": \"broker\", \"clientSecret\": \"secret\", \"clientAuthMethod\": \"client_secret_post\"}}], \"organizations\": [{\"name\": \"Acme\", \"alias\": \"acme\", \"domains\": [{\"name\": \"acme.example\"}], \"members\": [{\"username\": \"linked@acme.example\"}, {\"username\": \"free@acme.example\"}], \"identityProviders\": [{\"alias\": \"second-idp\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orglinked/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orglinked/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=linked%40acme.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orglinked/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orglinked/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=free%40acme.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orglinked/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orglinked/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=nobody%40acme.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orglinked/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orglinked/login-actions/authenticate?{{q}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      }
+    }
+  ]
+}

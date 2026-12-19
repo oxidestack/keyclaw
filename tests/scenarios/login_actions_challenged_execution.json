@@ -1,0 +1,156 @@
+{
+  "note": "wave 71: SessionCodeChecks.initialVerify lets a request without a code for a CHALLENGED execution refresh the current step (the browser flow's forms sub-flow while its username/password form challenges; a sub-flow not reached and an attempted execution are page expired), and AuthenticationManager.redirectToRequiredActions keeps an auth_session_id parameter as the root session's unsigned id (which then names no session without the cookie). Masked: signed or encrypted cookie values, ids, session codes, tab ids, the unsigned root session id (24 characters; a signed one stays unmasked), times.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|id)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "auth_session_id=(?<masked>[A-Za-z0-9_-]{24})($|&|\")"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"ra-user\",\"enabled\":true,\"email\":\"ra@localhost\",\"firstName\":\"R\",\"lastName\":\"A\",\"requiredActions\":[\"UPDATE_PASSWORD\"],\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "forms": "\"id\":\"([^\"]+)\",\"requirement\":\"ALTERNATIVE\",\"displayName\":\"forms\"",
+        "cookieExec": "\"id\":\"([^\"]+)\",\"requirement\":\"ALTERNATIVE\",\"displayName\":\"Cookie\"",
+        "conditional": "\"id\":\"([^\"]+)\",\"requirement\":\"CONDITIONAL\",\"displayName\":\"Browser - Conditional 2FA\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{forms}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code2": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{conditional}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{cookieExec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{forms}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code3": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code3}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}&auth_session_id={{session}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=ra-user&password=password",
+      "capture": {
+        "rsid": {
+          "header": "Location",
+          "regex": "auth_session_id=([A-Za-z0-9_-]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}&auth_session_id={{rsid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}&auth_session_id={{rsid}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      }
+    }
+  ]
+}

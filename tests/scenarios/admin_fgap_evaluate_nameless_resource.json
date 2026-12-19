@@ -1,0 +1,397 @@
+{
+  "note": "Fine-grained admin permissions v2: policy/evaluate on the admin-permissions client for resources without a name (PolicyEvaluationService.createPermissions): the resource type's scopes when none are given, resources found by type (`type`), by id (`_id`) or by scope (findByScopes), evaluated without a resource type, the first result answered by FGAPPolicyEvaluationResponseBuilder; an unknown scope name fails the evaluation. Then multi-element answers: the resource type's scopes after permissions exist, two- and three-scope requests, and a three-scope permission with two policies, so the answers' hash-ordered sets (declared in tests/common/canonical.rs) hold several elements.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"nn\",\"enabled\":true,\"adminPermissionsEnabled\":true,\"users\":[{\"username\":\"myadmin\",\"enabled\":true},{\"username\":\"alice\",\"enabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/clients?clientId=admin-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ap": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/users?username=myadmin&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myadmin": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/users?username=alice&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "alice": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/resource?name=Users&exactName=true&deep=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "users": "\"_id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Nosuch\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"type\":\"Users\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"_id\":\"nosuch\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"nosuch\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"allow-myadmin\",\"users\":[\"myadmin\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"users-view\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"allow-myadmin\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"alice-manage\",\"resourceType\":\"Users\",\"resources\":[\"{{alice}}\"],\"scopes\":[\"manage\"],\"policies\":[\"allow-myadmin\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"manage\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Groups\",\"resources\":[{\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{alice}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"type\":\"Users\",\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"_id\":\"{{users}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Groups\",\"resources\":[{\"scopes\":[{\"name\":\"view-members\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"view\"}]},{\"scopes\":[{\"name\":\"nosuch\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{myadmin}}\",\"scopes\":[{\"name\":\"view\"}]},{\"scopes\":[{\"name\":\"manage\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{alice}}\",\"resourceType\":\"Users\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"type\":\"Users\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Groups\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"view\"},{\"name\":\"manage\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"_id\":\"{{users}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"allow-alice\",\"users\":[\"alice\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"users-multi\",\"resourceType\":\"Users\",\"scopes\":[\"view\",\"manage\",\"impersonate\"],\"policies\":[\"allow-myadmin\",\"allow-alice\"],\"decisionStrategy\":\"AFFIRMATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{alice}}\",\"resourceType\":\"Users\",\"resources\":[{}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"scopes\":[{\"name\":\"view\"},{\"name\":\"manage\"},{\"name\":\"impersonate\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{alice}}\",\"resourceType\":\"Users\",\"resources\":[{\"type\":\"Users\",\"scopes\":[{\"name\":\"manage\"},{\"name\":\"impersonate\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nn/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\"}]}"
+    }
+  ]
+}

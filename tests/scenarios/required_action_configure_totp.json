@@ -1,0 +1,172 @@
+{
+  "note": "the CONFIGURE_TOTP required action completed with a code the harness's `totp` step computes from the secret captured from login-config-totp.ftl's hidden totpSecret field: a wrong code first, then the valid one; the stored OTP credential, the user without the action, and the events. Masked: the generated secret (raw, Base32 and QR code), signed cookie values, ids, session codes, tab ids, codes, times and lengths, and the supported applications (listed in a Java set's order, which differs between oracle runs).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "name=\"totpSecret\" value=\"(?<masked>[^\"]+)\"",
+    "kc-totp-secret-key\">(?<masked>[^<]+)<",
+    "base64, (?<masked>[^\"]+)\"",
+    "secret=(?<masked>[A-Z2-7]+)",
+    "<li>(?<masked>FreeOTP|Google Authenticator|Microsoft Authenticator)</li>",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cfgotp\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"tina\",\"enabled\":true,\"email\":\"tina@localhost\",\"emailVerified\":true,\"firstName\":\"Tina\",\"lastName\":\"Totp\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"CONFIGURE_TOTP\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cfgotp/users?username=tina&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tina": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cfgotp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cfgotp/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=tina&password=password&credentialId=",
+      "note": "the password is right: a redirect to the CONFIGURE_TOTP required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cfgotp/login-actions/required-action?execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code_1": "session_code=([A-Za-z0-9_-]+)",
+        "secret": "name=\"totpSecret\" value=\"([^\"]+)\""
+      },
+      "note": "login-config-totp.ftl: the generated secret in the hidden totpSecret field"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cfgotp/login-actions/required-action?session_code={{code_1}}&execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "totp=000000&totpSecret={{secret}}&userLabel=Phone",
+      "capture": {
+        "code_2": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a wrong code: the page again with invalidTotpMessage"
+    },
+    {
+      "totp": {
+        "secret": "{{secret}}",
+        "into": "otp"
+      },
+      "note": "the code for the captured secret (realm policy: HmacSHA1, 6 digits, 30 s)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cfgotp/login-actions/required-action?session_code={{code_2}}&execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "totp={{otp}}&totpSecret={{secret}}&userLabel=Phone",
+      "note": "the valid code: the credential is stored and the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cfgotp/users/{{tina}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cfgotp/users/{{tina}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cfgotp/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

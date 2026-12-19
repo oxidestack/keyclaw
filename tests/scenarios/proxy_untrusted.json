@@ -1,0 +1,46 @@
+{
+  "note": "`proxy-trusted-addresses` that excludes the client: proxy headers are ignored.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--proxy-headers=xforwarded",
+      "--proxy-trusted-addresses=10.9.9.9,192.0.2.0/24"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-Host": "evil"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Port": "8443"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    }
+  ]
+}

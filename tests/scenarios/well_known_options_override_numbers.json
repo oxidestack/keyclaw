@@ -1,0 +1,35 @@
+{
+  "note": "numbers in an openid-configuration-override file as Jackson 2.19's untyped map keeps them: an integer -0 is the int 0, an integer beyond 64 bits a BigInteger, a double beyond Double.MAX_VALUE infinite; coerced to String properties as \"0\", the digits and \"Infinity\", to Boolean as a non-zero test, written in otherClaims as 0, the digits and the string \"Infinity\"; uma2-configuration copies from it. oauth-authorization-server: an infinite double where MTLSEndpointAliases is expected fails the request with KeycloakErrorHandler's 500.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/numbers.json",
+      "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/refused.json"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "conf/numbers.json": "{\n  \"issuer\": -0,\n  \"jwks_uri\": 123456789012345678901234567890,\n  \"check_session_iframe\": 1e400,\n  \"registration_endpoint\": -1e400,\n  \"claims_parameter_supported\": -0,\n  \"request_parameter_supported\": 123456789012345678901234567890,\n  \"grant_types_supported\": [-0, 1e400, 18446744073709551616, -0.0],\n  \"mtls_endpoint_aliases\": {\"token_endpoint\": -1e400, \"custom\": [-0, 1e999, 18446744073709551616]},\n  \"custom_zero\": -0,\n  \"custom_big\": -123456789012345678901234567890,\n  \"custom_infinite\": 1e400,\n  \"custom_nested\": {\"n\": -1e400, \"z\": -0}\n}\n",
+    "conf/refused.json": "{\"mtls_endpoint_aliases\": 1e400}\n"
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/uma2-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/oauth-authorization-server"
+    }
+  ]
+}

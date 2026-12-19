@@ -1,0 +1,551 @@
+{
+  "note": "Realm import: LDAP mapper components whose factory validation looks up the realm being imported (hardcoded group and role mappers, a group mapper's groups path, a full name mapper's parent edit mode), read back by name, and their failures (500 each, nothing created); then the legacy userFederationProviders and userFederationMappers (importUserFederationProvidersAndMappers): ldap and kerberos providers as user storage components with the sync periods and priority, mappers matched by display name, the default LDAP mappers and krbPrincipalAttribute of a provider without mappers (notifyCreated), auth-spnego switched to ALTERNATIVE by Kerberos, other providers and orphan mappers left out, a mapper under a Kerberos provider and an invalid mapper refused.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"secret\":\"[A-Za-z0-9]{32}\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lm\",\"roles\":{\"realm\":[{\"name\":\"r1\"}],\"client\":{\"c1\":[{\"name\":\"cr\"}]}},\"clients\":[{\"clientId\":\"c1\"}],\"groups\":[{\"name\":\"g1\",\"subGroups\":[{\"name\":\"g2\"}]}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-lm\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"vendor\":[\"other\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"connectionUrl\":[\"ldap://ldap.example:389\"],\"usersDn\":[\"ou=users,dc=example\"],\"authType\":[\"none\"],\"importEnabled\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"hg\",\"providerId\":\"hardcoded-ldap-group-mapper\",\"config\":{\"group\":[\"/g1/g2\"]}},{\"name\":\"hg2\",\"providerId\":\"hardcoded-ldap-group-mapper\",\"config\":{\"group\":[\"g1\"]}},{\"name\":\"hr\",\"providerId\":\"hardcoded-ldap-role-mapper\",\"config\":{\"role\":[\"c1.cr\"]}},{\"name\":\"hr2\",\"providerId\":\"hardcoded-ldap-role-mapper\",\"config\":{\"role\":[\"r1\"]}},{\"name\":\"gm\",\"providerId\":\"group-ldap-mapper\",\"config\":{\"groups.dn\":[\"ou=g,dc=example\"],\"mode\":[\"READ_ONLY\"],\"groups.path\":[\"/g1\"]}},{\"name\":\"fn\",\"providerId\":\"full-name-ldap-mapper\",\"config\":{\"ldap.full.name.attribute\":[\"cn\"],\"write.only\":[\"true\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lm/components?parent=ldap-lm&name=hg",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lm/components?parent=ldap-lm&name=hg2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lm/components?parent=ldap-lm&name=hr",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lm/components?parent=ldap-lm&name=hr2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lm/components?parent=ldap-lm&name=gm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lm/components?parent=ldap-lm&name=fn",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lf1\",\"roles\":{\"realm\":[{\"name\":\"r1\"}],\"client\":{\"c1\":[{\"name\":\"cr\"}]}},\"clients\":[{\"clientId\":\"c1\"}],\"groups\":[{\"name\":\"g1\",\"subGroups\":[{\"name\":\"g2\"}]}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-lf1\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"vendor\":[\"other\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"connectionUrl\":[\"ldap://ldap.example:389\"],\"usersDn\":[\"ou=users,dc=example\"],\"authType\":[\"none\"],\"importEnabled\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"x\",\"providerId\":\"hardcoded-ldap-group-mapper\",\"config\":{\"group\":[\"/nope\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lf1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lf2\",\"roles\":{\"realm\":[{\"name\":\"r1\"}],\"client\":{\"c1\":[{\"name\":\"cr\"}]}},\"clients\":[{\"clientId\":\"c1\"}],\"groups\":[{\"name\":\"g1\",\"subGroups\":[{\"name\":\"g2\"}]}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-lf2\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"vendor\":[\"other\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"connectionUrl\":[\"ldap://ldap.example:389\"],\"usersDn\":[\"ou=users,dc=example\"],\"authType\":[\"none\"],\"importEnabled\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"x\",\"providerId\":\"hardcoded-ldap-role-mapper\",\"config\":{\"role\":[\"c1.nope\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lf2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lf3\",\"roles\":{\"realm\":[{\"name\":\"r1\"}],\"client\":{\"c1\":[{\"name\":\"cr\"}]}},\"clients\":[{\"clientId\":\"c1\"}],\"groups\":[{\"name\":\"g1\",\"subGroups\":[{\"name\":\"g2\"}]}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-lf3\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"vendor\":[\"other\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"connectionUrl\":[\"ldap://ldap.example:389\"],\"usersDn\":[\"ou=users,dc=example\"],\"authType\":[\"none\"],\"importEnabled\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"x\",\"providerId\":\"group-ldap-mapper\",\"config\":{\"groups.dn\":[\"ou=g\"],\"mode\":[\"READ_ONLY\"],\"groups.path\":[\"/g1/zz\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lf3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lf4\",\"roles\":{\"realm\":[{\"name\":\"r1\"}],\"client\":{\"c1\":[{\"name\":\"cr\"}]}},\"clients\":[{\"clientId\":\"c1\"}],\"groups\":[{\"name\":\"g1\",\"subGroups\":[{\"name\":\"g2\"}]}],\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-lf4\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"vendor\":[\"other\"],\"editMode\":[\"READ_ONLY\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"connectionUrl\":[\"ldap://ldap.example:389\"],\"usersDn\":[\"ou=users,dc=example\"],\"authType\":[\"none\"],\"importEnabled\":[\"true\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"fn\",\"providerId\":\"full-name-ldap-mapper\",\"config\":{\"ldap.full.name.attribute\":[\"cn\"],\"write.only\":[\"true\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lf4",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"lf5\",\"components\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"fn\",\"providerId\":\"full-name-ldap-mapper\",\"config\":{\"ldap.full.name.attribute\":[\"cn\"]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/lf5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uf\",\"userFederationProviders\":[{\"id\":\"fed-ldap-1\",\"displayName\":\"ldap-one\",\"providerName\":\"ldap\",\"config\":{\"vendor\":\"other\",\"editMode\":\"WRITABLE\",\"usernameLDAPAttribute\":\"uid\",\"rdnLDAPAttribute\":\"uid\",\"uuidLDAPAttribute\":\"entryUUID\",\"userObjectClasses\":\"inetOrgPerson\",\"connectionUrl\":\"ldap://ldap.example:389\",\"usersDn\":\"ou=users,dc=example\",\"authType\":\"none\"},\"priority\":3,\"fullSyncPeriod\":-1,\"changedSyncPeriod\":86400},{\"id\":\"fed-ldap-2\",\"displayName\":\"ldap-two\",\"providerName\":\"ldap\",\"config\":{\"vendor\":\"ad\",\"editMode\":\"WRITABLE\",\"usernameLDAPAttribute\":\"cn\",\"rdnLDAPAttribute\":\"cn\",\"uuidLDAPAttribute\":\"entryUUID\",\"userObjectClasses\":\"inetOrgPerson\",\"connectionUrl\":\"ldap://ldap.example:389\",\"usersDn\":\"ou=users,dc=example\",\"authType\":\"none\"},\"priority\":1},{\"displayName\":\"krb\",\"providerName\":\"kerberos\",\"config\":{\"serverPrincipal\":\" HTTP/x@R \",\"kerberosRealm\":\"R\",\"keyTab\":\"/k\"}},{\"displayName\":\"other\",\"providerName\":\"custom\"}],\"userFederationMappers\":[{\"id\":\"fm-1\",\"name\":\"my-mapper\",\"federationProviderDisplayName\":\"ldap-one\",\"federationMapperType\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":\"email\",\"ldap.attribute\":\"mail\"}},{\"name\":\"orphan\",\"federationProviderDisplayName\":\"nope\",\"federationMapperType\":\"user-attribute-ldap-mapper\",\"config\":{}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?type=org.keycloak.storage.UserStorageProvider&name=ldap-one",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?type=org.keycloak.storage.UserStorageProvider&name=ldap-two",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?type=org.keycloak.storage.UserStorageProvider&name=krb",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?type=org.keycloak.storage.UserStorageProvider&name=other",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=first%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=last%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=MSAD%20account%20controls",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/components?parent=fed-ldap-2&name=Kerberos%20principal%20attribute%20mapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uf2\",\"groups\":[{\"name\":\"g\"}],\"userFederationProviders\":[{\"id\":\"k-ldap\",\"displayName\":\"kl\",\"providerName\":\"ldap\",\"config\":{\"vendor\":\"other\",\"editMode\":\"WRITABLE\",\"usernameLDAPAttribute\":\"uid\",\"rdnLDAPAttribute\":\"uid\",\"uuidLDAPAttribute\":\"entryUUID\",\"userObjectClasses\":\"inetOrgPerson\",\"connectionUrl\":\"ldap://ldap.example:389\",\"usersDn\":\"ou=users,dc=example\",\"authType\":\"none\",\"allowKerberosAuthentication\":\"true\",\"kerberosRealm\":\"R\",\"serverPrincipal\":\"HTTP/x@R\",\"keyTab\":\"/k\"}},{\"id\":\"m-ldap\",\"displayName\":\"ml\",\"providerName\":\"ldap\",\"config\":{\"vendor\":\"other\",\"editMode\":\"WRITABLE\",\"usernameLDAPAttribute\":\"uid\",\"rdnLDAPAttribute\":\"uid\",\"uuidLDAPAttribute\":\"entryUUID\",\"userObjectClasses\":\"inetOrgPerson\",\"connectionUrl\":\"ldap://ldap.example:389\",\"usersDn\":\"ou=users,dc=example\",\"authType\":\"none\"}}],\"userFederationMappers\":[{\"name\":\"gm\",\"federationProviderDisplayName\":\"ml\",\"federationMapperType\":\"group-ldap-mapper\",\"config\":{\"groups.dn\":\"ou=g\",\"mode\":\"READ_ONLY\",\"groups.path\":\"/g\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf2/components?parent=k-ldap&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf2/components?type=org.keycloak.storage.UserStorageProvider&name=kl",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf2/components?parent=m-ldap",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf2/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uf3\",\"userFederationProviders\":[{\"displayName\":\"k\",\"providerName\":\"kerberos\"}],\"userFederationMappers\":[{\"name\":\"m\",\"federationProviderDisplayName\":\"k\",\"federationMapperType\":\"user-attribute-ldap-mapper\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uf4\",\"userFederationProviders\":[{\"id\":\"l4\",\"displayName\":\"l\",\"providerName\":\"ldap\",\"config\":{\"vendor\":\"other\",\"editMode\":\"WRITABLE\",\"usernameLDAPAttribute\":\"uid\",\"rdnLDAPAttribute\":\"uid\",\"uuidLDAPAttribute\":\"entryUUID\",\"userObjectClasses\":\"inetOrgPerson\",\"connectionUrl\":\"ldap://ldap.example:389\",\"usersDn\":\"ou=users,dc=example\",\"authType\":\"none\"}}],\"userFederationMappers\":[{\"name\":\"m\",\"federationProviderDisplayName\":\"l\",\"federationMapperType\":\"hardcoded-ldap-group-mapper\",\"config\":{\"group\":\"/nope\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uf4",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "note": "`migration-strategy=manual` with `initialize-empty=false` on an empty dev-file database. Keycloak writes Liquibase's H2 update script to `migration-export` (`QuarkusJpaUpdaterProvider.export`), leaves data/h2 with only Liquibase's two changelog tables (empty DATABASECHANGELOG, the lock rows) and refuses to start with the script's absolute path. `validate` then still finds the database uninitialised; a default start-dev initialises it on top of the existing changelog tables. Masked: the script's run time and the deployment id of its DATABASECHANGELOG inserts (Liquibase's per-run values).",
+  "mask": [
+    "^-- Ran at: .*$",
+    "'[0-9]{10}'\\);$",
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--spi-connections-jpa--quarkus--migration-strategy=manual", "--spi-connections-jpa--quarkus--initialize-empty=false", "--spi-connections-jpa--quarkus--migration-export=/opt/keycloak/data/migration-export.sql"],
+      "read_files": ["data/migration-export.sql"]
+    },
+    {
+      "args": ["start-dev", "--spi-connections-jpa--quarkus--migration-strategy=validate", "--spi-connections-jpa--quarkus--initialize-empty=false"]
+    },
+    {
+      "args": ["start-dev"],
+      "server": true,
+      "steps": [
+        { "port": "http", "method": "GET", "path": "/realms/master" }
+      ]
+    }
+  ]
+}

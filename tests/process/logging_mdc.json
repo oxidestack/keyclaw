@@ -1,0 +1,19 @@
+{
+  "note": "MDC logging: with log-mdc-enabled and log-console-include-mdc the default console format gains `%X ` (the MDC map, also on the augmentation line); the main thread keeps kc.realmName once the master realm is initialised; log-mdc-keys selects the keys; include-mdc=false keeps the default format; the JSON format carries the map. A restart on the kept dev-file database (no master realm created, `{}` on the main thread) is covered by logging_mdc_import. a plain start-dev after the log-mdc-enabled one re-augments, and the augmentation line follows the new invocation's build options, not the persisted ones; likewise for the trace fields of a tracing-enabled start and the plain start after it (sampler always_off, so no span export to the absent collector logs a failure). the MDC rendering is envelope and no longer compared; what remains is that the options are accepted, re-augmentation, the exit codes and each record's level and text.",
+  "mask": [
+    "\"timestamp\":\"[^\"]+\"",
+    "\"sequence\":\\d+",
+    "\"hostName\":\"[^\"]+\"",
+    "\"processId\":\\d+",
+    "\"threadName\":\"(main|Shutdown thread)\",\"threadId\":\\d+"
+  ],
+  "invocations": [
+    { "args": ["start-dev"], "server": true, "env": { "KC_LOG_MDC_ENABLED": "true" } },
+    { "args": ["start-dev"], "server": true,
+      "env": { "KC_LOG_MDC_ENABLED": "true", "KC_LOG_CONSOLE_INCLUDE_MDC": "false" } },
+    { "args": ["start-dev", "--log-mdc-enabled=true", "--log-mdc-keys=clientId"], "server": true },
+    { "args": ["start-dev"], "server": true },
+    { "args": ["start-dev", "--tracing-enabled=true", "--tracing-sampler-type=always_off"], "server": true },
+    { "args": ["start-dev"], "server": true }
+  ]
+}

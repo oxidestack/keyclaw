@@ -1,0 +1,634 @@
+{
+ "note": "the DPoP scheme at the admin and account APIs (AppAuthManager.BearerTokenAuthenticator with DPoPUtil.withDPoPVerifier): a bound token with a valid proof, without one, with the Bearer scheme, replayed, with another key, with a wrong ath/method/URL, a plain token under the DPoP scheme, and a proof whose JWK has an unknown key type (userinfo too).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+  "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+  "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]+)$",
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}",
+   "compare_body": false
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/master/protocol/openid-connect/token",
+    "htm": "POST",
+    "into": "p1"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "DPoP": "{{p1}}"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "adb": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/token",
+    "htm": "POST",
+    "into": "p2"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "DPoP": "{{p2}}"
+   },
+   "body": "grant_type=password&client_id=app&username=basic-user&password=password",
+   "capture": {
+    "acb": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=basic-user&password=password",
+   "capture": {
+    "acp": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p3",
+    "ath_token": "{{adb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p3}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p4",
+    "ath_token": "{{adb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{adb}}",
+    "DPoP": "{{p4}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{adb}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p5",
+    "ath_token": "{{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{cli}}",
+    "DPoP": "{{p5}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p6",
+    "ath_token": "{{adb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "dpop {{adb}}",
+    "DPoP": "{{p6}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p7",
+    "ath_token": "{{adb}}",
+    "jti": "fixed--admin-realms-master"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p7}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p7}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/other.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p8",
+    "ath_token": "{{adb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p8}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p9",
+    "ath_token": "{{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p9}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p10"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p10}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "POST",
+    "into": "p11",
+    "ath_token": "{{adb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p11}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/masterx",
+    "htm": "GET",
+    "into": "p12",
+    "ath_token": "{{adb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "{{p12}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP {{adb}}",
+    "DPoP": "eyJ0eXAiOiAiZHBvcCtqd3QiLCAiYWxnIjogIkVTMjU2IiwgImp3ayI6IHsia3R5IjogIm9jdCIsICJrIjogIkFBIn19.e30.AA"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/admin/realms/master",
+    "htm": "GET",
+    "into": "p13",
+    "ath_token": "{{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "DPoP": "{{p13}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p14",
+    "ath_token": "{{acb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p14}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p15",
+    "ath_token": "{{acb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acb}}",
+    "DPoP": "{{p15}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acb}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p16",
+    "ath_token": "{{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acp}}",
+    "DPoP": "{{p16}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p17",
+    "ath_token": "{{acb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "dpop {{acb}}",
+    "DPoP": "{{p17}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p18",
+    "ath_token": "{{acb}}",
+    "jti": "fixed--realms-demo-account"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p18}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p18}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/other.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p19",
+    "ath_token": "{{acb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p19}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p20",
+    "ath_token": "{{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p20}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p21"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p21}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "POST",
+    "into": "p22",
+    "ath_token": "{{acb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p22}}"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/accountx",
+    "htm": "GET",
+    "into": "p23",
+    "ath_token": "{{acb}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "{{p23}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "eyJ0eXAiOiAiZHBvcCtqd3QiLCAiYWxnIjogIkVTMjU2IiwgImp3ayI6IHsia3R5IjogIm9jdCIsICJrIjogIkFBIn19.e30.AA"
+   }
+  },
+  {
+   "dpop": {
+    "jwk": "dpop/key.jwk.json",
+    "htu": "http://localhost:{{http-port}}/realms/demo/account",
+    "htm": "GET",
+    "into": "p24",
+    "ath_token": "{{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acp}}",
+    "DPoP": "{{p24}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "DPoP {{acb}}",
+    "DPoP": "eyJ0eXAiOiAiZHBvcCtqd3QiLCAiYWxnIjogIkVTMjU2IiwgImp3ayI6IHsia3R5IjogIm9jdCIsICJrIjogIkFBIn19.e30.AA"
+   }
+  }
+ ]
+}

@@ -1,0 +1,581 @@
+{
+  "note": "248-2: the other login-actions answers of SessionCodeChecks.initialVerifyAuthSession and LoginActionsService. With a valid identity cookie and no authentication session: ALREADY_LOGGED_IN as an error redirect to the client (query, fragment), its AuthorizationEndpointChecker failures (redirect URI, response type, missing response type), or the alreadyLoggedIn info page (with and without client, the client's back link); restart, registration, first-broker-login, required-action and consent likewise; reset-credentials of a realm without reset password (resetCredentialNotAllowed before any check); the authentication session named by the auth_session_id parameter; a disabled realm and a realm requiring HTTPS on every path; methods and paths that are not served (404, 405, the automatic OPTIONS); the events. Masked: signed or encrypted cookie values, ids, session codes, tab ids, times, the events' ipAddress and code_id.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "auth_session_id=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "session_state=(?<masked>[A-Za-z0-9_-]+)",
+    "[?&#]code=(?<masked>[^&\"]+)",
+    "localhost%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(time|id)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"off\",\"enabled\":false,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"test-app\",\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"tls\",\"enabled\":true,\"sslRequired\":\"all\",\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"test-app\",\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=account",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data=eyJydSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODUwMC9jYWxsYmFjay9vYXV0aCIsInJ0IjoiY29kZSIsInJtIjoiZnJhZ21lbnQiLCJzdCI6InMifQ",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      },
+      "body": "username=basic-user&password=password"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data=eyJydSI6Imh0dHA6Ly9ldmlsL3giLCJydCI6ImNvZGUiLCJzdCI6InMifQ",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data=eyJydSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODUwMC9jYWxsYmFjay9vYXV0aCIsInJ0IjoidG9rZW4iLCJzdCI6InMifQ",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data=eyJydSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODUwMC9jYWxsYmFjay9vYXV0aCJ9",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Cookie": "KC_RESTART=garbage; KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY=garbage; KEYCLOAK_SESSION=garbage"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/registration?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/restart?client_id=test-app&tab_id=unknown0000",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/first-broker-login?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/required-action?client_id=test-app&tab_id=unknown0000",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/consent?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/reset-credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/reset-credentials?client_id=test-app",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/reset-credentials?client_id=test-app&tab_id=unknown0000&client_data={{data}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/reset-credentials?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code2": "session_code=([A-Za-z0-9_-]+)",
+        "execution2": "execution=([0-9a-f-]+)",
+        "tab2": "tab_id=([A-Za-z0-9_-]+)",
+        "data2": "client_data=([A-Za-z0-9_-]+)",
+        "session2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{execution2}}&client_id=test-app&tab_id={{tab2}}&client_data={{data2}}&auth_session_id={{session2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{execution2}}&client_id=test-app&tab_id={{tab2}}&client_data={{data2}}&auth_session_id=garbage"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/authenticate?execution={{execution2}}&client_id=test-app&tab_id={{tab2}}&client_data={{data2}}&auth_session_id={{session}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/login-actions/authenticate?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/off/login-actions/authenticate?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/login-actions/restart?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/login-actions/registration?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/login-actions/first-broker-login?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/off/login-actions/post-broker-login?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/login-actions/required-action?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/off/login-actions/consent?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/off/login-actions/reset-credentials?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/off/login-actions/reset-credentials?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tls/login-actions/authenticate?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tls/login-actions/authenticate?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tls/login-actions/restart?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tls/login-actions/registration?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tls/login-actions/first-broker-login?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tls/login-actions/post-broker-login?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tls/login-actions/required-action?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tls/login-actions/consent?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tls/login-actions/reset-credentials?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tls/login-actions/reset-credentials?client_id=test-app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/consent"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/restart",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/detached-info",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/demo/login-actions/action-token"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/demo/login-actions/authenticate"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/login-actions/unknown"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/action-token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/demo/login-actions/consent"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/realms/demo/login-actions/unknown"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/demo/login-actions/authenticate"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/demo/login-actions/unknown"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/demo/login-actions/authenticate"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/demo/login-actions/unknown"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=REGISTER_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=RESTART_AUTHENTICATION_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=IDENTITY_PROVIDER_FIRST_LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=CUSTOM_REQUIRED_ACTION_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/events?type=RESET_PASSWORD_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/off/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/tls/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

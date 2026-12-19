@@ -1,0 +1,190 @@
+{
+  "note": "deployed script providers. `keycloak-tests-custom-scripts-26.5.3.jar` in `providers/` (Maven Central bytes, SHA-1 in the `.sha1` next to it) registers the policy type `script-scripts/default-policy.js` (`DeployedScriptPolicyFactory`, from `META-INF/keycloak-scripts.json`). Partial import (FAIL, SKIP, OVERWRITE) and realm import of a client whose authorization settings are upstream's `sample-authz-partial-import.json` (as `AbstractPartialImportTest.addClients(true)`), then the settings export and the policy reads (the SKIP and OVERWRITE imports carry the client alone: `PartialImportResults.results` is a `HashSet`). Not here: `policy/providers` lists the deployed type on the oracle, in `HashMap` order.",
+  "files": {
+    "providers/keycloak-tests-custom-scripts-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-scripts-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time|timestamp)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"secret\":\"[A-Za-z0-9*]{8,}\"",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"ds\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ds/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"c0\", \"name\": \"c0\", \"serviceAccountsEnabled\": true, \"bearerOnly\": false, \"publicClient\": false, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [{\"name\": \"Default Resource\", \"type\": \"urn:default:resources:default\", \"ownerManagedAccess\": false, \"attributes\": {}, \"uris\": [\"/*\"]}, {\"name\": \"default\", \"type\": \"default\", \"ownerManagedAccess\": true, \"displayName\": \"default\", \"attributes\": {}, \"uris\": [\"/default\"]}], \"policies\": [{\"name\": \"Default Policy\", \"description\": \"A policy that grants access only for users within this realm\", \"type\": \"script-scripts/default-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"AFFIRMATIVE\"}, {\"name\": \"Default Permission\", \"description\": \"A permission that applies to the default resource type\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"defaultResourceType\": \"urn:default:resources:default\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}, {\"name\": \"default-permission\", \"description\": \"default-permission\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"default\\\"]\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}], \"scopes\": [], \"decisionStrategy\": \"UNANIMOUS\"}, \"authorizationServicesEnabled\": true}], \"users\": [{\"username\": \"service-account-c0\", \"enabled\": true, \"email\": \"service-account-c0@placeholder.org\", \"serviceAccountClientId\": \"c0\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients?clientId=c0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c0": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/policy?first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/policy/search?name=Default%20Policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "dp": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/policy/{{dp}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/policy/{{dp}}/associatedPolicies",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/policy/{{dp}}/dependentPolicies",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ds/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\": \"SKIP\", \"clients\": [{\"clientId\": \"c0\", \"name\": \"c0\", \"serviceAccountsEnabled\": true, \"bearerOnly\": false, \"publicClient\": false, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [{\"name\": \"Default Resource\", \"type\": \"urn:default:resources:default\", \"ownerManagedAccess\": false, \"attributes\": {}, \"uris\": [\"/*\"]}, {\"name\": \"default\", \"type\": \"default\", \"ownerManagedAccess\": true, \"displayName\": \"default\", \"attributes\": {}, \"uris\": [\"/default\"]}], \"policies\": [{\"name\": \"Default Policy\", \"description\": \"A policy that grants access only for users within this realm\", \"type\": \"script-scripts/default-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"AFFIRMATIVE\"}, {\"name\": \"Default Permission\", \"description\": \"A permission that applies to the default resource type\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"defaultResourceType\": \"urn:default:resources:default\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}, {\"name\": \"default-permission\", \"description\": \"default-permission\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"default\\\"]\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}], \"scopes\": [], \"decisionStrategy\": \"UNANIMOUS\"}, \"authorizationServicesEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ds/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\": \"OVERWRITE\", \"clients\": [{\"clientId\": \"c0\", \"name\": \"c0\", \"serviceAccountsEnabled\": true, \"bearerOnly\": false, \"publicClient\": false, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [{\"name\": \"Default Resource\", \"type\": \"urn:default:resources:default\", \"ownerManagedAccess\": false, \"attributes\": {}, \"uris\": [\"/*\"]}, {\"name\": \"default\", \"type\": \"default\", \"ownerManagedAccess\": true, \"displayName\": \"default\", \"attributes\": {}, \"uris\": [\"/default\"]}], \"policies\": [{\"name\": \"Default Policy\", \"description\": \"A policy that grants access only for users within this realm\", \"type\": \"script-scripts/default-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"AFFIRMATIVE\"}, {\"name\": \"Default Permission\", \"description\": \"A permission that applies to the default resource type\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"defaultResourceType\": \"urn:default:resources:default\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}, {\"name\": \"default-permission\", \"description\": \"default-permission\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"default\\\"]\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}], \"scopes\": [], \"decisionStrategy\": \"UNANIMOUS\"}, \"authorizationServicesEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients?clientId=c0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c0": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds/clients/{{c0}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"ds2\", \"enabled\": true, \"clients\": [{\"clientId\": \"r0\", \"secret\": \"s\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [{\"name\": \"Default Resource\", \"type\": \"urn:default:resources:default\", \"ownerManagedAccess\": false, \"attributes\": {}, \"uris\": [\"/*\"]}, {\"name\": \"default\", \"type\": \"default\", \"ownerManagedAccess\": true, \"displayName\": \"default\", \"attributes\": {}, \"uris\": [\"/default\"]}], \"policies\": [{\"name\": \"Default Policy\", \"description\": \"A policy that grants access only for users within this realm\", \"type\": \"script-scripts/default-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"AFFIRMATIVE\"}, {\"name\": \"Default Permission\", \"description\": \"A permission that applies to the default resource type\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"defaultResourceType\": \"urn:default:resources:default\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}, {\"name\": \"default-permission\", \"description\": \"default-permission\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"default\\\"]\", \"applyPolicies\": \"[\\\"Default Policy\\\"]\"}}], \"scopes\": [], \"decisionStrategy\": \"UNANIMOUS\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds2/clients?clientId=r0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "r0": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ds2/clients/{{r0}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

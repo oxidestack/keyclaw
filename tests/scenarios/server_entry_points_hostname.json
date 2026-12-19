@@ -1,0 +1,54 @@
+{
+  "note": "`/admin`, `/` and the console landing page under `hostname` alone (upstream AdminRootEdgeTest): admin and frontend URLs are the same, so `/admin` redirects whatever the client.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname=https://localtest.me:8080/auth"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "Host": "127.0.0.1:8080",
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+        "Host": "localtest.me:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "X-Forwarded-For": "192.0.2.60"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console"
+    }
+  ]
+}

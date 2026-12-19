@@ -1,0 +1,171 @@
+{
+  "note": "Expired events purged by the scheduled tasks: with scheduled.interval at 1 s, realm `purge` gets a login event (a client_credentials grant by an unknown client) and an admin event (a role created), both listed; then its eventsExpiration (events/config) and adminEventsExpiration attribute (realm update) become 1 s, and after 5 s ClearExpiredEvents and ClearExpiredAdminEvents (JpaEventStoreProvider.clearExpiredEvents / clearExpiredAdminEvents) have deleted every event of the realm, the admin events of the two updates included. Realm `keep`, with 3600 s expirations, keeps its events. Ids, times and IP addresses are masked, and so are content-lengths (^[0-9]+$), since the caller's address is in the event lists.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-scheduled--interval=1"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"purge\",\"enabled\":true,\"eventsEnabled\":true,\"adminEventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"keep\",\"enabled\":true,\"eventsEnabled\":true,\"eventsExpiration\":3600,\"adminEventsEnabled\":true,\"attributes\":{\"adminEventsExpiration\":\"3600\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/purge/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=ghost&client_secret=x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/keep/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=ghost&client_secret=x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/purge/roles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/keep/roles",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/purge/events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/purge/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/purge/events/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsEnabled\":true,\"eventsExpiration\":1,\"adminEventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/purge",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":{\"adminEventsExpiration\":\"1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/purge/events/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "sleep_ms": 5000
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/purge/events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/purge/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/keep/events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/keep/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

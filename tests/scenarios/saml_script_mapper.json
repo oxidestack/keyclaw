@@ -1,0 +1,89 @@
+{
+ "note": "is the built-in saml-javascript-mapper (ScriptBasedMapper) registered in 26.5.3 with --features=scripts? Creating it on a SAML client shows it.",
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=scripts"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(jti|session_state)\" ?: ?\"(?<masked>[^\"]+)\"",
+  "\"(nbf|expires_in|refresh_expires_in)\":(?<masked>[0-9]+)"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"sj1\", \"enabled\": true, \"clients\": [{\"clientId\": \"sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/sp\"], \"attributes\": {\"saml_assertion_consumer_url_post\": \"http://127.0.0.1:8500/sp\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sj1/clients?clientId=sp",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "compare_body": false,
+   "capture": {
+    "cid": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sj1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"js\", \"protocol\": \"saml\", \"protocolMapper\": \"saml-javascript-mapper\", \"config\": {\"single\": \"true\", \"Script\": \"'hello'\", \"attribute.name\": \"x\", \"attribute.nameformat\": \"Basic\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sj1/clients/{{cid}}/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ],
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+  }
+ }
+}

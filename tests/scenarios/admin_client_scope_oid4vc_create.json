@@ -1,0 +1,103 @@
+{
+  "note": "creating an oid4vc client scope with oid4vc-vci on applies OID4VCLoginProtocolFactory.addClientScopeDefaults to the representation (putIfAbsent defaults; no attributes at all is an uncaught NPE). Read back through the list.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=oid4vc-vci"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"vc-scope\", \"enabled\": true, \"verifiableCredentialsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-scope/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"vc-bare\", \"protocol\": \"oid4vc\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-scope/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"vc-given\", \"protocol\": \"oid4vc\", \"attributes\": {\"include.in.token.scope\": \"true\", \"vc.expiry_in_seconds\": \"15\", \"vc.credential_identifier\": \"given-id\", \"vc.format\": \"jwt_vc\"}, \"protocolMappers\": [{\"name\": \"m1\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-static-claim-mapper\", \"config\": {\"claim.name\": \"c\", \"staticValue\": \"v\"}}], \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-scope/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"vc-given\", \"protocol\": \"oid4vc\", \"attributes\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vc-scope/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"vc-empty\", \"protocol\": \"oid4vc\", \"attributes\": {}, \"id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-scope/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vc-scope/client-scopes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+ "note": "a deployed script policy's $evaluation.getPermission().addClaim reaches the granted permission's claims (response_mode=permissions): one policy, two policies of one permission, claims accumulated over two permissions of a resource and over scope permissions, a denying policy's claim on a granted permission, and a denied one. Deployed scripts from the providers-deployment jar; PermissionClaimTest.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in|exp|iat)\":[0-9]+",
+  "\"(sid|jti|session_state)\":\"[^\"]*\"",
+  "\"not-before-policy\":[0-9]+"
+ ],
+ "mask_content_length": true,
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"u\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"uma_authorization\"}]}, \"users\": [{\"username\": \"marta\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"marta@x.y\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}], \"realmRoles\": [\"uma_authorization\"]}], \"clients\": [{\"clientId\": \"rs\", \"enabled\": true, \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"decisionStrategy\": \"UNANIMOUS\", \"resources\": [{\"name\": \"RA\"}, {\"name\": \"RB\"}, {\"name\": \"RD\"}, {\"name\": \"RE\"}, {\"name\": \"S1\", \"scopes\": [{\"name\": \"create\"}, {\"name\": \"update\"}]}, {\"name\": \"S2\", \"scopes\": [{\"name\": \"create\"}, {\"name\": \"update\"}]}], \"scopes\": [{\"name\": \"create\"}, {\"name\": \"update\"}], \"policies\": [{\"name\": \"pa\", \"type\": \"script-scripts/add-claim-a-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\"}, {\"name\": \"pb\", \"type\": \"script-scripts/add-claim-b-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\"}, {\"name\": \"pc\", \"type\": \"script-scripts/add-claim-c-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\"}, {\"name\": \"pdeny\", \"type\": \"script-scripts/always-deny-with-claim-policy.js\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\"}, {\"name\": \"ra-perm\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"RA\\\"]\", \"applyPolicies\": \"[\\\"pa\\\"]\"}}, {\"name\": \"rb-perm\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"RB\\\"]\", \"applyPolicies\": \"[\\\"pa\\\", \\\"pb\\\"]\"}}, {\"name\": \"sc-all\", \"type\": \"scope\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"scopes\": \"[\\\"create\\\", \\\"update\\\"]\", \"applyPolicies\": \"[\\\"pa\\\", \\\"pb\\\"]\"}}, {\"name\": \"sc-upd\", \"type\": \"scope\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"scopes\": \"[\\\"update\\\"]\", \"applyPolicies\": \"[\\\"pc\\\"]\"}}, {\"name\": \"rd-perm1\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"RD\\\"]\", \"applyPolicies\": \"[\\\"pa\\\", \\\"pb\\\"]\"}}, {\"name\": \"rd-perm2\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"RD\\\"]\", \"applyPolicies\": \"[\\\"pc\\\"]\"}}, {\"name\": \"re-perm1\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"RE\\\"]\", \"applyPolicies\": \"[\\\"pa\\\"]\"}}, {\"name\": \"re-perm2\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"RE\\\"]\", \"applyPolicies\": \"[\\\"pdeny\\\"]\"}}]}}, {\"clientId\": \"app\", \"enabled\": true, \"publicClient\": false, \"secret\": \"s\", \"directAccessGrantsEnabled\": true}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&client_secret=s&username=marta&password=p",
+   "capture": {
+    "marta": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission=RA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission=RB"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission=RD"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission=S1%23create%2Cupdate&permission=S2%23create%2Cupdate"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission=RE"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=permissions&permission=S1%23create"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=decision&permission=RA"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/u/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{marta}}"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Auma-ticket&audience=rs&response_mode=decision&permission=RB"
+  }
+ ]
+}

@@ -1,0 +1,75 @@
+{
+  "note": "start-dev keeps its data in data/h2 (the dev-file store). The first start creates the master realm and the bootstrap admin, then a realm with a user; a second start-dev on the same home runs no Liquibase and creates no master realm (those lines are dropped by the persistence rows of LATER_TICKETS), the admin's password still works, and the realm and its user are served as stored. The token answers' scope is masked: its word order is a set's.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"public_key\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\":\"persist\",\"enabled\":true,\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.org\",\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"credentials\":[{\"type\":\"password\",\"value\":\"alice\",\"temporary\":false}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/persist/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=alice&password=alice"
+        }
+      ]
+    },
+    {
+      "args": ["start-dev"],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/persist/users/count?username=alice",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/persist/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=alice&password=alice"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/persist"
+        }
+      ]
+    }
+  ]
+}

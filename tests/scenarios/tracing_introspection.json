@@ -1,0 +1,178 @@
+{
+  "note": "Introspection's trace writes: `AccessTokenIntrospectionProvider.verifyToken` sets `kc.token.issuer`, `kc.token.sid` and `kc.token.id` on the current span once the token's signature and issuer verify (`AccessTokenIntrospectionProvider.java:236-242`), for an access token and a refresh token alike; a token that fails verification writes none. Setup spans are drained unseen. Server and customizer scopes only.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token|registration_access_token|client_secret)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|client_id_issued_at|client_secret_expires_at)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "[?&](session_state|code|iss)=(?<masked>[^&\"]+)",
+    "\"(sid|jti|sub)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf)\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"tri\", \"enabled\": true, \"users\": [{\"username\": \"u1\", \"enabled\": true, \"email\": \"u1@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/cb\"]}]}"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/tri/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=secret&username=u1&password=pw&scope=openid",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\"",
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "POST",
+      "path": "/realms/tri/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=app&client_secret=secret&token={{at}}"
+    },
+    {
+      "spans": 4,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/tri/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=app&client_secret=secret&token={{rt}}&token_type_hint=refresh_token"
+    },
+    {
+      "spans": 4,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/tri/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=app&client_secret=secret&token=not-a-token"
+    },
+    {
+      "spans": 4,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    }
+  ]
+}

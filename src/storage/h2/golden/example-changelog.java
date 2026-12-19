@@ -1,0 +1,28 @@
+// The example JPA entity provider's part of Liquibase's JDBC program, recorded from Keycloak 26.5.3 with the old suite's JAR (tests/h2.rs): it runs after the master changelog's last changeset, before the lock release.
+Statement stat1176 = conn0.createStatement();
+stat1176.close();
+conn0.rollback();
+Statement stat1177 = conn0.createStatement();
+stat1177.execute("CREATE TABLE PUBLIC.DATABASECHANGELOG_EXAMPLE_EN (ID VARCHAR(255) NOT NULL, AUTHOR VARCHAR(255) NOT NULL, FILENAME VARCHAR(255) NOT NULL, DATEEXECUTED TIMESTAMP NOT NULL, ORDEREXECUTED INT NOT NULL, EXECTYPE VARCHAR(10) NOT NULL, MD5SUM VARCHAR(35), DESCRIPTION VARCHAR(255), COMMENTS VARCHAR(255), TAG VARCHAR(255), LIQUIBASE VARCHAR(20), CONTEXTS VARCHAR(255), LABELS VARCHAR(255), DEPLOYMENT_ID VARCHAR(10))");
+stat1177.close();
+conn0.commit();
+conn0.commit();
+conn0.rollback();
+conn0.rollback();
+Statement stat1178 = conn0.createStatement();
+stat1178.close();
+conn0.rollback();
+Statement stat1179 = conn0.createStatement();
+stat1179.execute("CREATE TABLE PUBLIC.EXAMPLE_COMPANY (ID VARCHAR(36) NOT NULL, NAME VARCHAR(255) NOT NULL, REALM_ID VARCHAR(36) NOT NULL)");
+stat1179.close();
+Statement stat1180 = conn0.createStatement();
+stat1180.execute("ALTER TABLE PUBLIC.EXAMPLE_COMPANY ADD CONSTRAINT PK_COMPANY PRIMARY KEY (ID)");
+stat1180.close();
+conn0.commit();
+Statement stat1181 = conn0.createStatement();
+Statement stat1182 = conn0.createStatement();
+stat1182.close();
+stat1181.execute("INSERT INTO PUBLIC.DATABASECHANGELOG_EXAMPLE_EN (ID, AUTHOR, FILENAME, DATEEXECUTED, ORDEREXECUTED, MD5SUM, DESCRIPTION, COMMENTS, EXECTYPE, CONTEXTS, LABELS, LIQUIBASE, DEPLOYMENT_ID) VALUES ('example-1.0', 'erik.mulder@docdatapayments.com', 'META-INF/example-changelog.xml', NOW(), 1, '9:791f8d6f8d47367ce4d7215dc59704da', 'createTable tableName=EXAMPLE_COMPANY; addPrimaryKey constraintName=PK_COMPANY, tableName=EXAMPLE_COMPANY', '', 'EXECUTED', NULL, NULL, '4.33.0', '{{example-deployment-id}}')");
+stat1181.close();
+conn0.commit();
+conn0.commit();

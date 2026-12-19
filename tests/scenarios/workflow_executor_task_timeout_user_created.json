@@ -1,0 +1,110 @@
+{
+  "note": "the blocking workflow executor's 1000 ms executor-task-timeout on a user creation (USER_CREATED, WorkflowEventListener): a notify-user step whose realm SMTP server is a black hole (192.0.2.1, connectionTimeout 2000 ms) outlives it, so POST users answers 500 unknown_error although the user is created (the commit is done when the after-completion task times out), and the task carries on: alice is enabled right after the 500 and disabled by the next step about 2 s later (three more user creations, each 1 s, in between). Relies on SYNs to 192.0.2.1 being dropped, not refused.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"wftimeoutuc\", \"enabled\": true, \"smtpServer\": {\"host\": \"192.0.2.1\", \"port\": \"25\", \"from\": \"auto@keycloak.org\", \"connectionTimeout\": \"2000\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutuc/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"slow\", \"on\": \"USER_CREATED\", \"steps\": [{\"uses\": \"notify-user\"}, {\"uses\": \"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutuc/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wftimeoutuc/users?username=alice&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutuc/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutuc/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"carol\", \"enabled\": true, \"email\": \"carol@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutuc/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"dave\", \"enabled\": true, \"email\": \"dave@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wftimeoutuc/users?username=alice&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

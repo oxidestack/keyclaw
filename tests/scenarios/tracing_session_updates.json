@@ -1,0 +1,260 @@
+{
+  "note": "The transaction spans of user-session updates and removals and of brute-force detection. Setup (three password grants, then `bruteForceProtected` on master) is drained unseen. Then: the admin removal of a user session (`RealmAdminResource.deleteSession`: user and authentication session providers, the persistent-session writer's job under `DefaultInfinispanTransactionProvider.commit` with `kc.realmName` and only a `JtaTransactionWrapper`, as a removal resolves no realm), a refresh grant (the writer's job of an update, which also resolves the realm: realm cache in the job), a token logout (the logout authentication session's provider; the removal's job), and a `LOGIN_ERROR` with brute force on (`DefaultBlockingBruteForceProtector`: the login-failure provider and the blocking protector's `$2` in the request's session; `processLogin`'s executor lookup as a nested `JtaTransactionWrapper`-only job under `TokenEndpoint.processGrantRequest`; the off-thread `failure` job as a trace of its own with `$3`, the realm cache and the login-failure provider). The authorization store cache (`StoreFactoryCacheSession$1/$2`, which the admin removal's `auth.users()` enlists when admin fine-grained authz is on) and JDBC/password-hashing spans are not selected. Masks as in `tracing_context_refresh`.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "/sessions/(?<masked>[A-Za-z0-9_-]+)"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "sid": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"bruteForceProtected\":true}"
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/realms/master/sessions/{{sid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 12,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=admin-cli&refresh_token={{rt}}",
+      "capture": {
+        "rt2": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "spans": 16,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=admin-cli&refresh_token={{rt2}}"
+    },
+    {
+      "spans": 15,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+    },
+    {
+      "spans": 28,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    }
+  ]
+}

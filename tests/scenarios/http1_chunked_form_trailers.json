@@ -1,0 +1,172 @@
+{
+  "note": "a chunked application/x-www-form-urlencoded body whose last chunk carries any trailer line (kept or dropped) reaches a Keycloak form resource with a NUL byte appended. Netty 4.1.130 (HttpObjectDecoder.readTrailingHeaders) makes a DefaultLastHttpContent for any trailer line; Vert.x 4.5.23 (Http1xServerConnection.onContent) hands its empty content on as a data buffer; RESTEasy Reactive's VertxInputStream.read() answers 0 for it, not -1, and Keycloak's FormBodyHandler (alsoSetInputStream) reads the body byte by byte through CapturingInputStream, so the form's last value (or a last field of its own after a trailing `&`) ends in U+0000. Resource methods with @FormParam, JSON bodies and the h2c upgrade keep the body whole. A token answer's body and its length are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^\\{\"access_token\"[\\s\\S]*$",
+    "^[0-9]{3,5}$"
+  ],
+  "steps": [
+    {
+      "note": "no trailer: the form is whole",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "45\r\ngrant_type=password&client_id=admin-cli&username=admin&password=admin\r\n0\r\n\r\n"
+    },
+    {
+      "note": "a kept trailer: the password gets a NUL appended (401 invalid_grant)",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "45\r\ngrant_type=password&client_id=admin-cli&username=admin&password=admin\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "only trailers Netty drops (Content-Length, Transfer-Encoding, Trailer): still a DefaultLastHttpContent, still a NUL",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "45\r\ngrant_type=password&client_id=admin-cli&username=admin&password=admin\r\n0\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nTrailer: X-T\r\n\r\n"
+    },
+    {
+      "note": "client_id last: `admin-cli\\u0000` is no client (401 invalid_client, not a missing client_id)",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "45\r\ngrant_type=password&username=admin&password=admin&client_id=admin-cli\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "grant_type last: `password\\u0000` is unsupported (400 unsupported_grant_type, not a missing grant_type)",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "45\r\nclient_id=admin-cli&username=admin&password=admin&grant_type=password\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "a trailing `&`: the NUL is a field of its own and the form works",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "46\r\ngrant_type=password&client_id=admin-cli&username=admin&password=admin&\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "two data chunks, then a trailer",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "1e\r\ngrant_type=password&client_id=\r\n27\r\nadmin-cli&username=admin&password=admin\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "no data chunk, only a trailer: the body is one NUL (400 missing grant_type)",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "a form Content-Type with a charset",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "45\r\ngrant_type=password&client_id=admin-cli&username=admin&password=admin\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "revocation, client_id last, no trailer: the form is whole",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "1d\r\ntoken=abc&client_id=admin-cli\r\n0\r\n\r\n"
+    },
+    {
+      "note": "revocation, client_id last, a kept trailer",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "1d\r\ntoken=abc&client_id=admin-cli\r\n0\r\nX-T: a\r\n\r\n"
+    },
+    {
+      "note": "revocation, client_id last, a dropped trailer",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "1d\r\ntoken=abc&client_id=admin-cli\r\n0\r\nTrailer: X-T\r\n\r\n"
+    },
+    {
+      "note": "introspection, client_id last, no trailer: the public client is found and refused",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "1d\r\ntoken=abc&client_id=admin-cli\r\n0\r\n\r\n"
+    },
+    {
+      "note": "introspection, client_id last, a kept trailer: no such client",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      },
+      "body": "1d\r\ntoken=abc&client_id=admin-cli\r\n0\r\nX-T: a\r\n\r\n"
+    }
+  ]
+}

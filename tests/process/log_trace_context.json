@@ -1,0 +1,42 @@
+{
+  "note": "with tracing on, a record logged inside a request carries the request's trace context in the MDC (Quarkus OpenTelemetry MDC propagation): the jboss-logging listener's LOGIN_ERROR record of a failed password grant. The always_off sampler keeps the spans unexported (no collector here) while the context still exists: the oracle's record carries traceId, spanId and sampled=false, no parentId (oracle, 2026-11-11). The ids themselves are envelope: asserted by substring only, against the default format's trace fields upstream adds (no upstream test reads filled ids, so the asserts cite that source line); the equality of a sampled record's trace id with the exported span's is the lib test tracing_provider::tests::a_record_inside_a_traced_request_carries_its_trace_context. The JSON `mdc` side is the lib test logging::tests::the_json_mdc_carries_the_live_trace_context.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--tracing-enabled=true",
+        "--tracing-sampler-type=always_off"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+        }
+      ],
+      "asserts": [
+        {
+          "test": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/LoggingPropertyMappers.java:429",
+          "contains": "sampled=false WARN  [org.keycloak.events]"
+        },
+        {
+          "test": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/LoggingPropertyMappers.java:429",
+          "absent": "traceId=, parentId=, spanId=, sampled= WARN  [org.keycloak.events]"
+        }
+      ]
+    }
+  ]
+}

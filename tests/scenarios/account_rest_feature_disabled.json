@@ -1,0 +1,274 @@
+{
+  "note": "The ACCOUNT_API feature switched off at runtime (the old suite's @DisableFeature(ACCOUNT_API, skipRestart = true), TestingResourceProvider disable-feature): AccountRestService's checkAccountApiEnabled() answers a plain 404 from the sessions, credentials, resources and organizations locators and the applications and consent methods (AccountRestService.java:211-457), before their role checks; the profile, supportedLocales, linked-accounts and groups stay served; authentication comes first (401 without a token). Enabled again, the endpoints answer as before. The toggles' answers (Profile.getDisabledFeatures(), a HashSet) are not compared here; testsuite_providers_present_features covers them.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "\"(id|sid)\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(started|lastAccess|expires)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"feat\", \"enabled\": true, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/feat/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"usr\", \"enabled\": true, \"email\": \"u@example.org\", \"firstName\": \"U\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"p\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/feat/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=usr&password=p",
+      "capture": {
+        "tok": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/account-api",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/feat/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/feat/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/v1/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/credentials",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/applications",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/applications/app/consent",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/feat/account/applications/app/consent",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/feat/account/applications/app/consent",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"grantedScopes\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/feat/account/applications/app/consent",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"grantedScopes\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/resources",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/organizations",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/linked-accounts",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/?userProfileMetadata=false",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/groups",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/sessions",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/account-api",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/feat/account/credentials?type=password&user-credentials=false",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{tok}}"
+      }
+    }
+  ]
+}

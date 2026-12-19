@@ -1,0 +1,220 @@
+{
+  "note": "encrypted request objects (DefaultTokenManager.decodeClientJWT's JWE branch, AuthzEndpointRequestObjectParser's validator). A fixed rsa-enc realm key (priority 200, so the kid-less choice) imported as a component; JWEs built once with it: RSA-OAEP-256+A256GCM then the login, RSA-OAEP+A128CBC-HS256 without and with the kid, signed (HS256) and encrypted, its signature broken, RSA1_5+A128GCM, A192CBC-HS384, A256CBC-HS512, tampered tags (CBC, GCM), an unknown kid, request.object.encryption.alg refusing RSA-OAEP and taking RSA-OAEP-256, request.object.encryption.enc A192GCM refusing A256GCM and A256GCM taking it, a nested JWS refused by request.object.signature.alg, content neither JWS nor JSON, a JSON array, a request_uri claim, alg dir, an unknown enc, four parts. Masks as authorize_request_object.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"demo\", \"enabled\": true, \"users\": [{\"username\": \"basic-user\", \"enabled\": true, \"email\": \"basic@localhost\", \"firstName\": \"First\", \"lastName\": \"Last\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {}}, {\"clientId\": \"alg-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {\"request.object.encryption.alg\": \"RSA-OAEP-256\"}}, {\"clientId\": \"enc-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {\"request.object.encryption.alg\": \"RSA-OAEP-256\", \"request.object.encryption.enc\": \"A192GCM\"}}, {\"clientId\": \"enc256-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {\"request.object.encryption.alg\": \"RSA-OAEP-256\", \"request.object.encryption.enc\": \"A256GCM\"}}, {\"clientId\": \"sig-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {\"request.object.signature.alg\": \"RS256\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "realmid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/demo/components",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"fixed-enc\", \"providerId\": \"rsa-enc\", \"providerType\": \"org.keycloak.keys.KeyProvider\", \"config\": {\"priority\": [\"200\"], \"privateKey\": [\"MIIEogIBAAKCAQEA4zfvttIgXIFRTjGIyBGv+GNfjsqBjLYwMwYA+U/8Aap2v+h743YErp787JgEWP9zhTtENb52yBH7FNvGEUXGdAlKZ8Ugl6RgAHEREB1TGvggNmRFCjbTd4JGvFxONksZqG8VFmpmWsZFS9fwx6rIam2HXNhwh97kuae67JJPpDtvAZGTqjQm03TkapZnjnVpJ9n968xyypzqlF7TDhA/fc/+Ijs26hiPvkum0kVG4J00QTFdd+84nWh6/tk3Cdy1diMDThuz4ymkMjA8LjVc//jASAzDjezeSt5lqskSHkXMxSXoccpgQfX0Ky7GUYMnC8GI4yVAt0C0nbhSL882XwIDAQABAoIBAGoyz7iMN5Hk40J/xmV0VuHqWFRd8/T3hkmiybu9FZUVvlDt8VGb7I5NQvu2BXovUyf3TmcsMUpLlSXnnoieKyY63Wro6NXXfwNV1VrJyfj19eBWNyqR+36FBlitb+TSbxiZaqrCajqNJwBO2nwIJ4oOzVCo3Ne0ZwUbDzPZIp4oQ46Jlf6HUNxDHJeflOfktr+HSklT5aes6yTn2u+rDi3/g1/CI1I+Wq4Di36LONyKRbmpm/sc6bGQbVBWk2Rh9XhUohlBFajVhuj6Ruxv96so/qgDcnBHGFV1/L6Nkp/Dvlj/kC8PZT2nbna9S53xou7Yj/Rqcujd+WOXGwtlUwECgYEA+7dZsfxXR5F//oXENpGvGB6qHWaywVWV/m80gEuzBSV7BLhr6uOkw9rrS84Zm559YTPLpK+73iqT2ghysacc9gBY18iMQGkIZSpw3ZUvJ0gvYBgvckEzij6AJVN7p5YvXkmDx55pEt2w0CTFJIZHk6LUPfictbmyV4/xsU9HbYECgYEA5xXbaMLe/d3TOggOFeFBpt/M1VLx+EydDxTI15kaYI4oN2yOG4GnVGfXdGW9K6P7UQJrzPwLGLzPgbDGUUbbYRFMN9vADQoP3Vn1i0EnZ7Yxcge/V/ioxneCXNGrw1PkRMXIPtc+qocbaRcjWbVCNFJw5Gk417fsCGD4nA8WU98CgYBkbg8XeHrKTz8mKfDTZOTbVsDA4kzH3oHt9iiYV5uhngarJ3nHSfRfQGVI5X5KHL4hnizOFF98kLhU8bHxN5/Sduj7j0SGHmH/GyPVBMS/g4mDaaLkjyclLTKrsddQUhesIuC1MHrz0AfPxBv0Kq88NGdCIoND7kc9sGzaNatmAQKBgD8xiPjTIawG93aNMVzmZs+9sAQ+VJF0UhcHtgzPf5kcBv9xHkODZ0D7zL21/M9sXpO+t8AsxNQU/iIXN4SOffvDgTZdT93A/Kmpqi5UuPPxrP/kAn2KMI1lrS643+HglTIBbEtTDX4QyHwqqa4klWA9k0XDSJolX9TCv/ndXlu9AoGACRvZzyyShpBhpWPaCcZBdXwaMuzRr4VLuExQQAFMlLa3D2WMlX9yGAGnhqkOEB9eoabuGR+Jm2QLIySw42BaplHKeNxbQi1mpbjm4YQg4G9sxz3Wi/+WVAGTndAL60ZTfBR/Lbg26CS7gRCZttqPhfP0quzHVq7n/keFrOIE3rA=\"], \"algorithm\": [\"RSA-OAEP\"]}, \"parentId\": \"{{realmid}}\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/demo/keys",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.WMaHfosAYxlTqyO8wGbdGzBxYCKwo_W5Xu_1xnOu4tbKqJ58PtEnKY51h5VoTBJjDjjkzxJGU7Stnu7MTIQdCI0Tq5-G-EapLkkvINw_qgrFH1uR7OBXg08xfnv1_Qch9ukHy7GaeyWw1hNCASBSayU9StZyxftpHZrUx5Tn7lxrgtUchF1rrIDpW4CPVUM_f4v7ziudx97rzI80GUutnnQ-DJSnhfsKxcYu_st15GmMU09H7Nk1TzBuuGuE87TGxHxEtqVZemu7e_2n0UsrTs75z2T-BfBVnWTWndp-0bHsv9OBXkvXnzwU_p40_CDyXqk0HvqmwKjuot6tFva7CA.buWqC7t5ZmM7aX6d.3aP2pncDqwRyR2npx3bjkwlRSFN2TMca0HzUGfp6EYrqup28GT1PaS9zuXvfKxyqv7gMur7Ljf7a1hy3tmgja7gD6wp6YmorAJEovVfu9YHcK6KtvV3C5vaH6d0JyfcIHbZUVISSs19GUc5Byk1QMELl8VkbnCmD8kRf3jPY3EAu214dnIiKBwFTZ_-ewwFLopDgU8dTIoYbYGSrKgwM.0IQGTWowR9bKsIGU9c9WEQ",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhDQkMtSFMyNTYifQ.12P5WnbKkzYDjDViMqZKiD03r6RIy9F92gEgLbPXLEkFCk2xK1gWlpjosKHKk13aAwUtTcCSXC_MyQVBlqiTtTZBstXPeu65kqczX0WVKwyL7bxlJPYjwsSo9Ldc1s1J8qgqtKXJbazg9OY8ET61qapie8S4O9tFHBgtaFzIilSaDQhi_aYYN63O8NHdK1IQm9_l0ZII0_ytX02I1tK5auKXtU1UUi6pwlSEwebsWHwMNfvODOslaUb6k6F6WjH3loKI7Z95v_pX7k0tG0CVS1pfJ-jQ4gkp5RFD_arttz31PBpbScFnuPdTucP5z2OtMSoBEBwhVXunaDw6ZvJSOQ.uCYDGTDMwZL7MiMUmwjy7Q.pg9gvAk_vxn_cemn2NNh--Z7luNuPKk0y2sqU9Pjyz9tCgu9-3OiyUOUwl6Iz_i9a10TsDnlwvOpYbYvQFOCAzxO3aM4WVfHdCnQJcq_p4H1gkUX7hIh9__S-2i2c5FG9ojJphHmZvM7S_b_65zkfGbcD3avZrkhkwEzctmbKANEclVqubmGWdGnVwfjiWOdZXcYveL2y_9Rh290DHR06g.-vtRcYxdHhrh3NKXfu03cA"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhDQkMtSFMyNTYiLCJraWQiOiJpb1FEWmNSM0dDQUJEMnVwcDJxU1JnZG9LRGhyUjRkdVZwc05lR1VrMDBzIn0.Tw-oFzvqRrgMZibIG2G_05hgwhkJwm0l5rn5brg5MiG2glH9mz77FAfxr91YzIquWy-ZKw8zNdj3EmtTa5LB0perJsJsFoxlqN9Sf1IrJz70tqBc8TrIlsWCdMvfJDmX5xFm0Tc_QqVU6oIA3fqnG0M8BBlDK0VmLAmXXm33wHSWqjM_PvH--Dy-aLmlr5EEp5KK0qP0ALAO03AodQFfM-mXqVvX1tl0RA1tQ8RqRR9N0YHYaq_PRA_ihJRM3hqin8SYI1jh9NnJsQCjvi5WtJarPNSkVwuWIz7qJPYiR4LqHdrCekJLDKMpbYlf4daKqh4bAfakOoOnRmeLmgJupA.SBcThD_CWiU20zPjMEkFYw.qtfk7cPL3prWfwhAu9Z4r7bHj3pkffHIO5fU_5zsXl1_TFIJmbbeREPf0J98A6m-3wzeeU5PcarOb6REvGad7ldu3zAnjAY4GxS0pWtdf7Cbcr47AHJsDOOv1hPZuuVfPkUYzF86s63Dhh-_VusdBIIN7couIa0W-Z5dUTpQjT4o01ywiF_HjYCx2KkHWU-X2mYesblFAdeqmLSQDdLzYw.KkdMVCxQecaV6aDutpT4Pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.zD6D8gsQvjwFPrjMEGtmO-uAD24Y3kiIMKIbB42gcFU8afUImoWnuSUpKMFDC8wr5zH_uZfrdt_ayGXanufeb_8cSCSQbcSnqhTrtDlHYZKsklyKpZcxlftYlhS-s3-gNM1sSNOxlfhswWZ3PIpNINCHF2cxpQU_7XbZY3H66HpXjq91rJH8w-7bK6CJMvruHiFfEtXIdGsDBpjpItw8G5A5EWaihHyN0yM5KC-kbpgq1eGtlVQ3J-GPTrNVKhdIZQb4vwshVfxUq5muOMQeLhsc35cXL2iOvrqp1dzI1ofasnD9n4uLmLiRRlU0hAkkoxiU3n0DFO3_zkuEydR8IQ.WYSzGJ39SFRd0Vhk.ms2oMANi7fgkdG7LwCaZqNcZBqlFtw8R_Iz4a7-LHaxE1xmivJ1sh99qiHPsc1Eo25t23x3m3xQyxHufsJLEWIWM_v83xOnqVZ8dc4Cw7FMvz489z9GBk0rFh1tPyEDEeFaTGf7XCV5r-AsUAlxwe0mAOYjfvMi5AKI8PmRc26kFLNAPBXCXt0NP_u-otBiU8cNfhAZuzPyxRTfGsyvKuwc1reVXoi6U-DxJKEnC0yza0uxoOZt3DNsHw05YrWUu_gWhwpdRakzsTjI6DkwxKG1auwgYbMcGMgRUfBy7bV50B8b-vmi_NnPOdYlrIEEs1mcumMWewIMdDYhmbLH9fQZX4N4rVz7eQyA1-lMVOmjoUY7XlDFUTbG7Ogr8dNPxtUAZsHzeew.3c0sdHM3_u3QFzYInous_Q"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.hjgEIT4udNwK78BYwjWCLj0oOxmP6kdXTNz34cY2faJW8DPPMvuQL6aDGhAKHiSwUQL5nGxXAseuWCvzv7K53b36JLvzwEEhBF8Dm13a4H4jBPQcocceI95a0bsq0P7kkEx4kFGgipnRapfyq3wBnse7q6UgZ3pgJl2HBFmh1JbT8etaf3Ua92QYxBp7QEkyxCfosFfcawKdzghj9UggNMvI2ojHelRbLAr7GJmlipzVP4rC6CuFvFVi-HNz5hwREjJOuon2ZRWrbmXQNnIMgcu3mWXwhvyLP6LR1R0plO9ltPLS_TLwQbMIq6JSfoTXvCEyojKNrtO3Z5DrkRMwJw.gRc6y1zDMOCQWnaI.T489foU2Y7LB7icZjrTwyRO59PmIPKii_fKzx7QMlkxYJXJpA6rDAfYw1qmI6UoYzTHVQ9tBQjMa1_1bi1KRwgPd37LcA6nH1w0JX4BPn4PcTbVnsidKvSR9e2Je8EUaOeauLyHQtmfshA-p3oUMORywJnmVdNPirnRBvPN2IQ2fMBkecB9TCAMWlcdppTh9x8E8Ues8TMe2oD4rUSc8OqUErehmffm6qwBa7pksrvse1rttGklOwTCGuUsBA3AAorKcgcF1SbRnwzWMA2VeagZwP-G-Vy2PlxJPBYMQbENzFjVhjf0Qab3u4mfDsm-D__tZ4gxQ686i5d1ZZU3juroukFQn8Yoi7pkzBzLCz9oxbwDlEXev-qyPJc3G2f7XY1o8j4WmEA.kD00C1NRg1fmJwxCzfWAlA"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4R0NNIn0.SCrT5OqVeWibf8ejXz4WLJeBHsqMaMeV2A4BFOIXSbl71fTHP1PmZ3tLBXRwrkWvSzinpTEPcRIBhXUi_I642dqL2TNsplOHA8EdwQCTRs5y3pc8Vzj9aKdC_ETTj08pDF6EgQ6YyCUqwFv39lgcfSl74lKpsTgc52aNwSfxsEzncBXAl04JK8qKUDpQkaov5VZiMWtvwCn1kcKCuJ2hDsz2Z3aM621KgxPWQLLAxxmsH5_fdDxqup-zOItDm2SyorWsWeO7Q3rN0AUpG853udy6CIMOkU3iUCaI8AMq0m5Jd_KsABuoNZ1Sl61gEf2LR1pFEM6pdHRNiJ_cbY1e-A.FARy88acYNPzW04W.JJ7tUDIWLmDHv8gSU6-4cfUK23lsy-2gqd-t4EkaTIoLjnyZLtPz61Q-Sjy6_-Br_CybBHrKpCh4Us8HnQaCTDjQ4mr8nI4fA58efLe_j1zKc-tJhVpqKP3QfLwJomHc269Bjfu7_0JE_7lZpl8aKPEjBYTTNzFNzpTFbHdA0fLF781VaawNnr032h66cxu7zXU5tE_ETDW6qsVJyuzD.K3L2kV8ZNuFfP8lOjgOoFQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExOTJDQkMtSFMzODQifQ.wUPaoBmHd2cE9T9uVGRdvws-nRXinabH4jMnJZWhf31jY4Dn0lOqz5WyzYIISqJJiNf3RPFOaQ9JJp1La4kLXgKAla5WlPW2IGwfIyQuyb-f6R0Usudfnrt0a--aAFdGQHPEjO4R3U2Q88nTuN21FDpGyYpKqu2kTq1YPCoAihJg7Hdv92DzSznyiziYc_Iw7I3JuhdC9oXRcJmL0W1ml3yqEg-ZnvHbV1ht5E711bS_LX-IayKuuhgnSsLJ0W19C2dCl0W8Pneogu33j-2H9vcZ8cyJPlVXOy-KQDF1Tz1gARca2wlFMB3aLrtztzvp7T6H1aL57m7hBKcAk6jr2w.JxqyLSuI5NSxCMnCxuhFwQ.pDP6NCV5O_wRTzGfpkAwsHL9YS1CFbSqbIuaOX1WO2s5KT9OjcTFNINRTjT9TTol7tLVvymRmp0PrBxJRSaHFK8E3D8sK5YTRIa5AhOBFpBlaNuj6gf_GKRyXaNRAr9WLQjArpL-x0iHFhqmqcqZ1M6iQCPGZgWOZo2qO-GeCKhTtQ6kThsbxXoG0YrOAoscAGVzSqApm31jU3_JXGRxBsHfUJmIohJG3rHZvbZb9J0.-NwAj98JDhGBqWsT_w_E0VCQuTChKCZE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0.2FcPrchJJJar6T8nNBeBFi3UMUfH2KEXQ7dvakorEeTcZpekiChpDPtypPZieXOy-lGpzPcUs5NoVvuYmJxLW7L5lxxetaUaxVBM8yLWVDC-Nv-hyx2AvwOH_7VWR8Kar4ZmLKNXQXBFsnjV7wEF49erg5BN6vz9df_haVhaSdk7YXr1vlVU8M4r6rUWi7QpQuGcbHCPbigmTp3sM61vpASIabgHfkp1rAu4_ZiMC777f1i1H0Ek0L2Mdg0q_lSAPYJYvg095GNYRXE0p1gUPLp_km3xNUC6Bof4txS5B0aMyjjSxYGk5Z06GRLoMUsmUrnjbAm6xspv2veHAI_a6g.Whqz1UNawuKDfuMm5TX8RQ.740Kkpp5vWEXIbpSGzCELip27LiLmXrIBlJSPgEcGYNhxrEWcc60CHlNaAreHWHtsp8iPy-lKMqNa-akXfDfYVr6W1Ctveolz1zeCVLWHBYTBUyPY9y_eiBEtVqS_Es2qI4HSQacmsuiqqh94NPE4omPYZPl_i9E2iyHuDugy2gtZ6ygcJJyXg1weSeL1O6DqNqJheRjtpKbdojr4faGdXUE0qJXvjdce9A1cIY3G5A.DwoOeVMgEqfdOtW2QlT7frmYqAUC-zEC_Ue3rCLH63Q"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhDQkMtSFMyNTYifQ.EsZgJCOjBrrMeyi2a2-XCxUUzUYmLnyXZioy9LioeeqYb985rRsF9N8zxKaS98tcmQlG_EaRaRts4pCQsO349wGDEYrbeVUHFlby2CdQ5EpWiIkIEAb4giWy_BndiY84kGgAInUaAH9W2uT9FKrBCbpcC_RySd5vCFClIYNstnOF--a2FUpsgx7NXu-XIhr_hiIIY1jIoKys_u-_qnTuhTqvgwYH3bRMY-JRRtrY96oPEHlWRFDOoWqryQ2ATjWEjDqG7HpMpGUD5703leAvsaUWqVCfHz8yDRBaYICks-POcitRi0EEf36SOEB6FCd6P9o2TDgMWBo6Rz5ZVIdToQ.zLKcDAfpjKaLtUytXIYckw.yEjPMnJPw6cIzvbMZ1iZLBZVY3lKhW3SNQj0CFoQUoGN71B72hnDemDuxS8EErIMh0hk9L7lLSumJl1wmdy0sTBOLD_nE6AKLdjuwNcYHMQ8KLTfWAYQkrKfD_NvgpKi2OAdcyviHNcEIUODssTJSVQ242ucrN5nIguPiOteM-D_FFFs7bWbQQh0Z0cNxRoskCLLRia7F5QMIw5JjTospg.TUpMzQdGO18TT7RwtHuRlw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ.keYfnvrr9CZLFTOBD5sB4pBsKUC2V2WSIeo2KCqMCdPXiN0-7RblKTEtbUsloK0Y-6RyoY2KhBfLbFiEuEYipUuITqGDvzClOEBk2qZqyn5D28-FYzoNCF_XcOO1y84y_bIbb6QM3YIuPuYNCyK6QVa-bpiseFZBjna5rkq_699InR0coR8UAKd27BVusiEhzwFY4jOmtKPOWajGX6HZUgv7mFKlY2kGncAG3HPw4i6dJ6BzRf9e8UtdbiO-8MwFpXMNUnziHcj-ZHlWpFhcQ2Mw8s36EmrENNhBOXxyLFUY3-c-1ui2V-WrQTFR-s6y_EoW8yrqPKw3_PavPfRn6g.urlVx3WZq1bILsjn.gnm3Zq2jSbzo6XTFTTzSWBnFiR39e0kBhLEovYtRKl5M5zR642io0yrKpTqcUnKYsxXDsrt2WJU75cgz_lbvTpAF5iP35vgMVcGl7712m1CrPp-BBWZlKGy5B_N7R8Qs97pHAEIjO3Z4Qkph2jWwMPJ69-rvbALqiwZ0pntw7eGPq-B1-ef3bd7o6Pnr0NuKS7FiVwSTL9TiDaQBzfE.sgAfGcvJx0d2LnujpPUUJw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhDQkMtSFMyNTYiLCJraWQiOiJ1bmtub3duIn0.v-lDYTbxm05cMAjgekopK_RPoLfCkELe-Htg_3qZ1to_oWH8oyzQOoRU37NVgY06XAv1Vgu9h613Xd4DG-qkfeDNg0TuGirF2R9wtwHLIGClnugXj2N9WEslSqf0aOQw191ffpzX0lYgHwtbKfUZvGCXsW_Ztxx1qKVENChW09DaWmzuodVY5JdfYFAP1IGrYSBq6zqtM8tIkYHODEI2N9QGvtlFjRrNDycYHefHYX3fUKXwpnW69cixXhU6bxRIOrmAlXx-9gO1jkte1eAPLoNLE-f9IKrCJu0VX2rEAalEBO35qiuD_HCzPqr-twMwYVcHB3oJVDod2ZD99YTfmA.JtRplMQkP2XuPEjpdpyrqA.lGMrLVuoye-q4NSLl8Y4T3uaGzPi4EMvtR6waXLqsk-9ew3ntqrWHCb5MKln6gh7doeJs-BLw2EKuWk5pV1eyDBlgZD8g4pjBYOOgnZZUYxDLUTtgKNkG4Nsd-AZrTLCa5RnFvKSWbjT2u23jkaVUmseMtajy6lqgiTUgC1aV5gZoAp6LJsBWXurYOCDapuLewZ67RfkWs4kgiT2-oFHlg.nEG836mAr0mjv2q-0MQWpQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=alg-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ.v_qCbmWxKV78llSrSJEybDZc7DTRkSyhTGKTbWTPq8mvCbhfBCsv7G2kLVVJDSfXmDY1JR8FXea0HtvB29Mdg594zBbsy1bcCc4xOhKo4ahTMugr30u9oCqTVlYkanaW1FGZyL9NwcNOrYkREEjC3am-zjlXadq7vzm3TnzJKJhMScb8YlasAr0BhFqAJuq7qkRgSafirXZTG8nEzmMlvO_lLUcoPqtJbQYtKwwDTcvgRjmeWKOkX-kjjvX7A43idB-e9VW_FbJ_f3Qb2tF0jQaY_Ak0r0Uz0fvp74FH9SO8pbc-0Ya3pr_o9S5xZIMGJl7zjrwp84KGj6XtRyg0kw.A9j0GdrRI7pZ-51U.EBfMrWldsufDxn0H74lseqL75mFNDJsANrVS7WzvcrgxboyaDMBxTSgP5UZGyFPtmdHc4v45u6-CKtNQw1IJPeW2b-PeecZ6SyhkOUvsQdDHMXTvor53x2wwOL1XoSIu6ENpqyn6b1ybTSr92EpMBJSQ075cd3WnaXZVxEcwWbX3CURx5m9OlBhNbjzPt0c-yVZ5WgKPScNy3dHNqA.i7BbQBHqSH77cogM6U-HaA"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=alg-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.0gc4wYZEbdWXClZefdX7lmBwnxKlkNsr_Q59aAI8jYzeHXyc14DQXKKcKRas04ImWj7yT4Jqh7g0p-jLMhxJQIXs8J4fN5zDrN0RALzYXg0WUUCQ88z0v05KHS_3j2NqN4LZ7Wn8KIzNBB6Yi2PUp4MJegLjIqwcpG_qqwZWaROYiR4ZN5gC6-bVVE2GCceTCNlEVKB1PsaeYOplo1f5ZSEhxUPPTb7xHb3KOx6AbYfYNzfa02e1iYcvWX-M5D42lmhMSZovJtxYyFlDLTpxKbo_AKBA2MkrHorQNpaLEDibrtkXVXyBBB20FO1Py_gPy0hG2EaTTzyXPBhkWX0Xdg.YnhQkk7VVOJioatP.pvy-lmE3nfP6lClQNfAmE0nZUWyLhHYDc0WhLQeVUC8bp2qzF_OY151PQKQJIL6OWAe06T_-Lu09G1bkHMOpwCEOVZnxaK0wNPnWXsqxQkproeoK0w2ccG4h-7Dr2XmkUq2HdsLhLlPKrqgQFntyq-yOfzCUhSeKWCu0yFHRtnVfGSUZ3PYp95C_BmTBShpEARF-1RAFBykcFafvwg.3L53PRePYUm2DtH04aUR9g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=enc-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.K_7iOGvxnFtZVLykQR3jT3TywH-XY1ZemtwK-7IH99x-CoxMvhoWPfKme49tfClSXU6lyqu72sntoWGJ9C8JyuXBrj1ytYrkzm2PsVlUxH9PtsD40C4E3jdwn5EnBLtWjNp__VAWX7CajiAkRis9Uxty4qpARP_ag7m_KYM-WT7hxKG9kglmnnAtPZJDCJCEs2DSr86SPywHn2ZhFhno9GNBKxKDO95AhrAiAMygnTwzrippEMQkWO_cr2kWsKHXsWS0SSU7MwzGEeWThByfeW2ZwQEB4EvD5fKnME3OFjkAqlM_5JwMrk3T-ZDb5wVmggGKV01vdHB4oAqSDCu5bQ.be82CXjUxg3OMd8i.VD-HeiRx0SA__81isZnFq8GIMzpRQesrBdvRZkiKXpSLqNDLHnoY9016IIhDqoILqq0o9UqEXHUspfUR3Hvjs1pFwgO_6AzZ3ujfFevfezga0jcS-92XsWICvDvhyfm-gIBW-VtKYmOXiTwJDp2jnjAbgulP02i8UEMLRbJr56YDFxNzczmAPBGV5vPhLaUVWwQpKLdnqlFZBps14A.w9lgYuBYPJDdXndNxqsU-g"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=enc256-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.QLlS9j1x8WmAz0ovZ9Ax1xM3-wtNlE-TolzYuJDn4XKd13EdtCP_2Goz6nvQZyKJvAW305qgf7EeZ2Qv2BZ7yphvh8uccxDJUEL8hzdd95Vh66dpWndLG0aDKVt2GRcHRESFnJ2o-haAVHnf9aAyx7vLGA1ZQPjiJQELiLxIC607g2HkfmpyVnU6h1-CwY8mDdYHS_cPopzBDBLPJvvfGyv-uqdKpELhRKENvU93IXnAGu_zi5uvMPOQaGtGKpYCQVyC7-mbOc8lzT4iYzJKNpdjAGypPgN2nZfE_v2vZnXNdPjZ3TxwpIVFDo3XpNytlh80HyvhovzLLnT9hp1wFQ.FbqdBjET2aveZY7a.CaJo0-ilxTUOe0y8ydQsPfiw7TNtYYQ0ptJvp0RVjjkOpMM_TP1Vc7hrx0aTr4cNUpXM4OdAoQxOjXZ1t8nFCdGevl1hFiA6wdSPCbaWoOZnMODtmHXPbXjLLLBPLbAwXNaVBdW5lT94CV-I1xWRCR9qw4Ci1DU4VtY2mvdR-2SsQy6h2tD2twYCQe0hooM-5j1mZ_EulQRUiyyT03W4Qw.Pv12HOslSnhImwEvwzyzVw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=sig-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.mNjHjieISgdEHYjbafPKVblu6bnp5ShciT1jytE6LfXWNoflOD0hSmyQA_K-YuNq-QHmZGBOev8i8xePKBj-pwjvq6BPGC9oSnQYV_T8Jfdlt9celd8i7Zo08lIb7weq7wTu9fkS5UObYCJ5eC3USSj5NpAVzA92f_y9rkzJt9S4V9bEKZn-fKxOudfqECXXiNCoX1ifEeW5odzXuEeEB0FrgzAZ0VW1qe54_djirk7gDJP6KFvXGqF6U1ACzrtiXFckGXsrmFkmYL7RjtyVZUV-a9x3_1-psKWPmnq7l1luAj5u5uDbJBfVI6q_-kU0t8nnEGe0dPVN3J7U-yh_FA.XzmFjngDI_p_UAty.SWUV2Xw_UQaecPnl9DiFyhYrVUiB0S9g-Mcf3QAZMflArUhvMwIS1WgGPS7YoUGOBv4ex3FWs0lFRRloYjrEshajCDH_pk9leaUfjeCih36Hrrd28dVBuBu4AaKpzvZ00GMoJFmHk8Ai31QibR3nM0ozOuH8eKZyAHN03jcCWCUxDeUxXmJbrLYmZNr3tVfD2FrjiMIDxJCMXeodlZ1tt-evXxt6FjSFzgnj9_715tTQES4gn68cmxha-KCIGO0_QI43Lc8HNBGNDHdNU1TU7e1ttHPARo3le2Nbw7iwlLtds4mv2rPLNcU8Y0IpDlrDNoBqt_QVszncs3HN87R4fOlOQ3NoOpI2b8g5JvjxtlaCiLOQhUsxTxg8N3guWilrhIjF.2UuxKpwQUaiDdltsKNwqHQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.pBC4x4Z56mxu-lkl4VyTh-TIMmb5WRQ9F1Gr8XnKBUMFdlR9Hzvb4y4Cdjc23y7OG7ovBtSqKUr4164Zm-EbgrEKBCwH5eAmnqQiefO5j9TnftaeupBJx8knLvoJ7wik0og_-rXUcHYk7q5xdk3u2pORcjXAW5dwyDZ9r9zrXFxDRFUx54a8j2vOPJQB-O7eZSfmAyoJtCskQ5Wy34iKN7KT9C9ifmdvhmHplRf3dmUVZBX7ChXRwt1pa8AXi1Dc5yZRm03J4WXaBy1Denskizrua1NlRtT_jCKgVqiBIy4XxVe3_17E2Z0L6OHmv3W9aYxnLoLnAON5m73wg5UY7w.eftVESJyTWfl6IPU.KOe15X2i-ls.mbpGXyenBLy688tNxda74A"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.vJnx1TYS4SVrx4ftVY1raChn5iTx_nHSbZdI88nJ660_Kk4VAVYLkfRDuYif5mQrFzyxZ9dqgg1NQt4RXs8QEBrBosHiyMhdonaUtqlOK-8NufxcuaBFWawM0HqzgaBjuNF1buWLXTqha-wyPZverKjjgf7BwSMrNDTxIu8zeAtMf9ytQ4l-5KkvOheQKjbOuJDuh6Y0mNBe-sDzABGgUZwzMqed6C60BUvI88JDWdpmXCPpTCZB7fHu7Vr_YojSnQ28vhFNMdTfXmf-YGoIm_OfHYh0CL8hAEqbm9w1XHVQYYXF9YGzHOBbxL3dO2qNjRHc2q-cAsIt5f2ST3zbFA.dTWSN2C6CcUF6slV.SQb0BHw.vp8ANk-wSh0m4FBeQffnzQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.pOxCbmthTtsbrnRQbFyYxJzgv7hnb43WVwXyeY0scuGu7ez72FrXJLkCtP5XJbbJIoT0JtyR7LCpLRPkS8kcFAgJVCt1rNj_SqDiNgD-HbzfE83WUoNcWMHWpHL2mToFbdHiAJBKHvGantavKwfwe4mYc0KXorXO6xSU1cuqZJnn591RkbMxU2rtlNZF5-QA-advOoB4e0h0_o-0C8EtKjnMseEmMPSLfs4lK9ZUnNGWW6FAFE-5E4jChVJzdU0U1dokJHBsbzS8OWLbWYDc8zRNsbFrL1ekGdrNXXe3ulvl-UtYdZEGfjsnZQ4P20C3Qg70uBAkekpcDJwgCaGuzw.aa_iIP_EgXR6becC.uuxSIYJ6_YgG1NSL21jIQNyXEf-u1zQzdDkQb1gWmcI5pCzssKxwbAvelQmVVQYWRnqr-8_Tpf3zsz38Zo-KxlUvdF0_64AXiaHU2Jp4hmmAt8zGyChM8_raffM0QWEsxsrKbJ_pyXjmRZ3B8_VXti6u50MMtA2YL6QEYt1SGD-qGM3YlaAIiJr--BPlHr9jfxhQCEgofwpaEPdoDrzmn7Bv0V3R1vNcFPN3UXgo8346Ch7cl_hyj6Grb7vCbSdQwKqyKg.kpL45tCFZbu6to_UL8vbKQ"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.tTx9z43fjMPo9tR4poA1FhdoZx0L8n06ARhsA-J1jOYiO5Or3QxVE8zvVxdcE_ljIbD1H4kr60SoiEtZ02ZBfvaSUwcyQnOvYKlP7Hdfr0lQVwz527Mj1tblxxA1CJZxtJ6VqnBi5DCkgUrk4O5PBu-0o73wQjLahVPDZxMpHX0i9o1mTsg5kGTn759fR8g14ox_eQ-JndmQRX8y8fz87XzCZn3itfd2F3UIngS9WuFI5wRgTGMQ4CWxaO4sqV1oZQEixELKPT_Uz60wcmgULWWZGqrho6w_oNQfGL8EysLt_8EYiPhUaCCxBUjg8sgewEjXAlwPyyTOkrXuqGuGqA.Vb_oITdVxP4yGi3AdGa2pg.ng2FdD_h5VsLfS4mnEIM3_DbFqeyB8RrEYXWrVIFA9XFWyTyIbRHMeZrhYaQ3FtGNInVQgetij3Z3QK4qoJd4B6O3iHgqTZV-8WsBtx_EN6qCbL8im4pmHvVngVZPyprqSUmRHF5AigHuoSKlEJReVCFnTCbGOPVWlyiWaW5v_c98MyxwkO94U0l_oeGlYveHoQee1VJIgwHIAgtUFuWrA.w2XSB46jW8jHailU_AcObw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkE5OTlHQ00ifQ.AAAA.AAAA.AAAA.AAAA"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&response_type=code&request=eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ.AAAA.AAAA.AAAA"
+    }
+  ]
+}

@@ -1,0 +1,593 @@
+{
+  "note": "With dynamic scopes on, MgmtPermissions.initIdentity -> resolveLightweightAccessTokenRoles runs fromClientSessionAndScopeParameter over the admin token's own client and its `scope` claim, i.e. the dynamic-scope parser, which throws for an optional dynamic scope whose regexp Java does not compile (`b(*`). Master clients: lightweight `adm` (token scope `profile email`), lightweight `admbare` (empty token scope), non-lightweight `adm2`, lightweight service account `svc` (no sid).",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=dynamic-scopes"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&username=admin&password=admin&client_id=admin-cli",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"mbroken\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"b(*\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "mbroken": "\"id\":\"([^\"]+)\",\"name\":\"mbroken\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"adm\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"attributes\": {\"client.use.lightweight.access.token.enabled\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"admbare\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"attributes\": {\"client.use.lightweight.access.token.enabled\": \"true\"}, \"defaultClientScopes\": [\"roles\", \"basic\"], \"optionalClientScopes\": []}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"adm2\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"svc\", \"publicClient\": false, \"secret\": \"secret\", \"serviceAccountsEnabled\": true, \"standardFlowEnabled\": false, \"attributes\": {\"client.use.lightweight.access.token.enabled\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=adm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "adm": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=admbare",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "admbare": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=adm2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "adm2": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=svc",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "svc": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{svc}}/service-account-user",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "svcu": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/roles/admin",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "adminrole": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{svcu}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{adminrole}}\",\"name\":\"admin\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&username=admin&password=admin&client_id=adm",
+      "capture": {
+        "adm_token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&username=admin&password=admin&client_id=admbare",
+      "capture": {
+        "admbare_token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&username=admin&password=admin&client_id=adm2",
+      "capture": {
+        "adm2_token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=secret",
+      "capture": {
+        "svc_token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&username=admin&password=admin&client_id=admin-cli",
+      "capture": {
+        "admin2": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/clients/{{adm}}/optional-client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/clients/{{admbare}}/optional-client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/clients/{{adm2}}/optional-client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/clients/{{svc}}/optional-client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?briefRepresentation=true&username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{adm_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?briefRepresentation=true&username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{admbare_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?briefRepresentation=true&username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{adm2_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?briefRepresentation=true&username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{svc_token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?briefRepresentation=true&username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes/{{mbroken}}",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/whoami",
+      "headers": {
+        "Authorization": "Bearer {{admin2}}"
+      }
+    }
+  ]
+}

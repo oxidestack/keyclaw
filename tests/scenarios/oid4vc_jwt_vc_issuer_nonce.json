@@ -1,0 +1,65 @@
+{
+  "note": "with oid4vc-vci, JWTVCIssuerWellKnownProvider answers {issuer, jwks} on the realm-scoped route (with the Warning/Deprecation/Link headers) and on /.well-known/jwt-vc-issuer/realms/{realm} (ServerMetadataResource); OID4VCIssuerEndpoint.getCNonce (POST protocol/oid4vc/nonce) answers a c_nonce JWT (ES256, fallback-ES256 key) with Cache-Control no-store and a separate DPoP-Nonce header. Tokens, key ids and key material are random: masked. The realm's key order (random component ids) is no contract: the jwks member is masked whole.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=oid4vc-vci"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"jwks\":(?<masked>\\{\"keys\":\\[.*\\]\\})",
+    "\"c_nonce\":\"(?<masked>[^\"]+)\"",
+    "(?i)dpop-nonce\":?,?\\s*\"?(?<masked>eyJ[A-Za-z0-9_.-]+)",
+    "^(?<masked>eyJ[A-Za-z0-9_.-]+)$"
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/jwt-vc-issuer"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/jwt-vc-issuer/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/jwt-vc-issuer/realms/nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/.well-known/jwt-vc-issuer"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/oid4vc/nonce"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/oid4vc/nonce",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/oid4vc/nonce"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nope/protocol/oid4vc/nonce"
+    }
+  ]
+}

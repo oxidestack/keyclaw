@@ -1,0 +1,94 @@
+{
+  "creates": [
+    {
+      "path": "/admin/realms/master/clients",
+      "body": {
+        "clientId": "dup1"
+      },
+      "second": {
+        "status": 409,
+        "answer": {
+          "errorMessage": "Client dup1 already exists"
+        }
+      }
+    },
+    {
+      "path": "/admin/realms/master/groups",
+      "body": {
+        "name": "g1"
+      },
+      "second": {
+        "status": 409,
+        "answer": {
+          "errorMessage": "Top level group named 'g1' already exists."
+        }
+      }
+    },
+    {
+      "path": "/admin/realms/master/roles",
+      "body": {
+        "name": "r1"
+      },
+      "second": {
+        "status": 409,
+        "answer": {
+          "errorMessage": "Role with name r1 already exists"
+        }
+      }
+    }
+  ],
+  "realm": {
+    "status": 409,
+    "answer": {
+      "errorMessage": "Realm master already exists"
+    }
+  },
+  "partial_import": {
+    "status": 409,
+    "answer": {
+      "errorMessage": "Duplicate resource error"
+    },
+    "bodies": {
+      "client": {
+        "ifResourceExists": "FAIL",
+        "clients": [
+          {
+            "clientId": "dupc"
+          },
+          {
+            "clientId": "dupc"
+          }
+        ]
+      },
+      "identity_provider": {
+        "ifResourceExists": "FAIL",
+        "identityProviders": [
+          {
+            "alias": "dupi",
+            "providerId": "oidc"
+          },
+          {
+            "alias": "dupi",
+            "providerId": "oidc"
+          }
+        ]
+      },
+      "user": {
+        "ifResourceExists": "FAIL",
+        "users": [
+          {
+            "username": "DupUser"
+          },
+          {
+            "username": "dupuser"
+          }
+        ]
+      }
+    },
+    "caused_by": {
+      "client": "java.sql.BatchUpdateException: Violation of UNIQUE KEY constraint 'UK_B71CJLBENV945RB6GCON438AT'. Cannot insert duplicate key in object 'dbo.CLIENT'. The duplicate key value is (<realm>, dupc).",
+      "identity_provider": "java.sql.BatchUpdateException: Violation of UNIQUE KEY constraint 'UK_2DAELWNIBJI49AVXSRTUF6XJ33'. Cannot insert duplicate key in object 'dbo.IDENTITY_PROVIDER'. The duplicate key value is (dupi, <realm>).",
+      "user": "java.sql.BatchUpdateException: Violation of UNIQUE KEY constraint 'UK_RU8TT6T700S9V50BU18WS5HA6'. Cannot insert duplicate key in object 'dbo.USER_ENTITY'. The duplicate key value is (<realm>, dupuser)."
+    }
+  }
+}

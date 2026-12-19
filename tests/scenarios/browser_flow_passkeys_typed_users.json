@@ -1,0 +1,220 @@
+{
+ "note": "a typed username next to a passkey assertion on the username/password form when it is disabled or matches two users (the realm allows duplicate emails and login with email). Masked: challenges, session codes, cookies, ids and times.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+  "challenge : \"(?<masked>[^\"]+)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "kc-webauthn-authenticator-created-[0-9]+\">\\s*<i>(?<masked>[^<]+)</i>"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"wptu\", \"enabled\": true, \"eventsEnabled\": true, \"duplicateEmailsAllowed\": true, \"loginWithEmailAllowed\": true, \"webAuthnPolicyPasswordlessPasskeysEnabled\": true, \"users\": [{\"id\": \"3a3a3a3a-1161-4161-8161-000000000021\", \"username\": \"pat\", \"enabled\": true, \"email\": \"pat@localhost\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"webauthn-passwordless\", \"userLabel\": \"Laptop\", \"secretData\": \"{}\", \"credentialData\": \"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}]}, {\"id\": \"3a3a3a3a-1161-4161-8161-000000000022\", \"username\": \"dis\", \"enabled\": false, \"email\": \"dis@localhost\", \"emailVerified\": true, \"firstName\": \"Dis\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"id\": \"3a3a3a3a-1161-4161-8161-000000000023\", \"username\": \"dup1\", \"enabled\": true, \"email\": \"dup@localhost\", \"emailVerified\": true, \"firstName\": \"Dup\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"id\": \"3a3a3a3a-1161-4161-8161-000000000024\", \"username\": \"dup2\", \"enabled\": true, \"email\": \"dup@localhost\", \"emailVerified\": true, \"firstName\": \"Dup\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wptu",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "the realm: login with email and duplicates"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wptu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the login page with the passkeys conditional UI"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "dis",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000021"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wptu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=dis&clientDataJSON={{dis-client-data}}&authenticatorData={{dis-authenticator-data}}&signature={{dis-signature}}&credentialId={{dis-id}}&userHandle={{dis-user-handle}}&error=",
+   "note": "a disabled username typed next to a passkey assertion",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wptu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s2",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a second login page"
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "dup",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000021"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wptu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=dup%40localhost&clientDataJSON={{dup-client-data}}&authenticatorData={{dup-authenticator-data}}&signature={{dup-signature}}&credentialId={{dup-id}}&userHandle={{dup-user-handle}}&error=",
+   "note": "an email of two users: duplicates switch login with email off, so an unknown username",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wptu/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s3",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a third login page"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wptu/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=dis&password=password&credentialId=",
+   "note": "the disabled user's password for comparison",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wptu/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "the events"
+  }
+ ]
+}

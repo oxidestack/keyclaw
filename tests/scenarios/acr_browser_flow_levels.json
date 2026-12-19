@@ -1,0 +1,178 @@
+{
+  "note": "a browser flow of LoA conditions (level 1 auth-username-password-form, level 2 auth-otp-form) and a realm acr.loa.map {silver: 1}. The discovery document's acr_values_supported is the map's keys then 0 and the conditions' levels (LoAUtil.getLoAConfiguredInRealmBrowserFlow). A client minimum.acr.value of 2, a level the map lacks, maps to the browser flow's level 2 (AcrUtils.getLoaForAcr): acr_values=silver (level 1) is dropped for 2, so the password form is followed by login-otp.ftl and the token's acr is 2; an SSO login without acr_values gets the minimum 2 from the stored level. Codes exchanged, tokens compared decoded. Masked: signed cookie values, ids, session codes, tab ids, codes, times, token lifetimes, key ids and lengths.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"expires_in\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"loa\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"acr.loa.map\":\"{\\\"silver\\\":1}\"},\"browserFlow\":\"loa-browser\",\"authenticationFlows\":[{\"alias\":\"loa-browser\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"auth-cookie\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"flowAlias\":\"loa-forms\",\"authenticatorFlow\":true,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false}]},{\"alias\":\"loa-forms\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":false,\"builtIn\":false,\"authenticationExecutions\":[{\"flowAlias\":\"loa-level1\",\"authenticatorFlow\":true,\"requirement\":\"CONDITIONAL\",\"priority\":10,\"userSetupAllowed\":false},{\"flowAlias\":\"loa-level2\",\"authenticatorFlow\":true,\"requirement\":\"CONDITIONAL\",\"priority\":20,\"userSetupAllowed\":false}]},{\"alias\":\"loa-level1\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":false,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticatorConfig\":\"loa1\",\"authenticator\":\"conditional-level-of-authentication\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"auth-username-password-form\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":20,\"userSetupAllowed\":false}]},{\"alias\":\"loa-level2\",\"description\":\"\",\"providerId\":\"basic-flow\",\"topLevel\":false,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticatorConfig\":\"loa2\",\"authenticator\":\"conditional-level-of-authentication\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"auth-otp-form\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":20,\"userSetupAllowed\":false}]}],\"authenticatorConfig\":[{\"alias\":\"loa1\",\"config\":{\"loa-condition-level\":\"1\",\"loa-max-age\":\"36000\"}},{\"alias\":\"loa2\",\"config\":{\"loa-condition-level\":\"2\",\"loa-max-age\":\"36000\"}}],\"users\":[{\"username\":\"loa-user\",\"enabled\":true,\"email\":\"loa-user@localhost\",\"firstName\":\"Loa\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"},{\"type\":\"otp\",\"userLabel\":\"Phone\",\"secretData\":\"{\\\"value\\\": \\\"12345678901234567890\\\"}\",\"credentialData\":\"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"attributes\":{\"minimum.acr.value\":\"2\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/loa/.well-known/openid-configuration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/loa/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1&acr_values=silver",
+      "capture": {
+        "code_p": "session_code=([A-Za-z0-9_-]+)",
+        "execution_p": "execution=([0-9a-f-]+)",
+        "tab_p": "tab_id=([A-Za-z0-9_-]+)",
+        "data_p": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/loa/login-actions/authenticate?session_code={{code_p}}&execution={{execution_p}}&client_id=test-app&tab_id={{tab_p}}&client_data={{data_p}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=loa-user&password=password&credentialId=",
+      "capture": {
+        "code_o": "session_code=([A-Za-z0-9_-]+)",
+        "execution_o": "execution=([0-9a-f-]+)",
+        "tab_o": "tab_id=([A-Za-z0-9_-]+)",
+        "data_o": "client_data=([A-Za-z0-9_-]+)",
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "totp": {
+        "secret": "12345678901234567890",
+        "into": "otp"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/loa/login-actions/authenticate?session_code={{code_o}}&execution={{execution_o}}&client_id=test-app&tab_id={{tab_o}}&client_data={{data_o}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "selectedCredentialId=&otp={{otp}}",
+      "capture": {
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/loa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/loa/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/loa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/loa/events?type=LOGIN&type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

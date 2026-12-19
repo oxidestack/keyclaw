@@ -1,0 +1,34 @@
+{
+  "note": "A request carrying `Connection: close` on both interfaces: Vert.x's `Http1xServerResponse.prepareHeaders` adds `connection: close` before the `content-length` it computes itself, after a framing header the handler set before the answer was written (RESTEasy's explicit `content-length`, `transfer-encoding: chunked`), and last when there is no framing header; the connection then closes. The token is the casing-insensitive `close` among the request's comma-separated tokens.",
+  "options": {
+    "args": ["start-dev"],
+    "env": { "KC_HEALTH_ENABLED": "true", "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" }
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\"",
+    "\"public_key\":\"(?P<masked>[^\"]+)\""
+  ],
+  "steps": [
+    { "note": "management: Vert.x content-length last", "port": "management", "method": "GET", "path": "/health/ready", "headers": { "Connection": "close" } },
+    { "port": "management", "method": "GET", "path": "/health/ready", "headers": { "connection": "Close" } },
+    { "port": "management", "method": "GET", "path": "/health/ready", "headers": { "Connection": "keep-alive, close" } },
+    { "note": "management: HEAD, no content-length", "port": "management", "method": "HEAD", "path": "/health/ready", "headers": { "Connection": "close" } },
+    { "port": "management", "method": "GET", "path": "/nope", "headers": { "Connection": "close" } },
+    { "port": "management", "method": "GET", "path": "/", "headers": { "Connection": "close" } },
+    { "port": "management", "method": "GET", "path": "/metrics", "headers": { "Connection": "close" } },
+    { "note": "management: no close token, no header", "port": "management", "method": "GET", "path": "/health/ready", "headers": { "Connection": "keep-alive" } },
+    { "note": "main: redirect, Vert.x content-length last", "port": "http", "method": "GET", "path": "/", "headers": { "Connection": "close" } },
+    { "note": "main: explicit content-length first", "port": "http", "method": "GET", "path": "/realms/master", "headers": { "Connection": "close" } },
+    { "port": "http", "method": "GET", "path": "/realms/nope", "headers": { "Connection": "close" } },
+    { "note": "main: HEAD, no content-length", "port": "http", "method": "HEAD", "path": "/realms/master", "headers": { "Connection": "close" } },
+    { "note": "main: Vert.x content-length after connection, JAX-RS headers after", "port": "http", "method": "GET", "path": "/admin/master/console/", "headers": { "Connection": "close" } },
+    { "note": "main: explicit content-length mid-list", "port": "http", "method": "POST", "path": "/realms/master/protocol/openid-connect/token", "headers": { "Content-Type": "application/x-www-form-urlencoded", "Connection": "close" }, "body": "a=b" },
+    { "port": "http", "method": "OPTIONS", "path": "/realms/master/protocol/openid-connect/token", "headers": { "Origin": "http://x", "Connection": "close" } },
+    { "port": "http", "method": "POST", "path": "/realms/master/protocol/openid-connect/token", "headers": { "Content-Type": "application/x-www-form-urlencoded" }, "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin", "capture": { "token": "\"access_token\":\"([^\"]+)\"" }, "compare_body": false },
+    { "note": "main: chunked", "port": "http", "method": "GET", "path": "/admin/serverinfo", "headers": { "Authorization": "Bearer {{token}}", "Connection": "close" }, "compare_body": false },
+    { "port": "http", "method": "GET", "path": "/admin/realms/master/users/count", "headers": { "Authorization": "Bearer {{token}}", "Connection": "close" } },
+    { "note": "main: 204, no content-length", "port": "http", "method": "PUT", "path": "/admin/realms/master", "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json", "Connection": "close" }, "body": "{}" },
+    { "note": "main: no close token, no header", "port": "http", "method": "GET", "path": "/realms/master", "headers": { "Connection": "keep-alive" } }
+  ]
+}

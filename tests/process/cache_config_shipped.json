@@ -1,0 +1,24 @@
+{
+  "note": "The shipped conf/cache-ispn.xml, edited: cache=ispn reads it, so a users cache with <memory max-count> and <expiration> is the bound a negative option reverts to, with the default-cache WARN; cache=local reads the built-in cache-local.xml, never conf/cache-local.xml.",
+  "files": {
+    "conf/cache-ispn.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <transport lock-timeout=\"60000\"/>\n        <local-cache name=\"users\">\n            <encoding>\n                <key media-type=\"application/x-java-object\"/>\n                <value media-type=\"application/x-java-object\"/>\n            </encoding>\n            <memory max-count=\"700\"/>\n            <expiration lifespan=\"600000\" max-idle=\"300000\"/>\n        </local-cache>\n    </cache-container>\n</infinispan>\n",
+    "conf/cache-local.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <local-cache name=\"realms\">\n            <memory max-count=\"300\"/>\n        </local-cache>\n    </cache-container>\n</infinispan>\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--cache=ispn",
+        "--cache-embedded-users-max-count=-1"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-embedded-realms-max-count=-1"
+      ],
+      "server": true
+    }
+  ]
+}

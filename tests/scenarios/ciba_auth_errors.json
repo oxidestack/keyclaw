@@ -1,0 +1,396 @@
+{
+ "note": "CIBA backchannel authentication endpoint refusals (client checks, hints, scope, binding message, notification token, user code, request objects, unset authentication channel) and the CIBA grant's refusals without a decodable auth_req_id. No success path: the oracle's HTTP authentication channel needs its own URL in an SPI option, which keyclaw's ephemeral port cannot be named in.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"uone\",\"enabled\":true,\"email\":\"u1@x.org\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"utwo\",\"enabled\":false,\"email\":\"u2@x.org\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cb\",\"secret\":\"s3\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"nocb\",\"secret\":\"s4\",\"publicClient\":false}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"bo\",\"secret\":\"s5\",\"bearerOnly\":true,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"ping\",\"secret\":\"s6\",\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"ciba.backchannel.token.delivery.mode\":\"ping\",\"ciba.backchannel.client.notification.endpoint\":\"http://localhost:1/n\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=nocb&client_secret=s4&login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bo&client_secret=s5&login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=bad&login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=nobody&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=utwo&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=u1@x.org&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=bogus"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid+bogus"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&binding_message=bad%20msg"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&binding_message=ok-msg_1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=ping&client_secret=s6&login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=ping&client_secret=s6&login_hint=uone&scope=openid&client_notification_token=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&client_notification_token=x"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&user_code=1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&login_hint=utwo"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&requested_expiry=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&request=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&request=abc&request_uri=http://x"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=cb&client_secret=s3&login_hint=uone&scope=openid&request_uri=http://x"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth"
+  },
+  {
+   "port": "http",
+   "method": "OPTIONS",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=cb&client_secret=s3"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=cb&client_secret=s3&auth_req_id=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=nocb&client_secret=s4&auth_req_id=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=nocb&client_secret=s4"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=cb&client_secret=bad&auth_req_id=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=cb&client_secret=s3&auth_req_id=abc&auth_req_id=def"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=urn:openid:params:grant-type:ciba&client_id=bo&client_secret=s5&auth_req_id=abc"
+  }
+ ]
+}

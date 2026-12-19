@@ -1,0 +1,420 @@
+{
+  "note": "the TERMS_AND_CONDITIONS required action (TermsAndConditions): not applicable while disabled, terms.ftl, accept (the terms_and_conditions attribute), decline (access_denied to the client), after UPDATE_PASSWORD by priority; events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"terms_and_conditions\":\\[\"(?<masked>[0-9]+)\"\\]",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"terms\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"tina\",\"enabled\":true,\"email\":\"tina@localhost\",\"emailVerified\":true,\"firstName\":\"Tina\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"TERMS_AND_CONDITIONS\"]},{\"username\":\"tom\",\"enabled\":true,\"email\":\"tom@localhost\",\"emailVerified\":true,\"firstName\":\"Tom\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"TERMS_AND_CONDITIONS\"]},{\"username\":\"tess\",\"enabled\":true,\"email\":\"tess@localhost\",\"emailVerified\":true,\"firstName\":\"Tess\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"TERMS_AND_CONDITIONS\",\"UPDATE_PASSWORD\"]},{\"username\":\"tara\",\"enabled\":true,\"email\":\"tara@localhost\",\"emailVerified\":true,\"firstName\":\"Tara\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"TERMS_AND_CONDITIONS\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/users?username=tina&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tina": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/users?username=tom&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tom": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/users?username=tess&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tess": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/users?username=tara&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "tara": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/authentication/required-actions/TERMS_AND_CONDITIONS",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "TERMS_AND_CONDITIONS is registered but disabled in a new realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_x": "session_code=([A-Za-z0-9_-]+)",
+        "exec_x": "execution=([0-9a-f-]+)",
+        "tab_x": "tab_id=([A-Za-z0-9_-]+)",
+        "data_x": "client_data=([A-Za-z0-9_-]+)",
+        "session_x": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_x": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_x": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "Disabled: tara's TERMS_AND_CONDITIONS is not applicable, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/authenticate?session_code={{code_x}}&execution={{exec_x}}&client_id=test-app&tab_id={{tab_x}}&client_data={{data_x}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_x}}; KC_AUTH_SESSION_HASH={{hash_x}}; KC_RESTART={{restart_x}}"
+      },
+      "body": "username=tara&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/terms/authentication/required-actions/TERMS_AND_CONDITIONS",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"TERMS_AND_CONDITIONS\",\"name\":\"Terms and Conditions\",\"providerId\":\"TERMS_AND_CONDITIONS\",\"enabled\":true,\"defaultAction\":false,\"priority\":20,\"config\":{}}",
+      "note": "TERMS_AND_CONDITIONS enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "tina accepts"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=tina&password=password&credentialId=",
+      "note": "the login hands over to the required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/login-actions/required-action?execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "terms.ftl"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/required-action?session_code={{code_a}}&execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "accept=Accept",
+      "note": "accepted: the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/users/{{tina}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "terms_and_conditions attribute set, the action gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "tom declines"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=tom&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/login-actions/required-action?execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/required-action?session_code={{code_b}}&execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "cancel=Decline",
+      "note": "declined: the client gets access_denied"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/login-actions/required-action?execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the tab is gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/users/{{tom}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the action stays, no attribute"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "tess: TERMS_AND_CONDITIONS (priority 20) before UPDATE_PASSWORD (priority 30)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=tess&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/login-actions/required-action?execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/terms/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "not the current action: page expired"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/required-action?session_code={{code_c}}&execution=TERMS_AND_CONDITIONS&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "accept=Accept",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "accepted: the update-password form follows at once"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/terms/login-actions/required-action?session_code={{code_c}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "password-new=new-pass&password-confirm=new-pass",
+      "note": "the password updated: the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/events?user={{tina}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of tina"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/events?user={{tom}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of tom"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/events?user={{tess}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of tess"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/terms/events?user={{tara}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of tara"
+    }
+  ]
+}

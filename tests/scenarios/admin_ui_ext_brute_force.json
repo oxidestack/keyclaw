@@ -1,0 +1,441 @@
+{
+  "note": "Admin UI extension: BruteForceUsersResource, the users search with bruteForceStatus.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(session_state|ipAddress)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|start|lastAccess|lastFailure)\":[0-9]+",
+    "\"not-before-policy\":(?P<masked>[0-9]+)",
+    "\"secret\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "\"lastIPFailure\":\"[0-9a-f.:]+\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uxb\",\"enabled\":true,\"bruteForceProtected\":true,\"failureFactor\":2,\"waitIncrementSeconds\":600,\"maxFailureWaitSeconds\":900,\"users\":[{\"username\":\"alice\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"alice\",\"email\":\"alice@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"bob\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"bob\",\"email\":\"bob@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"carol\",\"enabled\":false,\"firstName\":\"F\",\"lastName\":\"carol\",\"email\":\"carol@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"querier\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"querier\",\"email\":\"querier@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-users\"]}},{\"username\":\"viewer\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"viewer\",\"email\":\"viewer@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"view-users\"]}},{\"username\":\"nobody\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"nobody\",\"email\":\"nobody@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "alice": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/users?username=bob&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bob": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=alice&password=wrong&scope=openid&client_secret=mysecret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=alice&password=wrong&scope=openid&client_secret=mysecret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=bob&password=wrong&scope=openid&client_secret=mysecret"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=ali",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:%20{{bob}}%20",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{alice}}%20{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?username=service",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=service",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?enabled=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=a&enabled=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=carol&emailVerified=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?q=missing:x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?first=1&max=2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?first=-5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?max=0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?max=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?first=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?briefRepresentation=true&search=bob",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?exact=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?email=bob%40test",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=querier&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "querier": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=bob",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?max=x",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=viewer&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "viewer": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=bob",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?max=x",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=nobody&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "nobody": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=bob",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?max=x",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxb",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"bruteForceProtected\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/uxb/attack-detection/brute-force/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxb/ui-ext/brute-force-user?search=id:{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

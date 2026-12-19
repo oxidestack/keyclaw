@@ -1,0 +1,349 @@
+{
+  "note": "login failures of a MANAGED organization member removed by DELETE organizations/{id}/members/{member} (JpaOrganizationProvider.removeMember -> session.users().removeUser, no UserRemovedEvent) against DELETE users/{id} (UserManager.removeUser, which publishes it). Managed members come from invitation registrations (RegistrationUserCreation addManagedMember); one failed password grant each, the status read before, after the removal and after both users are re-created under the same id by partialImport.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "[?&](session_state|code|iss)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|time|createdTimestamp|createdDate|sentDate|expiresAt)\":(?<masked>[0-9]+)",
+    "\"lastIPFailure\":\"(?<masked>[0-9.:a-f]+)\"",
+    "\"lastFailure\":(?<masked>1[0-9]{12})",
+    "\"inviteLink\":\"(?<masked>[^\"]+)\"",
+    "token=(?<masked>[A-Za-z0-9_.-]+)",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgrm\", \"enabled\": true, \"organizationsEnabled\": true, \"bruteForceProtected\": true, \"failureFactor\": 10, \"quickLoginCheckMilliSeconds\": 0, \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgrm/organizations",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"acme\", \"alias\": \"acme\", \"domains\": [{\"name\": \"acme.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/organizations",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "org": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/members/invite-user",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "email=joiner1%40acme.org&firstName=Jo&lastName=Iner"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/invitations",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "token": "\"inviteLink\":\"[^\"]*[?&]token=([^\"&]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgrm/protocol/openid-connect/registrations?response_type=code&client_id=account&token={{token}}",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgrm/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=account&tab_id={{tab}}&client_data={{data}}&token={{token}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=joiner1&email=joiner1%40acme.org&firstName=Jo&lastName=Iner&password=pw&password-confirm=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/users?username=joiner1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgrm/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=joiner1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/members/invite-user",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "email=joiner2%40acme.org&firstName=Jo&lastName=Iner"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/invitations",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "token": "\"inviteLink\":\"[^\"]*[?&]token=([^\"&]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgrm/protocol/openid-connect/registrations?response_type=code&client_id=account&token={{token}}",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgrm/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=account&tab_id={{tab}}&client_data={{data}}&token={{token}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=joiner2&email=joiner2%40acme.org&firstName=Jo&lastName=Iner&password=pw&password-confirm=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/users?username=joiner2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgrm/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=joiner2&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/members",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/attack-detection/brute-force/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/members/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/orgrm/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/organizations/{{org}}/members",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/attack-detection/brute-force/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgrm/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"id\": \"{{u1}}\", \"username\": \"back1\", \"enabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgrm/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"id\": \"{{u2}}\", \"username\": \"back2\", \"enabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgrm/attack-detection/brute-force/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

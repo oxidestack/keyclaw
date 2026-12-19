@@ -1,0 +1,481 @@
+{
+  "note": "UserStorageProviderResource (26.5.3) name, remove-imported-users and unlink-users over ldap components without a directory and a kerberos component: the {id,name} map, the users the provider imported removed with their role mappings, group memberships, credentials, attributes, required actions and identity provider links (JpaUserProvider.removeImportedUsers), the link cleared (unlinkUsers), 404 for an unknown id and for a component that is not a user storage provider, query-users / manage-users checks, no admin events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"time\":[0-9]+",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"us\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"r1\"}], \"client\": {\"app\": [{\"name\": \"c1\"}]}}, \"groups\": [{\"name\": \"g1\"}], \"clients\": [{\"clientId\": \"app\", \"consentRequired\": true, \"publicClient\": true, \"redirectUris\": [\"http://localhost/*\"]}], \"identityProviders\": [{\"alias\": \"idp\", \"providerId\": \"oidc\", \"enabled\": true, \"config\": {\"clientId\": \"x\", \"clientSecret\": \"y\", \"authorizationUrl\": \"http://localhost/auth\", \"tokenUrl\": \"http://localhost/token\"}}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-4000-8000-000000000001\", \"name\": \"ldap1\", \"providerId\": \"ldap\", \"config\": {\"editMode\": [\"READ_ONLY\"], \"connectionUrl\": [\"ldap://127.0.0.1:1\"], \"usersDn\": [\"ou=People,dc=example,dc=org\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson\"], \"vendor\": [\"other\"]}}, {\"id\": \"aaaaaaaa-0000-4000-8000-000000000002\", \"name\": \"ldap2\", \"providerId\": \"ldap\", \"config\": {\"editMode\": [\"READ_ONLY\"], \"connectionUrl\": [\"ldap://127.0.0.1:1\"], \"usersDn\": [\"ou=People,dc=example,dc=org\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson\"], \"vendor\": [\"other\"]}}, {\"id\": \"aaaaaaaa-0000-4000-8000-000000000003\", \"name\": \"krb\", \"providerId\": \"kerberos\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"UNSYNCED\"]}}], \"org.keycloak.keys.KeyProvider\": [{\"id\": \"aaaaaaaa-0000-4000-8000-000000000004\", \"name\": \"hmac-extra\", \"providerId\": \"hmac-generated\", \"config\": {\"priority\": [\"5\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-4000-8000-000000000001\", \"username\": \"fed1\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000001\", \"email\": \"fed1@ex.com\", \"attributes\": {\"a\": [\"1\", \"2\"]}, \"realmRoles\": [\"r1\"], \"clientRoles\": {\"app\": [\"c1\"]}, \"groups\": [\"/g1\"], \"requiredActions\": [\"UPDATE_PASSWORD\"], \"federatedIdentities\": [{\"identityProvider\": \"idp\", \"userId\": \"u1\", \"userName\": \"u1\"}]}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000002\", \"username\": \"fed2\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000001\"}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000003\", \"username\": \"fed3\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000002\", \"attributes\": {\"b\": [\"x\"]}}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000004\", \"username\": \"krb4\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000003\", \"realmRoles\": [\"r1\"], \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}], \"attributes\": {\"k\": [\"v\"]}, \"groups\": [\"/g1\"]}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000005\", \"username\": \"local5\", \"enabled\": true, \"realmRoles\": [\"r1\"], \"groups\": [\"/g1\"]}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000006\", \"username\": \"querier\", \"enabled\": true, \"email\": \"q@ex.com\", \"firstName\": \"Q\", \"lastName\": \"Q\", \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}], \"clientRoles\": {\"realm-management\": [\"query-users\"]}}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000007\", \"username\": \"nobody\", \"enabled\": true, \"email\": \"n@ex.com\", \"firstName\": \"N\", \"lastName\": \"N\", \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"id\": \"bbbbbbbb-0000-4000-8000-000000000008\", \"username\": \"viewer\", \"enabled\": true, \"email\": \"v@ex.com\", \"firstName\": \"V\", \"lastName\": \"V\", \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}], \"clientRoles\": {\"realm-management\": [\"view-users\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/us",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/us/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=querier&password=pw",
+      "capture": {
+        "q": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/us/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=pw",
+      "capture": {
+        "n": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/us/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=viewer&password=pw",
+      "capture": {
+        "v": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000003/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-0000000000ff/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000004/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage//name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{q}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-0000000000ff/name",
+      "headers": {
+        "Authorization": "Bearer {{q}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{v}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-0000000000ff/name",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/other",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nope/user-storage/aaaaaaaa-0000-4000-8000-000000000001/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-0000000000ff/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000004/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{q}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-0000000000ff/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{q}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{v}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ignored\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/bbbbbbbb-0000-4000-8000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/bbbbbbbb-0000-4000-8000-000000000002",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/roles/r1/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/groups?search=g1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "g": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/groups/{{g}}/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000001/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000002/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-0000000000ff/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000004/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000002/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{q}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000002/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{n}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000002/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/bbbbbbbb-0000-4000-8000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000003/unlink-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/bbbbbbbb-0000-4000-8000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000003/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/users/bbbbbbbb-0000-4000-8000-000000000004",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/user-storage/aaaaaaaa-0000-4000-8000-000000000002/name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/us/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

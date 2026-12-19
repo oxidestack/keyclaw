@@ -1,0 +1,53 @@
+{
+  "note": "with log-mdc-enabled (include-mdc defaults to true) a request's log lines carry its MDC: RealmsResource sets the realm, so the jboss-logging WARN of a token request for an unknown client carries {kc.realmName=<realm>}; the MDC is the request's own (ClearMappedDiagnosticContextFilter), so the request for realm other and the one for master each print only their realm. The admin token and the realm creation log nothing at INFO; the token answer's scope is a set (masked). the MDC values on each line are envelope and no longer compared; what remains is which records each request logs, with their level and text, and the HTTP answers.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "ipAddress=\"[^\"]*\"",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+"
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--db=dev-mem"],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin",
+        "KC_LOG_MDC_ENABLED": "true"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\": \"other\", \"enabled\": true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/other/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=nope&username=admin&password=admin"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=nope&username=admin&password=admin"
+        }
+      ]
+    }
+  ]
+}

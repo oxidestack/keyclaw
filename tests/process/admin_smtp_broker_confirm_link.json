@@ -1,0 +1,405 @@
+{
+  "note": "the first-broker-login confirm-link email (idp-email-verification) failing at greeting, RCPT and message, after a broker round trip into a second realm of the same server ({{self-url}} as the IdP's token endpoint). Boundary: records only, jboss-logging listener off.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"userProfileMetadata\":.*,\"enabled\"",
+    "/resources/[0-9a-z]{5}/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=[^;]+;",
+    "session_code=[A-Za-z0-9_-]+",
+    "tab_id=[A-Za-z0-9_-]{11}",
+    "client_data=[A-Za-z0-9_-]+",
+    "checkAuthSession\\(\\s*\"[^\"]+\"",
+    "[?&](session_state|code)=[^&\"]+",
+    "%3A[0-9]+%2F",
+    "[?&]state=[A-Za-z0-9_.-]+",
+    "[?&](nonce|code_challenge)=[A-Za-z0-9_-]+",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "\"(sid|state_checker|at_hash|c_hash)\":\"[^\"]+\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "smtp": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "cli": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{cli}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\":\"provider\",\"enabled\":true,\"clients\":[{\"clientId\":\"brokerapp\",\"secret\":\"clientsecret\",\"redirectUris\":[\"*\"]}],\"users\":[{\"username\":\"pat\",\"enabled\":true,\"email\":\"pat@example.com\",\"emailVerified\":true,\"firstName\":\"Pat\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{cli}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"consumer\", \"enabled\": true, \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}], \"users\": [{\"username\": \"pat\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Patricia\", \"lastName\": \"Consumer\", \"credentials\": [{\"type\": \"password\", \"value\": \"consumerpw\", \"temporary\": false}]}], \"identityProviders\": [{\"alias\": \"kc\", \"providerId\": \"keycloak-oidc\", \"enabled\": true, \"config\": {\"clientId\": \"brokerapp\", \"clientSecret\": \"clientsecret\", \"clientAuthMethod\": \"client_secret_post\", \"authorizationUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\", \"tokenUrl\": \"{{self-url}}/realms/provider/protocol/openid-connect/token\", \"validateSignature\": \"false\", \"syncMode\": \"IMPORT\"}}], \"eventsListeners\": []}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+          "capture": {
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "cd": "client_data=([A-Za-z0-9_-]+)",
+            "sc": "session_code=([A-Za-z0-9_-]+)",
+            "auth": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "q": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+          "capture": {
+            "ptab": "tab_id=([A-Za-z0-9_-]+)",
+            "pcd": "client_data=([A-Za-z0-9_-]+)",
+            "psc": "session_code=([A-Za-z0-9_-]+)",
+            "pex": "execution=([A-Za-z0-9_-]+)",
+            "pauth": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{pauth}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "username=pat&password=pw&credentialId=",
+          "capture": {
+            "eq": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "fbl": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "cd": "client_data=([A-Za-z0-9_-]+)",
+            "sc": "session_code=([A-Za-z0-9_-]+)",
+            "ex": "execution=([A-Za-z0-9_-]+)"
+          },
+          "note": "the confirm link page"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/consumer/login-actions/first-broker-login?session_code={{sc}}&execution={{ex}}&client_id=app&tab_id={{tab}}&client_data={{cd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "submitAction=linkAccount",
+          "note": "linkAccount: the confirm-link mail fails at greeting",
+          "smtp_script": {
+            "greeting": "554 5.3.2 no service here"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/login-actions/first-broker-login?execution={{ex}}&client_id=app&tab_id={{tab}}&client_data={{cd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "note": "a refresh after the failure"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+          "capture": {
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "cd": "client_data=([A-Za-z0-9_-]+)",
+            "sc": "session_code=([A-Za-z0-9_-]+)",
+            "auth": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "q": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+          "capture": {
+            "ptab": "tab_id=([A-Za-z0-9_-]+)",
+            "pcd": "client_data=([A-Za-z0-9_-]+)",
+            "psc": "session_code=([A-Za-z0-9_-]+)",
+            "pex": "execution=([A-Za-z0-9_-]+)",
+            "pauth": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{pauth}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "username=pat&password=pw&credentialId=",
+          "capture": {
+            "eq": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "fbl": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "cd": "client_data=([A-Za-z0-9_-]+)",
+            "sc": "session_code=([A-Za-z0-9_-]+)",
+            "ex": "execution=([A-Za-z0-9_-]+)"
+          },
+          "note": "the confirm link page"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/consumer/login-actions/first-broker-login?session_code={{sc}}&execution={{ex}}&client_id=app&tab_id={{tab}}&client_data={{cd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "submitAction=linkAccount",
+          "note": "linkAccount: the confirm-link mail fails at rcpt",
+          "smtp_script": {
+            "rcpt": "550 5.1.1 no such user"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/login-actions/first-broker-login?execution={{ex}}&client_id=app&tab_id={{tab}}&client_data={{cd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "note": "a refresh after the failure"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+          "capture": {
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "cd": "client_data=([A-Za-z0-9_-]+)",
+            "sc": "session_code=([A-Za-z0-9_-]+)",
+            "auth": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "q": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+          "capture": {
+            "ptab": "tab_id=([A-Za-z0-9_-]+)",
+            "pcd": "client_data=([A-Za-z0-9_-]+)",
+            "psc": "session_code=([A-Za-z0-9_-]+)",
+            "pex": "execution=([A-Za-z0-9_-]+)",
+            "pauth": {
+              "header": "Set-Cookie",
+              "regex": "^AUTH_SESSION_ID=([^;]+)"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{pauth}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "username=pat&password=pw&credentialId=",
+          "capture": {
+            "eq": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "fbl": {
+              "header": "Location",
+              "regex": "\\?(.*)$"
+            }
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "capture": {
+            "tab": "tab_id=([A-Za-z0-9_-]+)",
+            "cd": "client_data=([A-Za-z0-9_-]+)",
+            "sc": "session_code=([A-Za-z0-9_-]+)",
+            "ex": "execution=([A-Za-z0-9_-]+)"
+          },
+          "note": "the confirm link page"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/consumer/login-actions/first-broker-login?session_code={{sc}}&execution={{ex}}&client_id=app&tab_id={{tab}}&client_data={{cd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "submitAction=linkAccount",
+          "note": "linkAccount: the confirm-link mail fails at message",
+          "smtp_script": {
+            "message": "554 5.6.0 message refused"
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/consumer/login-actions/first-broker-login?execution={{ex}}&client_id=app&tab_id={{tab}}&client_data={{cd}}",
+          "headers": {
+            "Cookie": "AUTH_SESSION_ID={{auth}}"
+          },
+          "note": "a refresh after the failure"
+        }
+      ]
+    }
+  ]
+}

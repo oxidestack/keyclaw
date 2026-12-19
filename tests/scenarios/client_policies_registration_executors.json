@@ -1,0 +1,2384 @@
+{
+  "note": "Client-policy executors that check or rewrite the proposed client on REGISTER / UPDATE of a dynamic client registration: secure-response-type, secure-signature-algorithm, secure-ciba-req-sig-algorithm, secure-logout, secure-client-uris, secure-redirect-uris-enforcer, and the global fapi-* / oauth-2-1-* profiles on a registration.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|timestamp|client_id_issued_at|client_secret_expires_at|exp|iat)\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"sessionId\":\"(?P<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token|registrationAccessToken|registration_access_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.(creation.time|expiration.time|rotated.creation.time|rotated.expiration.time)\":\"[0-9]+\"",
+    "\"(secret|client_secret|client.secret.rotated)\":\"[A-Za-z0-9]{32,}\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpe\",\"enabled\":true,\"eventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cpe/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"count\":1000,\"expiration\":0}",
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"redirectUris\":[\"https://kept.example/cb\"]}",
+      "note": "client to update",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-response-type\",\"configuration\":{\"auto-configure\":true}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure response type, auto-configured"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rt1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"rt2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"redirectUris\":[\"https://kept.example/cb\"]}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-response-type\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure response type, not auto-configured"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rt3\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rt4\",\"attributes\":{\"id.token.as.detached.signature\":\"TRUE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rt5\",\"attributes\":{\"id.token.as.detached.signature\":\"yes\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-signature-algorithm\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure signature algorithm, defaults"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sa1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"sa2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"ES256\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure signature algorithm, configured default"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sa3\",\"attributes\":{\"id.token.signed.response.alg\":\"PS512\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sa4\",\"attributes\":{\"token.endpoint.auth.signing.alg\":\"RS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"sa5\",\"id_token_signed_response_alg\":\"HS256\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"attributes\":{\"user.info.response.signature.alg\":\"none\"}}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-signature-algorithm\",\"configuration\":{\"default-algorithm\":\"RS256\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure signature algorithm, insecure default"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sa6\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-ciba-req-sig-algorithm\",\"configuration\":{\"default-algorithm\":\"ES384\"}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure ciba request signature algorithm"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cb1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cb2\",\"attributes\":{\"ciba.backchannel.auth.request.signing.alg\":\"RS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"cb3\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-logout\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure logout"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"lo1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"lo2\",\"frontchannelLogout\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"lo3\",\"frontchannelLogout\":false,\"attributes\":{\"frontchannel.logout.url\":\"https://lo3.example/logout\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"lo4\",\"attributes\":{\"frontchannel.logout.url\":\"  \"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"lo5\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"lo6\",\"frontchannel_logout_uri\":\"https://lo6.example/logout\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"frontchannelLogout\":true}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-logout\",\"configuration\":{\"allow-front-channel-logout\":true}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure logout, front channel allowed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"lo7\",\"frontchannelLogout\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-logout\",\"configuration\":{\"allow-front-channel-logout\":null}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure logout, null configuration"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"lo8\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-client-uris\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure client uris"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu1\",\"rootUrl\":\"https://cu1.example\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu2\",\"rootUrl\":\"http://cu2.example\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu3\",\"redirectUris\":[\"https://cu3.example/*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu4\",\"webOrigins\":[\"https://cu4.example\",\"+\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu5\",\"baseUrl\":\"/home\",\"adminUrl\":\"https://a.example\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu6\",\"attributes\":{\"request.uris\":\"https://cu6.example/r ## http://cu6.example/r\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu7\",\"attributes\":{\"backchannel.logout.url\":\"http://cu7.example/bc\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cu8\",\"attributes\":{\"jwks.url\":\"https://cu8.example/jwks\",\"ciba.backchannel.client.notification.endpoint\":\"x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"cu9\",\"redirect_uris\":[\"http://cu9.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"cu10\",\"redirect_uris\":[\"https://cu10.example/cb\"],\"jwks_uri\":\"https://cu10.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"rootUrl\":\"https://kept.example\",\"redirectUris\":[]}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"rootUrl\":\"http://kept.example\"}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure redirect uris, defaults"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru1\",\"redirectUris\":[\"https://ru1.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru3\",\"standardFlowEnabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru4\",\"redirectUris\":[\"http://ru4.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru5\",\"redirectUris\":[\"https://127.0.0.1/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru6\",\"redirectUris\":[\"com.example.app:/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru7\",\"redirectUris\":[\"https://ru7.example/*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru8\",\"rootUrl\":\"https://ru8.example\",\"redirectUris\":[\"/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru9\",\"redirectUris\":[\"https://ru9.example/cb\"],\"attributes\":{\"post.logout.redirect.uris\":\"http://ru9.example/out\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru10\",\"redirectUris\":[\"https://ru10.example/cb\"],\"attributes\":{\"post.logout.redirect.uris\":\"-\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru11\",\"redirectUris\":[\"https://ru11.example/cb\"],\"attributes\":{\"post.logout.redirect.uris\":\"+##https://o.example/x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ru12\",\"redirectUris\":[\"https://a b/\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"ru13\",\"redirect_uris\":[\"https://ru13.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"ru14\",\"grant_types\":[\"client_credentials\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"kept\",\"redirectUris\":[\"http://kept.example/cb\"]}",
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{\"allow-ipv4-loopback-address\":true,\"allow-ipv6-loopback-address\":true,\"allow-private-use-uri-scheme\":true,\"allow-http-scheme\":true}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure redirect uris, loopback and private use allowed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rl1\",\"redirectUris\":[\"http://127.0.0.1:8080/cb\",\"http://[::1]/cb\",\"http://localhost/cb\",\"com.example.app:/cb\",\"http://rl1.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rl2\",\"redirectUris\":[\"myapp:/cb#x\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{\"allow-ipv4-loopback-address\":true,\"allow-ipv6-loopback-address\":true,\"allow-private-use-uri-scheme\":true,\"allow-http-scheme\":true,\"oauth-2-1-compliant\":true}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure redirect uris, OAuth 2.1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro1\",\"redirectUris\":[\"http://127.0.0.1/cb\",\"http://[::1]/cb\",\"com.example.app:/cb\",\"https://ro1.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro2\",\"redirectUris\":[\"http://127.0.0.1:8080/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro3\",\"redirectUris\":[\"http://localhost/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro4\",\"redirectUris\":[\"http://[0:0:0:0:0:0:0:1]/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro5\",\"redirectUris\":[\"myapp:/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro6\",\"redirectUris\":[\"http://ro6.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"ro7\",\"redirectUris\":[\"https://ro7.example/cb#f\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{\"allow-wildcard-context-path\":true,\"allow-permitted-domains\":[\"(.+)\\\\.allowed\\\\.example\",\"allowed\\\\.example\"]}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure redirect uris, wildcard context path and permitted domains"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rw1\",\"redirectUris\":[\"https://a.allowed.example/*\",\"https://allowed.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rw2\",\"redirectUris\":[\"https://allowed.example/*/*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rw3\",\"redirectUris\":[\"https://other.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-redirect-uris-enforcer\",\"configuration\":{\"allow-open-redirect\":true}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure redirect uris, open redirect"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rp1\",\"redirectUris\":[\"*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rp2\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=2",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-1-baseline\"]}]}}",
+      "note": "global profile fapi-1-baseline"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-1-baseline-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-1-baseline-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-1-baseline.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-1-baseline-3\",\"redirect_uris\":[\"https://fapi-1-baseline.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-1-baseline.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-1-advanced\"]}]}}",
+      "note": "global profile fapi-1-advanced"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-1-advanced-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-1-advanced-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-1-advanced.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-1-advanced-3\",\"redirect_uris\":[\"https://fapi-1-advanced.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-1-advanced.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-ciba\"]}]}}",
+      "note": "global profile fapi-ciba"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-ciba-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-ciba-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-ciba.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-ciba-3\",\"redirect_uris\":[\"https://fapi-ciba.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-ciba.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-2-security-profile\"]}]}}",
+      "note": "global profile fapi-2-security-profile"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-security-profile-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-security-profile-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-2-security-profile.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-2-security-profile-3\",\"redirect_uris\":[\"https://fapi-2-security-profile.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-2-security-profile.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-2-message-signing\"]}]}}",
+      "note": "global profile fapi-2-message-signing"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-message-signing-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-message-signing-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-2-message-signing.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-2-message-signing-3\",\"redirect_uris\":[\"https://fapi-2-message-signing.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-2-message-signing.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-2-dpop-security-profile\"]}]}}",
+      "note": "global profile fapi-2-dpop-security-profile"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-dpop-security-profile-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-dpop-security-profile-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-2-dpop-security-profile.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-2-dpop-security-profile-3\",\"redirect_uris\":[\"https://fapi-2-dpop-security-profile.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-2-dpop-security-profile.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"fapi-2-dpop-message-signing\"]}]}}",
+      "note": "global profile fapi-2-dpop-message-signing"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-dpop-message-signing-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"fapi-2-dpop-message-signing-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://fapi-2-dpop-message-signing.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"fapi-2-dpop-message-signing-3\",\"redirect_uris\":[\"https://fapi-2-dpop-message-signing.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://fapi-2-dpop-message-signing.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"oauth-2-1-for-confidential-client\"]}]}}",
+      "note": "global profile oauth-2-1-for-confidential-client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"oauth-2-1-for-confidential-client-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"oauth-2-1-for-confidential-client-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://oauth-2-1-for-confidential-client.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"oauth-2-1-for-confidential-client-3\",\"redirect_uris\":[\"https://oauth-2-1-for-confidential-client.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://oauth-2-1-for-confidential-client.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-updater-context\",\"configuration\":{\"update-client-source\":[\"ByInitialAccessToken\",\"ByRegistrationAccessToken\"]}}],\"profiles\":[\"oauth-2-1-for-public-client\"]}]}}",
+      "note": "global profile oauth-2-1-for-public-client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"oauth-2-1-for-public-client-1\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/default",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"oauth-2-1-for-public-client-2\",\"publicClient\":false,\"clientAuthenticatorType\":\"client-jwt\",\"redirectUris\":[\"https://oauth-2-1-for-public-client.example/cb\"],\"attributes\":{\"pkce.code.challenge.method\":\"S256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpe/clients-registrations/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client_name\":\"oauth-2-1-for-public-client-3\",\"redirect_uris\":[\"https://oauth-2-1-for-public-client.example/cb\"],\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://oauth-2-1-for-public-client.example/jwks\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpe",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[]},\"clientPolicies\":{\"policies\":[]}}",
+      "note": "cleanup"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/cpe/clients-registrations/default/kept",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpe/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

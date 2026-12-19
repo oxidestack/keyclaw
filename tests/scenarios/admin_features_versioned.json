@@ -1,0 +1,54 @@
+{
+  "note": "versioned and single-feature options resolve as Profile.configure does: --features=admin-fine-grained-authz:v2,login:v1 with --feature-scripts=enabled and --features-disabled=organization. The server info features list (enabled flags) shows the resolution; fine-grained admin permissions v1 stays off (management/permissions answers 501). The profileInfo lists (HashSets upstream) and everything from cryptoInfo on (provider lists a feature changes) are masked.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=admin-fine-grained-authz:v2,login:v1",
+      "--feature-scripts=enabled",
+      "--features-disabled=organization"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(serverTime|uptime|javaHome|osName|osArchitecture|osVersion|userName|userDir|userTimezone|userLocale)\":\"(?P<masked>[^\"]*)\"",
+    "\"(uptimeMillis|processorCount|total|used|free|freePercentage)\":(?P<masked>[0-9]+)",
+    "\"(totalFormated|usedFormated|freeFormated)\":\"(?P<masked>[^\"]*)\"",
+    "\"(disabledFeatures|previewFeatures|experimentalFeatures)\":\\[(?P<masked>[^\\]]*)\\]",
+    "\"cryptoInfo\":(?P<masked>\\{.*)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": { "Authorization": "Bearer {{token}}" }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/roles/admin/management/permissions",
+      "headers": { "Authorization": "Bearer {{token}}" }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/groups",
+      "headers": { "Authorization": "Bearer {{token}}" }
+    }
+  ]
+}

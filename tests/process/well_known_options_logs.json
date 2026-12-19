@@ -1,0 +1,70 @@
+{
+  "note": "OIDCWellKnownProviderFactory.init's records for its own and OAuth2WellKnownProviderFactory's options: the include-client-scopes DEBUG, then the INFO for an override file read, or the WARN for one that does not exist (FindFile's RuntimeException, a classpath: resource included) or is no JSON object (Jackson's IOException; a `null` document is no override but logs the INFO). Only that category is logged, so the records stand alone.",
+  "files": {
+    "conf/oidc-override.json": "{\"custom\": true}\n",
+    "conf/broken.json": "[1, 2]\n",
+    "conf/string.json": "\"text\"\n",
+    "conf/syntax.json": "{\"a\": }\n",
+    "conf/empty.json": "",
+    "conf/number.json": "42\n",
+    "conf/null.json": "null\n",
+    "conf/directory/x": "x"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:debug",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/oidc-override.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/missing.json",
+        "--spi-well-known--oauth-authorization-server--include-client-scopes=false"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "ready": "http"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:debug",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/broken.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=classpath:nope.json"
+      ],
+      "server": true,
+      "ready": "http"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:debug",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/string.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/syntax.json"
+      ],
+      "server": true,
+      "ready": "http"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:debug",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/empty.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/number.json"
+      ],
+      "server": true,
+      "ready": "http"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=off,org.keycloak.protocol.oidc.OIDCWellKnownProviderFactory:debug",
+        "--spi-well-known--openid-configuration--openid-configuration-override=/opt/keycloak/conf/null.json",
+        "--spi-well-known--oauth-authorization-server--openid-configuration-override=/opt/keycloak/conf/directory"
+      ],
+      "server": true,
+      "ready": "http"
+    }
+  ]
+}

@@ -1,0 +1,448 @@
+{
+  "note": "The old suite's testing providers JAR in providers/: `testing/cache/authenticationSessions` (TestCacheResource): direct grants (success, bad password, required action, unknown user) leave no root authentication session behind (ResourceOwnerPasswordCredentialsGrantTest.getAuthenticationSessionsCount); browser authorization requests (two realms, one cache) each leave one; contains, contains-uuid, enumerate-keys, remove-key, clear, process-expiration; expiry after the lifespan on the caches' clock (time-offset alone, then with the testing Infinispan time service).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "\"(?P<masked>[A-Za-z0-9_-]{24})\"",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART)=(?P<masked>[^;]+);",
+    "\"currentTime\":\"?(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"c769\", \"realm\": \"c769\", \"enabled\": true, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"publicClient\": true, \"standardFlowEnabled\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://localhost/cb\"]}], \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\", \"emailVerified\": true, \"firstName\": \"alice\", \"lastName\": \"alice\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"emailVerified\": true, \"firstName\": \"bob\", \"lastName\": \"bob\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}], \"requiredActions\": [\"UPDATE_PASSWORD\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c769/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=alice&password=secret&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c769/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=alice&password=wrong&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c769/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=bob&password=secret&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/c769/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=nobody&password=secret&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/c769/protocol/openid-connect/auth?client_id=app&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/enumerate-keys",
+      "capture": {
+        "id": "\\[\"([^\"]+)\"\\]"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/contains/{{id}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/c769/testing/cache/authenticationSessions/contains/{{id}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/contains/nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/contains-uuid/00000001-0000-4000-8000-000000000000"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/contains-uuid/x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/c769/protocol/openid-connect/auth?client_id=app&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth?client_id=security-admin-console&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A8080%2Fadmin%2Fmaster%2Fconsole%2F&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&scope=openid",
+      "headers": {
+        "Host": "localhost:8080"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/authenticationSessions/remove-key/{{id}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/contains/{{id}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/authenticationSessions/remove-key/nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/authenticationSessions/process-expiration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/clear"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/c769/protocol/openid-connect/auth?client_id=app&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/enumerate-keys",
+      "capture": {
+        "id2": "\\[\"([^\"]+)\"\\]"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"3600\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/authenticationSessions/process-expiration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/contains/{{id2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/cache/authenticationSessions/process-expiration"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/clear"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/c769/protocol/openid-connect/auth?client_id=app&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"1799\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"1801\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": \"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/authenticationSessions/clear"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/c769",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

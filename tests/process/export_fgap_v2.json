@@ -1,0 +1,36 @@
+{
+  "note": "ExportDistTest#testExportRealmFGAPEnabled (quarkus/tests/integration/.../cli/dist/ExportDistTest.java:63-74). start-dev imports upstream's fgap-realm.json (verbatim, tests/fixtures/upstream-it/) with FGAP v2 enabled: RealmManager.importRealm creates the representation's adminPermissionsClient with its resource server, and createClients skips that client in `clients`. The export of realm fgap on the same dev-file database is read back (`read_json`): generated values masked (ids, 13-digit timestamps, credential secretData, generated key material, the admin permissions client's generated secret and its creation time).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\\b\\d{13}\\b",
+    "\"secretData\" : \"(?:[^\"\\\\]|\\\\.)*\"",
+    "\"(?:certificate|privateKey|secret)\" : \\[ \"[^\"]*\" \\]",
+    "\"secret\" : \"[^\"]*\"",
+    "\"client\\.secret\\.creation\\.time\" : \"\\d+\""
+  ],
+  "files": {
+    "data/import/fgap-realm.json": {"fixture": "upstream-it/fgap-realm.json"}
+  },
+  "invocations": [
+    {
+      "args": ["start-dev", "-v", "--import-realm", "--features=admin-fine-grained-authz:v2"],
+      "server": true
+    },
+    {
+      "args": ["export", "--realm=fgap", "--dir=/opt/keycloak/data/exp", "--features=admin-fine-grained-authz:v2"],
+      "read_json": ["data/exp/fgap-realm.json", "data/exp/fgap-users-0.json"],
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/ExportDistTest.java:72",
+          "in": "stdout",
+          "contains": "Export of realm 'fgap' requested."
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/ExportDistTest.java:73",
+          "in": "stdout",
+          "contains": "Export finished successfully"
+        }
+      ]
+    }
+  ]
+}

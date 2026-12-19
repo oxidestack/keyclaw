@@ -1,0 +1,45 @@
+{
+  "note": "The scheduled tasks' spans: `ScheduledTaskRunner.run` traces each run as a root span `<task>.run` (tracer `ScheduledTaskRunner`) around its `runJobInTransaction`, whose session commits under it: `JtaTransactionWrapper` always, the realm cache for `ClearExpiredClientInitialAccessTokens`, the user and authentication session providers for `ClearExpiredUserSessions`. With a 20 s `scheduled.interval` every task runs once per 20 s at the same moment; the first step consumes startup and the runs until a 6 s lull, so the second collects exactly one round (all five tasks) and stops at the lull before the next. Why 20 s: both servers export spans on a batch timer of about 5 s, so a round reaches the sink at the next tick, up to ~5.2 s after it ran, and the gap between two rounds' arrivals is the interval plus or minus that wait. With a 10 s interval the two beat (the timer's period is not an exact divisor of the task period): every ~17 rounds two rounds arrived ~5.1 s apart, inside the sink's 6 s lull, and the step took both. At 20 s the gap is never under ~14.8 s, so the 6 s lull always separates rounds, idle or under load. JDBC spans are not selected.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}",
+      "--spi-scheduled--interval=20"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans and the task runs until a lull."
+    },
+    {
+      "spans": 5,
+      "scopes": [
+        "ScheduledTaskRunner",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ]
+    }
+  ]
+}

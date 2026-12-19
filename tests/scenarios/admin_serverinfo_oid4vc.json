@@ -1,0 +1,46 @@
+{
+  "note": "GET /admin/serverinfo with --features=oid4vc-vci lists the OID4VC providers (authorization-details-processor, credentialBuilder, credentialSigner, proofValidator, the oid4vc login protocol, pre-authorized_code grant type, the eight oid4vc mappers, the two well-known providers), the oid4vc protocol mapper types and built-in mappers, and the matching component types; masks as admin_serverinfo. maxBatchSize (the user session cache's batch size, derived from the host's CPU count) is masked.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=oid4vc-vci"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(serverTime|uptime|javaHome|osName|osArchitecture|osVersion|userName|userDir|userTimezone|userLocale)\":\"(?P<masked>[^\"]*)\"",
+    "\"(uptimeMillis|processorCount|total|used|free|freePercentage)\":(?P<masked>[0-9]+)",
+    "\"(totalFormated|usedFormated|freeFormated)\":\"(?P<masked>[^\"]*)\"",
+    "\"databaseUrl\":\"(?P<masked>[^\"]*)\"",
+    "\"maxBatchSize\":\"(?P<masked>[0-9]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

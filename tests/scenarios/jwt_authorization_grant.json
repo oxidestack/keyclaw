@@ -1,0 +1,854 @@
+{
+  "note": "JWT authorization grant (jwt-authorization-grant feature): a realm imported with grant-capable identity providers (jwt-authorization-grant and oidc) verifying a fixed EC key, clients allowed to use them, users linked to them; static ES256 assertions (exp far ahead, max expiration raised to match) accepted and refused at each validation step, each followed by the newest stored event. The Host header is fixed so the expected audience is the same on every run. Ids, times, addresses and tokens are masked; so are content-lengths, since events carry the caller's address.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=jwt-authorization-grant"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ag\",\"enabled\":true,\"eventsEnabled\":true,\"identityProviders\":[{\"alias\":\"agidp\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://ag.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}},{\"alias\":\"oidcidp\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://oidc.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"validateSignature\":\"false\",\"jwtAuthorizationGrantEnabled\":\"true\"}},{\"alias\":\"offidp\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://off.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"},\"enabled\":false},{\"alias\":\"noag\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://noag.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"validateSignature\":\"true\"}},{\"alias\":\"notallowed\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://na.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}},{\"alias\":\"short\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://short.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\"}},{\"alias\":\"alg\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://alg.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"jwtAuthorizationGrantAssertionSignatureAlg\":\"ES512\"}},{\"alias\":\"gh\",\"providerId\":\"github\",\"config\":{\"issuer\":\"https://gh.example\",\"clientId\":\"x\",\"clientSecret\":\"y\"}},{\"alias\":\"reuse\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://reuse.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\",\"jwtAuthorizationGrantAssertionReuseAllowed\":\"true\",\"jwtAuthorizationGrantLimitAccessTokenExp\":\"true\",\"publicKeySignatureVerifierKeyId\":\"k1\"}},{\"alias\":\"badmax\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://badmax.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}}],\"clients\":[{\"clientId\":\"ag-client\",\"secret\":\"secret\",\"publicClient\":false,\"attributes\":{\"oauth2.jwt.authorization.grant.enabled\":\"true\",\"oauth2.jwt.authorization.grant.idp\":\"agidp##oidcidp##offidp##noag##short##alg##gh##reuse##badmax\"}},{\"clientId\":\"ag-public\",\"publicClient\":true,\"attributes\":{\"oauth2.jwt.authorization.grant.enabled\":\"true\",\"oauth2.jwt.authorization.grant.idp\":\"agidp##oidcidp##offidp##noag##short##alg##gh##reuse\"}},{\"clientId\":\"ag-off\",\"secret\":\"secret\",\"publicClient\":false,\"attributes\":{\"oauth2.jwt.authorization.grant.idp\":\"agidp##oidcidp##offidp##noag##short##alg##gh##reuse\"}}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"A\",\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"oidcidp\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"noag\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"short\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"alg\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"gh\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"reuse\",\"userId\":\"alice-id\",\"userName\":\"alice\"},{\"identityProvider\":\"badmax\",\"userId\":\"alice-id\",\"userName\":\"alice\"}]},{\"username\":\"bob\",\"enabled\":false,\"email\":\"bob@example.com\",\"firstName\":\"Bob\",\"lastName\":\"B\",\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"bob-id\",\"userName\":\"bob\"}]},{\"username\":\"carol\",\"enabled\":true,\"email\":\"carol@example.com\",\"firstName\":\"Carol\",\"lastName\":\"C\",\"requiredActions\":[\"UPDATE_PASSWORD\"],\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"carol-id\",\"userName\":\"carol\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ag/identity-provider/instances/badmax",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"badmax\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://badmax.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"x\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.X3csd7BAHJJVOYJxC7sU4aRU9kMgSHl_s5tpfejXw3wEIXuUw3geDdlMjF4GNd5UZa7nXipxcHiYWoQbOJhMnA",
+      "note": "success"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.X3csd7BAHJJVOYJxC7sU4aRU9kMgSHl_s5tpfejXw3wEIXuUw3geDdlMjF4GNd5UZa7nXipxcHiYWoQbOJhMnA",
+      "note": "replay"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMyIsImlzcyI6Imh0dHBzOi8vb2lkYy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.jTHSFabPrQMs3MmeMzsW5t8i7KFNn8anFwze0D7_Q7aGTJrjTrXqx5NttwI1eTv7kzfNBTdEn9LJtbY2V_jnZQ",
+      "note": "success through an OIDC provider with validateSignature off"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktNCIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZy9wcm90b2NvbC9vcGVuaWQtY29ubmVjdC90b2tlbiIsImV4cCI6MzkwMDAwMDAwMH0.faEiLvz3DPlQQZ8mzIvg77KlveUHiywDqab4QBgkjetUVeGn5V6X3F5MLpFEI_9ZR9IGKrGWJ4efgVqCKNO64w",
+      "note": "token endpoint audience"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktNSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.1z_j4AnaXGzcAo5fwlGnGjskI5SWdnbGOPfQ4ONRGovyaR9M0X3XQuv64NRO9icuNA8R8kwdYa3AVvZssyMhgw&scope=openid%20address",
+      "note": "success with openid scope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMiIsImlzcyI6Imh0dHBzOi8vcmV1c2UuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.ANTXbNh841rG9K17cBaUH9kEBJjWYtm_3fQq2A3GNXijqGcAetC8TegNi2C6rgPCg-I04RusqwEuBHzq1yRcnQ",
+      "note": "reuse allowed, exp limit on"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMiIsImlzcyI6Imh0dHBzOi8vcmV1c2UuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.ANTXbNh841rG9K17cBaUH9kEBJjWYtm_3fQq2A3GNXijqGcAetC8TegNi2C6rgPCg-I04RusqwEuBHzq1yRcnQ",
+      "note": "reuse allowed again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer",
+      "note": "missing assertion"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=fake-jwt",
+      "note": "not a JWT"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiJ9.bm90IGpzb24.c2ln",
+      "note": "not JSON content"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJYWTEiLCJ0eXAiOiJKV1QifQ.e30.c2ln",
+      "note": "unknown alg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktNiIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.-0YmwHr_XHF3vPHgN0DMMklNX_BRxj-bn9GOHG5Z6hs9lZ6wL9I_fnV95nSEYJ69KVUtsGxVkcHXi8es_rJeBQ&client_id=ag-public",
+      "note": "public client"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctb2ZmOnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktNyIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.Evgk05zgH-sccI0U525JMzG2FktuK7Po4URvOotZ_J6ffG4QQG4wZKfelwL1Vc_siD97TCdTdWYgvoNeXGpveg",
+      "note": "client without the grant"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktOCIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.tqEbo--67DMy2ZRPSjQPXSdRcZ4JPPm8ciUoa0iZlTf30rH-IDM0If24NZ_HdPbzEvF8xl9McWQBuuMpT7Ek2A",
+      "note": "no issuer"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktOSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.Ez4BZL8H7SvtXdXKKQn3-KZlIZyYkzPaCU4EDfu2iR1lnpj7z3zYnuZZ-NV1njoXgHiaDeyPqorAL3OVOwY9XQ",
+      "note": "no subject"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTAiLCJpc3MiOiJodHRwczovL25vYm9keS5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.5gtjpOvegCzq-iACfJHscRC0g9DOGs-WNOX_TZYWbCM5WoBMAwVFmTRgGDU21bZtPMDnYdggxHrhI9jEBltefw",
+      "note": "unknown issuer"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTEiLCJpc3MiOiJodHRwczovL29mZi5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.Pjv8DyGU8TXms0dM4Eg20rZ0YLih7TX22mFFI5zaUoqwKOLCaCBkCLTnHpmWr65I83yhNI41ppI7FVe8JhrDSw",
+      "note": "disabled provider"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTIiLCJpc3MiOiJodHRwczovL25hLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.zrDcdSgPCBu7hB3mJ9VGMAomRnmGn1N4kzjAQGlaTx7-RGhVlrV_GllZfysTjhLcenlXKO-UrNv3_FS-zdpBCQ",
+      "note": "provider not allowed for the client"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTMiLCJpc3MiOiJodHRwczovL2doLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.EDlORfmMaIjhUELmYXcHrrK2Wqkp85I9_Yf6pUtDOC0t5rEPVJp5cpGPgXogxon9C7mJR8UBNVrQhj4ko1mirw",
+      "note": "provider without the grant"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTQiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWcifQ.rKIh-uM1bdZzX9e0rX11qjJw7ko8FE-gM5ndpMckJ37pZXk84HeiAvoSNTRmeViYBUBJSCUmQ8vDxWawXO-R8Q",
+      "note": "no exp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTUiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjEwMDAwMDAzMDB9.SHsdgWfUIyqlVLikgtidKzAWsi8UWNZlmBPgey7xbE7fs6BbrndjW2yl_TFeoM7-0BD6LvzKwHUfqHudwxuo_Q",
+      "note": "expired"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTYiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDAsIm5iZiI6Mzg5OTk5OTk5MH0.pQbVUbyCfUfWj6Bji_i8KaVxIWAgVNkOfdeYPdElsFMnzv0f8j6xKV_MJjFuK7NE4sZvE9oCCSsvjvMj0AM7ow",
+      "note": "not before"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTciLCJpc3MiOiJodHRwczovL3Nob3J0LmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.0cXbpVYPC3HyRFcdybjdE8-GDTzbbafoMRgiPatjjx9k5KP5K4DkgAtaRcEG8TFiSoeAtYvOPVJ4mNuoIo4ZKg",
+      "note": "exp too far without iat"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTgiLCJpc3MiOiJodHRwczovL3Nob3J0LmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDAsImlhdCI6MTAwMDAwMDAwMH0.eu_A0G-LhkUZZWmv2AHqSCl8AOG8XY83cTr1PknqdZefvV_dwA9zz2fDCcQlMCJfaBkH0W3PD-4D38dlVCVXMA",
+      "note": "issued too far in the past"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMTkiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDAsImlhdCI6Mzg5OTk5OTkwMH0.xnb0Te3iSm0a-TTQRmPf0-qxvc-94QfOWs4jnNGYQau-RdMI9g7jm__p237DKLw3wOnOcwCZwgk9n9HRuPKE5A",
+      "note": "issued in the future"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.dbB0Gj0wujALA_Wb-PQwDC63vheDMG50D8BZhojd59K1GvykPY8_EqS5X6GQDFCCX6pTMfQ3BFnSygj7rQYSEg",
+      "note": "no jti"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjEiLCJpc3MiOiJodHRwczovL2FsZy5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.VxVwGK3Fi8skqAfBZRCj0DVbLmmYk_pQBhUTAgO60IBS1H1IUzuU-JdVxd9hN76dGK2xJC30BQnlgG2WUtALgA",
+      "note": "signature algorithm not the configured one"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjIiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6ImZha2UtYXVkaWVuY2UiLCJleHAiOjM5MDAwMDAwMDB9.AlPS8oCcIgGhv5uCII1DU7_ecG4tJy-oCNdphiXJiWE6GNS8V2_XAlYCOa_ZlAwM7GMYzreV8D940G49Wt6k_g",
+      "note": "wrong audience"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjMiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImV4cCI6MzkwMDAwMDAwMH0.Ea2Hjet1oU_PhuNA3u4DIzMwdgMPxcPAtpN6u1HC3pVO7DhW9LcQvIhJsyjrhGPRxjF0JjGDzBZIJcF_RwBVKA",
+      "note": "no audience"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjQiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWcvcHJvdG9jb2wvb3BlbmlkLWNvbm5lY3QvdG9rZW4vaW50cm9zcGVjdCIsImV4cCI6MzkwMDAwMDAwMH0.eHdUJYsoy48XIHVAySJWQISyl6RB33NnqEtp9XfvVopz5ZJXhJ6NMGQvGjFZ6XlYYcwhe59WWGdDuEdUNsEC8g",
+      "note": "introspection endpoint audience"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjUiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6WyJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZmFrZSJdLCJleHAiOjM5MDAwMDAwMDB9.OTcFdRPwmRlE-zl6KXNitgyq3XnSGVefMVSj64RiKQEsQx-zd5TTXHlmXn6hzUXg8MGzdMgFTg6F_w45yC2G9g",
+      "note": "multiple audiences"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjYiLCJpc3MiOiJodHRwczovL25vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.SWAcFcB491lc817REavLfySXPXXhrcOaY2sgwLG8mqV0ret_cJTt3gIix7YTJD358YUNmkTYF2G7wxUv63zKnQ",
+      "note": "OIDC provider without the grant enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjciLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.zhO25KU2E6e_9V5NoCw6G7pz-A7ZfHYYH-AuPBfXkiR-hzrTHDZvEU40CY9KWWTHXmFAoug46rD5fGScY0S5WQ",
+      "note": "invalid signature"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMjgiLCJpc3MiOiJodHRwczovL29pZGMuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.k2XC1rSFersmxlbP3sk17CJQmZJ67Z6wSVGrUiZJKO0_N4HqguKQXIv-rNSNg-WMMtQGALJNOZwl1U6neH5Emg",
+      "note": "invalid signature on an OIDC provider with validateSignature off"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im90aGVyIn0.eyJqdGkiOiJqdGktMjkiLCJpc3MiOiJodHRwczovL3JldXNlLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.Gnrus2BSU6A-3IWkT0v_2uF1_i0C-4yon7vr1qTYFrgeM26AOK41-eSxWGUK9uylWcXVdbH2Jd08A7pr45YhvQ",
+      "note": "unknown kid with a fixed key id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMzAiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJub2JvZHkiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.CvlpW_SN1j7ZtM2sE_Pc_HUGjjmaMSoYzSu2b7yxaA8dnYranSaCMH2s-CopjXANaDKD1Vx4Z-gGulxmb_PTmA",
+      "note": "unknown user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMzEiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJib2ItaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.RtpU5M3shlrgKXYsiGoetDNrNpKZXcCwaLPpQo1-Vm53JThG-H3LCUOz7Qcb877c6jOLc3gUwQDQv1ev65E3Gg",
+      "note": "disabled user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMzIiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJjYXJvbC1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.1cWJ29Y31RTafFch_xKhvwvRcvPjSkJ-6y6UJ6s4nFeH4QqT4jZb83NLXq0sq58sUpFGma9O-OwOR4ww4-J0eg",
+      "note": "user with a required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMzMiLCJpc3MiOiJodHRwczovL2FnLmV4YW1wbGUiLCJzdWIiOiJhbGljZS1pZCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvYWciLCJleHAiOjM5MDAwMDAwMDB9.AsILoIe9ahmEX6wJt5pNkhydOzJVrXnD9QDicUWmbVXBsW0BGTQwBL0Z1QNZ_3Nk3iIK-B4p9ym8WotP-NLO-w&scope=address%20wrong-scope",
+      "note": "invalid scope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ag/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+      },
+      "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMzQiLCJpc3MiOiJodHRwczovL2JhZG1heC5leGFtcGxlIiwic3ViIjoiYWxpY2UtaWQiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2FnIiwiZXhwIjozOTAwMDAwMDAwfQ.BtOWYFkFd1vVWZE58bbP07wpfEKmhIjmduggTnv6Vc3bZqIgzvM19Mc_Ck2e_ToMxW6TaLBy3y9MtvYb_iuUkA",
+      "note": "unparsable max expiration"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ag/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

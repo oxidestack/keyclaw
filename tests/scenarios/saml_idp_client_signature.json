@@ -1,0 +1,436 @@
+{
+  "note": "SamlService.handleSamlRequest's client signature check (SamlClient.requiresClientSignature, saml.client.signature) for AuthnRequests and LogoutRequests: the redirect binding's query signature (SamlProtocolUtils.verifyRedirectSignature: SAMLRequest, RelayState, SigAlg as received) and the POST binding's enveloped document signature (verifyDocumentSignature, SAML2Signature.validate), against the client's saml.signing.certificate: correct (rsa-sha256, rsa-sha1, rsa-sha512), unsigned, wrong key, tampered, wrong or unknown algorithm, unreadable signature, no or wrong Reference, an expired and an unreadable client certificate, a client that does not check; signed requests without Destination. Requests carry Host sp.example so the Destination is fixed. (keys there).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "IssueInstant=\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"sig\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"emailVerified\":true,\"firstName\":\"Alice\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"sig-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"true\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.signing.certificate\":\"MIICqDCCAZCgAwIBAgIUWnfODEAgdHP5ctmtC1vhr2MPcK4wDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtVbUn1eZi1I0v7xsqEJoTYMPIvdYkfX5jYm+ek56UBraR1Lv39y0Beh9YhHfad0YeTsqPsFzQ/gonlC0U3XMfkqVLcO79zHQK/z/zugUroKC62rMSj09/vFpdUbNVBmQtaRDxZKckGgXkMhDsqsd2ZcTiFekQPm84yyhKj079gbiRY3pcjLpWglgD7/zSyfPpSSBGaQ3Ia/z5+1iD9ownYLKPQrI51kWxyh/fiM9s47JiavxKBKy2AW2JzZaRmdFiTGaRPT3NsY3jqjHDpUK2kYBUhIndlXRAQtiysoYjzixoUXNS4plHJkC+m5uj4r3jt1U6QRbbdhFleVIu+wcZQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQBM8aSvK3HISsUUC6FAnLiI/69nHkVyRUUa7r5n/zMaolsz+EiABfDEmOOV3jy+iH/sFsfmO6An+d206A7IK1S+eAuemQRkTY/24OKeh+FwMjE+49qLod0Ul8fPt7grvPnTZvWbQXXCiKOwA647KLeuibXNAPdBcd1bXnhlWotKvaQmr9pRF6QgYFbaElYf0fxE3esirLgUvdG7pO21oO8bNpBpGcJhxct5SF6tsosp1S5/+quXB56TYEfF/seVCbWGuRP6T54R0LnwosOPjjd8NGAAW/y0mw9ZBawU6DXCuRUv4XtFZfwOJpc+ks+TdFIVaWfn0Y/QX7W3WzxJINfr\"}},{\"clientId\":\"plain-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.signing.certificate\":\"MIICqDCCAZCgAwIBAgIUWnfODEAgdHP5ctmtC1vhr2MPcK4wDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtVbUn1eZi1I0v7xsqEJoTYMPIvdYkfX5jYm+ek56UBraR1Lv39y0Beh9YhHfad0YeTsqPsFzQ/gonlC0U3XMfkqVLcO79zHQK/z/zugUroKC62rMSj09/vFpdUbNVBmQtaRDxZKckGgXkMhDsqsd2ZcTiFekQPm84yyhKj079gbiRY3pcjLpWglgD7/zSyfPpSSBGaQ3Ia/z5+1iD9ownYLKPQrI51kWxyh/fiM9s47JiavxKBKy2AW2JzZaRmdFiTGaRPT3NsY3jqjHDpUK2kYBUhIndlXRAQtiysoYjzixoUXNS4plHJkC+m5uj4r3jt1U6QRbbdhFleVIu+wcZQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQBM8aSvK3HISsUUC6FAnLiI/69nHkVyRUUa7r5n/zMaolsz+EiABfDEmOOV3jy+iH/sFsfmO6An+d206A7IK1S+eAuemQRkTY/24OKeh+FwMjE+49qLod0Ul8fPt7grvPnTZvWbQXXCiKOwA647KLeuibXNAPdBcd1bXnhlWotKvaQmr9pRF6QgYFbaElYf0fxE3esirLgUvdG7pO21oO8bNpBpGcJhxct5SF6tsosp1S5/+quXB56TYEfF/seVCbWGuRP6T54R0LnwosOPjjd8NGAAW/y0mw9ZBawU6DXCuRUv4XtFZfwOJpc+ks+TdFIVaWfn0Y/QX7W3WzxJINfr\"}},{\"clientId\":\"expired-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"true\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.signing.certificate\":\"MIICsDCCAZigAwIBAgIUR6/MJsMzN/PAZSijV/UL4Xcega0wDQYJKoZIhvcNAQELBQAwEjEQMA4GA1UEAwwHZXhwaXJlZDAeFw0wMDAxMDEwMDAwMDBaFw0wMTAxMDEwMDAwMDBaMBIxEDAOBgNVBAMMB2V4cGlyZWQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC2aU7BDAghoI8MGUCCKJypF/ZRZqVfUvtuP6PQzCzsyvUaeXA3GTgqdhuo2nsdBlJw8FfNWYqgWHN7OWv9PXgRK18fIYHjNdkO4/9pXIoNm7Bmh7wh8t7AInA4GVNagtLxYcoEDztlPKqmPDulp7iNvl/4GnttoA3JLYHfToUA4ciZuBOW6/TW3jMAxNBm9ak4OSkoOOTWLws/NVyje/Zn4icVGEPrYkw8j1wd754GHZaTI7OpuOzAmBWKeAE/J+9Y94l1Xaw4/3kcyjeujdRF7pfUmVXTOTfZaxvVblHorLSO1zMjn7RHygDpeVEqhYhTj2rW707Bb/jewvyZ8d33AgMBAAEwDQYJKoZIhvcNAQELBQADggEBAIvR9Tm/gxBfMrbvSGB7Rzom9VxPD24MLzHc5FnKU6nHPgDSoaDhQnpx76+wSS7yoib4y+dSdJQvd3zgdUrXcEiTJ2MdFLVWo/++p3fR/bh56hr83KWOkWwRIZwBbaEnQNpyzEkKctoyHtS1QqgpwLMmw+3tS1DB5fLj1vtnerq9JTXLsfxRmrD0Lymn7OAwMPjiux33U74yY0moKdlo5lCqlUMZstA+dUMuOhoXytsNVNXJ8uS5KoLYDPIyGmqOCOXAE7Ga6f8QGO/s5mMJKlJQrf/F+uYidLMrswVqc7+VyiPjuA5I+urI+addT3zPNlYynRW3JhSaGaqOJ6+BnBo=\"}},{\"clientId\":\"garbage-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"true\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.signing.certificate\":\"not-a-certificate\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHLasNADPyVRXdnHR96ELbBrQ81pNTEbg%2B9lK0rkgXvo6t1yefXdhpIoQR0kNBIMyPlrMzosZri0e7payKO4mRGy7g2CpiCRadYM1pliDEO2FVPO8w2KfrgohvcCKJiphC1sw%2FO8mQodBS%2B9UAv%2B10Bxxg9Ssl%2BQydl%2FEhSDQyinrm0VcvUf5hAajQsWR%2FkhUcumkA0dQFN%2FR62c8o8UWM5KhsLyNLsLkm3c%2FRpimu8gWh%2Fp%2B%2B1%2FdT2cNvSxxnE%2BNj3bdI%2Bdz2IVwq8ipwBUOaLCFyJw9Wpbq9Vl%2FtAORtK2Ofyak15rv6%2BofwB&RelayState=rs-1&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=PNB1zILb5ycwx6IIcuMpXmcld1DlYV%2Fu92rhJVvb4WTqaplEdXSlfcjA%2B4IAxcZ8oGQ1pQAv%2BSvQdyOydUgA4TLVvCj%2BLE59BJzLns98wQaTb2LXQAAcqDltKLLkI4bRsCE9PzquzkkrsRYcKsTaZrLP4h1OGA9h7KbyWNKjmnkwG9NOv4NF%2B2YLFg5KAB6obWbqwOZaExVInejC1Okbuc62%2BzfsgRoWXG2ctvgTRVX8e2qW8PpsT3gM9U80ghUlaEBnIZmJOTzwjD0eUbfjKqeZ3pUFI74jGIFnEIRMT4isUi%2By2GpU0QwuAjQMQiWTQ17V%2Fd9RUCw1hHoRzWcatA%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: signed rsa-sha256 with RelayState"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcdRBLIlsMCHQtNtsMuw81Ea4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xSDv8mpCjONmRGNZGIadA4DQbBtIWGeIAXfW8hWyTgg8uusGNUlTMGKJx9OiIJ4uhw%2FBtBnzdbQt5jNGDUuw3eNLWj6j0wFLUM5chvUz9hwmoR8uKzUFdeNSiSYqmLmRTf4RsTpknbIijpljILM3uk%2FRujj5NYY13Kdrf6QdDn4YOty3tzyCGp75vk%2Fal66V4w8CryBkgy3wRAStxuDrV7bX6ch9ZzoYS9rm6WlOeq79vKH8A&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=oesuCBHMBaPVFQg1UX6DDG4Vpt5IzPdmIyvpnG49p2UHdqxM5oW2WrwwwS81pdYp1LpIVIivGhFi%2BS9i3bTHZkbllJcPFXIJvNkzF5KTK2tSK63mW3J84If2Y6Xl6P8fYVA9ewJl8XoWBNQiIvyHXZMY04mfmo%2FtrvHfBekJ3iCCuYipsp3Ngg1MkK4nY0LSbq0dNRi8O7yJc5zXLe7XanQKaFtqnkPou2fKjKp96eOUmoZhS4mgsHw6lvPY%2FMrIwblyKTGzeyRS6asFx%2FQId%2BFjCk97b8O8SIcSuZO6nV08%2Fx%2BrPwTgBnjmxW%2FoNAvsyKrRVzr96l0FkLz40Eg73A%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: signed rsa-sha256, no RelayState"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIMdRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xQDv8mpCjONqRGNZGIadA4DQbBtIWGeIAXfW0hWyTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZbQt5iNGDUuw3eNTWj6j0wFLUM5chvUz9hwmoR8uKzV6dedSiSYqmLmRTv4fbOWWesCGOmmIhszS7S9KbOfo0hTXepGh%2Fp%2B8NfRraX7f0cQIxPPZ9m7TPXS%2FFKwZeRc4AWeaLCFiJw8Wprq%2FV5%2FvIcjaUsM%2FVxZryVP19Q%2FkD&SigAlg=http%3A%2F%2Fwww.w3.org%2F2000%2F09%2Fxmldsig%23rsa-sha1&Signature=s1YEytpacoS2wjs3S01rcPKhYf4eUzaFZdM35TY%2ByEZOqRbIJep8KJWTM3cFEQL%2BxMOtbDXmdps6b6z0CUGO1Cqc0RhAuWV3RHgURDgKnBnJu3cEz%2FAdn4iGXNEGDQ54OvIq%2BrOGsgF41EJZpLeXAp%2FpLqG2ahycLTps78VR5PH5ZJApuMrhPINrsrrQlJZ%2BR3pheaVrxrNdaahGaJ6YxvXtdwEkpe6kcksBSgZAGX588nkvElUFGpm9%2FBN5r2L1rXfsorHrFPG2ZNk4qN2%2BKP9KJwqDEIsNul52iXxIOQz86o0vH0XnudO4QbHtSRrQRotPhRfVNEWbjIb6bVgiwA%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: signed rsa-sha1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIwdRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xQDv8mpCjONqRGNZGIadA4DQbBtIWGeIAXfW0hWyTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZbQt5iNGDUuw3eNTWj6j0wFLUM5chvUz9hwmoR8uKzV6dedSiSYqmLmRTv4fbOWWesCGOmmIhszS7S9KbOfo0hTXepGh%2Fp%2B8NfRraX7f0cQIxPPZ9m7TPXS%2FFKwZeRc4AWeaLCFiJw8Wprq%2FV5%2FvIcjaUsM%2FVxZryVP19Q%2FkD&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha512&Signature=MtLEk%2Fy7rIftVP3cXMhsvu39rL9SIqCFQM3LNzTNh%2FOKGo2qamvzy8uluEv7pCtEgKDRFE9Qd%2BLHTjowHTTBEZtVzU%2BnwGpSwRPCMN63GtPidTaS0ahtQvi0SqT50kwA18SNW1SU5F0uDQv29ZC79V8dElNPDBBCDuL1kLfHuthdVDP0zSub83%2B4rNsgyn9jQUU5Yjmu5txzTPrZlrvDP0mmo8SzHGdUIOfu8DVh%2FKrd5lNy0BgMpky09uf3B3On81pHddX8rc758J4sQa1LmoMki4ME2qA3AFak3S1niW560IP1zj5RTC4qdlCukld%2FfXDE%2FnXIgrfszHBbInQNOg%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: signed rsa-sha512"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLLAdRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xQDv8mpCjONqRGNZGIadA4DQbBtIWGeIAXfW0hWyTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZbQt5iNGDUuw3eNTWj6j0wFLUM5chvUz9hwmoR8uKzV6dedSiSYqmLmRTv4fbOWWesCGOmmIhszS7S9KbOfo0hTXepGh%2Fp%2B8NfRraX7f0cQIxPPZ9m7TPXS%2FFKwZeRc4AWeaLCFiJw8Wprq%2FV5%2FvIcjaUsM%2FVxZryVP19Q%2FkD&RelayState=rs-5",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: unsigned"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIceRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xSHv8mpCjONmRGNZGIadA4DQbBtIWGeIAXfW0g2yTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZ7wp5jNGDUuw3eNLWj6j0wFLUM5chvUz9hwmoR8uKzUFdeNSiSYqmLmRTv4ftnDJP2BBHTbGQWZptk%2FRujj5NYY03Kdrf6XtDn4YOty19nEEMj33fJu1z10vxioFXkTNAlvkiAlbicHWq22v15T6ynA0l7HN1taY8V3%2FfUP4A&RelayState=rs-6&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Ft%2Fi3yI%2FwSD55pVbtULCYY1hngXq1PI%2FFNMF7HI2XZ6mqD5U8MBK36vEVPY6fZDXADCKySVT90JpQ%2BXkAF2FMvRi2cWsfIC2an8S5ZJOB86ma3M8GlMF%2FFGDO7pLjXnGCgb8wKd1aTjN0kry1pmRIIAiXLFEFzUE5GMQp8FMIKZhjsL2DTgWOzHzwXo%2FV%2FkYgkdXxvw%2Bp7kbq4scmJgF3WI44IJtJL3z0LlMGYeuwYYuh93cnW1SVKvFVI%2Bh3TXdIUz4VOSP7GwAKIu%2B2JsvLq%2F2Jmku7Q2bMVe2tZ%2BQF81Pk10Q0EBJkR5uRC7Z%2BWaEUTIuu%2B7aeXq1IUerVvD4VQ%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: signed with the wrong key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcNRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xQDv8mpCjONqRGNZGIadA4DQbBtIWGeIAXfW0hWyTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZbQt5iNGDUuw3eNTWj6j0wFLUM5chvUz9hwmoR8uKzV6dedSiSYqmLmRTv4e7OWWesCGOmmIhszS7TdKbOfo0hTXepGh%2Fp%2B8NfRraX7f0cQIxPPZ9m7TPXS%2FFKwZeRc4AWeaLCFiJw8Wprq%2FV5%2FvIcjaUsM%2FVxZryVP19Q%2FkD&RelayState=rs-other&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=mhx0%2BlDndRusF1VSwWJ8t9N6jTz152d0J4xAhxVTvsGaJFpSICgp7ynjUXzUjdYSbH7KVLOY59gM%2Bz%2BNmsf82AtmjGDobBpMp0wH9yigY%2Fr0%2Fayds0peYCWXcP4tEhE69was1T8t%2BXT7whzosBv6sGmv73v4my%2B%2BXpolKUOIpEU%2FULGWC9OY5sbtMd%2Bkncvlmyr%2F2q8Yin0R9mxrEt%2FjczN5daTDUVi2aTuVRZMoeMw0kEGrazrWfK5n6yodJaP2ytNGCBtLKzNTBY3mP%2FBwuw9CSwitpdrdHuQsUKeLXXmvM8qbY7n0DoDRGwkNO04lRjg7GIwgJ1Ha9Z5%2BVk7MwQ%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: RelayState changed after signing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIcxRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xQDv8mpCjONqRGNZGIadA4DQbBtIWGeIAXfW0hWyTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZbQt5iNGDUuw3eNTWj6j0wFLUM5chvUz9hwmoR8uKzV6dedSiSYqmLmRTv4e7OWWesCGOmmIhszS7TdKbOfo0hTXepGh%2Fp%2B8NfRraX7f0cQIxPPZ9m7TPXS%2FFKwZeRc4AWeaLCFiJw8Wprq%2FV5%2FvIcjaUsM%2FVxZryVP19Q%2FkD&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha512&Signature=hcaQwQiXUhUITgrtBtG4c47MF4fFfG9O%2FG1rhCjVY%2BbrhDeHVmRlVwdBOU7Zi1fKqRRELlwvOzhLRszV6ouDcBN%2FoxwM9bZI5Tx61O2CJ%2Buyy6m136yXcYkTChlKQUMOfjx3rEDaCg%2B3BQtdOuJlPaaC5sQh71iuQOGmvcsc50bpSlsCRgJ4SqEwfw4VNrNxMTMWWL0RzKMhtBNOpmYsE2ys2W1eFiBs1jWqAkFJQczwEAWMeViE%2B3V3Os%2F7Scmy2RnDvJcpxDsqhn6CZ72Q3MYGd0TwWhDpsHp3r3HAsIUPiomh286MGS9psDejs%2F0svYbnkgWQ8kEbrLnJqxELvA%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: SigAlg names another algorithm than the one that signed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIfBRBLIlsMCHQtNtsMuw8tEa4hlz3JGP39JukIHo6CDhJ703pNy1nb0UE3xQDv8mpCjONqRGNZGIadA4DQbBtIWGeIAXfW0hWyTgg8uusGNUlTMGKJx9OCIJ4uhw%2FBtBnzZbQt5iNGDUuw3eNTWj6j0wFLUM5chvUz9hwmoR8uKzV6dedSiSYqmLmRTv4e7OWWesCGOmmIhszS7TdKbOfo0hTXepGh%2Fp%2B8NfRraX7f0cQIxPPZ9m7TPXS%2FFKwZeRc4AWeaLCFiJw8Wprq%2FV5%2FvIcjaUsM%2FVxZryVP19Q%2FkD&SigAlg=http%3A%2F%2Fexample.com%2Funknown&Signature=GoBcslUcEHrMHhbbq7QDz9WvNCAJ2Efp9egrdYkhvg8N4Z9p5QaFmNcR4WHjqqKUKloWGyz3h%2Bnl91rlPZXJ18CoaIytMFO7FXl5BE6CXaUIUsIb7lOuJbm%2F9l%2BKE8PeJcPbisk22gbCLgsuOGpuXBqaDa%2F%2FRKc7%2FgW2aRFbr%2FjftVA4az7Nd3ne5ZpcUV21q%2BIUFhJ3luVATAsTjqjCWnKRu6HYMgqT%2B5GZhPRdRhMaTGjjKfAXk1q7hPxZbcht7dg7tRP6VybNlr67n6unGzIdogAbq9LPO%2FMr%2FPQCGjHbMUsZRoAro%2F51fNbFzMn36%2Bl8DvZz%2FHdCaWRdWKwDYQ%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: unknown SigAlg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVFNa8MwDP0rxvfUbg47iCSQLYcFOhaabIddhpeJ1uCvWc7oz1%2BSrtDBKOggoSe996SClDUB6ikd3R6%2FJqTETtY4grVR8ik68Io0gVMWCdIIff20g3wjIUSf%2FOgNZzURxqS9e%2FCOJouxx%2FitR3zZ70p%2BTCmAEBQ2eFI2GBRqJM6amUs7tUz9h4mojCVB%2BiAuPGLRxFnblLxt3uNWzjnRhK2jpFwqeS7zu0xu5xikhDXeOOt%2Bx%2B%2B1%2B9TucNvTxxlE8DgMXdY99wNnrxhpVTkDeFUsKmAljle3ur1WXQ7Eq9lRRqEQV2uqc%2FX3D9UP&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=%21%21not%20base64%21%21",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: Signature is not base64"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHLasNADPyVRXdnbR96ELYhrQ81pNTEbg%2B9lK0rkgXvo6t1yefXdhpIoQR0kNBIMyMVrMzocTvFo93T10QcxcmMlnFtlDAFi06xZrTKEGMcsNs%2B7TDfpOiDi25wI4gtM4WonX1wlidDoaPwrQd62e9KOMboUUr2Gzop40eSamAQ9cylrVqm%2FsMEUqNhyfogLzxy0QSiqUto6veQZXPOPFFjOSobS8jT%2FC5Jszn6NMU13kC0v%2BP32n5qe7jt6eMMYnzs%2BzZpn7sexCsFXlXOAKiKRQWuxOHqVrfXqsuBoJodJewLebWmOld%2F%2F1D9AA%3D%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: SigAlg without Signature"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVBNS8NAEP0ry9yTbHPwMCSBaA8GKoYmevAi2zi0C9kPd3alP9%2BYKtRL4R1meMP7mIqVmT22KZ7snj4TcRRnM1vGlaghBYtOsWa0yhBjnHBon3ZY5hJ9cNFNbgbRMlOI2tkHZzkZCgOFLz3Ry35XwylGj0XBPqezMn6mQk0MotvW0G3fw6ZcZuZEneWobKyhlOVdJjcLRilxxRuI%2FtftXtsPbY%2B3ox0uR4yP49hn%2FfMwgnilwEvERT%2BX0FQ%2FBXE1DleVb8uqv57QsD5m7KviSqa5bP%2Ff2XwD&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Et4mPW%2B4brhKhJKJcTO%2BHGLQXBZz6adtDA6H5OQUt7LLCC5JJpFwwxv4MkBFPwiHP17%2F2%2B4IsJdPNOwnlDs3NAuCPl2ufCLWhY7s5pVdRgiXUsVg0QFewhMxTLa%2FdhrCDkph34nRtaOQA%2Bz98GdFFfY20bPNOqy390oZ6reVArduYYLSEneAKw%2FcjgpAp%2F%2B5ceenyKMjCblWtmpjvdto0idIows8maZmrGScVqWdX%2BsWvd1hgndfa4wS%2Fa0Q1Qn1Fb%2BrFv133M3zzoHhxUz6lcnZgY6Ns5Fr3AVF%2BGOrTLLt7jAl4Dlpzv1QdS6ApGYXTN4JZqnzKCTFDn2L6icAEA%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: signed, no Destination"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=nVZpk6rIEv0rHd6PRF8WEcW43REFiCKyg6JfXiAUm7IWm%2F76oZfb0z0zd5YXAUGRVXny1MnMivqBvOxaLkHbxLkJqxai5mHIrjlavk48Tdo6XxYeStAy9zKIlo2%2FtICyW1LfiWVZF03hF9fJA0AI1k1S5HyRozaDtQXrLvGhY%2B6eJnHTlEscR%2BV3OHhZeYW456PJgzDGSnLvxeuv1tTQu2YIR0mE%2F4yDv3CaPEjC00QS%2FleT03GMUAulHDVe3jxNKIJiHglyfGyCWL4%2Bp8mD%2Fu7OJXmQ5NHf7%2Bn8tggtN7atP%2BqaZU8e9rBGryzHBZPnHy8slq%2BB609a%2FT2s91OgyfO4o0dU%2FsA%2FwTz%2FCNDSSqJRjbaG76AB%2BpCl7%2Fvv%2FfR7UUc4RRAETrD4uCYYkb5NPnxhIOVh8X84815e5InvXZP7azYU2MRF8ACuUVEnTZz9AonESeIF6REO%2FqNP0vkLHP5LvK97%2FNcxCPon28esqOG3GnmPKPaoGfMe7Q%2BQr2FMGMIa5j58cEzpafLtvVpe5%2Bzay1FY1Bn6%2BvuPXL4oB%2FMOXosSBo%2FoZ%2Fx3Ph%2BA%2FxH%2Bl3J%2BAsT%2FzF9IorGP%2FqOcozTfvoj4GeUT7N67tvD5aBz2GQl6myWCvUXKaF%2Fh%2FK7f96ItsloxMJHrDtDUKUd5%2BoT25vxq%2BMjH7yl7q9avRfHm4RZrydxhJ8HBUGiBSiqn1KKV2dkMlgMm3o1VKVz2BYfdowh3qQ2DNcNullvze5XIvM2so1udRloCIBtQkC1AdpzSSQVGxgMFaD3fiMNi09qOclh0EEMnEVLFvNwKcewFs1OoGqebE4XCNoawqbYMNKfDpugWaXCWqbSea4bakXcz9hZr7HCxjLhIVZG3GDfnbvReojjFN12fZlXY0V4VuQZ%2Bw4yoHe5aYC1i6SjM1VrZxk1JNK66sLd84c%2FbTPH59XbYE2c9rsSWtQ8rB15ualSTlhmtegBQZW51nYCiNQNchpHshb5HlKKSQccpdpHS13t5xvsSFDXFaUMQypyW1rvtms1jiu%2Bfnr52y3t2RpMMbx%2BpcGcEK3iN9%2FHDv5xa4djMDXxWJImvBJ4HJz4CvcSBSHIOeagJKxAFG33mN1nDk11cU4ruy3QvGMetXJykuPNVYKx2nAF6wV7tFHBZA9JZgb7n%2FekLkq8qKegVGwyKMH7H9xBHupKubuN4tK36NzvnKYAY%2BDvYcpG654CigFztR16clAKViy5VfEnWbE9wYzwRAI0HxgK8zPORPI5XoNmfnZyEp4SUiG4%2BoGq1LeyjoktdcLyE7iw9Zhi8zBiHqz2T3HVT9kZwMGaP8Sb0AuIIbVTpaCxCPCryK084U1cJL9V%2B52tz9r4xZPyO39vIqQuZZ6hasdLx0OjEMnDOI%2BHMaDxTGE6yf1lH7kWJBVShgDr5diLCi6FnC%2Fp2i%2BWUmLPROTGP09JPd%2BUhukbCHL9bt1AvLYtbe8ZU8vD7DCMTgS36%2FLiTdaOWZuTlMNxiPEwUFtHzbeJ1g8zJNwocqO395JlZICb22jN1e6qi4zSt0o1QOjJ1OXJOLOXB1TWB0SQ3VBzTezIUjqtadHndbC88ls3alK6naUM6jGGez0EsXuFearHePxmSAAzAjblZ81a1tqTzVDBWHN87ANBjnRicsvCsTp5uJAs5Ds%2BIIN8lEs6w%2Beayv5mO483rWY7fFa%2B4oju2SgAXCqtM0%2FbT9IYlGxyJKMw0BuRYQBEMmEsyaWEQtDAzzIt9xClak2GMif1YMxjNVrsiIJzrItSbeVR3em6fusPZcF0%2BkbUeMPRc3sE2Obsq0APOD8izm8fXQ9HInWdkNVuaImNER%2FHsra7HkAiH1RSipN5FThes56VGkYW2OKslV679bTz4zcwSmQYVqCStGY5VrcvNGPu4CkUcwT1%2FPqxbU2fsGW0Su7wvkKanabBQ1wAc8BuR9eyJ83qHEVy%2BNZ2OdhvxFPbatvSxC8LsQJT23iHMiSNuuPPD9HAftpIa1q8N%2Fccm%2FTC%2BtTH%2BucG%2FHADPbzeQr3e%2F598A&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=p2IgpMm%2BzWog8EXgjDeIkZhsHxeVb2Rw4w89WGarnzbqYx5RWATBccDzT0mIcbrBphaSbjJVD645UM1EjxPUdQR7tJ3CRf684%2FNjewPcytZ7ElZZtlNe36ln03NSVV%2FW%2Fib8wb509MeJpdGXxdZa8238B1Wt%2FIkajiD5srHxcg4w9A46v3LjwMZC4%2B6T5IlMqVzjc%2B7Ku2Y%2BSmGgZZD%2B7X5%2Fq%2FIbvegei%2BIVT61lDzX6rp9gbW1sEAQKg6aMgF1x3O61tf1hdXij%2BtjLaTA5zwLWvpubLh%2BbX05oTT4r0Mo8mP16ohfuDwNEiyQeYO6yPmHl7XVNcUSiJK9Y4M52Pw%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: document and query signed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqNIwdRBLolsMCHQtNtsMuw81Ea7AVz3JGP39JukIHo6CDhJ70np5y1s562IzxSDv8GpGjODlLDEujkGMgGDQbBtIOGWIP7eZ5C9kqBR%2BGOPSDlWLDjCGagR4H4tFhaDF8mx5fd9tCHmP0oBT7FZ608xaV7lmKauIypOep%2FzABtXWs2BzUhUfNmqSoq0LW1UdY300584g1cdQUC5ml2X2Srqfo0hSWeJei%2BR1%2FMPRp6HD7pv0ZxPDUdU3SvLSdFG8YeFE5AWSZzypgIQ5XXt1eqy8GydJbbShhn6urReW5%2BvuJ8gc%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=IN6WBlN1v1xxRSza2ncWZNG8T2sGvO1oXW79H1A1RnZvazMItMQSoc0D2S6stuUgPd2ad515bRZKc5IqF3Z6WFrc9wCRhYqMxdgew5G298tlPvQiewgetnBG45w%2FSIEu%2BotHP4cOzQh0T0%2FMBt8e9qkH1PV8xf31XhWAF2rkhPQjiJ0y6nGV4GcLjAaC0nMnH5oAwYzuT9wCD9ImKKv%2FZsvUKxEUeWFK3RDkiHd3RNwLv0JJHJGKPhnkVPjLKbSi%2FcVrqxVmWSsilNiDO8%2BdkqxrRoIk3jI9QuKfi%2BNg2eUAHwe%2BfRkK84IWtYT8o6K3NveNYvRsPeVWfPwB2Ribpg%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: client without signature check, wrong key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVFNa8MwDP0rxvfUaWA7iCSQLYcFOhaabIddhpeK1uCvWc7Iz1%2BSrtDBKOggoSe9p6ecpNEeqjGe7B6%2FRqTIJqMtwdoo%2BBgsOEmKwEqDBHGArnreQbZJwQcX3eA0ZxURhqicfXSWRoOhw%2FCtBnzd7wp%2BitGDEOQ3OEnjNQo5EGf1zKWsXKb%2BwwSU2pAgdRQXHrFo4qypC97UH2F7N%2BdEIzaWorSx4Fma3Sfpdo4%2BTWGNd87a3%2FEHZQ%2FKHm%2Ff9HkGETz1fZu0L13P2RsGWlXOAF7miwpYicOVV7fXyotBvMTJq4CHhHwurlaV5%2BrvL8of&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=TfIy%2FChQVLH5d9gehU4Axyx4HTx5oN%2FCyd4Y%2F7%2FD0%2BbbWx%2B4IV05Z7cJOJhyXOgk0MBzE0x5u64lPZjhpxyGR3CabzN%2FHxgwCL0JTv617Qc1pIJqyn03qIJycQtVPb%2BkfXwP3SYhMkuDNXY16yH85P0qEn51n2WPTQZ9IchAbmQZnVdi6QIcRQDBsV5yUVXTpOIBT0BgMlsgVzUwg%2FbiPl0LCKpUyEVGXCRZqOoEJa5yfCCNVDnkoQrOom30uGZ0Tc2m5MBFVGXG9TEQEUQ0xH4zsFMbDLMfJBu8iM%2FqTpnM0d%2BmjXXEj8M3NcrSghowuNlkpkFhU21DHDRZZnYSiw%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: client certificate expired"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=fVFNa8MwDP0rxvfUbg49iCSQLYcFOhaabIddhpuJ1BB%2FzHJGf%2F6SdIUORkEHCT3pPT1lpMzooZziyR7wa0KK7GxGS7A2cj4FC06RJrDKIEHsoS2f95BuJPjgouvdyFlJhCFqZx%2BdpclgaDF86x5fD%2Fucn2L0IAT5DZ6V8SMK1RNn1cylrVqm%2FsMEVKMhQXoQVx6xaOKsrnJeVx9hu5tzoglrS1HZmPNUprtEbufopIQ13jlrfscftP3Udrh%2F0%2FECInjquiZpXtqOszcMtKqcAbzIFhWwEocbr%2B6vVVeDeDGocFQDJuQzcbOquFR%2Ff1H8AA%3D%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=RsgDJggRzIAFR9UUhSS0mA5FeW%2BAFVWHbgiFQW93XQLjQHhrprxx3%2BOZI56VLp2eljZXPQCHNysymdorMQJeESAc%2BgR0AwOZZd2CLwFKJ74iS2F6katOf2Zvsz9RmI%2BRHC%2Bq8W3haD7XEHhFkO3ASZ8edQxjbwLyr74l4rEj9Mfgkj9Xagn%2BqeuyVUWU51vl%2Bp8Ef7CCgqUlT2BIINQkm%2BRSwG81MIPk6ikiCXQZHm1ux%2FKRw7Na3d6IH57x%2BOGCTbMqO98ZgFx3l7jmmJVLJuOVsh4S3aSpePXtRDybS8XCkh2qedlSsIMtbmyAwjI7M4UkVm4HiQDtEBOHTcg5Fg%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "redirect: client certificate unreadable"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AxIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiPjwvZHM6U2lnbmF0dXJlTWV0aG9kPjxkczpSZWZlcmVuY2UgVVJJPSIjSURfcDEiPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT5jejd0aWlpVXUyRzZJUXA3K01vTVBCaUJXTFdnbmFkcTBZZEZGNXdoeUk4PTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5pSTZDVGowVG11ZnlwbW5UMi8wSkdpSkNwczVpMnBDdndhMWxPZHVjZmFTeEJQU1FJRFc5SDlsNEZzZm1ENmNoWUl3bW1vRXliMEQxeWZqVzE2V3ZmUVJJb09DSmVsRU5PMmpvMk85emtuUUdudWhhM1RRY2FIbUVTaEZmZE5PZE9TTkdnUWlqMnVWSElLK0Nrd0gyZ0hOd09KMFRTNlhWck9MSFBJMzQ3UzN0MENNd01lUVhhZGtIS2w1TkZTNEFjUU45QXpZbENySDJBb1dIM1BnV01HVWdKWXZSL3VleWFueVpxNEt0Y2pDaVRuOWwvVW04M29xUGh6czQ1WFhyRDZDUTdFUnNwQkxvV3NtcXZaNVYwSjRMVFpFRTRCeXpqU3BiQjhpV2pJY1JnRGgyOXdwbWVGenVRU1IrUERqQncyTmtRa1hFdFdJUWJHVDM2VmxWcVE9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3FEQ0NBWkNnQXdJQkFnSVVXbmZPREVBZ2RIUDVjdG10QzF2aHIyTVBjSzR3RFFZSktvWklodmNOQVFFTEJRQXdEVEVMTUFrR0ExVUVBd3dDYzNBd0lCY05NakF3TVRBeE1EQXdNREF3V2hnUE1qRXlNREF4TURFd01EQXdNREJhTUEweEN6QUpCZ05WQkFNTUFuTndNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXRWYlVuMWVaaTFJMHY3eHNxRUpvVFlNUEl2ZFlrZlg1alltK2VrNTZVQnJhUjFMdjM5eTBCZWg5WWhIZmFkMFllVHNxUHNGelEvZ29ubEMwVTNYTWZrcVZMY083OXpIUUsvei96dWdVcm9LQzYyck1TajA5L3ZGcGRVYk5WQm1RdGFSRHhaS2NrR2dYa01oRHNxc2QyWmNUaUZla1FQbTg0eXloS2owNzlnYmlSWTNwY2pMcFdnbGdENy96U3lmUHBTU0JHYVEzSWEvejUrMWlEOW93bllMS1BRckk1MWtXeHloL2ZpTTlzNDdKaWF2eEtCS3kyQVcySnpaYVJtZEZpVEdhUlBUM05zWTNqcWpIRHBVSzJrWUJVaEluZGxYUkFRdGl5c29ZanppeG9VWE5TNHBsSEprQyttNXVqNHIzanQxVTZRUmJiZGhGbGVWSXUrd2NaUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQk04YVN2SzNISVNzVVVDNkZBbkxpSS82OW5Ia1Z5UlVVYTdyNW4vek1hb2xzeitFaUFCZkRFbU9PVjNqeStpSC9zRnNmbU82QW4rZDIwNkE3SUsxUytlQXVlbVFSa1RZLzI0T0tlaCtGd01qRSs0OXFMb2QwVWw4ZlB0N2dydlBuVFp2V2JRWFhDaUtPd0E2NDdLTGV1aWJYTkFQZEJjZDFiWG5obFdvdEt2YVFtcjlwUkY2UWdZRmJhRWxZZjBmeEUzZXNpckxnVXZkRzdwTzIxb084Yk5wQnBHY0poeGN0NVNGNnRzb3NwMVM1LytxdVhCNTZUWUVmRi9zZVZDYldHdVJQNlQ1NFIwTG53b3NPUGpqZDhOR0FBVy95MG13OVpCYXdVNkRYQ3VSVXY0WHRGWmZ3T0pwYytrcytUZEZJVmFXZm4wWS9RWDdXM1d6eEpJTmZyPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B&RelayState=rs-p1",
+      "note": "post: signed rsa-sha256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AyIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyNyc2Etc2hhMSI%2BPC9kczpTaWduYXR1cmVNZXRob2Q%2BPGRzOlJlZmVyZW5jZSBVUkk9IiNJRF9wMiI%2BPGRzOlRyYW5zZm9ybXM%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyNlbnZlbG9wZWQtc2lnbmF0dXJlIj48L2RzOlRyYW5zZm9ybT48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOlRyYW5zZm9ybT48L2RzOlRyYW5zZm9ybXM%2BPGRzOkRpZ2VzdE1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyNzaGExIj48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BRzNwQ3IzYmFSYmNWSG1odzlrWmFuMEI0V3JnPTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5Rang4U0RMa1FDVnhIZ2E3a0YzREJpRzVhY1g4MU16QW9jMjgrUnZ1cERxazh4RjRCSHNWb1NTQ3FuWHBSS09aTm1iNlhlTlJOTVl2RnBwT04vcWNVUDNNZU5sdjRiak5FYnh3ZFI0YW5va2pvTFpTR1FjS1JEVzhzWlNFdzBvOW9oaUl3ckxlQjVCU0JRME9JR2JtV1YyeUd0c0NHSDZKNzVhZ2xrNXA3SExpS09yT2syeDJGMWRYVkxEcER1RkZVU1NEcW44ZzhFTnlKQXlTbDZvbWFMRUpUTENsVWc4N1lpMXRRNkhmYTljUnVIZ2NuUldYaXgramxrbW04bFp0b1FCWHJUaFBaUDlLbjJFenhPZmdFdjdQTHFyVFZ6YlY1Y0M1WDBZek96dXc2b0kydDB3Z1V2WFRjK1U0NU1TRnp3TWJ4Qk5wSmovdVBxd0VsbmtsNmc9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3FEQ0NBWkNnQXdJQkFnSVVXbmZPREVBZ2RIUDVjdG10QzF2aHIyTVBjSzR3RFFZSktvWklodmNOQVFFTEJRQXdEVEVMTUFrR0ExVUVBd3dDYzNBd0lCY05NakF3TVRBeE1EQXdNREF3V2hnUE1qRXlNREF4TURFd01EQXdNREJhTUEweEN6QUpCZ05WQkFNTUFuTndNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXRWYlVuMWVaaTFJMHY3eHNxRUpvVFlNUEl2ZFlrZlg1alltK2VrNTZVQnJhUjFMdjM5eTBCZWg5WWhIZmFkMFllVHNxUHNGelEvZ29ubEMwVTNYTWZrcVZMY083OXpIUUsvei96dWdVcm9LQzYyck1TajA5L3ZGcGRVYk5WQm1RdGFSRHhaS2NrR2dYa01oRHNxc2QyWmNUaUZla1FQbTg0eXloS2owNzlnYmlSWTNwY2pMcFdnbGdENy96U3lmUHBTU0JHYVEzSWEvejUrMWlEOW93bllMS1BRckk1MWtXeHloL2ZpTTlzNDdKaWF2eEtCS3kyQVcySnpaYVJtZEZpVEdhUlBUM05zWTNqcWpIRHBVSzJrWUJVaEluZGxYUkFRdGl5c29ZanppeG9VWE5TNHBsSEprQyttNXVqNHIzanQxVTZRUmJiZGhGbGVWSXUrd2NaUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQk04YVN2SzNISVNzVVVDNkZBbkxpSS82OW5Ia1Z5UlVVYTdyNW4vek1hb2xzeitFaUFCZkRFbU9PVjNqeStpSC9zRnNmbU82QW4rZDIwNkE3SUsxUytlQXVlbVFSa1RZLzI0T0tlaCtGd01qRSs0OXFMb2QwVWw4ZlB0N2dydlBuVFp2V2JRWFhDaUtPd0E2NDdLTGV1aWJYTkFQZEJjZDFiWG5obFdvdEt2YVFtcjlwUkY2UWdZRmJhRWxZZjBmeEUzZXNpckxnVXZkRzdwTzIxb084Yk5wQnBHY0poeGN0NVNGNnRzb3NwMVM1LytxdVhCNTZUWUVmRi9zZVZDYldHdVJQNlQ1NFIwTG53b3NPUGpqZDhOR0FBVy95MG13OVpCYXdVNkRYQ3VSVXY0WHRGWmZ3T0pwYytrcytUZEZJVmFXZm4wWS9RWDdXM1d6eEpJTmZyPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: signed rsa-sha1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AzIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWMxNG4tMjAwMTAzMTUiPjwvZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZD48ZHM6U2lnbmF0dXJlTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxkc2lnLW1vcmUjcnNhLXNoYTI1NiI%2BPC9kczpTaWduYXR1cmVNZXRob2Q%2BPGRzOlJlZmVyZW5jZSBVUkk9IiNJRF9wMyI%2BPGRzOlRyYW5zZm9ybXM%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyNlbnZlbG9wZWQtc2lnbmF0dXJlIj48L2RzOlRyYW5zZm9ybT48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOlRyYW5zZm9ybT48L2RzOlRyYW5zZm9ybXM%2BPGRzOkRpZ2VzdE1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZW5jI3NoYTI1NiI%2BPC9kczpEaWdlc3RNZXRob2Q%2BPGRzOkRpZ2VzdFZhbHVlPkwzR3lhZ1k5NkV6V2RpTkUySlVuSWF1MmFYbHZkUFo4SVk3REx2Y0FuWU09PC9kczpEaWdlc3RWYWx1ZT48L2RzOlJlZmVyZW5jZT48L2RzOlNpZ25lZEluZm8%2BPGRzOlNpZ25hdHVyZVZhbHVlPktRRWtlN2szRWRKZFBNR0Q5WWhRUlFUZEpPaTQ3bGJtZGRWWml3LzA0Qi9VTG1SQURsVzR3eVdOWTIyd1BtK3FSMG52WHlxSXRTQzZaWkgxMkthc1VaalBPRzJzSHFRWTZwaU42bGpoZ1R2OFRydFZvS29PQ2RMVGwvRFFMRjIwb3c2ajFlK0dZaU5qOGxsZkptRklqSVFYREYvZi9iTnVLcHd2UkJ6ZWx0UlJuTDM2NGtPZUw0QWJ2MklMYXdud1F3MHBoZnYxSVhBaTE4ajM3VUlLL1BmeEc2YkhRR2dha3p6SlE0VjBZODNBVWF0VCtPOXBna2tqVjRFbkhrQ00wVDdmOGg1RllEekxSYTVsc1BjUC8rOThZbHRVWlViaDNBRHFhOHhCR0lJRWNHR3ZVZ2RZbGsvTUJtdzllRVhKNGhLZndRaUFrMEEyYTNRc0x0TFFuQT09PC9kczpTaWduYXR1cmVWYWx1ZT48ZHM6S2V5SW5mbz48ZHM6WDUwOURhdGE%2BPGRzOlg1MDlDZXJ0aWZpY2F0ZT5NSUlDcURDQ0FaQ2dBd0lCQWdJVVduZk9ERUFnZEhQNWN0bXRDMXZocjJNUGNLNHdEUVlKS29aSWh2Y05BUUVMQlFBd0RURUxNQWtHQTFVRUF3d0NjM0F3SUJjTk1qQXdNVEF4TURBd01EQXdXaGdQTWpFeU1EQXhNREV3TURBd01EQmFNQTB4Q3pBSkJnTlZCQU1NQW5Od01JSUJJakFOQmdrcWhraUc5dzBCQVFFRkFBT0NBUThBTUlJQkNnS0NBUUVBdFZiVW4xZVppMUkwdjd4c3FFSm9UWU1QSXZkWWtmWDVqWW0rZWs1NlVCcmFSMUx2Mzl5MEJlaDlZaEhmYWQwWWVUc3FQc0Z6US9nb25sQzBVM1hNZmtxVkxjTzc5ekhRSy96L3p1Z1Vyb0tDNjJyTVNqMDkvdkZwZFViTlZCbVF0YVJEeFpLY2tHZ1hrTWhEc3FzZDJaY1RpRmVrUVBtODR5eWhLajA3OWdiaVJZM3BjakxwV2dsZ0Q3L3pTeWZQcFNTQkdhUTNJYS96NSsxaUQ5b3duWUxLUFFySTUxa1d4eWgvZmlNOXM0N0ppYXZ4S0JLeTJBVzJKelphUm1kRmlUR2FSUFQzTnNZM2pxakhEcFVLMmtZQlVoSW5kbFhSQVF0aXlzb1lqeml4b1VYTlM0cGxISmtDK201dWo0cjNqdDFVNlFSYmJkaEZsZVZJdSt3Y1pRSURBUUFCTUEwR0NTcUdTSWIzRFFFQkN3VUFBNElCQVFCTThhU3ZLM0hJU3NVVUM2RkFuTGlJLzY5bkhrVnlSVVVhN3I1bi96TWFvbHN6K0VpQUJmREVtT09WM2p5K2lIL3NGc2ZtTzZBbitkMjA2QTdJSzFTK2VBdWVtUVJrVFkvMjRPS2VoK0Z3TWpFKzQ5cUxvZDBVbDhmUHQ3Z3J2UG5UWnZXYlFYWENpS093QTY0N0tMZXVpYlhOQVBkQmNkMWJYbmhsV290S3ZhUW1yOXBSRjZRZ1lGYmFFbFlmMGZ4RTNlc2lyTGdVdmRHN3BPMjFvTzhiTnBCcEdjSmh4Y3Q1U0Y2dHNvc3AxUzUvK3F1WEI1NlRZRWZGL3NlVkNiV0d1UlA2VDU0UjBMbndvc09QampkOE5HQUFXL3kwbXc5WkJhd1U2RFhDdVJVdjRYdEZaZndPSnBjK2tzK1RkRklWYVdmbjBZL1FYN1czV3p4SklOZnI8L2RzOlg1MDlDZXJ0aWZpY2F0ZT48L2RzOlg1MDlEYXRhPjwvZHM6S2V5SW5mbz48L2RzOlNpZ25hdHVyZT48L3NhbWxwOkF1dGhuUmVxdWVzdD4%3D",
+      "note": "post: SignedInfo canonicalized inclusively"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3A0IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: unsigned"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3A1IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiPjwvZHM6U2lnbmF0dXJlTWV0aG9kPjxkczpSZWZlcmVuY2UgVVJJPSIjSURfcDUiPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT5RTEFDcVJXK0lyMXlzck5LWVJyQWgvdEVjYklFMkl5OUQySXo3VExKRDNnPTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5kcWNnb1hMSWd6L2IvTjZJa0txaU1HeDZsNGpIaHNPemRUVWFpNmpNRjl4UktFMGZPYjdWNmM5UGZxRllZMlMvMHdLVzI2SFZpbkRmK3JFVHJlcE5qRU9YMit4OFlxQ1BqclczaEtqU3J3VllpR0JDN1FBZW1vckFudVQ0dkl1VUpEOXJYWjV6ZlBWZVkrTVVIdzhHM1hiNzE3cmpyMnovQTdpdUV6Zi8wcEpjem4rb3o3RUdpMTZINXlabWpDN1M3SVlyZ2x6bUJlUEdsa0x6MGp3VUhiaG42NXpvTnA4SkFxY3BHSWtrdE5HaGFTWTI0RjZaTEo0NzFXTHdRRDhlU3h5MDV3NzFUU25PN0ljaEtRdjNOSnU2YXZUajVvanMxejJYeUdOdlFvczcvR2Rhc3JNUEF1ZXlQZGtxNGJxSUxSNFdmanNCKzgzQlZxZzY0cmZGL1E9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3JqQ0NBWmFnQXdJQkFnSVVSRmlaOXlyOU45YjNUUG1WVzJiWlZ5WjNNRll3RFFZSktvWklodmNOQVFFTEJRQXdFREVPTUF3R0ExVUVBd3dGZDNKdmJtY3dJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1CQXhEakFNQmdOVkJBTU1CWGR5YjI1bk1JSUJJakFOQmdrcWhraUc5dzBCQVFFRkFBT0NBUThBTUlJQkNnS0NBUUVBcDdzR1lvS2hLRTVjRTQzbHZKbTFFd1ZSUzB4dGRQYUV5T1RrWWZHZmJjbEhOS2I2RmRQb2Ixd2ZTOU94N3lReURVRHhDa0NROWhQSUZaQjhCVEw4T0l6ZnQ1akYwMklSdGRjVUROZVBVREdFS0lrQld3MDRLNVFlZ2dmYUVHRUJ3ZFNnZ1BsTDQ3SVlPOEdOQUkxZmVHbmlQMGdTejV2OFZmWi9seUhNZ1l6SG00YWcwTTI5VlZPV3BOVm9oRFBnbWZWYkkxeXlncjRVT3ZqMUdTZEhFU3hyWExBVk1FandkM2RUcmIwSm9BaWxZMUlkcjkzVHFUL0Q0YnV4QVl2cGZpV2s1V0hiRzVER1B3ZUQ0UEJ0Wi9xMW42eG1SL2ZVaTVzbEx2VGRBUG9vL3VITENyUkdBKzI3V2VGdHIvNk5uT1VtL29lSUcvakRXRlFFdGRtVVFRSURBUUFCTUEwR0NTcUdTSWIzRFFFQkN3VUFBNElCQVFCR25VajFzaWxOUHZsdEIzODhsZERZQUFkbHpMOElwSG5Hd1Bqem5Ec2RCeDhZdDAxMUJkMlNJSGhZeEF1SGlvMWNOaVllbE42TTUxZjVyWm92OU1VREN4OUFWSWNiZ3ZyTVJFQkNJRWRnbCtVWUxmblBGNGRGeU5KZlFYVnZVdmkxQitjUjd1cVltODl0RE5LYVVZc0VDNFo5Y1RiOHhqNis2d3g1RzRyMEZqNitEbGpnSnVGbFp0NG1EeStFaksxejdiYXRvbEY3bHJGUU9VQjljTGZUVEhZdXBUMDJtdXU3NEdjb2FlQkd6WjRDS1AwZ1k4RVArSTN2RzhBNDlFS2ZteFNmOVRRL01jY3AxZTFQUlMydmRZazBxTFlKRXF6bjVLYlg2Q3lPZVY1RkJDV044YTg1SFZ1dGdHWDFUaHRLRFZBeVVzY3Jmenl0cktrL0ZJOFA8L2RzOlg1MDlDZXJ0aWZpY2F0ZT48L2RzOlg1MDlEYXRhPjwvZHM6S2V5SW5mbz48L2RzOlNpZ25hdHVyZT48L3NhbWxwOkF1dGhuUmVxdWVzdD4%3D",
+      "note": "post: signed with the wrong key (its certificate in KeyInfo)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjczIiIERlc3RpbmF0aW9uPSJodHRwOi8vc3AuZXhhbXBsZS9yZWFsbXMvc2lnL3Byb3RvY29sL3NhbWwiIElEPSJJRF9wNiIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgUHJvdG9jb2xCaW5kaW5nPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YmluZGluZ3M6SFRUUC1QT1NUIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ij48L2RzOlNpZ25hdHVyZU1ldGhvZD48ZHM6UmVmZXJlbmNlIFVSST0iI0lEX3A2Ij48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BdVlIT3ZsS1FxQU5jckdGaEF5S2RjWEdYQ0NzN092bjBPWWFpVHNuRC91ST08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BR0ZDaTZ5UHJ3MFFER0pDUmVsZHlZRHdSaGlCbW84MkdzZzBHRzBrY0xMT1JaZmxvM0hGY1BEcmo2Snp1NUdaVW5LYnFmSUJrTUxHaUFXaWhkUGJ5UzJYNFhDZW1VbHQ4ckpwN01xUFQ4R1N0SEpIYnowN3pjY1FLcGVkUis5dGphVko2ZGtuWUF5N01XN01mRTNGejVyYVZPN1grLzJmUFV5M3pjTDYrNGdnczQ5SDdFM0NiOWo1TXhqN3l4ZXA4NFErZjhONGMyUkJXdFliQlBoa0o4QkVKdGNDY0dSUVZvQUFpaE5Zc2ZtSHFXazBKK0lqbTlGRys3NUd0Wkx6ekNpVWloWGthU25UZXFMVHkrV0xsWk0yalZTMW1QYTd4clFoUk0yQzJHR0MyS0M1U3NseVlxUFhnMnpMdzdORm0wLzh2alhDSVcvM0ZPa1ZMS1FJSFJBPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNxRENDQVpDZ0F3SUJBZ0lVV25mT0RFQWdkSFA1Y3RtdEMxdmhyMk1QY0s0d0RRWUpLb1pJaHZjTkFRRUxCUUF3RFRFTE1Ba0dBMVVFQXd3Q2MzQXdJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1BMHhDekFKQmdOVkJBTU1Bbk53TUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF0VmJVbjFlWmkxSTB2N3hzcUVKb1RZTVBJdmRZa2ZYNWpZbStlazU2VUJyYVIxTHYzOXkwQmVoOVloSGZhZDBZZVRzcVBzRnpRL2dvbmxDMFUzWE1ma3FWTGNPNzl6SFFLL3ovenVnVXJvS0M2MnJNU2owOS92RnBkVWJOVkJtUXRhUkR4Wktja0dnWGtNaERzcXNkMlpjVGlGZWtRUG04NHl5aEtqMDc5Z2JpUlkzcGNqTHBXZ2xnRDcvelN5ZlBwU1NCR2FRM0lhL3o1KzFpRDlvd25ZTEtQUXJJNTFrV3h5aC9maU05czQ3SmlhdnhLQkt5MkFXMkp6WmFSbWRGaVRHYVJQVDNOc1kzanFqSERwVUsya1lCVWhJbmRsWFJBUXRpeXNvWWp6aXhvVVhOUzRwbEhKa0MrbTV1ajRyM2p0MVU2UVJiYmRoRmxlVkl1K3djWlFJREFRQUJNQTBHQ1NxR1NJYjNEUUVCQ3dVQUE0SUJBUUJNOGFTdkszSElTc1VVQzZGQW5MaUkvNjluSGtWeVJVVWE3cjVuL3pNYW9sc3orRWlBQmZERW1PT1YzankraUgvc0ZzZm1PNkFuK2QyMDZBN0lLMVMrZUF1ZW1RUmtUWS8yNE9LZWgrRndNakUrNDlxTG9kMFVsOGZQdDdncnZQblRadldiUVhYQ2lLT3dBNjQ3S0xldWliWE5BUGRCY2QxYlhuaGxXb3RLdmFRbXI5cFJGNlFnWUZiYUVsWWYwZnhFM2VzaXJMZ1V2ZEc3cE8yMW9POGJOcEJwR2NKaHhjdDVTRjZ0c29zcDFTNS8rcXVYQjU2VFlFZkYvc2VWQ2JXR3VSUDZUNTRSMExud29zT1BqamQ4TkdBQVcveTBtdzlaQmF3VTZEWEN1UlV2NFh0Rlpmd09KcGMra3MrVGRGSVZhV2ZuMFkvUVg3VzNXenhKSU5mcjwvZHM6WDUwOUNlcnRpZmljYXRlPjwvZHM6WDUwOURhdGE%2BPC9kczpLZXlJbmZvPjwvZHM6U2lnbmF0dXJlPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D",
+      "note": "post: ACS URL changed after signing"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3A3IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiPjwvZHM6U2lnbmF0dXJlTWV0aG9kPjxkczpSZWZlcmVuY2UgVVJJPSIjSURfcDciPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT5rUmUvT3FXcFp4TjYvQkxwaHJtNWluUXNzVU5VcTBTSDlud2d0M0tQLys0PTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5BQUFBSFlRMnZTSWVlT3Y2MEg0WTlKakxqK3BPb0Nxd01HbisxNFA0YmlBUXVvcTNGZjNQdEJUYVRZZTgvc0lxb3BOOEh5REFkUjJPRkVhN0J1RmFJdzRJSlAveitIZTMreU5oTWRjS1pZd3ozZDZzT1M5eXNDay9La1RJb2t3dTN1azNGTkliWXV0OTU0YWdjR3NFSVVZVGV1aEhPOWx3THNPdjFnV1hYdVNSQjl6N3FkeDQrbWE2MEI5a2pzT2UrQmFpU0FhbjhmZ3c4WDNtS3JHTUFiUnpvMW4vYUlSbWxXRDBHQVVWbGtiT1BJZXozeStvRXRmbWN3ZG1PQmNyVWV6Vmtva2RaWE1HZmZmV25ob3ZxNzIxK3RqOEFOZUxuWFRDTUJoNGdyUU1OL0RXdUlpemlXYlRMNklMRFlDR25PSElxeUxDanloUCtSdnNxaDlGaEVETTlRPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNxRENDQVpDZ0F3SUJBZ0lVV25mT0RFQWdkSFA1Y3RtdEMxdmhyMk1QY0s0d0RRWUpLb1pJaHZjTkFRRUxCUUF3RFRFTE1Ba0dBMVVFQXd3Q2MzQXdJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1BMHhDekFKQmdOVkJBTU1Bbk53TUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF0VmJVbjFlWmkxSTB2N3hzcUVKb1RZTVBJdmRZa2ZYNWpZbStlazU2VUJyYVIxTHYzOXkwQmVoOVloSGZhZDBZZVRzcVBzRnpRL2dvbmxDMFUzWE1ma3FWTGNPNzl6SFFLL3ovenVnVXJvS0M2MnJNU2owOS92RnBkVWJOVkJtUXRhUkR4Wktja0dnWGtNaERzcXNkMlpjVGlGZWtRUG04NHl5aEtqMDc5Z2JpUlkzcGNqTHBXZ2xnRDcvelN5ZlBwU1NCR2FRM0lhL3o1KzFpRDlvd25ZTEtQUXJJNTFrV3h5aC9maU05czQ3SmlhdnhLQkt5MkFXMkp6WmFSbWRGaVRHYVJQVDNOc1kzanFqSERwVUsya1lCVWhJbmRsWFJBUXRpeXNvWWp6aXhvVVhOUzRwbEhKa0MrbTV1ajRyM2p0MVU2UVJiYmRoRmxlVkl1K3djWlFJREFRQUJNQTBHQ1NxR1NJYjNEUUVCQ3dVQUE0SUJBUUJNOGFTdkszSElTc1VVQzZGQW5MaUkvNjluSGtWeVJVVWE3cjVuL3pNYW9sc3orRWlBQmZERW1PT1YzankraUgvc0ZzZm1PNkFuK2QyMDZBN0lLMVMrZUF1ZW1RUmtUWS8yNE9LZWgrRndNakUrNDlxTG9kMFVsOGZQdDdncnZQblRadldiUVhYQ2lLT3dBNjQ3S0xldWliWE5BUGRCY2QxYlhuaGxXb3RLdmFRbXI5cFJGNlFnWUZiYUVsWWYwZnhFM2VzaXJMZ1V2ZEc3cE8yMW9POGJOcEJwR2NKaHhjdDVTRjZ0c29zcDFTNS8rcXVYQjU2VFlFZkYvc2VWQ2JXR3VSUDZUNTRSMExud29zT1BqamQ4TkdBQVcveTBtdzlaQmF3VTZEWEN1UlV2NFh0Rlpmd09KcGMra3MrVGRGSVZhV2ZuMFkvUVg3VzNXenhKSU5mcjwvZHM6WDUwOUNlcnRpZmljYXRlPjwvZHM6WDUwOURhdGE%2BPC9kczpLZXlJbmZvPjwvZHM6U2lnbmF0dXJlPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D",
+      "note": "post: SignatureValue changed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgSUQ9IklEX3A4IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiPjwvZHM6U2lnbmF0dXJlTWV0aG9kPjxkczpSZWZlcmVuY2UgVVJJPSIjSURfcDgiPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT4ydDdFTDIxWExxTG1lQ043M0JMVms1a1VkSlVTTFpRRnNCTjFwMnJ3WlhnPTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5aVWdhcXN2TzF4Q0tQTmc3R3NJYUh5cG5lNEdFZnhwL0NWZUFoUTZyYkJ4OXg2T01yV0NTK21tOWx5dDRpMWRyM01MVTd2MGRtZnV5WVlwaDJxNUVlK05xQjlLd3p1azJ2dEhCbVp5YUdDM09NOU9iOC9GVmdHYVBrL3dUbG5TZEpSdUZoYVhyZXM5V21Edm5tOFBDR3g3UGZWaGNRaS9KWGo2b3l1WUxoak8vMHNidWRPM2FERXdjc2RFTWxvRmFxV016anB3OTc0cHpRYW1tUVl4aE93SURhR2JIcDhmWjRZMUdLdktaOHJKVW1vcml4bU5jWm9jQkw4azBCcFlNZFB4TU10TlRlUHBQRDJiZUR2TENTbk5yWGEwcmJSM1pRVy9pL09XUWt5WHRTTTExWHhIY2V0TjFyYUYyV3cvQ29rVDduRERMdHJRYWQrRDBQY0YvRUE9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3FEQ0NBWkNnQXdJQkFnSVVXbmZPREVBZ2RIUDVjdG10QzF2aHIyTVBjSzR3RFFZSktvWklodmNOQVFFTEJRQXdEVEVMTUFrR0ExVUVBd3dDYzNBd0lCY05NakF3TVRBeE1EQXdNREF3V2hnUE1qRXlNREF4TURFd01EQXdNREJhTUEweEN6QUpCZ05WQkFNTUFuTndNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXRWYlVuMWVaaTFJMHY3eHNxRUpvVFlNUEl2ZFlrZlg1alltK2VrNTZVQnJhUjFMdjM5eTBCZWg5WWhIZmFkMFllVHNxUHNGelEvZ29ubEMwVTNYTWZrcVZMY083OXpIUUsvei96dWdVcm9LQzYyck1TajA5L3ZGcGRVYk5WQm1RdGFSRHhaS2NrR2dYa01oRHNxc2QyWmNUaUZla1FQbTg0eXloS2owNzlnYmlSWTNwY2pMcFdnbGdENy96U3lmUHBTU0JHYVEzSWEvejUrMWlEOW93bllMS1BRckk1MWtXeHloL2ZpTTlzNDdKaWF2eEtCS3kyQVcySnpaYVJtZEZpVEdhUlBUM05zWTNqcWpIRHBVSzJrWUJVaEluZGxYUkFRdGl5c29ZanppeG9VWE5TNHBsSEprQyttNXVqNHIzanQxVTZRUmJiZGhGbGVWSXUrd2NaUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQk04YVN2SzNISVNzVVVDNkZBbkxpSS82OW5Ia1Z5UlVVYTdyNW4vek1hb2xzeitFaUFCZkRFbU9PVjNqeStpSC9zRnNmbU82QW4rZDIwNkE3SUsxUytlQXVlbVFSa1RZLzI0T0tlaCtGd01qRSs0OXFMb2QwVWw4ZlB0N2dydlBuVFp2V2JRWFhDaUtPd0E2NDdLTGV1aWJYTkFQZEJjZDFiWG5obFdvdEt2YVFtcjlwUkY2UWdZRmJhRWxZZjBmeEUzZXNpckxnVXZkRzdwTzIxb084Yk5wQnBHY0poeGN0NVNGNnRzb3NwMVM1LytxdVhCNTZUWUVmRi9zZVZDYldHdVJQNlQ1NFIwTG53b3NPUGpqZDhOR0FBVy95MG13OVpCYXdVNkRYQ3VSVXY0WHRGWmZ3T0pwYytrcytUZEZJVmFXZm4wWS9RWDdXM1d6eEpJTmZyPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: signed, no Destination"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3A5IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNpZy1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiPjwvZHM6U2lnbmF0dXJlTWV0aG9kPjxkczpSZWZlcmVuY2UgVVJJPSIiPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT5BYWdXU1Jyb3BEQ2c0SDV6bFNJSVZqK29JYlRmWGpNV1lGb1NJWXBIbTg4PTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5GNnMyQm0vd3hESWhidXk0SnFvZVNUSVBrK3AvKzl1U1FJRHY3OXBOTmpIdnlvbjNpUDJXZ2ZnY1BpT3hOMHF1NWVqb2hHVDJyNHdCRXRabUJBMFNWR2ZjV0RtdUNzT05CTzRnOThSTHI2VERnNVlVd3dRQmxXanE3TWFBRE5GcUxJVEhpbHVudSs2TjBuVS9UbU9pTmQyaVk0SXFtKzNia1Q3V2tlQ2FiTkduenVaaWd2MmQ4RDIrMEQ2bUtlWFVETmxqNm1DWWxiMCs0WU1qZGNVY29weXI4N0xGTk10L29tYTFaYUYzUGZWRmZOWnFNVldSdWlpRnc2OTZXVkRTYUhTemF4OTQ5UmFaNXR4ME5abzVFQllvRDdvdlBWRFVPZEExeEdXa3hrMlZpcmRUVzBBQkpQdkw5cUhBLy9Kci9HUzNXOXFheS94dDBmRlJ4bXA5ekE9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3FEQ0NBWkNnQXdJQkFnSVVXbmZPREVBZ2RIUDVjdG10QzF2aHIyTVBjSzR3RFFZSktvWklodmNOQVFFTEJRQXdEVEVMTUFrR0ExVUVBd3dDYzNBd0lCY05NakF3TVRBeE1EQXdNREF3V2hnUE1qRXlNREF4TURFd01EQXdNREJhTUEweEN6QUpCZ05WQkFNTUFuTndNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXRWYlVuMWVaaTFJMHY3eHNxRUpvVFlNUEl2ZFlrZlg1alltK2VrNTZVQnJhUjFMdjM5eTBCZWg5WWhIZmFkMFllVHNxUHNGelEvZ29ubEMwVTNYTWZrcVZMY083OXpIUUsvei96dWdVcm9LQzYyck1TajA5L3ZGcGRVYk5WQm1RdGFSRHhaS2NrR2dYa01oRHNxc2QyWmNUaUZla1FQbTg0eXloS2owNzlnYmlSWTNwY2pMcFdnbGdENy96U3lmUHBTU0JHYVEzSWEvejUrMWlEOW93bllMS1BRckk1MWtXeHloL2ZpTTlzNDdKaWF2eEtCS3kyQVcySnpaYVJtZEZpVEdhUlBUM05zWTNqcWpIRHBVSzJrWUJVaEluZGxYUkFRdGl5c29ZanppeG9VWE5TNHBsSEprQyttNXVqNHIzanQxVTZRUmJiZGhGbGVWSXUrd2NaUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQk04YVN2SzNISVNzVVVDNkZBbkxpSS82OW5Ia1Z5UlVVYTdyNW4vek1hb2xzeitFaUFCZkRFbU9PVjNqeStpSC9zRnNmbU82QW4rZDIwNkE3SUsxUytlQXVlbVFSa1RZLzI0T0tlaCtGd01qRSs0OXFMb2QwVWw4ZlB0N2dydlBuVFp2V2JRWFhDaUtPd0E2NDdLTGV1aWJYTkFQZEJjZDFiWG5obFdvdEt2YVFtcjlwUkY2UWdZRmJhRWxZZjBmeEUzZXNpckxnVXZkRzdwTzIxb084Yk5wQnBHY0poeGN0NVNGNnRzb3NwMVM1LytxdVhCNTZUWUVmRi9zZVZDYldHdVJQNlQ1NFIwTG53b3NPUGpqZDhOR0FBVy95MG13OVpCYXdVNkRYQ3VSVXY0WHRGWmZ3T0pwYytrcytUZEZJVmFXZm4wWS9RWDdXM1d6eEpJTmZyPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: Reference URI empty (the whole document)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AxMCIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgUHJvdG9jb2xCaW5kaW5nPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YmluZGluZ3M6SFRUUC1QT1NUIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ij48L2RzOlNpZ25hdHVyZU1ldGhvZD48ZHM6UmVmZXJlbmNlIFVSST0iI0lEX290aGVyIj48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BT0pOb0hMZVRweVdkeWRyZ3JQN1BVYzF2Q1JRTWJkWU9EdGRXVXZLajVEcz08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BSCtVMGxPaUtiUWhITmU0Mm9hUHAxQnh4b0Q3Z0k5ZTg5YUdBRDdGNEdvVE9sNEVDNG96Z0ZCaE91Q3pmK2F2Nzk4RzA2R2dLSVBNSnlRMjVJbE5LWklDS3VEbDBGNVc2WS8yN0toMmpHU3VISGZPTkxJREZvemcxV2ZVMWJ3UEZoYVhaUFl6Z0ZicVpLdUYyTkxDb1pVbkZ0VUZPeXJnVDhNQXJMNzdDU29CQW05aHZ0WVlkNTdCNW90TWZPTUE2RUs4ak05UU1oL2x5R3kwMUpaOXRxc1Y2enYvRXlKWHZtZWJDRkx6NjJNTmw0L3FwdXFBWXpaY21pKy9QME95VitLRGZXazQ4MEo0NmorZWFZak5FcXN2dUdZR0ptWGd6bXZsR0RpbEVvSTlGcHRGWFd5aExpWWtUN1Vkbzhta2hoTGhvSXNTaE5oWElhdndmbDZIT1dBPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNxRENDQVpDZ0F3SUJBZ0lVV25mT0RFQWdkSFA1Y3RtdEMxdmhyMk1QY0s0d0RRWUpLb1pJaHZjTkFRRUxCUUF3RFRFTE1Ba0dBMVVFQXd3Q2MzQXdJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1BMHhDekFKQmdOVkJBTU1Bbk53TUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF0VmJVbjFlWmkxSTB2N3hzcUVKb1RZTVBJdmRZa2ZYNWpZbStlazU2VUJyYVIxTHYzOXkwQmVoOVloSGZhZDBZZVRzcVBzRnpRL2dvbmxDMFUzWE1ma3FWTGNPNzl6SFFLL3ovenVnVXJvS0M2MnJNU2owOS92RnBkVWJOVkJtUXRhUkR4Wktja0dnWGtNaERzcXNkMlpjVGlGZWtRUG04NHl5aEtqMDc5Z2JpUlkzcGNqTHBXZ2xnRDcvelN5ZlBwU1NCR2FRM0lhL3o1KzFpRDlvd25ZTEtQUXJJNTFrV3h5aC9maU05czQ3SmlhdnhLQkt5MkFXMkp6WmFSbWRGaVRHYVJQVDNOc1kzanFqSERwVUsya1lCVWhJbmRsWFJBUXRpeXNvWWp6aXhvVVhOUzRwbEhKa0MrbTV1ajRyM2p0MVU2UVJiYmRoRmxlVkl1K3djWlFJREFRQUJNQTBHQ1NxR1NJYjNEUUVCQ3dVQUE0SUJBUUJNOGFTdkszSElTc1VVQzZGQW5MaUkvNjluSGtWeVJVVWE3cjVuL3pNYW9sc3orRWlBQmZERW1PT1YzankraUgvc0ZzZm1PNkFuK2QyMDZBN0lLMVMrZUF1ZW1RUmtUWS8yNE9LZWgrRndNakUrNDlxTG9kMFVsOGZQdDdncnZQblRadldiUVhYQ2lLT3dBNjQ3S0xldWliWE5BUGRCY2QxYlhuaGxXb3RLdmFRbXI5cFJGNlFnWUZiYUVsWWYwZnhFM2VzaXJMZ1V2ZEc3cE8yMW9POGJOcEJwR2NKaHhjdDVTRjZ0c29zcDFTNS8rcXVYQjU2VFlFZkYvc2VWQ2JXR3VSUDZUNTRSMExud29zT1BqamQ4TkdBQVcveTBtdzlaQmF3VTZEWEN1UlV2NFh0Rlpmd09KcGMra3MrVGRGSVZhV2ZuMFkvUVg3VzNXenhKSU5mcjwvZHM6WDUwOUNlcnRpZmljYXRlPjwvZHM6WDUwOURhdGE%2BPC9kczpLZXlJbmZvPjwvZHM6U2lnbmF0dXJlPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D",
+      "note": "post: Reference URI names no element"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AxMSIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgUHJvdG9jb2xCaW5kaW5nPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YmluZGluZ3M6SFRUUC1QT1NUIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vZXhhbXBsZS5jb20vdW5rbm93biI%2BPC9kczpTaWduYXR1cmVNZXRob2Q%2BPGRzOlJlZmVyZW5jZSBVUkk9IiNJRF9wMTEiPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT5CcEFCZXBVZ1JCeVo4VWdoejR2TEYrUjNUYU1RVGF3VTFEWjYrbUJ6NlBZPTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5GRDdwNFQ1NExNbkhRWm1EaFUwcWlLeDFJblZNM2VQampYdWNHMjJEdjMyU2VCOXN0dS9vdlYrYWpqTDJ1aG80dTRJQ2dkWUlYYWdTNmpuWUErS1lWV21ydlA4S2tSWG9lNUV5NldPeGRKenRVcmpGRlRNTDFEZCs4RVUwZXI1T1EzMDVrcjZlVU9qQktCZWc2VUdLK3lSZmNXV3RpR2N4aU5rU1RBa3RFaUR3dDE5dCs0Q0Y4THNZc0x3MlAzeVRkQy94bVFZWWl5N0lHUGR6MWxURW4yZmRTYk5qcUNlbG0rVWd5azJPU0xvL3hXSlNSZVdJazgvQUtTdUhoUDhmVEFVTmVCdFNMZ3dQVzBXZVNUYlNmWVJENHZZNFE0V3RaZU4zVmJMbFZ1QUxMVXplNWkrZnh2TlZPM28zTkpCZVFwYzJodWpuVW41M29NaERxbXk4Wmc9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3FEQ0NBWkNnQXdJQkFnSVVXbmZPREVBZ2RIUDVjdG10QzF2aHIyTVBjSzR3RFFZSktvWklodmNOQVFFTEJRQXdEVEVMTUFrR0ExVUVBd3dDYzNBd0lCY05NakF3TVRBeE1EQXdNREF3V2hnUE1qRXlNREF4TURFd01EQXdNREJhTUEweEN6QUpCZ05WQkFNTUFuTndNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXRWYlVuMWVaaTFJMHY3eHNxRUpvVFlNUEl2ZFlrZlg1alltK2VrNTZVQnJhUjFMdjM5eTBCZWg5WWhIZmFkMFllVHNxUHNGelEvZ29ubEMwVTNYTWZrcVZMY083OXpIUUsvei96dWdVcm9LQzYyck1TajA5L3ZGcGRVYk5WQm1RdGFSRHhaS2NrR2dYa01oRHNxc2QyWmNUaUZla1FQbTg0eXloS2owNzlnYmlSWTNwY2pMcFdnbGdENy96U3lmUHBTU0JHYVEzSWEvejUrMWlEOW93bllMS1BRckk1MWtXeHloL2ZpTTlzNDdKaWF2eEtCS3kyQVcySnpaYVJtZEZpVEdhUlBUM05zWTNqcWpIRHBVSzJrWUJVaEluZGxYUkFRdGl5c29ZanppeG9VWE5TNHBsSEprQyttNXVqNHIzanQxVTZRUmJiZGhGbGVWSXUrd2NaUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQk04YVN2SzNISVNzVVVDNkZBbkxpSS82OW5Ia1Z5UlVVYTdyNW4vek1hb2xzeitFaUFCZkRFbU9PVjNqeStpSC9zRnNmbU82QW4rZDIwNkE3SUsxUytlQXVlbVFSa1RZLzI0T0tlaCtGd01qRSs0OXFMb2QwVWw4ZlB0N2dydlBuVFp2V2JRWFhDaUtPd0E2NDdLTGV1aWJYTkFQZEJjZDFiWG5obFdvdEt2YVFtcjlwUkY2UWdZRmJhRWxZZjBmeEUzZXNpckxnVXZkRzdwTzIxb084Yk5wQnBHY0poeGN0NVNGNnRzb3NwMVM1LytxdVhCNTZUWUVmRi9zZVZDYldHdVJQNlQ1NFIwTG53b3NPUGpqZDhOR0FBVy95MG13OVpCYXdVNkRYQ3VSVXY0WHRGWmZ3T0pwYytrcytUZEZJVmFXZm4wWS9RWDdXM1d6eEpJTmZyPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: unknown SignatureMethod"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AxMiIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgUHJvdG9jb2xCaW5kaW5nPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YmluZGluZ3M6SFRUUC1QT1NUIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5wbGFpbi1zcDwvc2FtbDpJc3N1ZXI%2BPGRzOlNpZ25hdHVyZSB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOlNpZ25lZEluZm8geG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIj48L2RzOkNhbm9uaWNhbGl6YXRpb25NZXRob2Q%2BPGRzOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiPjwvZHM6U2lnbmF0dXJlTWV0aG9kPjxkczpSZWZlcmVuY2UgVVJJPSIjSURfcDEyIj48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BYU80cHN5TjQ4UlVaSXdUUFYvUVpaV3RKaGQ2YnhLTDIwQjRKazUzWnVPcz08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BV2pnYWlaR0QrMXo5UmV0cDBQQkpXMTZmSWVMTGhBR2pyQUh4SUQ5emxNd1Zlb2tlUGdtbmpRNytkNERGUjF3MVBZTEh2UUhOaCtKUGxQQjVQOThsME5FTVhjd09uK1JrbUFURGwyYVFuTCtoTW1yeE9nNktCVEROZERkekhsQUxLd0puT01QdVpBdWpURHJ1U1FvOWM3aTlnMWNwQUlsTUtUbDBIMTMzeW8wOCs4cEFxQXJOdDZEWFg5SXFlTmJkRlc3MXovS1UveWlPK2J0NEZacU1CK25ObHN0OXppTENoMFpkYmxMbW9LVmgvS1d4YnNPQTdteGFic2txcmg3Y2dWSTN6dGIrVWo4SmtIbW5rcUV3cDBRckNHV1RFcWZkMkhXT09NTlJZR2QvYVBFWW9RaGs0UndCNHNXa2E0bzc3ZkRyZUVOMEkvV1VyMmk2SXl2Y1FRPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNyakNDQVphZ0F3SUJBZ0lVUkZpWjl5cjlOOWIzVFBtVlcyYlpWeVozTUZZd0RRWUpLb1pJaHZjTkFRRUxCUUF3RURFT01Bd0dBMVVFQXd3RmQzSnZibWN3SUJjTk1qQXdNVEF4TURBd01EQXdXaGdQTWpFeU1EQXhNREV3TURBd01EQmFNQkF4RGpBTUJnTlZCQU1NQlhkeWIyNW5NSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXA3c0dZb0toS0U1Y0U0M2x2Sm0xRXdWUlMweHRkUGFFeU9Ua1lmR2ZiY2xITktiNkZkUG9iMXdmUzlPeDd5UXlEVUR4Q2tDUTloUElGWkI4QlRMOE9JemZ0NWpGMDJJUnRkY1VETmVQVURHRUtJa0JXdzA0SzVRZWdnZmFFR0VCd2RTZ2dQbEw0N0lZTzhHTkFJMWZlR25pUDBnU3o1djhWZlovbHlITWdZekhtNGFnME0yOVZWT1dwTlZvaERQZ21mVmJJMXl5Z3I0VU92ajFHU2RIRVN4clhMQVZNRWp3ZDNkVHJiMEpvQWlsWTFJZHI5M1RxVC9ENGJ1eEFZdnBmaVdrNVdIYkc1REdQd2VENFBCdFovcTFuNnhtUi9mVWk1c2xMdlRkQVBvby91SExDclJHQSsyN1dlRnRyLzZObk9VbS9vZUlHL2pEV0ZRRXRkbVVRUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQkduVWoxc2lsTlB2bHRCMzg4bGREWUFBZGx6TDhJcEhuR3dQanpuRHNkQng4WXQwMTFCZDJTSUhoWXhBdUhpbzFjTmlZZWxONk01MWY1clpvdjlNVURDeDlBVkljYmd2ck1SRUJDSUVkZ2wrVVlMZm5QRjRkRnlOSmZRWFZ2VXZpMUIrY1I3dXFZbTg5dEROS2FVWXNFQzRaOWNUYjh4ajYrNnd4NUc0cjBGajYrRGxqZ0p1RmxadDRtRHkrRWpLMXo3YmF0b2xGN2xyRlFPVUI5Y0xmVFRIWXVwVDAybXV1NzRHY29hZUJHelo0Q0tQMGdZOEVQK0kzdkc4QTQ5RUtmbXhTZjlUUS9NY2NwMWUxUFJTMnZkWWswcUxZSkVxem41S2JYNkN5T2VWNUZCQ1dOOGE4NUhWdXRnR1gxVGh0S0RWQXlVc2NyZnp5dHJLay9GSThQPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: client without signature check, wrong key"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX3AxMyIgSXNzdWVJbnN0YW50PSIyMDI2LTAxLTAxVDAwOjAwOjAwWiIgUHJvdG9jb2xCaW5kaW5nPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YmluZGluZ3M6SFRUUC1QT1NUIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5leHBpcmVkLXNwPC9zYW1sOklzc3Vlcj48ZHM6U2lnbmF0dXJlIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6U2lnbmVkSW5mbyB4bWxuczpkcz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnIyI%2BPGRzOkNhbm9uaWNhbGl6YXRpb25NZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZD48ZHM6U2lnbmF0dXJlTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxkc2lnLW1vcmUjcnNhLXNoYTI1NiI%2BPC9kczpTaWduYXR1cmVNZXRob2Q%2BPGRzOlJlZmVyZW5jZSBVUkk9IiNJRF9wMTMiPjxkczpUcmFuc2Zvcm1zPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjZW52ZWxvcGVkLXNpZ25hdHVyZSI%2BPC9kczpUcmFuc2Zvcm0%2BPGRzOlRyYW5zZm9ybSBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpUcmFuc2Zvcm0%2BPC9kczpUcmFuc2Zvcm1zPjxkczpEaWdlc3RNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGVuYyNzaGEyNTYiPjwvZHM6RGlnZXN0TWV0aG9kPjxkczpEaWdlc3RWYWx1ZT5xTGNvckVwRXV2OUhQVVkrREh5MUpmMDRoZGUwbGltL1pKU042U1N1TnVrPTwvZHM6RGlnZXN0VmFsdWU%2BPC9kczpSZWZlcmVuY2U%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5SL0dlOE91MXFDcWFLM2JJN2dRcCtodk4vNGVuRHZaZ0NRRnI4cGttVDVNUlRmT0Y0L1FyM3VCM2JiZGJQMDFuYkRCU1J0NlMycnhmd1RZN2pjNm9OSThoczEwQWI5NENnbW5jczJZYUtiVmRMWU5EMm1lNGFuc3ZuR0ovRTAybWFjNTl0N0ZBK0cyTjRLSWJCR1lvMG45N2xPVklVZlFrSWhCckpzSGQxVU1rTW5RejZtVjgvbEx1V3d0c29VV081VmpEU1pGd0drK2ZEWkFvSlpNSzBlVVREdEwzL2k2cHBEL0Y5L292TXB0ZGRuamdCWUdtQVBHUXh6SVJwd1hFdXJjSVlVSUNUc1VZNXJRQkNsMVhHY0lOQmpqcHBxdnhRQkpFWU1pRWpSRmxwcTNxWWk0MlRybHl0QVJEaEZiaG1JSzBSaEc0RHVyOXoweE9LMkZCYmc9PTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPGRzOktleUluZm8%2BPGRzOlg1MDlEYXRhPjxkczpYNTA5Q2VydGlmaWNhdGU%2BTUlJQ3NEQ0NBWmlnQXdJQkFnSVVSNi9NSnNNek4vUEFaU2lqVi9VTDRYY2VnYTB3RFFZSktvWklodmNOQVFFTEJRQXdFakVRTUE0R0ExVUVBd3dIWlhod2FYSmxaREFlRncwd01EQXhNREV3TURBd01EQmFGdzB3TVRBeE1ERXdNREF3TURCYU1CSXhFREFPQmdOVkJBTU1CMlY0Y0dseVpXUXdnZ0VpTUEwR0NTcUdTSWIzRFFFQkFRVUFBNElCRHdBd2dnRUtBb0lCQVFDMmFVN0JEQWdob0k4TUdVQ0NLSnlwRi9aUlpxVmZVdnR1UDZQUXpDenN5dlVhZVhBM0dUZ3FkaHVvMm5zZEJsSnc4RmZOV1lxZ1dITjdPV3Y5UFhnUksxOGZJWUhqTmRrTzQvOXBYSW9ObTdCbWg3d2g4dDdBSW5BNEdWTmFndEx4WWNvRUR6dGxQS3FtUER1bHA3aU52bC80R250dG9BM0pMWUhmVG9VQTRjaVp1Qk9XNi9UVzNqTUF4TkJtOWFrNE9Ta29PT1RXTHdzL05WeWplL1puNGljVkdFUHJZa3c4ajF3ZDc1NEdIWmFUSTdPcHVPekFtQldLZUFFL0orOVk5NGwxWGF3NC8za2N5amV1amRSRjdwZlVtVlhUT1RmWmF4dlZibEhvckxTTzF6TWpuN1JIeWdEcGVWRXFoWWhUajJyVzcwN0JiL2pld3Z5WjhkMzNBZ01CQUFFd0RRWUpLb1pJaHZjTkFRRUxCUUFEZ2dFQkFJdlI5VG0vZ3hCZk1yYnZTR0I3UnpvbTlWeFBEMjRNTHpIYzVGbktVNm5IUGdEU29hRGhRbnB4NzYrd1NTN3lvaWI0eStkU2RKUXZkM3pnZFVyWGNFaVRKMk1kRkxWV28vKytwM2ZSL2JoNTZocjgzS1dPa1d3Uklad0JiYUVuUU5weXpFa0tjdG95SHRTMVFxZ3B3TE1tdyszdFMxREI1ZkxqMXZ0bmVycTlKVFhMc2Z4Um1yRDBMeW1uN09Bd01Qaml1eDMzVTc0eVkwbW9LZGxvNWxDcWxVTVpzdEErZFVNdU9ob1h5dHNOVk5YSjh1UzVLb0xZRFBJeUdtcU9DT1hBRTdHYTZmOFFHTy9zNW1NSktsSlFyZi9GK3VZaWRMTXJzd1ZxYzcrVnlpUGp1QTVJK3VySSthZGRUM3pQTmxZeW5SVzNKaFNhR2FxT0o2K0JuQm89PC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPC9zYW1scDpBdXRoblJlcXVlc3Q%2B",
+      "note": "post: client certificate expired"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=nZFNS8QwEIb%2FSsm9m7SIyNAWhF4Ku3twxYMXCXVYA%2Fkyk0J%2FvmnawupBxGEY8vU%2B7wtpSBrt4eiubopP%2BDkhxWI22hLkm5ZNwYKTpAisNEgQR7g8no5QHwT44KIbnWZFn3TKyqicbdlHjB44J3%2FAWRqvkQeU2hAndeW7hi98Vgx9y4b%2BTVdpSTThYClKG1tWi%2Fq%2BFFXqZyEg9ysrXjBQ9kj2rGsWBmRduEn9e2hJhGEJyrqUpyTf8BvMxjwn2dD%2Fhym1GnFDrpQV6eGCtGQf7DvOndiqzONuGQ%2F7di%2BAP7yqVq8f%2BP3w28d2Xw%3D%3D&RelayState=rs-l1&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=DObIp9EqZepzTBGWthDTUGuuxfnPpG4u%2BNz0Uo7Tv1oAi7wagKy6zCmwNdRt1aVDWkutaO5GzJmB3SAn1yYMnPakirydF5c9bHqxUF1lHDubuN1tPkulVkElPDWiP2OdLFZU2XgYsnT5yWzU9ReTZJAnzPwiD6fYuwxuP%2FWJ1S01GI2ulK4pJ8b2EB%2B%2B9YwmPNWlvGjc8npthUsCeDUY3KFZgx0KBKFVafPhFjb7mS6UcIBc4PYSouXCa34NROPzyoa6ADg65QJiclZgH4Hxb47B1P32TWLO4Sm%2FwBoCRCoonQ4dgBXeajjPu%2BmxlK5FXeta3iGoaH7u09R6vEzTOg%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "logout redirect: signed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=nZFNS8QwEIb%2FSsm9m2wRkaEtCL0EVg%2BuePAioQ5rIF9mUujPN01bWD2IOAxDvt7nfSEtKWsCnPzFT%2BkJPyekVM3WOIJy07EpOvCKNIFTFgnSCOf7hxM0BwEh%2BuRHb1g1ZJ12KmnvOvaRUgDOKRxwVjYY5BGVscRJX%2Fiu4QufVXLomBzeTJOXRBNKR0m51LFGNLe1OOZ%2BFgJKv7LqBSMVj2zP%2BnZhQNHFq9S%2Fh1ZEGJegrM95agotv8JszMcsk8N%2FmMroETfkSlmRAc5IS3bp3nHuxVZ1GTfLuNu3ewH84dVx9fqB3w%2B%2FfWz%2FBQ%3D%3D&RelayState=rs-l2",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "logout redirect: unsigned"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=nZHLasMwEEV%2FxWjvSHFLKYNtKHhjSLpoShfdFOEOiUCvaGTw51fyA9IuSukwDHrdcy%2BoJmm0h4M7uzG%2B4HVEisVktCWYbxo2BgtOkiKw0iBBHOD0dDxAtRPgg4tucJoVXdIpK6NytmGXGD1wTn6HkzReIw8otSFO6sw3Dc98VvRdw%2FruQ9%2BlJdGIvaUobWxYJaqHUuxTvwoBc7%2Bz4g0DzR7JnrV1ZsCsCzepfw8tiTDkoKxNeUryNb%2FBrMznJOu7%2FzClVgOuyIWyID2ckHL23n7i1Iq1ynnc5%2FG4bbcC%2BMOr%2FeL1A78dfvvY9gs%3D&RelayState=rs-l3&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=jjETyUXOycdvJyt77Lmn4X6PJqxPhg0K13gG4e1XbbOppk8CNB22rdT4MGtaaIg%2F8nmcLekxSgSnoun29r9VlyMrf17xG3EkoZ4dlRy16NVQtXJwhjrwwQ0KWZW%2F1iCC9lUS4LQAK6LGj0QzHzQMDaI9%2FewSK0Z8IjxOPEF0GjkPWjyyzvqOqyD%2BZUAEu7BzhR4Zp5Th9kZTkZjUoHVyjDKV0IbQb9vxHzcEDkIs4YF3LbjTZcDGrKottP6ys9yoQ1mEuuZU7vm1FHZXa6zxYXHOQiYG7C%2FHrds%2Fh%2Fgm8ZCIrm2lvtNIV9shLDcH%2F8dIWf6fL7%2B0Yn02SZjXvoR6WA%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "logout redirect: wrong key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sig/protocol/saml?SAMLRequest=nZFNC8IwDIb%2Fyuh9sw4RCdtA2KWgHlQ8eJEywxh07Ww62M%2B3%2BwL1IGIIIWmS5w00IVmrBnamNK074qNFckFXK00wdFLWWg1GUkWgZY0EroDTdr%2BDOOLQWONMYRQLRJ4ykd%2FUyqdELQpNTmqXspjH65AvvZ85h8GvLLigpcpo3444y5JeCoY9%2ByL%2BXVsSoXUewjKqypCaZPGCmZgHvybyf5hSVQVOyJEyIhs4IfW3C33HLuOThUNY9WEzl7MB%2FDC1HLU%2B8PPj2%2F9kTw%3D%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=oYYH1r0ArOFGK%2B1%2BnFHfDVfXaHh1zR9G8GQbJn5bHtqpHGt9bwW9mfhyguifZTEFt0wiGGkw2MQ5w9scZGvveHr60rQzJrtPYrUlHUbVWvrOUjXfAftvUIzUpBvXcjI5nnu5p0oBjed4Po3xWblMN2721%2FGWzuJMiJqh1G%2FH%2FPWNDobvB7Jpb5RDEvVYAacaUp3GQ7gdknGIYd4lsOiXM32OlF1qcsE0UUbMZkCzA86l3ac6sBUUeRgXCeRgghGJHCp8KdXoQf0lCaXX%2B9t0aUafnctnvgLHKVA42rtIpK9IOifYJdu28OdNF6Uu%2BNoCfcCHIAEE5tqragfRQ242KQ%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "note": "logout redirect: signed, no Destination"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX2w1IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ij48L2RzOlNpZ25hdHVyZU1ldGhvZD48ZHM6UmVmZXJlbmNlIFVSST0iI0lEX2w1Ij48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BS01DajluN1VxNE00Q1YweW1VK2JTZ2NlN0RCajNPQXVENE5ucFpBcXBaQT08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BWHROOTRkbGNiOHlBZW9OVG9rNXlKeGhnY1ZiUFZBNTF6b1o3emg2SWE0NjVXdzZTVE5BZGhMNzNiMGJtOFI5KzErRjJoaTdLZmE5OVlESkZKaThnVndpM0EwbW9aTmJvWGo5MzIxVm40Ym5DdTF3Q2diSFRZQUpzYWpWM3hTTFdYcTVPNVZLSm5uUytxWE13ZTI5ckNyZFJUTG4vMk1MRTBqU3Z5bXdxcFpKVWdYU2dDaFpGYzlucnVGalA3aFFaMktqSUpXams4TG9uWm1xRFkveFdVUGpoeTlzK3pYTTJGeFpST09VMnNrTHF6eEJKU1dvZFBOcytlTjcxSEpzTm5tL2tSVm82WnlIMndXa2tFdkZ2RUE0TXJCRlBVN3NIZWtDSTk4L1loVFR5SVA5dUJKQ0hPaDE0dWVPcUNsS1ZVNlNFOUs1R3Y2K3g0NEdoelhvSG1RPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNxRENDQVpDZ0F3SUJBZ0lVV25mT0RFQWdkSFA1Y3RtdEMxdmhyMk1QY0s0d0RRWUpLb1pJaHZjTkFRRUxCUUF3RFRFTE1Ba0dBMVVFQXd3Q2MzQXdJQmNOTWpBd01UQXhNREF3TURBd1doZ1BNakV5TURBeE1ERXdNREF3TURCYU1BMHhDekFKQmdOVkJBTU1Bbk53TUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF0VmJVbjFlWmkxSTB2N3hzcUVKb1RZTVBJdmRZa2ZYNWpZbStlazU2VUJyYVIxTHYzOXkwQmVoOVloSGZhZDBZZVRzcVBzRnpRL2dvbmxDMFUzWE1ma3FWTGNPNzl6SFFLL3ovenVnVXJvS0M2MnJNU2owOS92RnBkVWJOVkJtUXRhUkR4Wktja0dnWGtNaERzcXNkMlpjVGlGZWtRUG04NHl5aEtqMDc5Z2JpUlkzcGNqTHBXZ2xnRDcvelN5ZlBwU1NCR2FRM0lhL3o1KzFpRDlvd25ZTEtQUXJJNTFrV3h5aC9maU05czQ3SmlhdnhLQkt5MkFXMkp6WmFSbWRGaVRHYVJQVDNOc1kzanFqSERwVUsya1lCVWhJbmRsWFJBUXRpeXNvWWp6aXhvVVhOUzRwbEhKa0MrbTV1ajRyM2p0MVU2UVJiYmRoRmxlVkl1K3djWlFJREFRQUJNQTBHQ1NxR1NJYjNEUUVCQ3dVQUE0SUJBUUJNOGFTdkszSElTc1VVQzZGQW5MaUkvNjluSGtWeVJVVWE3cjVuL3pNYW9sc3orRWlBQmZERW1PT1YzankraUgvc0ZzZm1PNkFuK2QyMDZBN0lLMVMrZUF1ZW1RUmtUWS8yNE9LZWgrRndNakUrNDlxTG9kMFVsOGZQdDdncnZQblRadldiUVhYQ2lLT3dBNjQ3S0xldWliWE5BUGRCY2QxYlhuaGxXb3RLdmFRbXI5cFJGNlFnWUZiYUVsWWYwZnhFM2VzaXJMZ1V2ZEc3cE8yMW9POGJOcEJwR2NKaHhjdDVTRjZ0c29zcDFTNS8rcXVYQjU2VFlFZkYvc2VWQ2JXR3VSUDZUNTRSMExud29zT1BqamQ4TkdBQVcveTBtdzlaQmF3VTZEWEN1UlV2NFh0Rlpmd09KcGMra3MrVGRGSVZhV2ZuMFkvUVg3VzNXenhKSU5mcjwvZHM6WDUwOUNlcnRpZmljYXRlPjwvZHM6WDUwOURhdGE%2BPC9kczpLZXlJbmZvPjwvZHM6U2lnbmF0dXJlPjxzYW1sOk5hbWVJRCB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5hbGljZTwvc2FtbDpOYW1lSUQ%2BPHNhbWxwOlNlc3Npb25JbmRleD4wMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDA6OjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMTwvc2FtbHA6U2Vzc2lvbkluZGV4Pjwvc2FtbHA6TG9nb3V0UmVxdWVzdD4%3D&RelayState=rs-l5",
+      "note": "logout post: signed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX2w2IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxzYW1sOk5hbWVJRCB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5hbGljZTwvc2FtbDpOYW1lSUQ%2BPHNhbWxwOlNlc3Npb25JbmRleD4wMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDA6OjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMTwvc2FtbHA6U2Vzc2lvbkluZGV4Pjwvc2FtbHA6TG9nb3V0UmVxdWVzdD4%3D",
+      "note": "logout post: unsigned"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sig/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkxvZ291dFJlcXVlc3QgeG1sbnM6c2FtbHA9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpwcm90b2NvbCIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9zaWcvcHJvdG9jb2wvc2FtbCIgSUQ9IklEX2w3IiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3VlciB4bWxuczpzYW1sPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YXNzZXJ0aW9uIj5zaWctc3A8L3NhbWw6SXNzdWVyPjxkczpTaWduYXR1cmUgeG1sbnM6ZHM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyMiPjxkczpTaWduZWRJbmZvIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIj48ZHM6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyI%2BPC9kczpDYW5vbmljYWxpemF0aW9uTWV0aG9kPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ij48L2RzOlNpZ25hdHVyZU1ldGhvZD48ZHM6UmVmZXJlbmNlIFVSST0iI0lEX2w3Ij48ZHM6VHJhbnNmb3Jtcz48ZHM6VHJhbnNmb3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMC8wOS94bWxkc2lnI2VudmVsb3BlZC1zaWduYXR1cmUiPjwvZHM6VHJhbnNmb3JtPjxkczpUcmFuc2Zvcm0gQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzEwL3htbC1leGMtYzE0biMiPjwvZHM6VHJhbnNmb3JtPjwvZHM6VHJhbnNmb3Jtcz48ZHM6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ij48L2RzOkRpZ2VzdE1ldGhvZD48ZHM6RGlnZXN0VmFsdWU%2BMllSaVEvSTJDbDdzNm9aTHBHajk3NGp0anRZMDZvOERxS2ZxZTNaNHdKVT08L2RzOkRpZ2VzdFZhbHVlPjwvZHM6UmVmZXJlbmNlPjwvZHM6U2lnbmVkSW5mbz48ZHM6U2lnbmF0dXJlVmFsdWU%2BaGszOFdCVG1zVnZXZUpWbFg2UWRCQURvbkxGYnpQRCtMRzdjdTRQRHdGdGZpQmJxWXRRZFp0UWoxTytsSHYrdys1ZmRlRzViakdrZnBxcGlnQTlNZkpGQ2ltWGUrVkNGS0x2U1dIOStLSHh2aGUwbHRTN1JJZVdFTDBpTVE2d0gzV3kvQkd4eTVjZTlTUm5RZEpyVThFZzZzR2FzT1ZVdXRMdnZzU29pbEFMOWdmNnhIZFJzVnVGb3MybE9HSk9tYUd1MlBIVStBeVlySUtXQ0l0VkFKbEh1MkExTDE5L3h3bUgrV1liUXZMQ28xeGQ4b1Avc29ScGJEbmtjYXVYalE4eEhudVYzU1BESDN3Mnd6RG5RaW5uZmZ2WlBhelhrTHJrNmlBOXRGZGh6cXJiV2gvNkRjWDZGWEZoSWZWYkhRQnhWMVd3OFlZUWhacmQzSmhGejdRPT08L2RzOlNpZ25hdHVyZVZhbHVlPjxkczpLZXlJbmZvPjxkczpYNTA5RGF0YT48ZHM6WDUwOUNlcnRpZmljYXRlPk1JSUNyakNDQVphZ0F3SUJBZ0lVUkZpWjl5cjlOOWIzVFBtVlcyYlpWeVozTUZZd0RRWUpLb1pJaHZjTkFRRUxCUUF3RURFT01Bd0dBMVVFQXd3RmQzSnZibWN3SUJjTk1qQXdNVEF4TURBd01EQXdXaGdQTWpFeU1EQXhNREV3TURBd01EQmFNQkF4RGpBTUJnTlZCQU1NQlhkeWIyNW5NSUlCSWpBTkJna3Foa2lHOXcwQkFRRUZBQU9DQVE4QU1JSUJDZ0tDQVFFQXA3c0dZb0toS0U1Y0U0M2x2Sm0xRXdWUlMweHRkUGFFeU9Ua1lmR2ZiY2xITktiNkZkUG9iMXdmUzlPeDd5UXlEVUR4Q2tDUTloUElGWkI4QlRMOE9JemZ0NWpGMDJJUnRkY1VETmVQVURHRUtJa0JXdzA0SzVRZWdnZmFFR0VCd2RTZ2dQbEw0N0lZTzhHTkFJMWZlR25pUDBnU3o1djhWZlovbHlITWdZekhtNGFnME0yOVZWT1dwTlZvaERQZ21mVmJJMXl5Z3I0VU92ajFHU2RIRVN4clhMQVZNRWp3ZDNkVHJiMEpvQWlsWTFJZHI5M1RxVC9ENGJ1eEFZdnBmaVdrNVdIYkc1REdQd2VENFBCdFovcTFuNnhtUi9mVWk1c2xMdlRkQVBvby91SExDclJHQSsyN1dlRnRyLzZObk9VbS9vZUlHL2pEV0ZRRXRkbVVRUUlEQVFBQk1BMEdDU3FHU0liM0RRRUJDd1VBQTRJQkFRQkduVWoxc2lsTlB2bHRCMzg4bGREWUFBZGx6TDhJcEhuR3dQanpuRHNkQng4WXQwMTFCZDJTSUhoWXhBdUhpbzFjTmlZZWxONk01MWY1clpvdjlNVURDeDlBVkljYmd2ck1SRUJDSUVkZ2wrVVlMZm5QRjRkRnlOSmZRWFZ2VXZpMUIrY1I3dXFZbTg5dEROS2FVWXNFQzRaOWNUYjh4ajYrNnd4NUc0cjBGajYrRGxqZ0p1RmxadDRtRHkrRWpLMXo3YmF0b2xGN2xyRlFPVUI5Y0xmVFRIWXVwVDAybXV1NzRHY29hZUJHelo0Q0tQMGdZOEVQK0kzdkc4QTQ5RUtmbXhTZjlUUS9NY2NwMWUxUFJTMnZkWWswcUxZSkVxem41S2JYNkN5T2VWNUZCQ1dOOGE4NUhWdXRnR1gxVGh0S0RWQXlVc2NyZnp5dHJLay9GSThQPC9kczpYNTA5Q2VydGlmaWNhdGU%2BPC9kczpYNTA5RGF0YT48L2RzOktleUluZm8%2BPC9kczpTaWduYXR1cmU%2BPHNhbWw6TmFtZUlEIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPmFsaWNlPC9zYW1sOk5hbWVJRD48c2FtbHA6U2Vzc2lvbkluZGV4PjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMDo6MDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxPC9zYW1scDpTZXNzaW9uSW5kZXg%2BPC9zYW1scDpMb2dvdXRSZXF1ZXN0Pg%3D%3D",
+      "note": "logout post: wrong key"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sig/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

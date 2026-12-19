@@ -1,0 +1,1030 @@
+{
+  "note": "The realm's configured client authentication flow (ClientAuthenticationFlow.findExecutionsToRun): a custom client-flow bound as clientAuthenticationFlow, edited through the admin API (a REQUIRED execution runs alone, the first REQUIRED by priority when two are, every execution DISABLED, CONDITIONAL, alternatives reordered), then a basic flow and the built-in clients flow bound; each phase sends client-secret (basic, post, wrong secret), client-secret-jwt (with and without client_id), client-jwt (EdDSA), a public client, no credentials and basic+assertion together, then lists the events. Static assertions: exp 3000000000, unique jti, fixed Host;",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"time\":(?<masked>[0-9]+)",
+    "\"(ipAddress)\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"DISABLED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "x-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMSIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.FzOrW_QioBbNo1jTDj9T0GTDoxO4RynFrQDF9uF0wr0"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMiIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.92gDwoglD5fQv65vgQFMIKbL8ylsgqn_zHO4bfYzlig"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtMyIsImlzcyI6InBqd3QiLCJzdWIiOiJwand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.uZmwKcZ48n1IM7hqc3x-a2BO5L_cXv063G1Xal41xDU9Yd1fbT2AcaYPEm2nNl3WOq8tNOiKOmtA0mVzlm_VDQ"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtNCIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.Wa820MoQAmziRAraAcClbMqZOh-2-UuF8zc_1jd-nLs"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"REQUIRED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtNSIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.qDFj8YSnnjF0pjbrgt6L472Y-8h1Xr7rSFsMKXZ-cDM"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtNiIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.lyynEow4iBCuA_ij2wKS0ybgGBK0eSlJk0lUVWu5R4Y"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtNyIsImlzcyI6InBqd3QiLCJzdWIiOiJwand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.zU3RsM-fHxELq3-uMo6--P70nEevR_FqqHb_t9zEltBqjiZOCMBiM9_P_5GWAsY4Bihi2K0sKz5cyxTM-DHbBQ"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtOCIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.LIv0y7_r0XIzCu90fHttEwXnb3dyK2_ub8KdbFcniP0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-jwt}}\",\"requirement\":\"REQUIRED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtOSIsImlzcyI6InNqd3QiLCJzdWIiOiJzand0IiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9jYWYiLCJleHAiOjMwMDAwMDAwMDB9.U1Hn69Sf7U_ORyBhglYjCBRWemXE5UC1Hn64OvhQiB0"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTAiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.VD2uRJ2kqco9JYLSyE6Mn2kEF1_OyQ-kSDhrFj3aeMU"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtMTEiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.sHlrc8eLjpgX7zvDU5OLOjDTpVOQbOjwy3DVDy9aVbvul7shkVnipFshaCvIPqDcxAzlovCDbgurQsUTOg7LAg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTIiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.3KtrFGqfyFw31T5uOOAkW0dfS06KjtN7u5KLvARqjm8"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-jwt}}\",\"requirement\":\"DISABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"DISABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret-jwt}}\",\"requirement\":\"DISABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"DISABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTMiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.u1bVYeSifcXAdbLMSDtzuDxoMeiBWlu2lzDqfBAWtW0"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTQiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.QK6AkXlU3i2ZvJAVCh5_WhhurTHl15l9BE6WgFm5UqA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtMTUiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.EVngFtaJs-lQ-wlOcSjvA49pypS--kSQzZUFs-Q0fVTD0xpOjzR8vA3ParnlByUgBAUoeTJt593hOUkZpz_4Ag"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTYiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.4YuptM12ufF1XIcNuyJKz3Gk_E8vPKYw0XXJGE0zMcY"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"CONDITIONAL\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTciLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.f8f-GppGPBWxajIfoLnffJe711b2QyaPxK8AE5PMsS0"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMTgiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.VX7clkGt5CDv8qzM54Hpt-cvB9xFMRcm1LDQG_BTFGc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtMTkiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.muxAkTLyUEKO6VtvHXSfGTk-SoJknbtJBG88hDkrElcKegVbXU6Pyr4XBE3pdMqi31q1TM--DEftzKhns5i_Dg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjAiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.WifZYSB0RWV6NN1WoZg06K8k_4IGhdsolBxb_bqPaMo"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-jwt}}\",\"requirement\":\"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret}}\",\"requirement\":\"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-secret-jwt}}\",\"requirement\":\"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-client-x509}}\",\"requirement\":\"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/caf/authentication/executions/{{x-client-secret-jwt}}/raise-priority",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/caf/authentication/executions/{{x-client-secret-jwt}}/raise-priority",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/caf/authentication/executions/{{x-client-jwt}}/lower-priority",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjEiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.uylINXToeQGXjuxTFlEhfcwQvIg7XQnO1yCcIBYhIno"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjIiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.whnfmvLst5li2jXR6En9GVC9_FMTIZqDPw2S8DrZRWw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtMjMiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.gPY2Yo600eIV4FDcFiqt3dtuizz7U6oFD8Dp9gT5xU_M8qufd35u3jaHdXWKgvOr_iTe9Au1RjYoNmVrR__QBw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjQiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.i1zTQt982OLVh_3RGazdHnxkoLYOu3Z5vPt-aBWOSuo"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf\",\"clientAuthenticationFlow\":\"browser\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjUiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.WyZFLyuOFJnX-M0zZyTnNLP3Rt4ws2DGcFcHYQi58Tg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/caf/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/caf",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf\",\"clientAuthenticationFlow\":\"clients\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25n"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjYiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.fOv5cJ7UBPFB9uzoK2LI0UNYk-8XyKWfRIxEVlmhelY"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjciLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.3Zp_Oh4URt6zMwQrSCdZuGYGEe8NpiwkrepSFwBlu-8"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWYtMjgiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.qot7oqO5jmmkQW5x9j0kX4D-ekyPsr86iEK1ewEuazhW3T0dazQohJBlbwWO5cZgaaFgrjNf9u1nHwiXB9pkDQ"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/caf/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWYtMjkiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmIiwiZXhwIjozMDAwMDAwMDAwfQ.zvL_6aO6oyHBQ5OKiea7SFTkfIzcMLJsXW-BCAo0i2Y"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/caf/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

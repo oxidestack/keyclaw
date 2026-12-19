@@ -1,0 +1,169 @@
+{
+  "note": "Admin partial export: POST /admin/realms/{realm}/partial-export for the four flag combinations (and the flags' Boolean.valueOf reading) on an imported realm with clients (a confidential one with a service account and a rotated secret, a public one), client scopes, groups with a sub-group, realm and client roles with composites, scope mappings, components (a fixed RSA key, an LDAP provider without mappers), an identity provider and an SMTP password: secrets masked, service-account users only with clients, groups and roles only with their flag. Then 404 for other methods, sub-paths and realms; 403 for view-realm, for manage-realm with exportClients (needs view-clients) or exportGroupsAndRoles (needs query-groups); 401 without a token. Java hash-ordered arrays (cached realm sets) are compared as sets (tests/common/canonical.rs, only_in admin_partial_export).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"pe\",\"enabled\":true,\"smtpServer\":{\"host\":\"localhost\",\"port\":\"3025\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"user\",\"password\":\"secret\"},\"identityProviders\":[{\"alias\":\"google1\",\"providerId\":\"google\",\"enabled\":true,\"config\":{\"clientId\":\"googleId\",\"clientSecret\":\"googleSecret\"}}],\"components\":{\"org.keycloak.keys.KeyProvider\":[{\"name\":\"rsa\",\"providerId\":\"rsa\",\"subComponents\":{},\"config\":{\"privateKey\":[\"MIICXAIBAAKBgQCrVrCuTtArbgaZzL1hvh0xtL5mc7o0NqPVnYXkLvgcwiC3BjLGw1tGEGoJaXDuSaRllobm53JBhjx33UNv+5z/UMG4kytBWxheNVKnL6GgqlNabMaFfPLPCF8kAgKnsi79NMo+n6KnSY8YeUmec/p2vjO2NjsSAVcWEQMVhJ31LwIDAQABAoGAfmO8gVhyBxdqlxmIuglbz8bcjQbhXJLR2EoS8ngTXmN1bo2L90M0mUKSdc7qF10LgETBzqL8jYlQIbt+e6TH8fcEpKCjUlyq0Mf/vVbfZSNaVycY13nTzo27iPyWQHK5NLuJzn1xvxxrUeXI6A2WFpGEBLbHjwpx5WQG9A+2scECQQDvdn9NE75HPTVPxBqsEd2z10TKkl9CZxu10Qby3iQQmWLEJ9LNmy3acvKrE3gMiYNWb6xHPKiIqOR1as7L24aTAkEAtyvQOlCvr5kAjVqrEKXalj0Tzewjweuxc0pskvArTI2Oo070h65GpoIKLc9jf+UA69cRtquwP93aZKtW06U8dQJAF2Y44ks/mK5+eyDqik3koCI08qaC8HYq2wVl7G2QkJ6sbAaILtcvD92ToOvyGyeE0flvmDZxMYlvaZnaQ0lcSQJBAKZU6umJi3/xeEbkJqMfeLclD27XGEFoPeNrmdx0q10Azp4NfJAY+Z8KRyQCR2BEG+oNitBOZ+YXF9KCpH3cdmECQHEigJhYg+ykOvr1aiZUMFT72HU0jnmQe2FVekuG+LJUt2Tm7GtMjTFoGpf0JwrVuZN39fOYAlo+nTixgeW7X8Y=\"],\"certificate\":[\"MIIBkTCB+wIGAVufbLMuMA0GCSqGSIb3DQEBCwUAMA8xDTALBgNVBAMMBHRlc3QwHhcNMTcwNDI0MTAwNDEyWhcNMjcwNDI0MTAwNTUyWjAPMQ0wCwYDVQQDDAR0ZXN0MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCrVrCuTtArbgaZzL1hvh0xtL5mc7o0NqPVnYXkLvgcwiC3BjLGw1tGEGoJaXDuSaRllobm53JBhjx33UNv+5z/UMG4kytBWxheNVKnL6GgqlNabMaFfPLPCF8kAgKnsi79NMo+n6KnSY8YeUmec/p2vjO2NjsSAVcWEQMVhJ31LwIDAQABMA0GCSqGSIb3DQEBCwUAA4GBAKKj6Ygftq7iSfvi8G6IoJ4RbknpA0+g+s1fYgmpdHdBEfAfbODmWrNR8GLWQDU0ccnHT0oQDc66ShfluMZ0KAVcfxNJUFP2OYdrGNRJNZbGT9WMcD8LUF8mlACa8uKVfhMU4LssOdEBnW2RpM4xEe1DYPRC+AWoFODb0wsYDwll\"],\"priority\":[\"100\"]}}],\"org.keycloak.storage.UserStorageProvider\":[{\"name\":\"ldap-apacheds\",\"providerId\":\"ldap\",\"subComponents\":{},\"config\":{\"fullSyncPeriod\":[\"-1\"],\"pagination\":[\"true\"],\"debug\":[\"false\"],\"searchScope\":[\"1\"],\"connectionPooling\":[\"true\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"priority\":[\"1\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"changedSyncPeriod\":[\"-1\"],\"usernameLDAPAttribute\":[\"uid\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"rdnLDAPAttribute\":[\"uid\"],\"lastSync\":[\"0\"],\"vendor\":[\"other\"],\"editMode\":[\"WRITABLE\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"connectionUrl\":[\"ldap://localhost:10389\"],\"syncRegistrations\":[\"true\"],\"authType\":[\"simple\"]},\"id\":\"pe-ldap\"}]},\"roles\":{\"realm\":[{\"name\":\"r1\",\"description\":\"Role one\",\"attributes\":{\"a\":[\"1\"]}},{\"name\":\"r2\"},{\"name\":\"r-comp\",\"composite\":true,\"composites\":{\"realm\":[\"r1\"],\"client\":{\"app\":[\"app-role\"]}}}],\"client\":{\"app\":[{\"name\":\"app-role\"},{\"name\":\"app-comp\",\"composite\":true,\"composites\":{\"client\":{\"app\":[\"app-role\"]}}}],\"spa\":[]}},\"groups\":[{\"name\":\"g1\",\"attributes\":{\"ga\":[\"x\"]},\"realmRoles\":[\"r1\"],\"clientRoles\":{\"app\":[\"app-role\"]},\"subGroups\":[{\"name\":\"g1a\",\"realmRoles\":[\"r2\"]}]},{\"name\":\"g2\"}],\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":false,\"secret\":\"app-secret\",\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":true,\"redirectUris\":[\"http://localhost/app/*\"],\"fullScopeAllowed\":false,\"attributes\":{\"client.secret.rotated\":\"old-secret\"}},{\"clientId\":\"spa\",\"enabled\":true,\"publicClient\":true,\"redirectUris\":[\"http://localhost/spa/*\"],\"fullScopeAllowed\":false}],\"clientScopes\":[{\"name\":\"custom-scope\",\"protocol\":\"openid-connect\",\"attributes\":{\"include.in.token.scope\":\"true\"}}],\"scopeMappings\":[{\"client\":\"spa\",\"roles\":[\"r1\"]},{\"clientScope\":\"custom-scope\",\"roles\":[\"r2\"]}],\"clientScopeMappings\":{\"app\":[{\"client\":\"spa\",\"roles\":[\"app-role\"]},{\"clientScope\":\"custom-scope\",\"roles\":[\"app-comp\"]}]},\"users\":[{\"username\":\"service-account-app\",\"enabled\":true,\"serviceAccountClientId\":\"app\",\"realmRoles\":[\"r1\"],\"clientRoles\":{\"app\":[\"app-role\"]},\"groups\":[\"/g2\"]},{\"username\":\"viewer\",\"enabled\":true,\"email\":\"viewer@pe.org\",\"emailVerified\":true,\"firstName\":\"V\",\"lastName\":\"W\",\"credentials\":[{\"type\":\"password\",\"value\":\"viewer\"}],\"clientRoles\":{\"realm-management\":[\"view-realm\"]}},{\"username\":\"manager\",\"enabled\":true,\"email\":\"manager@pe.org\",\"emailVerified\":true,\"firstName\":\"M\",\"lastName\":\"N\",\"credentials\":[{\"type\":\"password\",\"value\":\"manager\"}],\"clientRoles\":{\"realm-management\":[\"manage-realm\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export?exportGroupsAndRoles=true&exportClients=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export?exportGroupsAndRoles=false&exportClients=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export?exportGroupsAndRoles=TRUE&exportClients=True",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export?exportGroupsAndRoles=yes&exportClients=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pe/partial-export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/nope/partial-export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/pe/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=viewer&password=viewer",
+      "capture": {
+        "viewer": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/pe/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=manager&password=manager",
+      "capture": {
+        "manager": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export",
+      "headers": {
+        "Authorization": "Bearer {{manager}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export?exportClients=true",
+      "headers": {
+        "Authorization": "Bearer {{manager}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export?exportGroupsAndRoles=true",
+      "headers": {
+        "Authorization": "Bearer {{manager}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pe/partial-export"
+    }
+  ]
+}

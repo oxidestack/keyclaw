@@ -1,0 +1,1597 @@
+{
+  "description": "the realm's client authentication flow as stored. The first implementation imports realms caf-a..caf-h with a custom client-flow and edits it through the admin API (requirements PUT with their own priorities, priorities raised and lowered, clientAuthenticationFlow bound on the realm); the other starts on that database and must answer each authenticator's client_credentials request and the event it records identically, failures included: a failing request declares its status (401 invalid_client/unauthorized_client; 400 with the basic browser flow bound) and is followed by its CLIENT_LOGIN_ERROR event. caf-d disables every execution, caf-e leaves only a CONDITIONAL one, caf-h binds browser. Static assertions (exp 3000000000, unique jti, aud from the realms' frontendUrl).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-a\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}]}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-a-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-a-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-a-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-a-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-a/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-a-client-secret}}\",\"requirement\":\"DISABLED\",\"priority\":20}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-a",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-a\",\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-b\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-b-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-b-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-b-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-b-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-b/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-b-client-secret}}\",\"requirement\":\"REQUIRED\",\"priority\":20}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-c\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-c-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-c-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-c-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-c-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-c/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-c-client-secret}}\",\"requirement\":\"REQUIRED\",\"priority\":20}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-c/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-c-client-jwt}}\",\"requirement\":\"REQUIRED\",\"priority\":10}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-f\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"DISABLED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-f-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-f-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-f-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-f-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-f/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-f-client-secret}}\",\"requirement\":\"ALTERNATIVE\",\"priority\":20}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/caf-f/authentication/executions/{{x-caf-f-client-secret-jwt}}/raise-priority",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/caf-f/authentication/executions/{{x-caf-f-client-secret-jwt}}/raise-priority",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/caf-f/authentication/executions/{{x-caf-f-client-jwt}}/lower-priority",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-g\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"DISABLED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-g-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-g-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-g-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-g-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-g",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-g\",\"clientAuthenticationFlow\":\"clients\"}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-d\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-d-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-d-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-d-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-d-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-d/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-d-client-jwt}}\",\"requirement\":\"DISABLED\",\"priority\":10}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-d/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-d-client-secret}}\",\"requirement\":\"DISABLED\",\"priority\":20}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-d/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-d-client-secret-jwt}}\",\"requirement\":\"DISABLED\",\"priority\":30}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-d/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-d-client-x509}}\",\"requirement\":\"DISABLED\",\"priority\":40}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-e\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-e-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-e-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-e-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-e-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-e/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-e-client-jwt}}\",\"requirement\":\"DISABLED\",\"priority\":10}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-e/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-e-client-secret-jwt}}\",\"requirement\":\"DISABLED\",\"priority\":30}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-e/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-e-client-x509}}\",\"requirement\":\"DISABLED\",\"priority\":40}",
+      "write": true
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-e/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{x-caf-e-client-secret}}\",\"requirement\":\"CONDITIONAL\",\"priority\":20}",
+      "write": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-h\",\"enabled\":true,\"eventsEnabled\":true,\"attributes\":{\"frontendUrl\":\"http://localhost:8080\"},\"clients\":[{\"clientId\":\"sec\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret\",\"secret\":\"sec-secret\"},{\"clientId\":\"sjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-secret-jwt\",\"secret\":\"sjwt-secret-0123456789abcdef0123456789abcdef\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\"}},{\"clientId\":\"pjwt\",\"enabled\":true,\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"clientAuthenticatorType\":\"client-jwt\",\"attributes\":{\"token.endpoint.auth.signing.max.exp\":\"2000000000\",\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"OKP\\\", \\\"crv\\\": \\\"Ed25519\\\", \\\"kid\\\": \\\"k1\\\", \\\"use\\\": \\\"sig\\\", \\\"x\\\": \\\"LY2ZEaTmK9IBZ2WQDm6F_mu-v9m9Tp8LdzsZh1rcGMo\\\"}]}\"}},{\"clientId\":\"pub\",\"enabled\":true,\"publicClient\":true,\"standardFlowEnabled\":false}],\"authenticationFlows\":[{\"alias\":\"caf-clients\",\"description\":\"custom client flow\",\"providerId\":\"client-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"client-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"client-secret-jwt\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":30,\"userSetupAllowed\":false},{\"authenticator\":\"client-x509\",\"authenticatorFlow\":false,\"requirement\":\"ALTERNATIVE\",\"priority\":40,\"userSetupAllowed\":false}]}],\"clientAuthenticationFlow\":\"caf-clients\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "write": true,
+      "capture": {
+        "x-caf-h-client-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-jwt\"",
+        "x-caf-h-client-secret": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret\"",
+        "x-caf-h-client-secret-jwt": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-secret-jwt\"",
+        "x-caf-h-client-x509": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"[^\"]*\",\"requirementChoices\":\\[[^\\]]*\\],\"configurable\":(?:true|false),\"providerId\":\"client-x509\""
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/caf-h",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"caf-h\",\"clientAuthenticationFlow\":\"browser\"}",
+      "write": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTEiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWEiLCJleHAiOjMwMDAwMDAwMDB9.hZdYHSqYX_eBAnYepP0rEqjOsnyqdAhq3vZt6MFYzww"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTIiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWEiLCJleHAiOjMwMDAwMDAwMDB9.hK5ei3iTUia0cwqoO-8GeUPdLV5mNEs8PxAnJUw735Y"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTMiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWEiLCJleHAiOjMwMDAwMDAwMDB9.9ZJpTRZhWO4TeNAe9vx9qO605ySrVIC_iXNMJUaqEvcgjiyWMcK23pVagbEMx_FgnoqaHr0K1kiPpLKbF60hDw"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTQiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWEiLCJleHAiOjMwMDAwMDAwMDB9.60pZBExGoW_uay7eihDM6XtmeVnwp_06bH1akFBdLPU"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-a/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTUiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWIiLCJleHAiOjMwMDAwMDAwMDB9.cQN7mydEkkLgd49o2SB3zL5bJmC6nrM-si1h9-buTzI"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTYiLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWIiLCJleHAiOjMwMDAwMDAwMDB9.n5lKz5_MrGGOQU22gAerjtJKlu0vMOBCOB-_k4q_VLw",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTciLCJpc3MiOiJzand0Iiwic3ViIjoic2p3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWIiLCJleHAiOjMwMDAwMDAwMDB9.UAXIHpfCSA_lhawv2yspRWCbdqVpa4h0iSX2x19-IRc",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTgiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWIiLCJleHAiOjMwMDAwMDAwMDB9.1v2b2thvUUn4Wph4AZfl4BPmaBL45RatL7tRVgOABeHQuogWtpNsG475RgH5coEoZKVplNZBpEskr24wAJVMDA",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-b/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-b/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTkiLCJpc3MiOiJwand0Iiwic3ViIjoicGp3dCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvY2FmLWMiLCJleHAiOjMwMDAwMDAwMDB9.uZUjDrPwen8oUxor-RltLVgE5-iD8Spcw4qEoMtAp02CKRZbm3x5kj0gvPMQZHOApiocNsUoT4UiPevYChkRBA"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTEwIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1jIiwiZXhwIjozMDAwMDAwMDAwfQ.gi0kkutjRqUiyx97wXWwpgJYDe-Yw6jRDPjkh7N1ZpE",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTExIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1jIiwiZXhwIjozMDAwMDAwMDAwfQ.Y9HGyb-N-ikI_mKbXWuz_hXUL5v_Sc8uJhwiLx72Orc",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTEyIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1jIiwiZXhwIjozMDAwMDAwMDAwfQ.3VfAjazdkxhkJrq2ymX0aVUlY6jz2sFLgEAK0zPuZas",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-c/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-c/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTEzIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1mIiwiZXhwIjozMDAwMDAwMDAwfQ.zrgS1KgCfG-SkAEoNtzye4GwfwtBrbHph8juyGE1wKM"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTE0IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1mIiwiZXhwIjozMDAwMDAwMDAwfQ.mldVOmDGBPWgoF5ALtK76whXcBuSz1q2kEOsRXsiE-A"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTE1IiwiaXNzIjoicGp3dCIsInN1YiI6InBqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1mIiwiZXhwIjozMDAwMDAwMDAwfQ.wXHCStm9WH0emD-q95S4U1gtJ-Mikt-YiI6erXDg394s2qUR4lkxcbiCPCCy_ICm5eV56jZKK6_TGLJMtyNaAA"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTE2IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1mIiwiZXhwIjozMDAwMDAwMDAwfQ.2CAuSTAONZXUM4a0C-CnC9ROyKoMUfXjZHzNfZ7fBDo"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-f/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-f/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTE3IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1nIiwiZXhwIjozMDAwMDAwMDAwfQ.evkATHiH7sDAPrM7o6h5v6UGMIUtf6MPFJPDNrUYGCk"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTE4IiwiaXNzIjoicGp3dCIsInN1YiI6InBqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1nIiwiZXhwIjozMDAwMDAwMDAwfQ.BkkxPUIuoK4QvPQY-8HE9jen4ikkJ-2Kg2c-MvoE4xfebOJY_2VQ2_VS8LtR-Ju3eBzNP1Az9eojJXAaPmo_CA"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTE5IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1nIiwiZXhwIjozMDAwMDAwMDAwfQ.PN0yQyRoCPd7lPLxOBAkBhjncjpQ2aIm8JAJS4yql4U"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-g/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-g/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTIwIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1kIiwiZXhwIjozMDAwMDAwMDAwfQ.wHtP2ySMAVJvm3rpS7tcVP9Gqea7WX4LUY0xm2sepWE",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTIxIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1kIiwiZXhwIjozMDAwMDAwMDAwfQ.vIgGbrOI5VvqzSNuRRD4hp5oaScKRlgFKjNfF5L4Hpk",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTIyIiwiaXNzIjoicGp3dCIsInN1YiI6InBqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1kIiwiZXhwIjozMDAwMDAwMDAwfQ.6HVYNnpeDRv0FetkEZecEskglqymeaBmr814RRgfgpoYeG4kCzrJdyOMWGw9UUrJeHFQdiygllZirRZjWns_DA",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTIzIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1kIiwiZXhwIjozMDAwMDAwMDAwfQ.Rx8gf-mPgFATFzcn0Hid0Z1vNt7XPEDaCFGC5EJgJ2E",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-d/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-d/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTI0IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1lIiwiZXhwIjozMDAwMDAwMDAwfQ.QMSOqTmMfUIMUZiiSqc5_EWzOwOb7-t0JsrTZXL2qUI",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTI1IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1lIiwiZXhwIjozMDAwMDAwMDAwfQ.rbbYyokk_Ye9BFvGlUB-CaE2td3BU8j6xLFCmE_U_aI",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTI2IiwiaXNzIjoicGp3dCIsInN1YiI6InBqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1lIiwiZXhwIjozMDAwMDAwMDAwfQ.Oubg3XEfIaTC2d5j28UdtgH3kIdXEwUcwUvoHNCyBnKvRBxjLFM06CKkKKpdvnDDssKzz2dInMcQBbCHC3j-BA",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTI3IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1lIiwiZXhwIjozMDAwMDAwMDAwfQ.YJbLKejpsLy0-VfDSFrW-XxSDG5R1kCrfaJ27r4lpmw",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-e/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-e/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/authentication/flows/caf-clients/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sec&client_secret=sec-secret",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTI4IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1oIiwiZXhwIjozMDAwMDAwMDAwfQ.bhoXYI8O_vuX2IPlMYLWWczsV3ESNrP5t0S2ptae30s",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=sjwt&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTI5IiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1oIiwiZXhwIjozMDAwMDAwMDAwfQ.GIscBFK3g7LKGkPWbd17jQBS9W88EOogTjeeNAAFdbc",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJjYWZzLTMwIiwiaXNzIjoicGp3dCIsInN1YiI6InBqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1oIiwiZXhwIjozMDAwMDAwMDAwfQ.pOQ1M333reMvRQt-oW5wwW39FpW3vCfxyE2dcxCnPjS2zoCuH7UsVFp19J2cGzNWJxoH6WwiBdvdoJvQUh-HAg",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOnNlYy1zZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJjYWZzLTMxIiwiaXNzIjoic2p3dCIsInN1YiI6InNqd3QiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2NhZi1oIiwiZXhwIjozMDAwMDAwMDAwfQ.hL7Ubauy2jNIacO_pWK2zM-d5IrzbpGrQdiMg-89RPg",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic c2VjOndyb25nLXNlY3JldA=="
+      },
+      "body": "grant_type=client_credentials",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/realms/caf-h/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=pub",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/caf-h/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

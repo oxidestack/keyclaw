@@ -1,0 +1,228 @@
+{
+  "note": "the test providers' pass-through state (TestingResourceProvider.updateAuthenticator, /testing/update-pass-through-auth-state) and its readers: PassThroughClientAuthenticator (testsuite-client-passthrough, the realm's client flow; test_error_param) and PassThroughAuthenticator (testsuite-dummy-passthrough, the direct grant flow); the realm's events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":null,\"username\":null}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"foo\":\"bar\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "{\"clientId\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dgpass\", \"enabled\": true, \"eventsEnabled\": true, \"browserFlow\": \"dummy\", \"directGrantFlow\": \"dummy\", \"clientAuthenticationFlow\": \"client-dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"client-dummy\", \"providerId\": \"client-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-client-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"clientAuthenticatorType\": \"testsuite-client-passthrough\"}, {\"clientId\": \"dummy-client\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"clientAuthenticatorType\": \"testsuite-client-passthrough\"}], \"users\": [{\"username\": \"login-test\", \"enabled\": true, \"email\": \"login@test.com\", \"firstName\": \"L\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"dummy-client\",\"username\":\"login-test\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgpass/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "grant_type=password&client_id=nobody&username=nobody&password=wrong",
+      "capture": {
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgpass/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "grant_type=refresh_token&refresh_token={{rt}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"test-app\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgpass/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "grant_type=password&username=login-test&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"unknown\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgpass/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "grant_type=password&client_id=test-app&username=test-user&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"test-app\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgpass/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "grant_type=password&username=test-user&password=password&test_error_param=Some+Random+Error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"nobody\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgpass/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "grant_type=password&username=login-test&password=password"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgpass/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

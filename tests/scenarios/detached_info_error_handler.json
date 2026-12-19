@@ -1,0 +1,83 @@
+{
+  "note": "KeycloakErrorHandler's HTML page for a path under a realm that no resource serves (RealmsResource.resolveRealmExtension's NotFoundException): error.ftl with the realm model, the request URI's language links, the request's locale (Accept-Language, the KEYCLOAK_LOCALE cookie; kc_locale is not processed) and the realm's localization texts (errorTitle); a non-HTML request keeps the JSON 404.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "KC_STATE_CHECKER=(?<masked>[^;]+);"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"i18n\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"de\",\"en\"],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/i18n/localization/en/errorTitle",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "We are really sorry..."
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/incorrect-path",
+      "headers": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/incorrect-path",
+      "headers": {
+        "Accept": "text/html",
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/incorrect-path?kc_locale=de",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_LOCALE=de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/incorrect-path"
+    }
+  ]
+}

@@ -1,0 +1,222 @@
+{
+ "note": "a request with two Authorization headers (AppAuthManager.extractAuthorizationHeaderToken* refuses more than one) at the admin API, the account API and userinfo; sent as two step header keys that differ in case.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+  "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+  "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]+)$",
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=basic-user&password=password&scope=openid",
+   "capture": {
+    "acp": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "authorization": "Bearer garbage"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "Bearer garbage",
+    "authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master",
+   "headers": {
+    "Authorization": "DPoP x",
+    "authorization": "Bearer y"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acp}}",
+    "authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer {{acp}}",
+    "authorization": "Bearer garbage"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer garbage",
+    "authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/account",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "DPoP x",
+    "authorization": "Bearer y"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{acp}}",
+    "authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{acp}}",
+    "authorization": "Bearer garbage"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer garbage",
+    "authorization": "Bearer {{acp}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "DPoP x",
+    "authorization": "Bearer y"
+   }
+  }
+ ]
+}

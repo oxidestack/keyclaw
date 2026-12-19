@@ -1,0 +1,139 @@
+{
+  "note": "An account theme naming its AccountResourceProvider (`accountResourceProvider` in theme.properties, AccountLoader.getAccountResourceProvider): the old suite's `custom-account-provider` theme (tests/base/src/test/resources/theme/custom-account-provider, verbatim) names the testsuite providers JAR's `ext-custom-account-console` (CustomAccountResourceProviderFactory: a GET-only resource answering a fixed HTML page), which then serves the non-JSON account paths; JSON requests still go to the REST service (401 without a token). A theme naming a provider nobody deployed is a NotFoundException (404).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    },
+    "themes/custom-account-provider/account/theme.properties": "accountResourceProvider=ext-custom-account-console\n",
+    "themes/no-such-provider/account/theme.properties": "accountResourceProvider=no-such-account-console\n"
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cap\", \"enabled\": true, \"accountTheme\": \"custom-account-provider\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"nop\", \"enabled\": true, \"accountTheme\": \"no-such-provider\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cap/account",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cap/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/cap/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cap/account/index.html",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cap/account/x/y",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cap/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cap/account/",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cap/account/",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nop/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nop/account/",
+      "headers": {
+        "Accept": "*/*"
+      }
+    }
+  ]
+}

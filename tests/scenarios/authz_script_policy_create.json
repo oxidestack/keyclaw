@@ -1,0 +1,304 @@
+{
+  "note": "creating deployed script policies through the admin API (`POST policy/script-<fileName>`, `POST policy` with a `script-*` type, `DeployedScriptPolicyFactory.onCreate` defaulting `description` from `keycloak-scripts.json`), then reads, update and the settings export. Setup from the deployed_script_policy scenario (`keycloak-tests-custom-scripts` 26.5.3).",
+  "files": {
+    "providers/keycloak-tests-custom-scripts-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-scripts-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time|timestamp)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"secret\":\"[A-Za-z0-9*]{8,}\"",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dsc\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c\", \"secret\": \"s\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"publicClient\": false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients?clientId=c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"typed-nodesc\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"typed-desc\", \"description\": \"mine\", \"logic\": \"NEGATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"typed-emptydesc\", \"description\": \"\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"generic-nodesc\", \"type\": \"script-scripts/default-policy.js\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"generic-desc\", \"type\": \"script-scripts/default-policy.js\", \"description\": \"gd\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"generic-code\", \"type\": \"script-scripts/default-policy.js\", \"code\": \"ignored\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"typed-nodesc\", \"type\": \"script-scripts/default-policy.js\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/nope.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"unknown-typed\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"unknown-generic\", \"type\": \"script-scripts/nope.js\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy?first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/search?name=typed-nodesc",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"typed-nodesc\", \"description\": \"updated\", \"logic\": \"POSITIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js/{{p}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/foo/bar",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/foo/bar",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/foo/bar",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/foo/bar",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/{{p}}/dependentPolicies",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/policy/script-scripts/default-policy.js",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dsc/clients/{{c}}/authz/resource-server/settings",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

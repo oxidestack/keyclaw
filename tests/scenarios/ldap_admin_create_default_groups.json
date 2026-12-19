@@ -1,0 +1,344 @@
+{
+  "note": "an admin-created user (POST users) under a WRITABLE ldap component that synchronises registrations and an LDAP_ONLY group mapper (ou=FlatGroups at /flat, no inheritance). LDAPStorageProvider.addUser joins the realm's default groups through the mapper proxy: /flat/f-one is in the directory already, /flat/f-new-<realm> is not (addGroupMappingInLDAP syncs it), /outside is outside the groups path. With import (realm dgi) and without (realm dgn).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/mapper-sync.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"(?<masked>[0-9]+)\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee1\", \"realm\": \"dgi\", \"enabled\": true, \"groups\": [{\"id\": \"a0000001-0000-4000-8000-000000000001\", \"name\": \"flat\", \"subGroups\": [{\"id\": \"a0000001-0000-4000-8000-000000000002\", \"name\": \"f-one\"}, {\"id\": \"a0000001-0000-4000-8000-000000000003\", \"name\": \"f-new-dgi\"}]}, {\"id\": \"a0000001-0000-4000-8000-000000000004\", \"name\": \"outside\"}], \"defaultGroups\": [\"/flat/f-one\", \"/flat/f-new-dgi\", \"/outside\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgi/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dgi\", \"name\": \"ldap-dgi\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee1\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/components?parent=ldap-dgi&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdgi": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dgi/components/{{cdldapdgi}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/components?parent=ldap-dgi&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdgi": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dgi/components/{{mdldapdgi}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgi/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dgi-groups\", \"name\": \"ldap-dgi-groups\", \"providerId\": \"group-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-dgi\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=FlatGroups,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"groups.path\": [\"/flat\"], \"preserve.group.inheritance\": [\"false\"], \"drop.non.existing.groups.during.sync\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgi/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newdgi\", \"email\": \"newdgi@keycloak.org\", \"firstName\": \"newdgi\", \"lastName\": \"newdgi\", \"enabled\": true}",
+      "note": "LDAPStorageProvider.addUser: realm.getDefaultGroupsStream().forEach(proxy::joinGroup)",
+      "capture": {
+        "idldapdgi": {
+          "header": "Location",
+          "regex": "/users/(.+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/users/{{idldapdgi}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "LDAP_ONLY groups inside /flat come from the directory, the others from the database"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/users/{{idldapdgi}}/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/groups/a0000001-0000-4000-8000-000000000003/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the group the directory lacked: synced to it by addGroupMappingInLDAP, the user its member"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/groups/a0000001-0000-4000-8000-000000000004/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "outside the mapper's groups path: the database (with import) or nothing (without)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgi/user-storage/ldap-dgi/mappers/ldap-dgi-groups/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory's flat groups, f-new-<realm> among them"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/users/{{idldapdgi}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dgi/users/{{idldapdgi}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgi/groups/a0000001-0000-4000-8000-000000000003/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee2\", \"realm\": \"dgn\", \"enabled\": true, \"groups\": [{\"id\": \"a0000002-0000-4000-8000-000000000001\", \"name\": \"flat\", \"subGroups\": [{\"id\": \"a0000002-0000-4000-8000-000000000002\", \"name\": \"f-one\"}, {\"id\": \"a0000002-0000-4000-8000-000000000003\", \"name\": \"f-new-dgn\"}]}, {\"id\": \"a0000002-0000-4000-8000-000000000004\", \"name\": \"outside\"}], \"defaultGroups\": [\"/flat/f-one\", \"/flat/f-new-dgn\", \"/outside\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgn/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dgn\", \"name\": \"ldap-dgn\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee2\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/components?parent=ldap-dgn&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdgn": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dgn/components/{{cdldapdgn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/components?parent=ldap-dgn&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdgn": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dgn/components/{{mdldapdgn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgn/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dgn-groups\", \"name\": \"ldap-dgn-groups\", \"providerId\": \"group-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-dgn\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=FlatGroups,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"groups.path\": [\"/flat\"], \"preserve.group.inheritance\": [\"false\"], \"drop.non.existing.groups.during.sync\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgn/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newdgn\", \"email\": \"newdgn@keycloak.org\", \"firstName\": \"newdgn\", \"lastName\": \"newdgn\", \"enabled\": true}",
+      "note": "LDAPStorageProvider.addUser: realm.getDefaultGroupsStream().forEach(proxy::joinGroup)",
+      "capture": {
+        "idldapdgn": {
+          "header": "Location",
+          "regex": "/users/(.+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/users/{{idldapdgn}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "LDAP_ONLY groups inside /flat come from the directory, the others from the database"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/users/{{idldapdgn}}/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/groups/a0000002-0000-4000-8000-000000000003/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the group the directory lacked: synced to it by addGroupMappingInLDAP, the user its member"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/groups/a0000002-0000-4000-8000-000000000004/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "outside the mapper's groups path: the database (with import) or nothing (without)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgn/user-storage/ldap-dgn/mappers/ldap-dgn-groups/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory's flat groups, f-new-<realm> among them"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/users/{{idldapdgn}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dgn/users/{{idldapdgn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgn/groups/a0000002-0000-4000-8000-000000000003/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,341 @@
+{
+ "note": "oidc-sha256-pairwise-sub-mapper at token time (AbstractPairwiseSubMapper): the pairwise sub in access, ID and refresh tokens, userinfo and introspection, for a user with a fixed id and mappers with fixed salts; sector identifier from the single redirect URI host, from sectorIdentifierUri (mapper in a default client scope), from a relative redirect URI resolved against rootUrl; two redirect hosts (no sector identifier, client-scope mapper); a mapper added through the admin protocol-mappers API.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "protocol-mappers/models/(?P<masked>[0-9a-f-]{36})"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "admin": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"pw\",\"enabled\":true,\"users\":[{\"id\":\"6f1c2a3b-0000-4000-8000-00000000a001\",\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"app-redirect\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"https://app.example.com/cb\"],\"protocolMappers\":[{\"name\":\"pairwise subject identifier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{\"pairwiseSubAlgorithmSalt\":\"salt-one\"}}]},{\"clientId\":\"app-root\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"/cb\"],\"protocolMappers\":[{\"name\":\"pairwise subject identifier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{\"pairwiseSubAlgorithmSalt\":\"salt-three\"}}],\"rootUrl\":\"https://root.example.com:8443\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pw/client-scopes",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\":\"6f1c2a3b-0000-4000-8000-00000000d001\",\"name\":\"pairwise-sector\",\"protocol\":\"openid-connect\",\"protocolMappers\":[{\"name\":\"pairwise subject identifier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{\"pairwiseSubAlgorithmSalt\":\"salt-two\",\"sectorIdentifierUri\":\"https://sector.example.net/redirects.json\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pw/client-scopes",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\":\"6f1c2a3b-0000-4000-8000-00000000d002\",\"name\":\"pairwise-plain\",\"protocol\":\"openid-connect\",\"protocolMappers\":[{\"name\":\"pairwise subject identifier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{\"pairwiseSubAlgorithmSalt\":\"salt-four\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pw/clients",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\":\"6f1c2a3b-0000-4000-8000-00000000c002\",\"clientId\":\"app-sector\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"https://x.example.org/cb\"]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/pw/clients/6f1c2a3b-0000-4000-8000-00000000c002/default-client-scopes/6f1c2a3b-0000-4000-8000-00000000d001",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pw/clients",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\":\"6f1c2a3b-0000-4000-8000-00000000c003\",\"clientId\":\"app-multi\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"https://a.example.com/cb\",\"https://b.example.com/cb\"]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/pw/clients/6f1c2a3b-0000-4000-8000-00000000c003/default-client-scopes/6f1c2a3b-0000-4000-8000-00000000d002",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app-redirect&client_secret=secret&username=alice&password=pw&scope=openid",
+   "capture": {
+    "t_app_redirect": "\"access_token\":\"([^\"]+)\"",
+    "r_app_redirect": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pw/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{t_app_redirect}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{t_app_redirect}}&client_id=app-redirect&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{r_app_redirect}}&token_type_hint=refresh_token&client_id=app-redirect&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&refresh_token={{r_app_redirect}}&client_id=app-redirect&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app-sector&client_secret=secret&username=alice&password=pw&scope=openid",
+   "capture": {
+    "t_app_sector": "\"access_token\":\"([^\"]+)\"",
+    "r_app_sector": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pw/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{t_app_sector}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{t_app_sector}}&client_id=app-sector&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{r_app_sector}}&token_type_hint=refresh_token&client_id=app-sector&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&refresh_token={{r_app_sector}}&client_id=app-sector&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app-root&client_secret=secret&username=alice&password=pw&scope=openid",
+   "capture": {
+    "t_app_root": "\"access_token\":\"([^\"]+)\"",
+    "r_app_root": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pw/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{t_app_root}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{t_app_root}}&client_id=app-root&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{r_app_root}}&token_type_hint=refresh_token&client_id=app-root&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&refresh_token={{r_app_root}}&client_id=app-root&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app-redirect&client_secret=secret&username=alice&password=pw&scope=profile",
+   "capture": {
+    "t_app_redirect": "\"access_token\":\"([^\"]+)\"",
+    "r_app_redirect": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app-multi&client_secret=secret&username=alice&password=pw&scope=openid",
+   "capture": {
+    "t_app_multi": "\"access_token\":\"([^\"]+)\"",
+    "r_app_multi": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pw/clients",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\":\"6f1c2a3b-0000-4000-8000-00000000c001\",\"clientId\":\"app-admin\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"https://admin.example.com/cb\"]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pw/clients/6f1c2a3b-0000-4000-8000-00000000c001/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{admin}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"pairwise subject identifier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{\"pairwiseSubAlgorithmSalt\":\"salt-five\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app-admin&client_secret=secret&username=alice&password=pw&scope=openid",
+   "capture": {
+    "t_app_admin": "\"access_token\":\"([^\"]+)\"",
+    "r_app_admin": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pw/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{t_app_admin}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{t_app_admin}}&client_id=app-admin&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "token={{r_app_admin}}&token_type_hint=refresh_token&client_id=app-admin&client_secret=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pw/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=refresh_token&refresh_token={{r_app_admin}}&client_id=app-admin&client_secret=secret"
+  }
+ ]
+}

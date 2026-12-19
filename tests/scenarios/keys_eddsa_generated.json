@@ -1,0 +1,306 @@
+{
+  "note": "eddsa-generated key provider components: creation with defaults and Ed448, validation messages, disabled and passive keys, /keys and JWKS entries (OKP, crv, x), update with the same and a changed curve, delete. The realm's default key providers are deleted first so every key has its own priority (equal-priority order follows random component ids). Kids, keys and UUIDs are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"(eddsaPrivateKey|eddsaPublicKey)\":\\[\"[A-Za-z0-9+/=]+\"\\]",
+    "\"(kid|x|n|y|publicKey|certificate|x5t|x5t#S256)\":\"[A-Za-z0-9_+/=-]+\"",
+    "\"x5c\":\\[\"[A-Za-z0-9+/=]+\"\\]",
+    "\"(RS256|HS512|AES|RSA-OAEP|EdDSA)\":\"[A-Za-z0-9_-]+\"",
+    "\"validTo\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "body": "{\"realm\":\"ed\",\"enabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=rsa-generated",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "d_rsa": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ed/components/{{d_rsa}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=rsa-enc-generated",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "d_rsae": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ed/components/{{d_rsae}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=hmac-generated",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "d_hmac": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ed/components/{{d_hmac}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=aes-generated",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "d_aes": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ed/components/{{d_aes}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-default\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"150\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-448\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"160\"],\"eddsaEllipticCurveKey\":[\"Ed448\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-bad\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"eddsaEllipticCurveKey\":[\"Ed521\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-badprio\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"x\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-badactive\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"active\":[\"maybe\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-off\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"170\"],\"enabled\":[\"false\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ed/components",
+      "body": "{\"name\":\"ed-passive\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"180\"],\"active\":[\"false\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=ed-default",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=ed-448",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "c2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components?parent={{rid}}&type=org.keycloak.keys.KeyProvider&name=ed-passive",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/keys",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ed/protocol/openid-connect/certs",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/components/{{c1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ed/components/{{c1}}",
+      "body": "{\"id\":\"{{c1}}\",\"name\":\"ed-default\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"155\"],\"eddsaEllipticCurveKey\":[\"Ed448\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/keys",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ed/components/{{c2}}",
+      "body": "{\"id\":\"{{c2}}\",\"name\":\"ed-448\",\"providerId\":\"eddsa-generated\",\"providerType\":\"org.keycloak.keys.KeyProvider\",\"parentId\":\"{{rid}}\",\"config\":{\"priority\":[\"160\"],\"eddsaEllipticCurveKey\":[\"Bogus\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ed/components/{{c2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ed/protocol/openid-connect/certs",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ed/keys",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

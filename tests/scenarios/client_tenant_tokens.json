@@ -1,0 +1,414 @@
+{
+  "note": "the token endpoint as a client backend uses it: a tenant set up as client_tenant_setup (bodies not compared), the password grant on public tenant-web without a secret (groups and tenant claims), refresh, a wrong password, admin-cli inside the tenant realm, UPDATE_PASSWORD pending (400 Account is not fully set up) and cleared by reset-password. Tokens compared decoded.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"jti\" ?: ?\"(?<masked>[^\"]+)\"",
+    "\"(expires_in|refresh_expires_in)\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "note": "KeyCloakAdminConfig.java:81-106: master/admin-cli password grant",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:169-170: does the tenant realm exist (404 on a new tenant)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"3f1c2b9e-7d4a-4e21-9b8c-2a6f5d0e1c47\",\"realm\":\"clinic-a\",\"displayName\":\"clinic-a\",\"sslRequired\":\"none\",\"userManagedAccessAllowed\":false,\"registrationAllowed\":false,\"resetPasswordAllowed\":false,\"rememberMe\":false,\"registrationEmailAsUsername\":false,\"loginWithEmailAllowed\":true,\"duplicateEmailsAllowed\":false,\"verifyEmail\":false,\"editUsernameAllowed\":true,\"bruteForceProtected\":true,\"permanentLockout\":false,\"maxFailureWaitSeconds\":900,\"minimumQuickLoginWaitSeconds\":60,\"waitIncrementSeconds\":60,\"quickLoginCheckMilliSeconds\":1000,\"maxDeltaTimeSeconds\":43200,\"failureFactor\":3,\"enabled\":true}",
+      "note": "KMS:203-231: create the realm with id = tenant UUID",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:169-170 again (a retry finds it)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/authentication/required-actions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:271: required actions",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/authentication/required-actions/VERIFY_PROFILE",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"VERIFY_PROFILE\",\"name\":\"Verify Profile\",\"providerId\":\"VERIFY_PROFILE\",\"enabled\":false,\"defaultAction\":false,\"priority\":100,\"config\":{}}",
+      "note": "KMS:276-288: VERIFY_PROFILE disabled (the fetched representation, enabled and defaultAction false)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:1756: user profile configuration",
+      "capture": {
+        "profile_pre": "^(.*),\"up-username-not-idn-homograph\":\\{\\}",
+        "profile_post": "\"up-username-not-idn-homograph\":\\{\\}(.*)$"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{{profile_pre}}{{profile_post}}",
+      "note": "KMS:1758-1777: the same configuration without up-username-not-idn-homograph",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:328: client scopes (no groups / tenant_mapper yet)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/clinic-a/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"groups\",\"description\":\"map groups to jwt\",\"protocol\":\"openid-connect\",\"attributes\":{\"include.in.token.scope\":\"true\",\"display.on.consent.screen\":\"false\",\"gui.order\":\"\",\"consent.screen.text\":\"\"},\"protocolMappers\":[{\"name\":\"groups\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-group-membership-mapper\",\"config\":{\"full.path\":\"false\",\"id.token.claim\":\"false\",\"access.token.claim\":\"true\",\"claim.name\":\"groups\",\"userinfo.token.claim\":\"false\"}}]}",
+      "note": "KMS:376-410: groups scope, id from Location",
+      "capture": {
+        "groups_scope": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/clinic-a/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"tenant_mapper\",\"description\":\"add realm name as claim \\\"tenant\\\" to jwt\",\"protocol\":\"openid-connect\",\"attributes\":{\"include.in.token.scope\":\"true\",\"display.on.consent.screen\":\"true\",\"gui.order\":\"\",\"consent.screen.text\":\"\"},\"protocolMappers\":[{\"name\":\"tenant_mapper\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-hardcoded-claim-mapper\",\"config\":{\"claim.value\":\"clinic-a\",\"userinfo.token.claim\":\"false\",\"id.token.claim\":\"false\",\"access.token.claim\":\"true\",\"claim.name\":\"tenant\",\"access.tokenResponse.claim\":\"false\"}}]}",
+      "note": "KMS:437-472: tenant_mapper scope, id from Location",
+      "capture": {
+        "tenant_scope": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/clients?clientId=tenant-web",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:502-503: is tenant-web there (no)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/clinic-a/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"tenant-web\",\"name\":\"tenant-web\",\"description\":\"Tenants web\",\"rootUrl\":\"\",\"adminUrl\":\"\",\"baseUrl\":\"\",\"surrogateAuthRequired\":false,\"enabled\":true,\"alwaysDisplayInConsole\":false,\"clientAuthenticatorType\":\"client-secret\",\"redirectUris\":[\"\"],\"webOrigins\":[\"\"],\"notBefore\":0,\"bearerOnly\":false,\"consentRequired\":false,\"standardFlowEnabled\":true,\"implicitFlowEnabled\":false,\"directAccessGrantsEnabled\":true,\"serviceAccountsEnabled\":false,\"publicClient\":true,\"frontchannelLogout\":true,\"protocol\":\"openid-connect\",\"attributes\":{\"oidc.ciba.grant.enabled\":\"false\",\"oauth2.device.authorization.grant.enabled\":\"false\",\"display.on.consent.screen\":\"false\",\"backchannel.logout.session.required\":\"true\",\"backchannel.logout.revoke.offline.tokens\":\"false\"},\"fullScopeAllowed\":true,\"nodeReRegistrationTimeout\":-1,\"defaultClientScopes\":[\"profile\",\"groups\",\"tenant_mapper\",\"basic\"],\"optionalClientScopes\":[],\"access\":{\"view\":true,\"configure\":true,\"manage\":true}}",
+      "note": "KMS:538-604: tenant-web, id from Location",
+      "capture": {
+        "client": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/clients/{{client}}/default-client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:655: its default scopes",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/clients/{{client}}/default-client-scopes/{{groups_scope}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "note": "KMS:688: link a default scope (already linked by name at creation)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/clinic-a/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"doctors\"}",
+      "capture": {
+        "doctors": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/clinic-a/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"ivanov\",\"firstName\":\"Ivan\",\"lastName\":\"Ivanov\",\"enabled\":true}",
+      "capture": {
+        "user": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/users/{{user}}/groups/{{doctors}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/users/{{user}}/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\":\"password\",\"value\":\"Secret-123\",\"temporary\":false}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/clinic-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tenant-web&username=ivanov&password=Secret-123",
+      "note": "KeycloakUserTokenServiceImpl.java:75-94: login with tenant-web, no secret; claims read by JwtProcessingServiceImpl.java:30-135",
+      "capture": {
+        "refresh": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/clinic-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=tenant-web&refresh_token={{refresh}}",
+      "note": "KeycloakUserTokenServiceImpl.java:96-112: refresh; the refresh token's azp/exp/iss read as a JWT"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/clinic-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tenant-web&username=ivanov&password=Wrong-1",
+      "note": "KeycloakUserTokenServiceImpl.java:118-137: old-password check with a wrong password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/clinic-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=ivanov&password=Secret-123",
+      "note": "KeycloakUserTokenServiceImpl.java:52-58: admin-cli inside the tenant realm (report signatures)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/clinic-a/protocol/openid-connect/certs",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "note": "JwtDecoderFactory.java:43-52: JWKS",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/users/{{user}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "capture": {
+        "created": "\"createdTimestamp\":([0-9]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/users/{{user}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{user}}\",\"username\":\"ivanov\",\"firstName\":\"Ivan\",\"lastName\":\"Ivanov\",\"emailVerified\":false,\"enabled\":true,\"createdTimestamp\":{{created}},\"totp\":false,\"disableableCredentialTypes\":[],\"requiredActions\":[\"UPDATE_PASSWORD\"],\"notBefore\":0,\"access\":{\"manageGroupMembership\":true,\"resetPassword\":true,\"view\":true,\"mapRoles\":true,\"impersonate\":true,\"manage\":true}}",
+      "note": "KMS:1500-1509: setUserMustChangePassword"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/clinic-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tenant-web&username=ivanov&password=Secret-123",
+      "note": "the grant with UPDATE_PASSWORD pending (TokenResponseValidationServiceImpl.java:76-119 branches on 400)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/users/{{user}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "KMS:1662-1667: isNeedToUpdatePassword"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/clinic-a/users/{{user}}/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\":\"password\",\"value\":\"Secret-456\",\"temporary\":false}",
+      "note": "KMS:1461: the new password clears UPDATE_PASSWORD"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/clinic-a/users/{{user}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "note": "after reset-password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/clinic-a/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tenant-web&username=ivanov&password=Secret-456",
+      "note": "login with the new password"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/clinic-a",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Accept": "application/json"
+      },
+      "compare_body": false
+    }
+  ]
+}

@@ -1,0 +1,368 @@
+{
+ "note": "the organization invitation link of an existing user at login-actions/action-token (InviteOrgActionTokenHandler, LoginActionsService.handleActionToken). HEAD probe; the fresh authentication session's confirmation page (info.ftl) whose link carries the session (asid) and the AUTH_SESSION_ID cookie; the confirmation: membership added, ORG_INVITATION row gone, 302 to the token's reduri; then the refusals: already a member, no key, no JWT, deleted invitation, deleted user, expired token (negative admin lifespan), deleted organization; and the events. The membership and invitation rows are compared through the admin API. Masks: ids, session cookies, tokens and session-bound query values, resource tag, auth session hash, event times and addresses.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "smtp": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART)=(?<masked>[^;]+);",
+  "(key|tab_id|client_data)=(?<masked>[^&\"]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "\"createdTimestamp\":(?<masked>[0-9]+)",
+  "\"(sentDate|expiresAt|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"code_id\":\"(?<masked>[^\"]+)\"",
+  "^[0-9]{4,5}$"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"orginv\", \"enabled\": true, \"organizationsEnabled\": true, \"eventsEnabled\": true, \"sslRequired\": \"none\", \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}, \"users\": [{\"username\": \"anna\", \"enabled\": true, \"email\": \"anna@example.org\", \"firstName\": \"Anna\", \"lastName\": \"Alt\"}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\"}, {\"username\": \"carl\", \"enabled\": true, \"email\": \"carl@example.org\"}, {\"username\": \"dave\", \"enabled\": true, \"email\": \"dave@example.org\"}, {\"username\": \"erin\", \"enabled\": true, \"email\": \"erin@example.org\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orginv/organizations",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"acme\", \"alias\": \"acme\", \"domains\": [{\"name\": \"acme.org\"}], \"redirectUrl\": \"http://example.org/after\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "org": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/users?username=anna&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "anna": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/users?username=bob&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "bob": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/users?username=carl&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "carl": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/users?username=dave&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "dave": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/users?username=erin&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "erin": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{anna}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "annakey": "\"email\":\"anna@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "HEAD",
+   "path": "/realms/orginv/login-actions/action-token?key={{annakey}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{annakey}}",
+   "capture": {
+    "ckey": "login-actions/action-token\\?key=([^&\"]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{ckey}}&client_id=account&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/members",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{annakey}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key=abc"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{bob}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "bobkey": "\"email\":\"bob@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\"",
+    "bobinv": "\"id\":\"([^\"]+)\",\"organizationId\":\"[^\"]+\",\"email\":\"bob@example.org\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations/{{bobinv}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{bobkey}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{carl}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "carlkey": "\"email\":\"carl@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/orginv/users/{{carl}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{carlkey}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/orginv",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": {\"actionTokenGeneratedByAdminLifespan\": \"-60\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{erin}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "erinkey": "\"email\":\"erin@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{erinkey}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/orginv",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": {\"actionTokenGeneratedByAdminLifespan\": \"43200\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{dave}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "davekey": "\"email\":\"dave@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/orginv/organizations/{{org}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orginv/login-actions/action-token?key={{davekey}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orginv/events?max=20",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  }
+ ]
+}

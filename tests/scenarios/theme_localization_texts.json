@@ -1,0 +1,159 @@
+{
+  "note": "ThemeResource.getLocalizationTexts (GET /resources/{realm}/{themeType}/{locale}, keycloak-admin-client's effective message bundles) under start-dev: the enhanced messages (theme chain with the locale labels, the realm's localization texts over them) and with source=true the theme's merged messages as THEME plus every applicable locale's realm texts as REALM (an identity HashSet, so an overridden key appears twice). The lists' order is a Hashtable's and a HashSet's (not contract): they are compared as sets of whole entries (the `key`/`source`/`value` set rule in tests/common/canonical.rs). Also the unknown realm or type, HEAD, the CORS preflight with and without Origin, and another method.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "themes/one/login/theme.properties": "locales=en,de\n",
+    "themes/one/login/messages/messages_en.properties": "oneKey=One value\n",
+    "themes/one/login/messages/messages_de.properties": "oneKey=Eins\n",
+    "themes/empty/login/theme.properties": "\n"
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"loc\", \"enabled\": true, \"localizationTexts\": {\"en\": {\"oneKey\": \"Realm value\"}, \"de\": {\"deKey\": \"Realm de\"}}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en?theme=one"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en?theme=one&source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/de?theme=one"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/de-CH?theme=one&source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/LOGIN/en?theme=empty"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en?theme=empty&source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/loc/login/en?theme=one"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/loc/login/en?theme=one&source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/loc/login/de?theme=empty&source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/loc/login/de?theme=empty&source=false"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en?theme=one",
+      "headers": {
+        "Origin": "http://example.org"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en?source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/admin/en?source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/login/en?theme=nosuchtheme"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/nosuchrealm/login/en"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/nosuchtype/en"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/resources/master/login/en?theme=one"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/resources/master/login/en",
+      "headers": {
+        "Origin": "http://example.org",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/resources/master/login/en"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/resources/master/login/en",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    }
+  ]
+}

@@ -1,0 +1,246 @@
+{
+  "note": "intent: intent-client-bind-checker on AUTHORIZATION_REQUEST, asking the old suite JAR's check-intent-client-bound resource.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+    "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]+)$",
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+    "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"c\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/oidc-client-endpoints/bind-intent-with-client?intentId=i&clientId=c"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"ok\",\"executors\":[{\"executor\":\"intent-client-bind-checker\",\"configuration\":{\"intent-client-bind-check-endpoint\":\"{{self-url}}/realms/master/app/oidc-client-endpoints/check-intent-client-bound\",\"intent-name\":\"intent_id\"}}]},{\"name\":\"badep\",\"executors\":[{\"executor\":\"intent-client-bind-checker\",\"configuration\":{\"intent-client-bind-check-endpoint\":\"ftp://example.com/x\",\"intent-name\":\"intent_id\"}}]},{\"name\":\"noep\",\"executors\":[{\"executor\":\"intent-client-bind-checker\",\"configuration\":{\"intent-name\":\"intent_id\"}}]},{\"name\":\"noname\",\"executors\":[{\"executor\":\"intent-client-bind-checker\",\"configuration\":{\"intent-client-bind-check-endpoint\":\"{{self-url}}/realms/master/app/oidc-client-endpoints/check-intent-client-bound\"}}]},{\"name\":\"down\",\"executors\":[{\"executor\":\"intent-client-bind-checker\",\"configuration\":{\"intent-client-bind-check-endpoint\":\"http://127.0.0.1:1/x\",\"intent-name\":\"intent_id\"}}]},{\"name\":\"html\",\"executors\":[{\"executor\":\"intent-client-bind-checker\",\"configuration\":{\"intent-client-bind-check-endpoint\":\"{{self-url}}/realms/master/\",\"intent-name\":\"intent_id\"}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"ok\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22zz%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7Bnot%20json",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%5B%5D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22userinfo%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3Anull%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22other%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Afalse%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3Anull%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"badep\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"noep\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"noname\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"down\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"p\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"html\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=c&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&nonce=n&claims=%7B%22id_token%22%3A%7B%22intent_id%22%3A%7B%22essential%22%3Atrue%2C%22value%22%3A%22i%22%7D%7D%7D",
+      "compare_body": false
+    }
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "note": "the JWT authorization grant (JWTAuthorizationGrantType.java:135-136) creates a single-request authentication session whose root id becomes the user session id. With org.keycloak.events at DEBUG and every MDC key, the successful grant's LOGIN line carries the authentication session (root and tab id), the client and the realm, and no user session keys (the grant never calls setUserSession). The realm is imported; the assertion is jwt_authorization_grant's static ES256 one (aud http://localhost:8080/realms/ag, so the Host header is fixed). Event payloads, ids, tokens, content-lengths and the session, tab and IP values are masked. the MDC values on each line are envelope and no longer compared; what remains is which records each request logs, with their level and text, and the HTTP answers.",
+  "files": {
+    "data/import/ag-realm.json": "{\"realm\":\"ag\",\"enabled\":true,\"identityProviders\":[{\"alias\":\"agidp\",\"providerId\":\"jwt-authorization-grant\",\"config\":{\"issuer\":\"https://ag.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsb407CvE2BohfYjdrQgFjXaNUbDfH3GVd6ILVsGI3P+6YjXGW03ScEleVkaX7KDoRAd36d2BIgGqyrsLplZSvA==\",\"jwtAuthorizationGrantMaxAllowedAssertionExpiration\":\"2147483647\"}}],\"clients\":[{\"clientId\":\"ag-client\",\"secret\":\"secret\",\"publicClient\":false,\"attributes\":{\"oauth2.jwt.authorization.grant.enabled\":\"true\",\"oauth2.jwt.authorization.grant.idp\":\"agidp\"}}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"A\",\"federatedIdentities\":[{\"identityProvider\":\"agidp\",\"userId\":\"alice-id\",\"userName\":\"alice\"}]}]}\n"
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "kc\\.(authenticationSessionId|authenticationTabId|sessionId|ipAddress)=[^,}]+",
+    "type=\".*",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "^[0-9]+$",
+    "ipAddress=\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--import-realm",
+        "--features=jwt-authorization-grant",
+        "--log-mdc-enabled=true",
+        "--log-level=org.keycloak.events:debug",
+        "--log-mdc-keys=realmName,clientId,userId,ipAddress,org,sessionId,authenticationSessionId,authenticationTabId"
+      ],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/ag/protocol/openid-connect/token",
+          "headers": {
+            "Host": "localhost:8080",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Authorization": "Basic YWctY2xpZW50OnNlY3JldA=="
+          },
+          "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJqdGkiOiJqdGktMSIsImlzcyI6Imh0dHBzOi8vYWcuZXhhbXBsZSIsInN1YiI6ImFsaWNlLWlkIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9hZyIsImV4cCI6MzkwMDAwMDAwMH0.X3csd7BAHJJVOYJxC7sU4aRU9kMgSHl_s5tpfejXw3wEIXuUw3geDdlMjF4GNd5UZa7nXipxcHiYWoQbOJhMnA"
+        }
+      ]
+    }
+  ]
+}

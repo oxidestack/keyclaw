@@ -1,0 +1,718 @@
+{
+  "note": "the login-failure store follows admin changes when they commit. Realm brute-force settings (protection, maxDeltaTimeSeconds, permanentLockout) changed between failures with no brute-force access in between; locked users re-enabled through PUT users/{id} (temporary, permanent, with a failing validation, a not-locked user with failures); a user removed and re-created under the same name; admin and lockout events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"lastIPFailure\":\"[0-9.:a-f]+\"",
+    "\"lastFailure\":1[0-9]{12}",
+    "\"failedLoginNotBefore\":1[0-9]{9}[,}]",
+    "\"not_before\":\"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?\"",
+    "^[0-9]{3}$",
+    "^[0-9]{4,5}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bh\",\"enabled\":true,\"bruteForceProtected\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true,\"eventsEnabled\":true,\"failureFactor\":2,\"quickLoginCheckMilliSeconds\":0,\"users\":[{\"username\":\"bfu1\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu1@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"},{\"username\":\"bfu2\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu2@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"},{\"username\":\"bfu3\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu3@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"},{\"username\":\"bfu4\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu4@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"},{\"username\":\"bfu5\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu5@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"},{\"username\":\"bfu6\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu6@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu3&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u3": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu4&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u4": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu5&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u5": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu6&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u6": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu1&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"bruteForceProtected\":false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"bruteForceProtected\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu2&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"maxDeltaTimeSeconds\":0}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"maxDeltaTimeSeconds\":43200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu2&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu3&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"permanentLockout\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"permanentLockout\":false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"displayName\":\"BH\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu4&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu4&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu4&password=pw&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh/users/{{u4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu4&password=pw&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu5&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh/users/{{u5}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u5}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu4&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu4&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh/users/{{u4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\":\"G\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu6&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu6&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bh/users/{{u6}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true,\"email\":\"not-an-email\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u6}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu6&password=pw&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu1&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/bh/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bh/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"bfu1\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"bfu1@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/users?username=bfu1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u1b": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bh/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bfu1&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1b}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/attack-detection/brute-force/users/{{u1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bk\",\"enabled\":true,\"bruteForceProtected\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true,\"eventsEnabled\":true,\"failureFactor\":1,\"permanentLockout\":true,\"maxTemporaryLockouts\":0,\"quickLoginCheckMilliSeconds\":0,\"users\":[{\"username\":\"p1\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"p1@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"},{\"username\":\"p2\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"email\":\"p2@example.org\",\"firstName\":\"F\",\"lastName\":\"L\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/users?username=p1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/users?username=p2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "p2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bk/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=p1&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/users/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/attack-detection/brute-force/users/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bk/users/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/users/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/attack-detection/brute-force/users/{{p1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bk/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=p1&password=pw&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bk/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=p2&password=bad&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/bk/users/{{p2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true,\"username\":\"p2\",\"email\":\"p2@example.org\",\"firstName\":\"F\",\"lastName\":\"L\",\"attributes\":{\"disabledReason\":[\"permanentLockout\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/users/{{p2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/attack-detection/brute-force/users/{{p2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/bk/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=p2&password=pw&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bh/events?type=USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bk/events?type=USER_DISABLED_BY_PERMANENT_LOCKOUT",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/bh",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/bk",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

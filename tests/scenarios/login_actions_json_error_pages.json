@@ -1,0 +1,257 @@
+{
+  "note": "FreeMarkerLoginFormsProvider.createErrorPage answers {\"error\": <formatted message>} with the page's status when the Accept header names application/json or application/* (MediaTypeMatcher.isJsonRequest; a wildcard */* or text/html alone does not). Browser-flow error pages: the authorization endpoint's client not found (no authentication session) with Accept application/json, application/*, 'text/html, application/json;q=0.1' and */*; login-actions authenticate/restart/required-action without cookies; client data that is not JSON; a browser flow override with auth-username-password-form then deny-access-authenticator: the credentials POST (the tab's error page) with application/json, application/* and text/html.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"jx\", \"enabled\": true, \"authenticationFlows\": [{\"alias\": \"deny-browser\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"deny-access-authenticator\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"u1\", \"enabled\": true, \"email\": \"u1@localhost\", \"firstName\": \"U\", \"lastName\": \"One\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jx/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "deny": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"deny-browser\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"deny\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{deny}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=nope",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=nope",
+      "headers": {
+        "Accept": "application/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=nope",
+      "headers": {
+        "Accept": "text/html, application/json;q=0.1"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=nope",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jx/login-actions/authenticate?client_id=app&tab_id=abcdefghijk",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jx/login-actions/authenticate?client_id=app&tab_id=abcdefghijk",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/*"
+      },
+      "body": "username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/login-actions/restart?client_id=app&tab_id=abcdefghijk",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/login-actions/required-action?client_id=app&tab_id=abcdefghijk",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=app",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/login-actions/authenticate?client_id=app&tab_id={{tab}}&client_data=bm90LWpzb24",
+      "headers": {
+        "Accept": "application/json",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny",
+      "capture": {
+        "dc1": "session_code=([A-Za-z0-9_-]+)",
+        "dx1": "execution=([0-9a-f-]+)",
+        "dt1": "tab_id=([A-Za-z0-9_-]+)",
+        "dd1": "client_data=([A-Za-z0-9_-]+)",
+        "ds1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "dh1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jx/login-actions/authenticate?session_code={{dc1}}&execution={{dx1}}&client_id=deny&tab_id={{dt1}}&client_data={{dd1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+        "Cookie": "AUTH_SESSION_ID={{ds1}}; KC_AUTH_SESSION_HASH={{dh1}}"
+      },
+      "body": "username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny",
+      "capture": {
+        "dc2": "session_code=([A-Za-z0-9_-]+)",
+        "dx2": "execution=([0-9a-f-]+)",
+        "dt2": "tab_id=([A-Za-z0-9_-]+)",
+        "dd2": "client_data=([A-Za-z0-9_-]+)",
+        "ds2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "dh2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jx/login-actions/authenticate?session_code={{dc2}}&execution={{dx2}}&client_id=deny&tab_id={{dt2}}&client_data={{dd2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/*",
+        "Cookie": "AUTH_SESSION_ID={{ds2}}; KC_AUTH_SESSION_HASH={{dh2}}"
+      },
+      "body": "username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny",
+      "capture": {
+        "dc3": "session_code=([A-Za-z0-9_-]+)",
+        "dx3": "execution=([0-9a-f-]+)",
+        "dt3": "tab_id=([A-Za-z0-9_-]+)",
+        "dd3": "client_data=([A-Za-z0-9_-]+)",
+        "ds3": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "dh3": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jx/login-actions/authenticate?session_code={{dc3}}&execution={{dx3}}&client_id=deny&tab_id={{dt3}}&client_data={{dd3}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "text/html",
+        "Cookie": "AUTH_SESSION_ID={{ds3}}; KC_AUTH_SESSION_HASH={{dh3}}"
+      },
+      "body": "username=u1&password=pw"
+    }
+  ]
+}

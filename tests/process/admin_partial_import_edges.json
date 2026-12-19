@@ -1,0 +1,2613 @@
+{
+  "note": "unreadable POST partialImport bodies the basic partialImport model left out (UserConsentRepresentation, AuthorizationSchema and its ResourceType creator, a BOM, non-ASCII bytes outside strings, long strings). Records compared by `Caused by:` chain, frames dropped. A resourceTypes array with a repeated `type` (the message prints `ResourceType@<identity hash>`, the one thing `mask` hides), a multi-byte char cut by the end of the body, invalid UTF-8 inside a field name (the packed name quad).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "/\\* key:[0-9]+ \\*/",
+    "@[0-9a-f]{1,8}\\b"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"p\", \"enabled\": true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u1\",\"foo\":1}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u2\",\"clientConsents\":5}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u3\",\"clientConsents\":[5]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u4\",\"clientConsents\":[{\"foo\":1}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u5\",\"clientConsents\":[{\"clientId\":5}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u6\",\"clientConsents\":[{\"clientId\":{}}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u7\",\"clientConsents\":[{\"grantedClientScopes\":\"x\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u8\",\"clientConsents\":[{\"createdDate\":\"x\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u9\",\"clientConsents\":[{\"createdDate\":1,}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c10\",\"authorizationSettings\":{\"authorizationSchema\":5}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c11\",\"authorizationSettings\":{\"authorizationSchema\":{\"foo\":1}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c12\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":5}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c13\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":5}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c14\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":5}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c15\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"foo\":5}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u16\",\"clientConsents\":[{\"grantedRealmRoles\":[\"a\"]}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u17\",\"clientConsents\":[{\"grantedRealmRoles\":5}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u18\",\"clientConsents\":[{\"grantedRealmRoles\":null}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u19\",\"clientConsents\":[{\"grantedClientScopes\":[5]}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u20\",\"clientConsents\":[{\"grantedClientScopes\":[{}]}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u21\",\"clientConsents\":[{\"lastUpdatedDate\":\"y\"}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u22\",\"clientConsents\":[{\"lastUpdatedDate\":1.5}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u23\",\"clientConsents\":[{\"lastUpdatedDate\":[]}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u24\",\"clientConsents\":\"x\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u25\",\"clientConsents\":[]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u26\",\"clientConsents\":[null]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u27\",\"clientConsents\":[\"x\"]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u28\",\"clientConsents\":[\"\"]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u29\",\"clientConsents\":[true]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u30\",\"clientConsents\":[[]]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"u31\",\"clientConsents\":[{\"clientId\":\"c31\",\"grantedClientScopes\":[\"a\"],\"createdDate\":1,\"lastUpdatedDate\":2}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c32\",\"authorizationSettings\":{\"authorizationSchema\":5}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c33\",\"authorizationSettings\":{\"authorizationSchema\":\"x\"}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c34\",\"authorizationSettings\":{\"authorizationSchema\":\"\"}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c35\",\"authorizationSettings\":{\"authorizationSchema\":[]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c36\",\"authorizationSettings\":{\"authorizationSchema\":true}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c37\",\"authorizationSettings\":{\"authorizationSchema\":null}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c38\",\"authorizationSettings\":{\"authorizationSchema\":{}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c39\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":null}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c40\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":\"x\"}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c41\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":true}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c42\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c43\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[5]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c44\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[\"x\"]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c45\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[null]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c46\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c47\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\"}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c48\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c49\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":5}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c50\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":5}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c51\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[5]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c52\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"foo\":1}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c53\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":null}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c54\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":\"x\"}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c55\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":[]}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c56\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"a\",\"scopes\":[\"s\"]}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c57\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"scopeAliases\":{\"x\":[\"y\"]}}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c58\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"groupType\":\"g\"}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c59\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":null}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c60\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[]}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c61\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"t\",\"scopes\":[]}},\"x\":1}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c62\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"t\"}},\"x\":1}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c63\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c64\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[]},}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c65\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"scopeAliases\":5}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c66\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"scopeAliases\":{\"x\":5}}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c67\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"groupType\":5}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c68\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"groupType\":{}}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c69\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"],\"type\":{}}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c70\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"x\"],\"scopeAliases\":{\"q\":[\"z\"]}}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c71\",\"authorizationSettings\":{\"authorizationSchema\":{\"x\":1,\"resourceTypes\":\"bad\"}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c72\",\"authorizationSettings\":{\"authorizationSchema\":{\"x\":1,\"resourceTypes\":[]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c73\",\"authorizationSettings\":{\"authorizationSchema\":{\"x\":1,\"y\":2}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c74\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"a\",\"scopes\":[],\"foo\":1}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c75\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"foo\":1,\"scopes\":5}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c76\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[],\"foo\":{\"z\":[1,2]}}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c77\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[],\"foo\":1,\"bar\":2}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c78\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"foo\":1,\"bar\":2}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c79\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"scopes\":[]},{\"type\":\"b\"}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c80\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"a\",\"scopes\":[]},\"b\":5}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c81\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[],\"groupType\":[]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c82\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"],\"scopeAliases\":{\"a\":[\"b\",5]}}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c83\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[{}]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c84\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":\"x\"}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c85\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":\"\"}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c86\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c87\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[],}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c88\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[]}],\"x\"}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c89\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[]}],\"x\":}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c90\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"a\",\"scopes\":[],\"foo\":tru}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c91\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[null,{\"type\":\"a\"}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c92\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"type\":\"a\",\"scopes\":[]}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c93\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[],\"type\":\"a\"}},\"x\":1,\"y\":}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c94\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[],\"type\":\"b\"}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c95\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[],\"scopeAliases\":null,\"groupType\":null}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "77u/eyJ1c2VycyI6W3siZm9vIjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "77u/eyJ1c2VycyI6W3sidXNlcm5hbWUiOiJ4Iix9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "77u/eyJ1c2VycyI6W30="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "77u/"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "77u/77u/e30="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W8OpXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI6w6l9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "e8OpOjF9"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W119w6k="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3Ryw6ldfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siw6kiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si5Lit5paHIjoxLCJiIjoyfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyLDqSJdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sidXNlcm5hbWUiOiLDqSIsfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W/9dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI6Iv8ifV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyLDIl19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WzHigqxdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WzEuNcOpXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W251bMOpXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sidXNlcm5hbWUiOiJ4IsOpfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":1}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"username\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"createdTimestamp\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"enabled\":\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"x\":1}],\"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\":2}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[122222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"enabled\":111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"createdTimestamp\":111111111111111111111111111111}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"enabled\":\"a\nb\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"a\nb\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[\"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "e+S4rToxfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "e/CfmIA6MX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "e4A6MX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "e/86MX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W+S4rV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W4BdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W6ldfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W6NdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W8Op5LitXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HkuK0gYl19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HigqxdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2Hwn5iAXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2Hwn5hdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HkuCJdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HDKF19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyLDKCJdfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyLkuCgiXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyLwnygiXX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyLwn5goIl19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyKAIl19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyL/Il19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6WyJva8Mi"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sidXNlcm5hbWUiOiLDKCJ9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sidXNlcm5hbWUiOiL4In1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siZW5hYmxlZCI6IsMoIn1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siY3JlYXRlZFRpbWVzdGFtcCI6Iv8ifV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sieCI6IsMoIn1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siZW5hYmxlZCI6IsOpIn1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siZW5hYmxlZCI6IuS4rSJ9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siZW5hYmxlZCI6IvCfmIAifV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"enabled\":\"\\ud83d\\ude00\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"enabled\":\"\\ud83d\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"users\":[{\"enabled\":\"\\u00zz\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6ldfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"cx1n113\",\"authorizationSettings\":{\"authorizationSchema\":{}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"cx1n114\",\"authorizationSettings\":{\"authorizationSchema\":{}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"cx2n115\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":null}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"cx3n116\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":null}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"cx1n117\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"SKIP\",\"clients\":[{\"clientId\":\"cx1n118\",\"authorizationSettings\":{\"authorizationSchema\":{}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"cx4n119\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":{\"a\":{\"scopes\":[\"s\"]}}}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"b\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"b\",\"scopes\":[\"s\"]},{\"type\":\"b\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":null,\"scopes\":[\"s\"]},{\"type\":null,\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]},null]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},null,{\"type\":\"a\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},null,{\"type\":\"a\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[null,{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]},null]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"scopes\":[\"s\"]},{\"scopes\":[\"t\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clients\":[{\"clientId\":\"c\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"a\",\"scopes\":[\"s\"]},{\"type\":\"b\",\"scopes\":null}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\":\"OVERWRITE\",\"clients\":[{\"clientId\":\"d\",\"authorizationSettings\":{\"authorizationSchema\":{\"resourceTypes\":[{\"type\":\"x\",\"scopes\":[\"s\"]},{\"type\":\"x\",\"scopes\":[\"s\"]}]}}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HkuA=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2HD"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2Hwn5g="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2Hw"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3Ryww=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W251bOS4"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3RydcM="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W+S4"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W8M="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "e+S4"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3vD"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI65Lg="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI68J8="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI6eMM="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI6dHLD"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W2Fiw6ljZMM="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W8OpIMM="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJh5Lg="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sidXNlcm5hbWUiOiLD"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siwygiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sigCI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYeS4IjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siwyI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si/yI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si+IgiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si5CiAIjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si5LgoIjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si8CiMKCI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si8J8oIjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3si8J+YKCI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJjZMMoIjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJjwygiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJjZGXkuCgiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJjZGVmZ/CfmCgiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJjZGVmZ2hpamtsbW5vcHHDKHp6IjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWLDIjoxfV19"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJj5LgiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYWJjZPCfmCI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siw6nDKCI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siXHUwMGU5wygiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYVxuwygiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siwyhcbiI6MX1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyLDKCI6MX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyKAIjoxfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W10sIsMoIjoxfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJjbGllbnRzIjpbeyLkuCgiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3sidXNlcm5hbWUiOiJ1IiwiwygiOjF9XX0="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siYSI6MSwiwyI6Mn1dfQ=="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siwygiOjE="
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "base64": "eyJ1c2VycyI6W3siwyg="
+          }
+        }
+      ]
+    }
+  ]
+}

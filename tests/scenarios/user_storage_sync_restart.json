@@ -1,0 +1,39 @@
+{
+  "note": "after a restart the sync tasks of existing user storage providers are rescheduled (`UserStorageEventListener` on `PostMigrationEvent`). The dev-file database `tests/fixtures/user_storage_sync/keycloakdb.mv.db` was written by the 26.5.3 oracle (start-dev, keycloak-tests-custom-providers deployed, realm `sync` imported over admin REST with a `dummy` component `existing` whose `changedSyncPeriod` was 100000), then, with the server stopped, H2 2.3.230's Shell set that period to 1 (`UPDATE COMPONENT_CONFIG SET VALUE='1' WHERE COMPONENT_ID='aaaaaaaa-0000-4000-8000-00000000000e' AND NAME='changedSyncPeriod'`), so the file holds a synchronizable provider with no `lastSync_CHANGED` that no admin call touches. Started on it, the server syncs the provider by itself: `RunHelpers.internalComponent` (`testing-run-on-server`, the class-server sidecar) reads the stored `lastSync_CHANGED` a few seconds after startup.",
+  "files": {
+    "data/h2/keycloakdb.mv.db": {
+      "fixture": "user_storage_sync/keycloakdb.mv.db"
+    },
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    },
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/keycloak-tests-utils-26.5.3.jar"
+  ],
+  "mask": [
+    "\"lastSync_CHANGED\":\\[\"(?P<masked>[0-9]+)\"\\]"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ]
+  },
+  "steps": [
+    {
+      "sleep_ms": 3000
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sync/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAJGFhYWFhYWFhLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwZXZyADFvcmcua2V5Y2xvYWsudGVzdHMudXRpbHMucnVub25zZXJ2ZXIuUnVuSGVscGVycyQyAAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAMW9yZy9rZXljbG9hay90ZXN0cy91dGlscy9ydW5vbnNlcnZlci9SdW5IZWxwZXJzJDJ0AB9sYW1iZGEkZ2V0UnVuT25TZXJ2ZXIkMWQ4MjIxOCQxdABLKExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7cQB+AAw="
+    }
+  ]
+}

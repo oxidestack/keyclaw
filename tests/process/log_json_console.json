@@ -1,0 +1,22 @@
+{
+  "note": "log-console-json-format=ecs gives ECS JSON records on the console (each JSON line parses with @timestamp, log.level, message, ecs.version: keys, not layout), and log-console-include-mdc / -include-trace are accepted from the environment.",
+  "invocations": [
+    {
+      "test": "consoleEcs",
+      "args": ["start-dev", "--log-console-output=json", "--log-console-json-format=ecs"],
+      "server": true,
+      "asserts": [
+        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:255", "json_keys": ["@timestamp", "log.level", "message", "ecs.version"] }
+      ]
+    },
+    {
+      "test": "consoleIncludeOptionsFromEnv",
+      "args": ["start-dev", "--log-mdc-enabled=true", "--tracing-enabled=true", "--tracing-sampler-type=always_off"],
+      "env": { "KC_LOG_CONSOLE_INCLUDE_MDC": "false", "KC_LOG_CONSOLE_INCLUDE_TRACE": "true" },
+      "server": true,
+      "asserts": [
+        { "test": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/LoggingPropertyMappers.java:428", "contains": "traceId=, parentId=, spanId=, sampled=" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+{
+  "note": "010-5: organization invitations under --http-relative-path=/kc. The invite link carries the prefix (frontend base URL); with no organization redirectUrl the accepted invitation redirects to the account client's base URL resolved by ResolveRelative.resolveRelativeUri: with the default ${authBaseUrl} root URL the prefix stays, with an empty root URL UriBuilder.fromUri(frontendUrl).replacePath(url) drops it. Steps 8 and 15 (the action-token login page) compare bodies: its resource URLs carry /kc (010-6).",
+  "smtp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--http-relative-path=/kc"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART)=(?<masked>[^;]+);",
+    "(key|tab_id|client_data)=(?<masked>[^&\"]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(sentDate|expiresAt|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"code_id\":\"(?<masked>[^\"]+)\"",
+    "^[0-9]{4,5}$",
+    "\"(secret|value)\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orginv\", \"enabled\": true, \"organizationsEnabled\": true, \"eventsEnabled\": true, \"sslRequired\": \"none\", \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}, \"users\": [{\"username\": \"anna\", \"enabled\": true, \"email\": \"anna@example.org\", \"firstName\": \"Anna\", \"lastName\": \"Alt\"}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"firstName\": \"Bob\", \"lastName\": \"Bee\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/admin/realms/orginv/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"acme\", \"alias\": \"acme\", \"domains\": [{\"name\": \"acme.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "org": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/users?username=anna&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "anna": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/users?username=bob&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bob": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "id={{anna}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/organizations/{{org}}/invitations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "annakey": "\"email\":\"anna@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/orginv/login-actions/action-token?key={{annakey}}",
+      "capture": {
+        "annackey": "login-actions/action-token\\?key=([^&\"]+)",
+        "annatab": "tab_id=([A-Za-z0-9_-]+)",
+        "annadata": "client_data=([A-Za-z0-9_-]+)",
+        "annasession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/orginv/login-actions/action-token?key={{annackey}}&client_id=account&tab_id={{annatab}}&client_data={{annadata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{annasession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "account": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/kc/admin/realms/orginv/clients/{{account}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"account\", \"rootUrl\": \"\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/clients/{{account}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/kc/admin/realms/orginv/organizations/{{org}}/members/invite-existing-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "id={{bob}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/admin/realms/orginv/organizations/{{org}}/invitations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bobkey": "\"email\":\"bob@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/orginv/login-actions/action-token?key={{bobkey}}",
+      "capture": {
+        "bobckey": "login-actions/action-token\\?key=([^&\"]+)",
+        "bobtab": "tab_id=([A-Za-z0-9_-]+)",
+        "bobdata": "client_data=([A-Za-z0-9_-]+)",
+        "bobsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/kc/realms/orginv/login-actions/action-token?key={{bobckey}}&client_id=account&tab_id={{bobtab}}&client_data={{bobdata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bobsession}}"
+      }
+    }
+  ]
+}

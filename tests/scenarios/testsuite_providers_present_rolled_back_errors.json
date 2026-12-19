@@ -1,0 +1,126 @@
+{
+  "note": "a password grant answered 400 \"Account is not fully set up\" (ResourceOwnerPasswordCredentialsGrantType throws CorsErrorResponseException, so the request's transaction rolls back) still delivers its LOGIN_ERROR error=resolve_required_actions to the transactional listeners: EventBuilder.error sends at once through runJobInTransaction, an inner session whose after-completion listeners commit on their own. Observed through the old suite's event-queue listener (testsuite providers JAR, poll-event-queue) and keycloak_user_events_total (feature user-event-metrics); a successful grant and a wrong password are the controls. The metrics body is compared from the keycloak_user_events family through its last series: masks hide everything before it and every family sorted after it. Masks as testsuite_providers_present (ids, time, ipAddress, sessionId, content lengths).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin",
+      "KC_METRICS_ENABLED": "true",
+      "KC_FEATURES": "user-event-metrics",
+      "KC_EVENT_METRICS_USER_ENABLED": "true"
+    }
+  },
+  "sort_metrics": true,
+  "sort_scopes": true,
+  "mask": [
+    "(?s)\\A(?P<masked>.*?)# (?:HELP|TYPE) keycloak_user_events ",
+    "(?s)\\n(?P<masked># (?:HELP|TYPE) [l-z][^\\x00]*)\\z",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"sessionId\":\"(?P<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rb\", \"enabled\": true, \"eventsListeners\": [\"event-queue\"], \"users\": [{\"username\": \"ok\", \"enabled\": true, \"email\": \"ok@local\", \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"firstName\": \"OK\", \"lastName\": \"User\"}, {\"username\": \"ra\", \"enabled\": true, \"email\": \"ra@local\", \"emailVerified\": true, \"requiredActions\": [\"VERIFY_EMAIL\"], \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"firstName\": \"RA\", \"lastName\": \"User\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=ok&password=password",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=ra&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rb/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=ra&password=wrong"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/rb",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

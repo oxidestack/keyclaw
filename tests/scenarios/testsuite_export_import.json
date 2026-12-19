@@ -1,0 +1,710 @@
+{
+  "note": "From a by-hand oracle check: the old suite's `TestingExportImportResource` `run-export` / `run-import` (`testing/export-import`) doing real exports and imports with the old suite's providers JARs in providers/ (fixtures). A realm with users (password, attributes, roles, groups), groups, composite and client roles, a confidential client with a service account and a public client is exported (dir with usersPerFile 2, then singleFile), removed, imported back and read through the admin API, and the imported user logs in; then the IGNORE_EXISTING / OVERWRITE_EXISTING strategies, run-import while the action is export and the reverse, and the failures (usersPerFile 0, unknown realm, missing file, missing dir). Masks: the test directory's random suffix (`Files.createTempDirectory(\"kc-tests\")`), ids, tokens, timestamps and session ids; `mask_content_length` keeps Content-Length following the masked body. The realm roles are read paged (`first`/`max`: JPA `getRealmRoles... order by role.name`, RoleContainerResource.java:129-130, RoleEntity.java:62): the unpaged list comes from the realm cache's HashSet in random-id order (canonical.rs, the `admin_roles` GroupedBy rule).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    },
+    "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "kc-tests(?P<masked>[0-9]+)",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate|expires_in|refresh_expires_in)\":[0-9]+",
+    "\"not-before-policy\":(?P<masked>[0-9]+)",
+    "\"(session_state|sessionId)\":\"[^\"]*\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "note": "admin token",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "create realm r217",
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"r217\", \"enabled\": true, \"displayName\": \"Export 217\", \"smtpServer\": {\"host\": \"smtp.example.org\", \"from\": \"kc@example.org\", \"auth\": \"true\", \"user\": \"u\", \"password\": \"smtp-secret\"}, \"roles\": {\"realm\": [{\"name\": \"r-one\", \"description\": \"first\"}, {\"name\": \"r-comp\", \"composite\": true, \"composites\": {\"realm\": [\"r-one\"]}}], \"client\": {\"c217\": [{\"name\": \"c-role\"}]}}, \"groups\": [{\"name\": \"g1\", \"realmRoles\": [\"r-one\"], \"subGroups\": [{\"name\": \"g1a\"}]}], \"clients\": [{\"clientId\": \"c217\", \"secret\": \"c217-secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"serviceAccountsEnabled\": true, \"redirectUris\": [\"http://localhost/*\"]}, {\"clientId\": \"pub217\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\", \"firstName\": \"Alice\", \"lastName\": \"A\", \"emailVerified\": true, \"attributes\": {\"dept\": [\"x\", \"y\"]}, \"credentials\": [{\"type\": \"password\", \"value\": \"alice-pw\"}], \"realmRoles\": [\"r-comp\"], \"clientRoles\": {\"c217\": [\"c-role\"]}, \"groups\": [\"/g1/g1a\"]}, {\"username\": \"bob\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"bob-pw\"}]}, {\"username\": \"carol\", \"enabled\": false}]}"
+    },
+    {
+      "note": "get-test-dir",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/get-test-dir",
+      "capture": {
+        "dir": "^(.*)$"
+      }
+    },
+    {
+      "note": "set-dir",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-dir?dir={{dir}}/d1"
+    },
+    {
+      "note": "provider dir",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-provider?exportImportProvider=dir"
+    },
+    {
+      "note": "action export",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-action?exportImportAction=export"
+    },
+    {
+      "note": "realm r217",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-realm-name?realmName=r217"
+    },
+    {
+      "note": "users per file 2",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-users-per-file?usersPerFile=2"
+    },
+    {
+      "note": "run-export dir",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-export"
+    },
+    {
+      "note": "run-import while exporting",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "delete r217",
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/r217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "action import",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-action?exportImportAction=import"
+    },
+    {
+      "note": "run-export while importing",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-export"
+    },
+    {
+      "note": "run-import dir",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "dir: realm",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: users",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: alice",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "alice": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "dir: alice role mappings",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users/{{alice}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: alice groups",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users/{{alice}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: groups",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: roles",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/roles?first=0&max=100&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: c217",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients?clientId=c217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "c217": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "dir: c217 secret",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients/{{c217}}/client-secret",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: c217 service account",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients/{{c217}}/service-account-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir: alice logs in",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r217/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c217&client_secret=c217-secret&username=alice&password=alice-pw"
+    },
+    {
+      "note": "dir: bob wrong password",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r217/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=pub217&username=bob&password=nope"
+    },
+    {
+      "note": "strategy ignore",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-import-strategy?importStrategy=IGNORE_EXISTING"
+    },
+    {
+      "note": "run-import dir ignore existing",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "strategy overwrite",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-import-strategy?importStrategy=OVERWRITE_EXISTING"
+    },
+    {
+      "note": "run-import dir overwrite existing",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "dir overwritten: realm",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: users",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: alice",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "alice": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "dir overwritten: alice role mappings",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users/{{alice}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: alice groups",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users/{{alice}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: groups",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: roles",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/roles?first=0&max=100&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: c217",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients?clientId=c217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "c217": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "dir overwritten: c217 secret",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients/{{c217}}/client-secret",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: c217 service account",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients/{{c217}}/service-account-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "dir overwritten: alice logs in",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r217/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c217&client_secret=c217-secret&username=alice&password=alice-pw"
+    },
+    {
+      "note": "dir overwritten: bob wrong password",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r217/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=pub217&username=bob&password=nope"
+    },
+    {
+      "note": "admin token",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "provider singleFile",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-provider?exportImportProvider=singleFile"
+    },
+    {
+      "note": "file",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-file?file={{dir}}/one.json"
+    },
+    {
+      "note": "action export 2",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-action?exportImportAction=export"
+    },
+    {
+      "note": "run-export singleFile r217",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-export"
+    },
+    {
+      "note": "delete r217 again",
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/r217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "action import 2",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-action?exportImportAction=import"
+    },
+    {
+      "note": "run-import singleFile",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "singleFile: realm",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: users",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: alice",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "alice": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "singleFile: alice role mappings",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users/{{alice}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: alice groups",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/users/{{alice}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: groups",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: roles",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/roles?first=0&max=100&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: c217",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients?clientId=c217",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "c217": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "singleFile: c217 secret",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients/{{c217}}/client-secret",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: c217 service account",
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r217/clients/{{c217}}/service-account-user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "singleFile: alice logs in",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r217/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c217&client_secret=c217-secret&username=alice&password=alice-pw"
+    },
+    {
+      "note": "singleFile: bob wrong password",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r217/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=pub217&username=bob&password=nope"
+    },
+    {
+      "note": "admin token",
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "note": "provider dir again",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-provider?exportImportProvider=dir"
+    },
+    {
+      "note": "action export 3",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-action?exportImportAction=export"
+    },
+    {
+      "note": "users per file 0",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-users-per-file?usersPerFile=0"
+    },
+    {
+      "note": "run-export users per file 0",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-export"
+    },
+    {
+      "note": "users per file 50",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-users-per-file?usersPerFile=50"
+    },
+    {
+      "note": "realm nosuch",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-realm-name?realmName=nosuch"
+    },
+    {
+      "note": "run-export unknown realm",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-export"
+    },
+    {
+      "note": "provider singleFile 2",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-provider?exportImportProvider=singleFile"
+    },
+    {
+      "note": "file missing",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-file?file={{dir}}/nosuch.json"
+    },
+    {
+      "note": "action import 3",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-action?exportImportAction=import"
+    },
+    {
+      "note": "run-import missing file",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "provider dir 3",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/export-import-provider?exportImportProvider=dir"
+    },
+    {
+      "note": "dir missing",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-dir?dir={{dir}}/nosuchdir"
+    },
+    {
+      "note": "run-import missing dir",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-import"
+    },
+    {
+      "note": "clear",
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/clear"
+    },
+    {
+      "note": "realm name reset",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-realm-name"
+    },
+    {
+      "note": "clear dir",
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-dir?dir={{dir}}/d1"
+    }
+  ]
+}

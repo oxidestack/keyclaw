@@ -1,0 +1,91 @@
+{
+  "note": "`response_type` is required in the query of an OpenID request (`openid` in the query's scope, no PAR `request_uri`) even when the request object holds one (`AuthzEndpointQueryStringParser.validateResponseTypeParameter`): the request then returns as the query parsed it (no request object read, no 'request' with 'request_uri' check) and is refused with `Missing parameter: response_type`. Without `openid` in the query's scope, the request object's `response_type` is taken. A differing `response_type` is the `Parameter response_type does not match` redirect. Masks as in registration_form.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"ro\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ro/protocol/openid-connect/auth?request=eyJhbGciOiJub25lIn0.eyJtYXhfYWdlIjoxMCwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vMTI3LjAuMC4xOjg1MDAvY2FsbGJhY2svb2F1dGgiLCJzdGF0ZSI6Im9iai1zdGF0ZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwic2NvcGUiOiJvcGVuaWQifQ.&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=some-state&client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ro/protocol/openid-connect/auth?request=eyJhbGciOiJub25lIn0.eyJtYXhfYWdlIjoxMCwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vMTI3LjAuMC4xOjg1MDAvY2FsbGJhY2svb2F1dGgiLCJzdGF0ZSI6Im9iai1zdGF0ZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwic2NvcGUiOiJvcGVuaWQifQ.&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=some-state&client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ro/protocol/openid-connect/auth?request=eyJhbGciOiJub25lIn0.eyJtYXhfYWdlIjoxMCwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vMTI3LjAuMC4xOjg1MDAvY2FsbGJhY2svb2F1dGgiLCJzdGF0ZSI6Im9iai1zdGF0ZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwic2NvcGUiOiJvcGVuaWQifQ.&scope=profile&state=some-state&client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ro/protocol/openid-connect/auth?request=eyJhbGciOiJub25lIn0.eyJtYXhfYWdlIjoxMCwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vMTI3LjAuMC4xOjg1MDAvY2FsbGJhY2svb2F1dGgiLCJzdGF0ZSI6Im9iai1zdGF0ZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwic2NvcGUiOiJvcGVuaWQifQ.&scope=openid&response_type=code%20id_token&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=some-state&client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ro/protocol/openid-connect/auth?request=eyJhbGciOiJub25lIn0.eyJtYXhfYWdlIjoxMCwicmVzcG9uc2VfdHlwZSI6ImNvZGUiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vMTI3LjAuMC4xOjg1MDAvY2FsbGJhY2svb2F1dGgiLCJzdGF0ZSI6Im9iai1zdGF0ZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwic2NvcGUiOiJvcGVuaWQifQ.&request_uri=https%3A%2F%2Fexample.org%2Fr&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=some-state&client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ro/protocol/openid-connect/auth?scope=openid%20profile&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&state=some-state&client_id=test-app&response_mode=fragment"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ro/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

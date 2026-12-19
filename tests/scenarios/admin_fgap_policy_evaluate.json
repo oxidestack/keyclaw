@@ -1,0 +1,188 @@
+{
+  "note": "Fine-grained admin permissions v2: policy/evaluate on the admin-permissions client (FGAPPolicyEvaluationResponseBuilder). Single-scope permissions and requests, so every set in the answers (policies, scopes, allowed and denied scopes) holds at most one element: a permitted user scope, a scope no permission grants (denied, the permission itself PERMIT), another evaluated user whom the user policy does not name, a group denied by a specific permission (its stored resource carries _id), and a client no permission covers (no results).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fv\",\"enabled\":true,\"adminPermissionsEnabled\":true,\"users\":[{\"username\":\"myadmin\",\"enabled\":true},{\"username\":\"alice\",\"enabled\":true,\"groups\":[\"/group-0\"]},{\"username\":\"bob\",\"enabled\":true,\"groups\":[\"/group-1\"]}],\"groups\":[{\"name\":\"group-0\"},{\"name\":\"group-1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fv/clients?clientId=admin-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ap": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fv/users?username=myadmin&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myadmin": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fv/users?username=alice&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "alice": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fv/users?username=bob&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bob": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fv/groups?search=group-1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "g1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"allow-myadmin\",\"description\":\"the realm admin\",\"users\":[\"myadmin\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"deny-myadmin\",\"users\":[\"myadmin\"],\"logic\":\"NEGATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"users-view\",\"resourceType\":\"Users\",\"scopes\":[\"view\"],\"policies\":[\"allow-myadmin\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"deny-group-1\",\"resourceType\":\"Groups\",\"resources\":[\"{{g1}}\"],\"scopes\":[\"view-members\"],\"policies\":[\"deny-myadmin\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"myadmin\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"manage\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{alice}}\",\"resourceType\":\"Users\",\"resources\":[{\"name\":\"{{alice}}\",\"scopes\":[{\"name\":\"view\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Groups\",\"resources\":[{\"name\":\"{{g1}}\",\"scopes\":[{\"name\":\"view-members\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fv/clients/{{ap}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{myadmin}}\",\"resourceType\":\"Clients\",\"resources\":[{\"name\":\"nothing\",\"scopes\":[{\"name\":\"view\"}]}]}"
+    }
+  ]
+}

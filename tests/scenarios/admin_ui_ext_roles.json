@@ -1,0 +1,1366 @@
+{
+  "note": "Admin UI extension: AvailableRoleMappingResource and EffectiveRoleMappingResource over client scopes, clients, groups, users and roles; role-based and FGAP v2 branches.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(session_state|ipAddress)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|start|lastAccess|lastFailure)\":[0-9]+",
+    "\"not-before-policy\":(?P<masked>[0-9]+)",
+    "\"secret\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "\"client\\.secret\\.creation\\.time\":\"[0-9]+\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uxr\",\"enabled\":true,\"adminPermissionsEnabled\":true,\"roles\":{\"realm\":[{\"name\":\"realm-x\",\"composite\":true,\"composites\":{\"client\":{\"c-two\":[\"a\"]}}}],\"client\":{\"c-one\":[{\"name\":\"r1\",\"description\":\"first\"},{\"name\":\"R2\"}],\"c-two\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"comp\",\"composite\":true,\"composites\":{\"realm\":[\"realm-x\"],\"client\":{\"c-one\":[\"R2\"]}}}]}},\"groups\":[{\"name\":\"g\",\"clientRoles\":{\"c-one\":[\"r1\"]},\"subGroups\":[{\"name\":\"sub\",\"clientRoles\":{\"c-two\":[\"b\"]}}]}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"alice\",\"email\":\"alice@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"groups\":[\"/g/sub\",\"/g\"],\"clientRoles\":{\"c-two\":[\"comp\"]}},{\"username\":\"bob\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"bob\",\"email\":\"bob@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"myadmin\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"myadmin\",\"email\":\"myadmin@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-users\"]}},{\"username\":\"querier\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"querier\",\"email\":\"querier@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-users\",\"query-groups\",\"query-clients\"]}},{\"username\":\"nobody\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"nobody\",\"email\":\"nobody@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true},{\"clientId\":\"c-one\"},{\"clientId\":\"c-two\"},{\"clientId\":\"app\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"sc\",\"protocol\":\"openid-connect\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/clients?clientId=c-one",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cone": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/clients?clientId=c-two",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "ctwo": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/clients?clientId=admin-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "adminpermissions": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/clients/{{cone}}/roles/r1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "r1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/clients/{{ctwo}}/roles/a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "a": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "sc": "\"id\":\"([0-9a-f-]{36})\",\"name\":\"sc\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/groups?search=g&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "g": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/groups/{{g}}/children",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "sub": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "alice": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/users?username=bob&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "bob": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/users?username=myadmin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myadmin": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/client-scopes/{{sc}}/scope-mappings/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r1}}\",\"name\":\"r1\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/clients/{{app}}/scope-mappings/clients/{{ctwo}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{a}}\",\"name\":\"a\"}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/groups/{{sub}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/roles/anything",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/roles/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clientScopes/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/groups/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/realms/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/roles/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?search=c-",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?search=R2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?search=%20",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?search=c_two",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?first=2&max=3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?first=-1&max=2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?max=0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?first=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{bob}}?search=account",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/{{sub}}?search=c-two",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{cone}}?search=c-",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/roles/nope?search=c-o",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/clients/{{adminpermissions}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"myadmin-policy\",\"users\":[\"{{myadmin}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/clients/{{adminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"users-alice\",\"resourceType\":\"Users\",\"resources\":[\"{{alice}}\"],\"scopes\":[\"view\",\"map-roles\"],\"policies\":[\"myadmin-policy\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/clients/{{adminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"roles-r1\",\"resourceType\":\"Roles\",\"resources\":[\"{{r1}}\"],\"scopes\":[\"map-role\"],\"policies\":[\"myadmin-policy\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/clients/{{adminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"clients-ctwo\",\"resourceType\":\"Clients\",\"resources\":[\"{{ctwo}}\"],\"scopes\":[\"map-roles\"],\"policies\":[\"myadmin-policy\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxr/clients/{{adminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"clients-cone\",\"resourceType\":\"Clients\",\"resources\":[\"{{cone}}\"],\"scopes\":[\"view\"],\"policies\":[\"myadmin-policy\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=myadmin&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "myadmin": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/nope",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/nope",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/roles/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/roles/x",
+      "headers": {
+        "Authorization": "Bearer {{myadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=querier&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "querier": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/nope",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/nope",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/roles/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/roles/x",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=nobody&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "nobody": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/groups/nope",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/clientScopes/nope",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/roles/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/available-roles/users/{{alice}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/users/nope",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/groups/{{g}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clients/{{cone}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/clientScopes/{{sc}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr/ui-ext/effective-roles/roles/x",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uxr2\",\"enabled\":true,\"users\":[{\"username\":\"viewer\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"viewer\",\"email\":\"viewer@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"view-users\",\"view-clients\"]}},{\"username\":\"carol\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"carol\",\"email\":\"carol@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/users?username=carol&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "carol": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/clients?clientId=myclient",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "my2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxr2/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=viewer&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "viewer": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/ui-ext/available-roles/users/{{carol}}",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/ui-ext/effective-roles/users/{{carol}}",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/ui-ext/available-roles/clients/{{my2}}",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/ui-ext/effective-roles/clients/{{my2}}",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/ui-ext/available-roles/roles/x",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxr2/ui-ext/effective-roles/roles/x",
+      "headers": {
+        "Authorization": "Bearer {{viewer}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uxf\",\"enabled\":true,\"adminPermissionsEnabled\":true,\"roles\":{\"client\":{\"c-del\":[{\"name\":\"x\"}],\"c-keep\":[{\"name\":\"y\"}]}},\"users\":[{\"username\":\"alice\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"alice\",\"email\":\"alice@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"myadmin\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"myadmin\",\"email\":\"myadmin@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true},{\"clientId\":\"c-del\"},{\"clientId\":\"c-keep\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/clients?clientId=c-del",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "fcdel": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/clients?clientId=c-keep",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "fckeep": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/clients?clientId=admin-permissions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "fadminpermissions": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "falice": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/users?username=myadmin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "fmyadmin": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxf/clients/{{fadminpermissions}}/authz/resource-server/policy/user",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"p\",\"users\":[\"{{fmyadmin}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxf/clients/{{fadminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"u\",\"resourceType\":\"Users\",\"resources\":[\"{{falice}}\"],\"scopes\":[\"view\",\"map-roles\"],\"policies\":[\"p\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxf/clients/{{fadminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"c\",\"resourceType\":\"Clients\",\"resources\":[\"{{fcdel}}\",\"{{fckeep}}\"],\"scopes\":[\"map-roles\"],\"policies\":[\"p\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxf/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=myadmin&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "fadmin": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/ui-ext/available-roles/users/{{falice}}",
+      "headers": {
+        "Authorization": "Bearer {{fadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/uxf/clients/{{fcdel}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/ui-ext/available-roles/users/{{falice}}",
+      "headers": {
+        "Authorization": "Bearer {{fadmin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/clients/{{fadminpermissions}}/authz/resource-server/permission/scope?name=c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxf/clients/{{fadminpermissions}}/authz/resource-server/permission/scope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"c2\",\"resourceType\":\"Clients\",\"resources\":[\"nonexistent\"],\"scopes\":[\"map-roles\"],\"policies\":[\"p\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxf/ui-ext/available-roles/users/{{falice}}?max=100",
+      "headers": {
+        "Authorization": "Bearer {{fadmin}}"
+      }
+    }
+  ]
+}

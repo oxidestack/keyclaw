@@ -1,0 +1,285 @@
+{
+  "note": "the duplicate validators' getUserByUsername consults enabled user storage providers when the local store misses; KerberosFederationProvider asks the KDC, and without one the ModelException 'Kerberos unreachable' answers 400 'Could not update user!' / 'Could not create user'. getUserByEmail never asks.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"notBefore\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"org\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"krb1\", \"providerId\": \"kerberos\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"UNSYNCED\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000003\", \"username\": \"local1\", \"enabled\": true, \"email\": \"l1@ex.com\"}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000004\", \"username\": \"local2\", \"enabled\": true, \"email\": \"l2@ex.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"email\": \"new@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"email\": \"l1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"email\": \"l2@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"email\": \"LOCAL2\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/org/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newu\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/org/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"local2\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/org/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newv\", \"email\": \"nv@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"editUsernameAllowed\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"renamed\", \"email\": \"l1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"LOCAL1\", \"email\": \"l1@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"loginWithEmailAllowed\": false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"local1\", \"email\": \"new2@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"loginWithEmailAllowed\": true, \"duplicateEmailsAllowed\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"local1\", \"email\": \"new3@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"duplicateEmailsAllowed\": false, \"registrationEmailAsUsername\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"email\": \"new4@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"registrationEmailAsUsername\": false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/components/aaaaaaaa-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"krb1\", \"providerId\": \"kerberos\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"org\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"UNSYNCED\"], \"enabled\": [\"false\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"email\": \"new5@ex.com\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/org/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"neww\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/bbbbbbbb-0000-0000-0000-000000000003",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/org/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

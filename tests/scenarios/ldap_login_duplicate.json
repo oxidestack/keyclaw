@@ -1,0 +1,391 @@
+{
+  "note": "directory entries whose email (mary-duplicatemail: mary@test.com) or username (marykeycloak, found by its email mary1@email.org) a local user already holds. The username/password form answers Email already exists. / Username already exists. (AbstractUsernameFormAuthenticator: ModelDuplicateException from checkDuplicateEmail and LDAPStorageProvider.getUserByEmail); marynoemail logs in. With import (realm di) and without (realm dn). Upstream: LDAPProvidersIntegrationTest(+NoImport).testImportExistingUserFromLDAP.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/case-duplicate.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-bddd-ddddddddddd1\", \"realm\": \"di\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/di/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password-app\", \"temporary\": false}]}",
+      "note": "the local user, before the ldap component exists"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/di/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-di\", \"name\": \"ldap-di\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"dddddddd-dddd-4ddd-bddd-ddddddddddd1\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/components?parent=ldap-di&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdi": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/di/components/{{cdldapdi}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/components?parent=ldap-di&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdi": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/di/components/{{mdldapdi}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/di/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codeldapdi": "session_code=([A-Za-z0-9_-]+)",
+        "execldapdi": "execution=([0-9a-f-]+)",
+        "tabldapdi": "tab_id=([A-Za-z0-9_-]+)",
+        "dataldapdi": "client_data=([A-Za-z0-9_-]+)",
+        "sessldapdi": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashldapdi": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartldapdi": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/di/login-actions/authenticate?session_code={{codeldapdi}}&execution={{execldapdi}}&client_id=test-app&tab_id={{tabldapdi}}&client_data={{dataldapdi}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessldapdi}}; KC_AUTH_SESSION_HASH={{hashldapdi}}; KC_RESTART={{restartldapdi}}"
+      },
+      "body": "username=mary-duplicatemail&password=password&credentialId=",
+      "note": "checkDuplicateEmail on import: Email already exists.",
+      "capture": {
+        "code2ldapdi": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/di/login-actions/authenticate?session_code={{code2ldapdi}}&execution={{execldapdi}}&client_id=test-app&tab_id={{tabldapdi}}&client_data={{dataldapdi}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessldapdi}}; KC_AUTH_SESSION_HASH={{hashldapdi}}; KC_RESTART={{restartldapdi}}"
+      },
+      "body": "username=mary1%40email.org&password=password&credentialId=",
+      "note": "getUserByEmail: the entry's username is a local user's: Username already exists.",
+      "capture": {
+        "code3ldapdi": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/di/login-actions/authenticate?session_code={{code3ldapdi}}&execution={{execldapdi}}&client_id=test-app&tab_id={{tabldapdi}}&client_data={{dataldapdi}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessldapdi}}; KC_AUTH_SESSION_HASH={{hashldapdi}}; KC_RESTART={{restartldapdi}}"
+      },
+      "body": "username=marynoemail&password=Password1&credentialId=",
+      "note": "an entry without email logs in"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/users?search=mary-duplicatemail",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/di/users?username=marynoemail&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"dddddddd-dddd-4ddd-bddd-ddddddddddd2\", \"realm\": \"dn\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dn/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password-app\", \"temporary\": false}]}",
+      "note": "the local user, before the ldap component exists"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dn/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dn\", \"name\": \"ldap-dn\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"dddddddd-dddd-4ddd-bddd-ddddddddddd2\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/components?parent=ldap-dn&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdn": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dn/components/{{cdldapdn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/components?parent=ldap-dn&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdn": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dn/components/{{mdldapdn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dn/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codeldapdn": "session_code=([A-Za-z0-9_-]+)",
+        "execldapdn": "execution=([0-9a-f-]+)",
+        "tabldapdn": "tab_id=([A-Za-z0-9_-]+)",
+        "dataldapdn": "client_data=([A-Za-z0-9_-]+)",
+        "sessldapdn": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashldapdn": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartldapdn": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dn/login-actions/authenticate?session_code={{codeldapdn}}&execution={{execldapdn}}&client_id=test-app&tab_id={{tabldapdn}}&client_data={{dataldapdn}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessldapdn}}; KC_AUTH_SESSION_HASH={{hashldapdn}}; KC_RESTART={{restartldapdn}}"
+      },
+      "body": "username=mary-duplicatemail&password=password&credentialId=",
+      "note": "checkDuplicateEmail on import: Email already exists.",
+      "capture": {
+        "code2ldapdn": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dn/login-actions/authenticate?session_code={{code2ldapdn}}&execution={{execldapdn}}&client_id=test-app&tab_id={{tabldapdn}}&client_data={{dataldapdn}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessldapdn}}; KC_AUTH_SESSION_HASH={{hashldapdn}}; KC_RESTART={{restartldapdn}}"
+      },
+      "body": "username=mary1%40email.org&password=password&credentialId=",
+      "note": "getUserByEmail: the entry's username is a local user's: Username already exists.",
+      "capture": {
+        "code3ldapdn": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dn/login-actions/authenticate?session_code={{code3ldapdn}}&execution={{execldapdn}}&client_id=test-app&tab_id={{tabldapdn}}&client_data={{dataldapdn}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessldapdn}}; KC_AUTH_SESSION_HASH={{hashldapdn}}; KC_RESTART={{restartldapdn}}"
+      },
+      "body": "username=marynoemail&password=Password1&credentialId=",
+      "note": "an entry without email logs in"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/users?search=mary-duplicatemail",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dn/users?username=marynoemail&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

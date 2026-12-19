@@ -1,0 +1,1273 @@
+{
+  "note": "LDAPSamlIdPInitiatedVaryingLetterCaseTest. The afterImportTestRealm lambda (user JdOe in LDAP with a password), the `uid-to-user-attr-mapper` mapper, then the @Before setup (AutoLink flow, SAML identity provider kc-saml-idp, username-nameid-mapper, the virtual IdP-initiated client and myapp) as admin REST steps, and the tests: loginLDAPTest (browser login, code exchange, logout), idpInitiatedMatch/Upper/LowerCaseLDAPTest and idpInitiatedVaryingLetterCasesLDAPTest, each IdP-initiated login a hand-written unsigned SAMLResponse posted to broker/kc-saml-idp/endpoint/clients/sso (the provider has validateSignature=false) and the browser's redirects followed by raw steps, a removeImportedUsers step after each test (@After). The response carries Destination and the AudienceRestriction (the endpoint's URL, through the base64_text body piece) and the user list is read. (gen_c.py, on 1621's gen4/common.py).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "ldap": "ldap/testing-ldap.ldif",
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"expires_in\":(?P<masked>[0-9]+)",
+    "\"scope\":\"(?P<masked>[^\"]*)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?P<masked>[^;]+);",
+    "session_code=(?P<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?P<masked>[A-Za-z0-9_-]+)",
+    "client_data=(?P<masked>[A-Za-z0-9_-]+)",
+    "[?&](code|session_state|iss)=(?P<masked>[^&\"]+)",
+    "execution=(?P<masked>[A-Za-z0-9_-]+)",
+    "SessionIndex=\"(?P<masked>[A-Za-z0-9_-]{24})::",
+    "checkAuthSession\\(\\s*\"(?P<masked>[^\"]+)\"",
+    "/resources/(?P<masked>[0-9a-z]{5})/",
+    "%3A(?P<masked>[0-9]+)%2Frealms"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"test\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": false, \"redirectUris\": [\"*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/test/create-ldap-provider?import=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"connectionUrl\": \"ldap://{{ldap-host}}:{{ldap-port}}\", \"baseDn\": \"dc=keycloak,dc=org\", \"usersDn\": \"ou=People,dc=keycloak,dc=org\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"vendor\": \"other\", \"authType\": \"simple\", \"usernameLDAPAttribute\": \"uid\", \"rdnLDAPAttribute\": \"uid\", \"uuidLDAPAttribute\": \"entryUUID\", \"userObjectClasses\": \"inetOrgPerson, organizationalPerson\", \"searchScope\": \"1\", \"pagination\": \"true\"}",
+      "capture": {
+        "ldap": "^([A-Za-z0-9_-]{22})$"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAFBvcmcua2V5Y2xvYWsudGVzdHN1aXRlLmZlZGVyYXRpb24ubGRhcC5MREFQU2FtbElkUEluaXRpYXRlZFZhcnlpbmdMZXR0ZXJDYXNlVGVzdAAAAAAAAAAAAAAAeHB0AC5vcmcva2V5Y2xvYWsvdGVzdHN1aXRlL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQAUG9yZy9rZXljbG9hay90ZXN0c3VpdGUvZmVkZXJhdGlvbi9sZGFwL0xEQVBTYW1sSWRQSW5pdGlhdGVkVmFyeWluZ0xldHRlckNhc2VUZXN0dAAmbGFtYmRhJGFmdGVySW1wb3J0VGVzdFJlYWxtJDI2YTg4NjhhJDF0ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAs=",
+      "note": "afterImportTestRealm: JdOe with password P@ssw0rd!"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"uid-to-user-attr-mapper\", \"providerId\": \"user-attribute-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"{{ldap}}\", \"config\": {\"user.model.attribute\": [\"ldapUid\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"is.mandatory.in.ldap\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/components?parent={{ldap}}&type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper&name=uid-to-user-attr-mapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/count?username=jdoe",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the LDAP user is not imported yet"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"AutoLink\", \"description\": \"Auto-link flow\", \"providerId\": \"basic-flow\", \"builtIn\": false, \"topLevel\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/authentication/flows/AutoLink/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"idp-create-user-if-unique\"}",
+      "capture": {
+        "ex1": {
+          "header": "Location",
+          "regex": "/executions/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/authentication/flows/AutoLink/executions/execution",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"provider\": \"idp-auto-link\"}",
+      "capture": {
+        "ex2": {
+          "header": "Location",
+          "regex": "/executions/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/authentication/flows/AutoLink/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{ex1}}\", \"requirement\": \"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/authentication/flows/AutoLink/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{ex2}}\", \"requirement\": \"ALTERNATIVE\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/authentication/flows/AutoLink/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"kc-saml-idp\", \"providerId\": \"saml\", \"enabled\": true, \"trustEmail\": true, \"addReadTokenRoleOnCreate\": true, \"storeToken\": true, \"firstBrokerLoginFlowAlias\": \"AutoLink\", \"config\": {\"syncMode\": \"IMPORT\", \"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"artifactResolutionServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"singleLogoutServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\", \"forceAuthn\": \"false\", \"loginHint\": \"false\", \"postBindingResponse\": \"true\", \"postBindingAuthnRequest\": \"true\", \"validateSignature\": \"false\", \"wantAuthnRequestsSigned\": \"false\", \"backchannelSupported\": \"false\", \"artifactBindingResponse\": \"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/identity-provider/instances/kc-saml-idp/mappers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"username-nameid-mapper\", \"identityProviderAlias\": \"kc-saml-idp\", \"identityProviderMapper\": \"saml-username-idp-mapper\", \"config\": {\"syncMode\": \"IMPORT\", \"template\": \"${NAMEID | lowercase}\", \"target\": \"BROKER_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"protocol\": \"saml\", \"clientId\": \"http://localhost-sso.localtest.me\", \"baseUrl\": \"http://localhost-sso.localtest.me\", \"attributes\": {\"saml_idp_initiated_sso_url_name\": \"sso\", \"saml_name_id_format\": \"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\", \"saml_assertion_consumer_url_post\": \"http://localhost-sso-dummy.localtest.me\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"myapp\", \"protocol\": \"openid-connect\", \"baseUrl\": \"http://127.0.0.1:8500\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "ex": "execution=([^&\\\"]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "loginLDAPTest: the login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/login-actions/authenticate?session_code={{sc}}&execution={{ex}}&client_id=test-app&tab_id={{tab}}&client_data={{cd}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "body": "username=JdOe&password=P%40ssw0rd%21&credentialId=",
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "code": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&code={{code}}",
+      "capture": {
+        "idt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/logout?id_token_hint={{idt}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-idp/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for JdOe",
+      "body": [
+        "SAMLResponse=",
+        {
+          "base64_text": {
+            "text": "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_resp1\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\" Destination=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000001\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_asrt1\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\">JdOe</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000001\" Recipient=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"idp:b2f1c3d4-1111-4000-8000-000000000001\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>",
+            "form": true
+          }
+        }
+      ]
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "first-broker login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "cb": "name=\\\"SAMLResponse\\\" value=\\\"([^\\\"]+)\\\""
+      },
+      "note": "after first-broker login: the virtual client's auto-post page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-idp/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for JDOE",
+      "body": [
+        "SAMLResponse=",
+        {
+          "base64_text": {
+            "text": "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_resp2\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\" Destination=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000002\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_asrt2\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\">JDOE</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000002\" Recipient=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"idp:b2f1c3d4-1111-4000-8000-000000000002\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>",
+            "form": true
+          }
+        }
+      ]
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "first-broker login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "cb": "name=\\\"SAMLResponse\\\" value=\\\"([^\\\"]+)\\\""
+      },
+      "note": "after first-broker login: the virtual client's auto-post page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-idp/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for jdoe",
+      "body": [
+        "SAMLResponse=",
+        {
+          "base64_text": {
+            "text": "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_resp3\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\" Destination=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000003\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_asrt3\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\">jdoe</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000003\" Recipient=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"idp:b2f1c3d4-1111-4000-8000-000000000003\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>",
+            "form": true
+          }
+        }
+      ]
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "first-broker login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "cb": "name=\\\"SAMLResponse\\\" value=\\\"([^\\\"]+)\\\""
+      },
+      "note": "after first-broker login: the virtual client's auto-post page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-idp/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for JdOe",
+      "body": [
+        "SAMLResponse=",
+        {
+          "base64_text": {
+            "text": "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_resp4\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\" Destination=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000004\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_asrt4\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\">JdOe</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000004\" Recipient=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"idp:b2f1c3d4-1111-4000-8000-000000000004\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>",
+            "form": true
+          }
+        }
+      ]
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "first-broker login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "cb": "name=\\\"SAMLResponse\\\" value=\\\"([^\\\"]+)\\\""
+      },
+      "note": "after first-broker login: the virtual client's auto-post page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-idp/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for JDOE",
+      "body": [
+        "SAMLResponse=",
+        {
+          "base64_text": {
+            "text": "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_resp5\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\" Destination=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000005\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_asrt5\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\">JDOE</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000005\" Recipient=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"idp:b2f1c3d4-1111-4000-8000-000000000005\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>",
+            "form": true
+          }
+        }
+      ]
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-idp/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for jdoe",
+      "body": [
+        "SAMLResponse=",
+        {
+          "base64_text": {
+            "text": "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_resp6\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\" Destination=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000006\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_asrt6\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://localhost-sso.localtest.me</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent\">jdoe</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"b2f1c3d4-0000-4000-8000-000000000006\" Recipient=\"http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2099-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>http://localhost:{{http-port}}/realms/test/broker/kc-saml-idp/endpoint/clients/sso</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"idp:b2f1c3d4-1111-4000-8000-000000000006\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>",
+            "form": true
+          }
+        }
+      ]
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"provider\", \"enabled\": true, \"users\": [{\"username\": \"JdOe\", \"enabled\": true, \"email\": \"jdoe@keycloak.org\", \"emailVerified\": true, \"firstName\": \"Joe\", \"lastName\": \"Doe\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}], \"clients\": [{\"clientId\": \"http://localhost:{{http-port}}/realms/test\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"true\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"true\", \"saml.authnstatement\": \"true\", \"saml_name_id_format\": \"username\", \"saml_idp_initiated_sso_url_name\": \"signed\", \"saml_assertion_consumer_url_post\": \"http://localhost:{{http-port}}/realms/test/broker/kc-saml-signed/endpoint/clients/sso\"}}]}",
+      "note": "signed variant: realm provider with user JdOe and the SAML client of the test realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml/descriptor",
+      "capture": {
+        "pcert": "X509Certificate>([^<]+)<"
+      },
+      "compare_body": false,
+      "note": "the provider's signing certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"kc-saml-signed\", \"providerId\": \"saml\", \"enabled\": true, \"trustEmail\": true, \"addReadTokenRoleOnCreate\": true, \"storeToken\": true, \"firstBrokerLoginFlowAlias\": \"AutoLink\", \"config\": {\"syncMode\": \"IMPORT\", \"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\", \"forceAuthn\": \"false\", \"loginHint\": \"false\", \"postBindingResponse\": \"true\", \"postBindingAuthnRequest\": \"true\", \"validateSignature\": \"true\", \"signingCertificate\": \"{{pcert}}\", \"wantAuthnRequestsSigned\": \"false\", \"backchannelSupported\": \"false\", \"artifactBindingResponse\": \"false\"}}",
+      "note": "validateSignature=true, the provider's certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"kc-saml-wrong\", \"providerId\": \"saml\", \"enabled\": true, \"trustEmail\": true, \"addReadTokenRoleOnCreate\": true, \"storeToken\": true, \"firstBrokerLoginFlowAlias\": \"AutoLink\", \"config\": {\"syncMode\": \"IMPORT\", \"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\", \"forceAuthn\": \"false\", \"loginHint\": \"false\", \"postBindingResponse\": \"true\", \"postBindingAuthnRequest\": \"true\", \"validateSignature\": \"true\", \"signingCertificate\": \"MIICrjCCAZagAwIBAgIURFiZ9yr9N9b3TPmVW2bZVyZ3MFYwDQYJKoZIhvcNAQELBQAwEDEOMAwGA1UEAwwFd3JvbmcwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMBAxDjAMBgNVBAMMBXdyb25nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp7sGYoKhKE5cE43lvJm1EwVRS0xtdPaEyOTkYfGfbclHNKb6FdPob1wfS9Ox7yQyDUDxCkCQ9hPIFZB8BTL8OIzft5jF02IRtdcUDNePUDGEKIkBWw04K5QeggfaEGEBwdSggPlL47IYO8GNAI1feGniP0gSz5v8VfZ/lyHMgYzHm4ag0M29VVOWpNVohDPgmfVbI1yygr4UOvj1GSdHESxrXLAVMEjwd3dTrb0JoAilY1Idr93TqT/D4buxAYvpfiWk5WHbG5DGPweD4PBtZ/q1n6xmR/fUi5slLvTdAPoo/uHLCrRGA+27WeFtr/6NnOUm/oeIG/jDWFQEtdmUQQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQBGnUj1silNPvltB388ldDYAAdlzL8IpHnGwPjznDsdBx8Yt011Bd2SIHhYxAuHio1cNiYelN6M51f5rZov9MUDCx9AVIcbgvrMREBCIEdgl+UYLfnPF4dFyNJfQXVvUvi1B+cR7uqYm89tDNKaUYsEC4Z9cTb8xj6+6wx5G4r0Fj6+DljgJuFlZt4mDy+EjK1z7batolF7lrFQOUB9cLfTTHYupT02muu74GcoaeBGzZ4CKP0gY8EP+I3vG8A49EKfmxSf9TQ/Mccp1e1PRS2vdYk0qLYJEqzn5KbX6CyOeV5FBCWN8a85HVutgGX1ThtKDVAyUscrfzytrKk/FI8P\", \"wantAuthnRequestsSigned\": \"false\", \"backchannelSupported\": \"false\", \"artifactBindingResponse\": \"false\"}}",
+      "note": "validateSignature=true, another certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/identity-provider/instances/kc-saml-signed/mappers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"username-nameid-mapper\", \"identityProviderAlias\": \"kc-saml-signed\", \"identityProviderMapper\": \"saml-username-idp-mapper\", \"config\": {\"syncMode\": \"IMPORT\", \"template\": \"${NAMEID | lowercase}\", \"target\": \"BROKER_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/identity-provider/instances/kc-saml-wrong/mappers",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"username-nameid-mapper\", \"identityProviderAlias\": \"kc-saml-wrong\", \"identityProviderMapper\": \"saml-username-idp-mapper\", \"config\": {\"syncMode\": \"IMPORT\", \"template\": \"${NAMEID | lowercase}\", \"target\": \"BROKER_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml/clients/signed",
+      "capture": {
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "ex": "execution=([^&\\\"]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "cl": "client_id=([A-Za-z0-9_.%-]+)"
+      },
+      "note": "IdP-initiated login at the provider: its login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{sc}}&execution={{ex}}&client_id={{cl}}&tab_id={{tab}}&client_data={{cd}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "body": "username=JdOe&password=pw&credentialId=",
+      "capture": {
+        "resp": {
+          "regex": "name=\"SAMLResponse\" value=\"([^\"]+)\"",
+          "encode": "form"
+        }
+      },
+      "note": "the provider's signed SAMLResponse (auto-post page)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-wrong/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "note": "signed response, another certificate: invalid signature",
+      "body": "SAMLResponse={{resp}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/test/broker/kc-saml-signed/endpoint/clients/sso",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "IdP-initiated POST of a response for JdOe",
+      "body": "SAMLResponse={{resp}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "first-broker login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{loc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "capture": {
+        "loc": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "kid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ksess": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "cb": "name=\\\"SAMLResponse\\\" value=\\\"([^\\\"]+)\\\""
+      },
+      "note": "after first-broker login: the virtual client's auto-post page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/test/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{kid}}; KEYCLOAK_SESSION={{ksess}}"
+      },
+      "note": "navigate to the application: the session already exists"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=JdOe&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "testRealm().users().search(USER_NAME_LDAP, true) hasSize(1): the user list (its profile metadata order is canonicalised, LDAP_PROFILE_CONTEXTS)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?username=jdoe&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the user's id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users/{{uid}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "linked to the provider under the lowercased NameID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/user-storage/{{ldap}}/remove-imported-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "@After: removeImportedUsers"
+    }
+  ],
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  }
+}

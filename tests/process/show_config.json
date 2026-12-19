@@ -1,0 +1,58 @@
+{
+  "note": "show-config: sources (a KC_CONFIG_FILE file), precedence, masking, persisted build options and the Quarkus block.",
+  "files": {
+    "conf/other.conf": "db-url-host=fromconf\nhttp-port=${MYPORT:7000}\ndb-username=fromconf\nhttp-host=confhost\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "show-config"
+      ],
+      "unordered_stdout": true,
+      "env": {
+        "KC_CONFIG_FILE": "/opt/keycloak/conf/other.conf"
+      }
+    },
+    {
+      "args": [
+        "show-config",
+        "all"
+      ],
+      "unordered_stdout": true,
+      "env": {
+        "KC_CONFIG_FILE": "/opt/keycloak/conf/other.conf"
+      }
+    },
+    {
+      "args": [
+        "show-config",
+        "--db-url-host=fromcli",
+        "--db-password=secret"
+      ],
+      "env": {
+        "KC_DB_URL_HOST": "fromenv",
+        "KC_HTTP_HOST": "envhost",
+        "MYPORT": "7001",
+        "KC_LOG_LEVEL_ORG_KEYCLOAK_EVENTS": "debug",
+        "KC_CONFIG_FILE": "/opt/keycloak/conf/other.conf"
+      },
+      "unordered_stdout": true
+    },
+    {
+      "args": [
+        "build",
+        "--db=dev-mem",
+        "--health-enabled=true"
+      ]
+    },
+    {
+      "args": [
+        "show-config"
+      ],
+      "unordered_stdout": true,
+      "env": {
+        "KC_CONFIG_FILE": "/opt/keycloak/conf/other.conf"
+      }
+    }
+  ]
+}

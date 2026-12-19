@@ -1,0 +1,161 @@
+{
+  "note": "UserStorageManager.getUserById(realm, id) is realm-scoped before validateUser. Realms ra and rb each have an ldap component (NO_CACHE) over the sidecar's default tree; rb holds ghost (linked to rb's component, missing from the directory) and orphan (linked to no component). By-id admin requests in ra naming them answer no user and leave them in rb (user count); the same requests in rb remove them.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ra\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-a\",\"name\":\"ldap-a\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"uid\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"READ_ONLY\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"],\"cachePolicy\":[\"NO_CACHE\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"m-ldap-a-username\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}}]}}]},\"users\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"rb\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-b\",\"name\":\"ldap-b\",\"providerId\":\"ldap\",\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"uid\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"READ_ONLY\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"],\"cachePolicy\":[\"NO_CACHE\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"m-ldap-b-username\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}}]}}]},\"users\":[{\"id\":\"u-ghost\",\"username\":\"ghost\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"ghost@local.example\",\"federationLink\":\"ldap-b\",\"attributes\":{\"LDAP_ID\":[\"ghost\"],\"LDAP_ENTRY_DN\":[\"uid=ghost,ou=People,dc=keycloak,dc=org\"]}},{\"id\":\"u-orphan\",\"username\":\"orphan\",\"enabled\":true,\"firstName\":\"Local\",\"lastName\":\"Local\",\"email\":\"orphan@local.example\",\"federationLink\":\"ldap-gone\",\"attributes\":{\"LDAP_ID\":[\"orphan\"],\"LDAP_ENTRY_DN\":[\"uid=orphan,ou=People,dc=keycloak,dc=org\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rb/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ra/users/u-ghost",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ra/users/u-orphan",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ra/users/u-ghost",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"X\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ra/users/u-ghost/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rb/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ra/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rb/users/u-ghost",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rb/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rb/users/u-orphan",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rb/users/count",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

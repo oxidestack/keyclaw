@@ -1,0 +1,336 @@
+{
+  "note": "UpdateEmailActionTokenHandler success (the email updated, info page) in the browser that holds its authentication session: whether it moves the root session's timestamp (keycloak-rs saved through Phase::save). Link at offset 200, a GET of the required action (terms) at offset 400 (accessCodeLifespanLogin and UserAction 300) measures it (ClientSessionCode.isActionActive).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mail_mask": [
+    "(key|token)(=3D|&#61;|=)(?<masked>[A-Za-z0-9_.-]*(=\n[A-Za-z0-9_.-]*)*)",
+    "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]*(=\n[A-Za-z0-9_-]*)*)"
+  ],
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "action-token\\?key=(?<masked>[A-Za-z0-9_.-]+)",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id(=3D|=|&#61;)(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q6[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "wait (?<masked>[0-9]+) seconds",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId|token_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "Expires=(?<masked>[^;]+);"
+  ],
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uev\",\"enabled\":true,\"verifyEmail\":true,\"eventsEnabled\":true,\"smtpServer\":{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"kc@example.org\"},\"users\":[{\"username\":\"uli\",\"enabled\":true,\"firstName\":\"Uli\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"uli@localhost\",\"emailVerified\":true,\"requiredActions\":[\"UPDATE_EMAIL\",\"TERMS_AND_CONDITIONS\"]},{\"username\":\"ulf\",\"enabled\":true,\"firstName\":\"Uli\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"ulf@localhost\",\"emailVerified\":true,\"requiredActions\":[\"UPDATE_EMAIL\",\"TERMS_AND_CONDITIONS\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"accessCodeLifespanLogin\":300,\"accessCodeLifespanUserAction\":300,\"accessCodeLifespan\":60}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uev/users?username=uli&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "uli": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uev/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":10,\"config\":{}}",
+      "note": "enabled, before the terms"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uev/authentication/required-actions/TERMS_AND_CONDITIONS",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"TERMS_AND_CONDITIONS\",\"name\":\"Terms and Conditions\",\"providerId\":\"TERMS_AND_CONDITIONS\",\"enabled\":true,\"defaultAction\":false,\"priority\":20,\"config\":{}}",
+      "note": "enabled: the action that follows the email update"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/uev/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "uli: UPDATE_EMAIL in a realm that verifies email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uev/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=uli&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/uev/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uev/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=Uli.New%40localhost",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the confirmation mail goes to the new address; info page"
+    },
+    {
+      "mail": 1,
+      "note": "the email-update confirmation",
+      "capture": {
+        "link_a": "href=\"http://[^/\"]+(/realms/uev/login-actions/action-token\\?[^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/uev/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{link_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "note": "the confirmation link in the browser that holds the session, at offset 200: the email changes, the emailUpdated info page"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/uev/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/uev/login-actions/authenticate?client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "note": "offset 400: the next required action of the session follows only if the link moved the timestamp (lifespans 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/uev/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/uev/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-b",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "uli: UPDATE_EMAIL in a realm that verifies email"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uev/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=ulf&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/uev/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uev/login-actions/required-action?session_code={{code_b}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "email=Ulf.New%40localhost",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the confirmation mail goes to the new address; info page"
+    },
+    {
+      "mail": 2,
+      "note": "the email-update confirmation",
+      "capture": {
+        "link_b": "href=\"http://[^/\"]+(/realms/uev/login-actions/action-token\\?[^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/uev/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{link_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "note": "the confirmation link in the browser that holds the session, at offset 200: the email changes, the emailUpdated info page"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/uev/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 250}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/uev/login-actions/authenticate?client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "note": "control: offset 250, within the lifespan whether or not the link moved the timestamp"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/uev/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uev/users/{{uli}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

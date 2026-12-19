@@ -1,0 +1,163 @@
+{
+  "note": "a refresh-token logout of a client whose backchannel URL holds ${application.session.host} without a client_session_host note (204; the oracle swallows the failure in backchannelLogoutClientSession's catch, KC-SERVICES0051, and delivers nothing), and a refresh of an online session that is no longer valid (the realm's max lifespan lowered under its age, the refresh token itself unexpired): 400 Session not active and no logout token, as the oracle's session provider already answers null for the expired session, so TokenManager.validateToken's backchannelLogout returns at once. The empty polls answer nothing within the step timeout on both targets.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname={{self-url}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"(exp|iat|expiration)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|id)\":\"(?<masked>[^\"]+)\"",
+    "\"keycloakSessionIds\":\\[\"(?<masked>[^\"]+)\"\\]",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"t\",\"enabled\":true,\"clients\":[{\"clientId\":\"abs\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"frontchannelLogout\":false,\"attributes\":{\"backchannel.logout.url\":\"{{self-url}}/realms/master/app/admin/backchannelLogout\"}},{\"clientId\":\"host\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"frontchannelLogout\":false,\"attributes\":{\"backchannel.logout.url\":\"{{self-url}}/realms/master/app/${application.session.host}/backchannelLogout\"}}],\"users\":[{\"id\":\"11111111-1111-4111-8111-000000000001\",\"username\":\"uabs\",\"enabled\":true,\"email\":\"uabs@example.org\",\"firstName\":\"uabs\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"11111111-1111-4111-8111-000000000002\",\"username\":\"uhost\",\"enabled\":true,\"email\":\"uhost@example.org\",\"firstName\":\"uhost\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/clear-admin-actions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=abs&username=uabs&password=pw&scope=openid",
+      "capture": {
+        "abs": "\"refresh_token\":\"([^\"]+)\"",
+        "abs_sid": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=host&username=uhost&password=pw&scope=openid",
+      "capture": {
+        "host": "\"refresh_token\":\"([^\"]+)\"",
+        "host_sid": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=host&refresh_token={{host}}",
+      "note": "${application.session.host} with no client_session_host note"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-raw-logout",
+      "note": "nothing delivered: the poll is still waiting at the step timeout"
+    },
+    {
+      "sleep_ms": 2500
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/t",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ssoSessionMaxLifespan\":1}",
+      "note": "the session started more than a second ago is now invalid; its refresh token is not expired"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=abs&refresh_token={{abs}}",
+      "note": "400 Session not active; TokenManager.validateToken's backchannelLogout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "nothing delivered for the expired session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/t/users/11111111-1111-4111-8111-000000000001/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "the session is gone"
+    }
+  ]
+}

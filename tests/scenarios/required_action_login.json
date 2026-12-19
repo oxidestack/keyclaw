@@ -1,0 +1,307 @@
+{
+ "note": "a browser login of a user with the UPDATE_PASSWORD required action (AuthenticationManager.nextRequiredAction, redirectToRequiredActions, LoginActionsService.processRequireAction, UpdatePassword): the login form's POST answers 302 to login-actions/required-action; its GET renders login-update-password.ftl; the same session code on a second GET; a stale code answers 302 to the current execution and uses the code up; a POST for another execution with a valid code redirects to the current one, a GET or a used code for another one renders login-page-expired.ftl; a missing and a mismatching password render it with the field errors (history replaceState); the new password finishes the login (302 with the code, identity cookies); the tab is then gone (cookie_not_found); the password grant takes the new password and the user has no required action left; the events (LOGIN, CUSTOM_REQUIRED_ACTION_ERROR, CODE_TO_TOKEN; then the UPDATE_PASSWORD / UPDATE_CREDENTIAL pairs and their errors queried by type: sent within one millisecond, their order in one list is not stable on the oracle). Masks as browser_login_success, plus event times, ids and addresses, and three-digit Content-Length values (the per-type event lists vary with the masked ipAddress).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+  "^[0-9]{3,5}$",
+  "%3A(?<masked>[0-9]+)%2Frealms"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"reqact\", \"enabled\": true, \"eventsEnabled\": true, \"users\": [{\"username\": \"anna\", \"enabled\": true, \"email\": \"anna@localhost\", \"firstName\": \"Anna\", \"lastName\": \"Alt\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PASSWORD\"]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/*\"], \"baseUrl\": \"http://127.0.0.1:8500/base\", \"directAccessGrantsEnabled\": true}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/users?username=anna&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "anna": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=anna&password=password&credentialId="
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code=stale&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=x&password-confirm=y"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=x&password-confirm=y"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code={{code}}&execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=x&password-confirm=y"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/login-actions/required-action?execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code={{code}}&execution=VERIFY_EMAIL&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=x&password-confirm=y"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=&password-confirm=",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=new-pass&password-confirm=other",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password-new=new-pass&password-confirm=new-pass",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/reqact/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/reqact/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=test-app&client_secret=secret&username=anna&password=new-pass&scope=openid",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/users/{{anna}}",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/events?max=20&type=LOGIN&type=LOGIN_ERROR&type=CUSTOM_REQUIRED_ACTION&type=CUSTOM_REQUIRED_ACTION_ERROR&type=CODE_TO_TOKEN&type=CODE_TO_TOKEN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/events?max=20&type=UPDATE_PASSWORD",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/events?max=20&type=UPDATE_CREDENTIAL",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/events?max=20&type=UPDATE_PASSWORD_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/reqact/events?max=20&type=UPDATE_CREDENTIAL_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}

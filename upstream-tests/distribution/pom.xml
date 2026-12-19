@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Upstream's distribution tests (quarkus/tests/integration 26.5.3, tranche T5), run unmodified against a target
+  (the upstream test inventory).
+
+  keycloak-quarkus-integration-tests is published without a tests jar, so the classes are compiled from a verbatim copy
+  of upstream/keycloak/quarkus/tests/integration/src that run.sh makes per target under
+  target/<target>/quarkus/tests/integration. That copy is also surefire's working directory, laid out as upstream's
+  reactor is, because the harness and the tests resolve paths against it:
+    - RawKeycloakDistribution.prepareDistribution unpacks ../../dist/target/keycloak-26.5.3.zip when it exists and the
+      Maven artifact keycloak-quarkus-dist otherwise (quarkus/tests/junit5/.../utils/RawKeycloakDistribution.java:471-509).
+      That is the only seam: run.sh puts a zip of the target's /opt/keycloak there, or none for oracle-distribution;
+    - ApprovalTests (HelpCommandDistTest and others) finds the test's source below the working directory and writes
+      its .received files beside the approved ones, i.e. into the copy, never into the submodule;
+    - ImportDistTest and StartDevCommandDistTest use ./target, which is this build's directory for the target.
+
+  The parent, dependencies, surefire argLine, system properties and groups repeat upstream's
+  quarkus/tests/integration/pom.xml one for one. Additions: keycloakrs.upstream.SkipList (shared with the
+  new-framework runner, compiled from ../new-framework) and the per-target report directory.
+
+  Run it through ./run.sh (a throwaway Linux container), not directly.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.keycloak</groupId>
+        <artifactId>keycloak-quarkus-test-parent</artifactId>
+        <version>26.5.3</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>keycloak-rs</groupId>
+    <artifactId>keycloak-rs-upstream-distribution</artifactId>
+    <!-- Upstream's parents manage their modules at ${project.version}, so this module carries 26.5.3 too. -->
+    <version>26.5.3</version>
+    <packaging>jar</packaging>
+    <name>keycloak-rs: upstream distribution tests (T5)</name>
+
+    <properties>
+        <!-- Overridden by run.sh: the target, the classes, the start timeout. -->
+        <target>oracle-distribution</target>
+        <test>org/keycloak/it/cli/dist/HelpCommandDistTest</test>
+        <startTimeout>120</startTimeout>
+        <skipsDir>${project.basedir}/skips</skipsDir>
+        <!-- The verbatim copy of upstream's module for this target (run.sh makes it). -->
+        <upstreamModule>${project.basedir}/target/${target}/quarkus/tests/integration</upstreamModule>
+
+        <!-- upstream's quarkus/tests/integration/pom.xml -->
+        <kc.quarkus.tests.dist>raw</kc.quarkus.tests.dist>
+        <kc.quarkus.tests.groups>!invalid</kc.quarkus.tests.groups>
+        <approvaltests.version>26.1.0</approvaltests.version>
+        <build-helper-maven-plugin.version>3.3.0</build-helper-maven-plugin.version>
+
+        <!-- Upstream's tests fail a build; here a red is a result, recorded in the reports. -->
+        <maven.test.failure.ignore>true</maven.test.failure.ignore>
+        <!-- Not an upstream build: no license headers, formatting or enforcer rules of its reactor apply. -->
+        <enforcer.skip>true</enforcer.skip>
+        <spotless.check.skip>true</spotless.check.skip>
+        <spotless.apply.skip>true</spotless.apply.skip>
+    </properties>
+
+    <!-- upstream's quarkus/tests/integration/pom.xml, one for one -->
+    <dependencies>
+        <dependency>
+            <groupId>org.keycloak</groupId>
+            <artifactId>keycloak-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.rest-assured</groupId>
+            <artifactId>rest-assured</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.approvaltests</groupId>
+            <artifactId>approvaltests</artifactId>
+            <version>${approvaltests.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bc-fips</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-fips</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bctls-fips</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcutil-fips</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.microsoft.sqlserver</groupId>
+            <artifactId>mssql-jdbc</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.oracle.database.jdbc</groupId>
+            <artifactId>ojdbc17</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.oracle.database.nls</groupId>
+            <artifactId>orai18n</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak</groupId>
+            <artifactId>keycloak-quarkus-server-deployment</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- ./target of the copy, as upstream's module has it; one per target, so targets can run side by side. -->
+        <directory>${upstreamModule}/target</directory>
+        <testSourceDirectory>${upstreamModule}/src/test/java</testSourceDirectory>
+        <testResources>
+            <testResource>
+                <directory>${upstreamModule}/src/test/resources</directory>
+            </testResource>
+            <!-- upstream's module resources (src/main/resources): database/scripts/init-<alias>.sql, which the database
+                 containers load from the classpath (DatabaseContainer.resolveInitScript); upstream's reactor has them
+                 on the classpath as main resources. -->
+            <testResource>
+                <directory>${upstreamModule}/src/main/resources</directory>
+            </testResource>
+            <!-- META-INF/services registering keycloakrs.upstream.SkipList. -->
+            <testResource>
+                <directory>${project.basedir}/src/test/resources</directory>
+            </testResource>
+        </testResources>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build-helper-maven-plugin.version}</version>
+                <executions>
+                    <!-- upstream's quarkus/tests/integration/pom.xml -->
+                    <execution>
+                        <id>add-test-provider-sources</id>
+                        <phase>generate-test-sources</phase>
+                        <goals>
+                            <goal>add-test-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>${upstreamModule}/src/test-providers/java</source>
+                                <!-- keycloakrs.upstream.SkipList; the compiler below excludes the rest of that tree. -->
+                                <source>${project.basedir}/../new-framework/src/test/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>add-test-provider-resources</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>add-test-resource</goal>
+                        </goals>
+                        <configuration>
+                            <resources>
+                                <resource>
+                                    <directory>${upstreamModule}/src/test-providers/resources</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- The new-framework supplier classes; only SkipList is wanted from that tree. -->
+                    <testExcludes>
+                        <testExclude>keycloakrs/upstream/KeycloakRs*.java</testExclude>
+                        <testExclude>org/keycloak/testframework/**</testExclude>
+                    </testExcludes>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <workingDirectory>${upstreamModule}</workingDirectory>
+                    <reportsDirectory>${project.basedir}/target/${target}/surefire-reports</reportsDirectory>
+                    <!-- upstream's quarkus/tests/integration/pom.xml -->
+                    <argLine>-Djdk.net.hosts.file=${project.build.testOutputDirectory}/hosts_file -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError --add-opens=java.base/java.security=ALL-UNNAMED -Djava.util.concurrent.ForkJoinPool.common.threadFactory=io.quarkus.bootstrap.forkjoin.QuarkusForkJoinWorkerThreadFactory</argLine>
+                    <systemPropertyVariables>
+                        <kc.quarkus.tests.dist>${kc.quarkus.tests.dist}</kc.quarkus.tests.dist>
+                        <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                        <!-- RawKeycloakDistribution.getStartTimeout (seconds, default 120) -->
+                        <keycloak.distribution.start.timeout>${startTimeout}</keycloak.distribution.start.timeout>
+                        <keycloakrs.target>${target}</keycloakrs.target>
+                        <keycloakrs.skipsDir>${skipsDir}</keycloakrs.skipsDir>
+                    </systemPropertyVariables>
+                    <groups>${kc.quarkus.tests.groups}</groups>
+                    <properties>
+                        <!-- Registers keycloakrs.upstream.SkipList (src/test/resources/META-INF/services). -->
+                        <configurationParameters>junit.jupiter.extensions.autodetection.enabled=true</configurationParameters>
+                    </properties>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+    <!-- upstream's quarkus/tests/integration/pom.xml `test-database` profile, one for one: the `storage` group, with the
+         database container images (resolved through the parent chain: mirror.gcr.io/postgres:18 etc.). run.sh passes
+         -Ptest-database for a tranche file that carries `# mvn-args: -Ptest-database` (tranches/storage-dist.txt). -->
+    <profiles>
+        <profile>
+            <id>test-database</id>
+            <activation>
+                <activeByDefault>false</activeByDefault>
+            </activation>
+            <properties>
+                <kc.quarkus.tests.groups>storage</kc.quarkus.tests.groups>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <argLine>-Xmx1024m -XX:MaxMetaspaceSize=512m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError</argLine>
+                            <systemPropertyVariables>
+                                <kc.test.storage.database>true</kc.test.storage.database>
+                                <!-- DB Container -->
+                                <kc.db.postgresql.container.image>${postgresql.container}</kc.db.postgresql.container.image>
+                                <kc.db.mariadb.container.image>${mariadb.container}</kc.db.mariadb.container.image>
+                                <kc.db.mysql.container.image>${mysql.container}</kc.db.mysql.container.image>
+                                <kc.infinispan.container.image>${infinispan.container}</kc.infinispan.container.image>
+                                <kc.db.mssql.container.image>${mssql.container}</kc.db.mssql.container.image>
+                                <kc.db.tidb.container.image>${tidb.container}</kc.db.tidb.container.image>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+</project>

@@ -1,0 +1,22 @@
+{
+  "note": "KeycloakApplication.bootstrap constructs the ExportImportManager (DirImportProvider.withDir logs 'Importing from directory', DirImportProvider.java:72) before ApplianceBootstrap.createMasterRealm sets the session's realm, so with log-mdc-enabled the import line carries an empty MDC and the lines after it kc.realmName=master on a fresh database. Started with --import-realm on a fresh dev-file database, then on the kept one (no master realm created); kc.sh import on the kept dev-file database and on a fresh dev-mem one. the MDC rendering is envelope and no longer compared; what remains is which records the import logs, with their level and text.",
+  "files": {
+    "data/import/m-realm.json": "{\"realm\":\"m\",\"enabled\":true}\n"
+  },
+  "invocations": [
+    {
+      "args": ["start-dev", "--import-realm", "--log-mdc-enabled=true", "--log-console-include-mdc=true"],
+      "server": true
+    },
+    {
+      "args": ["start-dev", "--import-realm", "--log-mdc-enabled=true", "--log-console-include-mdc=true"],
+      "server": true
+    },
+    {
+      "args": ["import", "--cache=local", "--dir", "/opt/keycloak/data/import", "--log-mdc-enabled=true"]
+    },
+    {
+      "args": ["import", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/import", "--log-mdc-enabled=true"]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Every class of org.keycloak.it.cli.dist: the 41 @DistributionTest classes (Util.java holds no tests). The
+# storage/database/dist classes need database containers (testcontainers) and are in tranches/storage-dist.txt.
+#
+# mvn-args: -DreuseForks=false
+# One JVM per class. Upstream's classes share surefire's single fork, and ManagementHttpsDistTest's
+# @BeforeEach sets RestAssured.config to followRedirects(false) for the rest of that JVM (it never restores it):
+# OpenApiDistTest#testOpenApiUiEndpointEnabled, which needs RestAssured to follow /openapi/ui's 302, then gets the
+# 302 itself. The oracle is red on it in every in-order run for that reason, and green alone. A fresh JVM per class is
+# the narrowest isolation that keeps every test and every assertion unmodified.
+org/keycloak/it/cli/dist/*

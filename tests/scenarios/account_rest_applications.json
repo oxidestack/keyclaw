@@ -1,0 +1,1938 @@
+{
+  "note": "Account REST applications and consents (AccountRestService.applications / getConsent / grantConsent / updateConsent / revokeConsent): clients in use, with offline tokens, with consents and always displayed; the consent representation with display texts from the account theme (also localised); upsert, unknown client and scope errors, role checks (view-applications, view-consent, manage-consent, view-profile), events, and body failures. Lists with several clients are filtered by name so each answer has one element (the oracle collects clients in a HashSet).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate|lastUpdatedDate)\":[0-9]+",
+    "^[0-9]+$",
+    "ConsentScopeRepresentation@[0-9a-f]+",
+    "\"time\":(?<masked>[0-9]+)",
+    "\"(ipAddress)\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"apps\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"en\",\"de\"],\"defaultLocale\":\"en\",\"eventsEnabled\":true,\"eventsListeners\":[\"jboss-logging\"],\"enabledEventTypes\":[\"GRANT_CONSENT\",\"UPDATE_CONSENT\",\"REVOKE_GRANT\"],\"clients\":[{\"clientId\":\"tok\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true},{\"clientId\":\"app\",\"name\":\"The App\",\"description\":\"An app\",\"enabled\":true,\"publicClient\":true,\"consentRequired\":true,\"rootUrl\":\"http://app.example\",\"baseUrl\":\"/home\",\"attributes\":{\"logoUri\":\"http://app.example/logo.png\",\"policyUri\":\"http://app.example/policy\",\"tosUri\":\"http://app.example/tos\"}},{\"clientId\":\"plain\",\"name\":\"Plain Tool\",\"enabled\":true,\"publicClient\":true},{\"clientId\":\"bearer\",\"name\":\"Bearer Svc\",\"enabled\":true,\"bearerOnly\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"gus\",\"enabled\":true,\"email\":\"gus@example.org\",\"firstName\":\"Gus\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"vic\",\"enabled\":true,\"email\":\"vic@example.org\",\"firstName\":\"Vic\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"vera\",\"enabled\":true,\"email\":\"vera@example.org\",\"firstName\":\"Vera\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"wes\",\"enabled\":true,\"email\":\"wes@example.org\",\"firstName\":\"Wes\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"mia\",\"enabled\":true,\"email\":\"mia@example.org\",\"firstName\":\"Mia\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"hans\",\"enabled\":true,\"email\":\"hans@example.org\",\"firstName\":\"Hans\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/users?username=hans&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_hans": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/apps/users/{{id_hans}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"hans\",\"email\":\"hans@example.org\",\"firstName\":\"Hans\",\"lastName\":\"L\",\"attributes\":{\"locale\":[\"de\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cs1\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"Custom ${emailScopeConsentText} and ${nope}\"}}",
+      "capture": {
+        "sc_cs1": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cs2\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"Plain text\"}}",
+      "capture": {
+        "sc_cs2": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cs3\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\"}}",
+      "capture": {
+        "sc_cs3": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"ce\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${emailScopeConsentText}\"}}",
+      "capture": {
+        "sc_ce": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cp\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${profileScopeConsentText}\"}}",
+      "capture": {
+        "sc_cp": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"hidden\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"false\"}}",
+      "capture": {
+        "sc_hidden": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "cid_app": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=plain",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "cid_plain": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=gus&password=pw",
+      "capture": {
+        "t_gus": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=hans&password=pw",
+      "capture": {
+        "t_hans": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=mia&password=pw&scope=offline_access",
+      "capture": {
+        "t_mia_off": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=app",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=APP",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=zzz",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/v1/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/other",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_mia_off}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/tok/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/bearer/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/plain/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent/",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=app",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_cp}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_cs1}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_cs2}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_cs3}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_hidden}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{cid_app}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{cid_plain}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=app",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/plain/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_cp}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=plain",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/plain/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{cid_plain}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"nope\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":null}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":null}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[null]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"other\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "text/plain",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "a=b"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/vnd.x+json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json; charset=utf-8",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "text/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/xml",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "*/*",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json;q=0.5",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "text/plain",
+        "Accept": "application/json"
+      },
+      "body": "{\"x\":1}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "text/plain",
+        "Accept": "application/json"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent/x",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/tok/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/bearer/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/events?max=50&type=GRANT_CONSENT&type=UPDATE_CONSENT&type=REVOKE_GRANT",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_hans}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications?name=app",
+      "headers": {
+        "Authorization": "Bearer {{t_hans}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_hans}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Accept-Language": "en"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_hans}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_cs1}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_hans}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/users?username=vic&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_vic": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/users?username=vera&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_vera": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/users?username=wes&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_wes": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients/{{acc}}/roles/manage-account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "r_manage_account": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/apps/roles/default-roles-apps/composites",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r_manage_account}}\",\"name\":\"manage-account\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients/{{acc}}/roles/view-profile",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "r_view_profile": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/apps/roles/default-roles-apps/composites",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{r_view_profile}}\",\"name\":\"view-profile\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients/{{acc}}/roles/view-applications",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "gr": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users/{{id_vic}}/role-mappings/clients/{{acc}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{gr}}\",\"name\":\"view-applications\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients/{{acc}}/roles/view-consent",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "gr": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users/{{id_vera}}/role-mappings/clients/{{acc}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{gr}}\",\"name\":\"view-consent\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients/{{acc}}/roles/view-profile",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "gr": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users/{{id_wes}}/role-mappings/clients/{{acc}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{gr}}\",\"name\":\"view-profile\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=vic&password=pw",
+      "capture": {
+        "t_vic": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=vera&password=pw",
+      "capture": {
+        "t_vera": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=wes&password=pw",
+      "capture": {
+        "t_wes": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_vic}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vic}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vic}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vic}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vic}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_vera}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vera}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vera}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vera}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_vera}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_wes}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_wes}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/nope/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_wes}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_wes}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_wes}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/users?username=gus&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "id_gus": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "acc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps/clients/{{acc}}/roles/manage-consent",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "gr": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps/users/{{id_gus}}/role-mappings/clients/{{acc}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{gr}}\",\"name\":\"manage-consent\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=gus&password=pw",
+      "capture": {
+        "t_gus2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{sc_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps/account/applications/app/consent",
+      "headers": {
+        "Authorization": "Bearer {{t_gus2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_gus2}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"apps2\",\"enabled\":true,\"clients\":[{\"clientId\":\"tok\",\"name\":\"Always\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"alwaysDisplayInConsole\":true,\"baseUrl\":\"/home\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps2/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"zed\",\"enabled\":true,\"email\":\"zed@example.org\",\"firstName\":\"Zed\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps2/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=zed&password=pw",
+      "capture": {
+        "t_zed": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps2/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_zed}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps2/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{t_zed}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"apps3\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"en\",\"de\",\"fr\",\"es\"],\"defaultLocale\":\"en\",\"eventsEnabled\":true,\"eventsListeners\":[\"jboss-logging\"],\"enabledEventTypes\":[\"GRANT_CONSENT\",\"UPDATE_CONSENT\",\"REVOKE_GRANT\"],\"clients\":[{\"clientId\":\"tok\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true},{\"clientId\":\"alpha\",\"name\":\"Alpha\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"baseUrl\":\"/a\"},{\"clientId\":\"beta\",\"name\":\"Beta\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"rootUrl\":\"http://beta.example\"},{\"clientId\":\"gamma\",\"name\":\"Gamma\",\"enabled\":true,\"publicClient\":true,\"consentRequired\":true},{\"clientId\":\"delta\",\"name\":\"Delta\",\"enabled\":true,\"publicClient\":true,\"alwaysDisplayInConsole\":true,\"baseUrl\":\"/d\"},{\"clientId\":\"eps\",\"name\":\"Epsilon\",\"enabled\":true,\"publicClient\":true,\"alwaysDisplayInConsole\":true,\"baseUrl\":\"/e\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps3/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"max\",\"enabled\":true,\"email\":\"max@example.org\",\"firstName\":\"Max\",\"lastName\":\"L\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps3/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"ce\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${emailScopeConsentText}\"}}",
+      "capture": {
+        "s_ce": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps3/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cp\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${profileScopeConsentText}\"}}",
+      "capture": {
+        "s_cp": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps3/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cs2\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"Plain text\"}}",
+      "capture": {
+        "s_cs2": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps3/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cs3\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\"}}",
+      "capture": {
+        "s_cs3": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/apps3/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"cs4\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"Custom ${emailScopeConsentText} and ${nope}\"}}",
+      "capture": {
+        "s_cs4": {
+          "header": "Location",
+          "regex": "/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=max&password=pw",
+      "capture": {
+        "m_tok": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=alpha&username=max&password=pw",
+      "capture": {
+        "m_alpha": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=beta&username=max&password=pw&scope=offline_access",
+      "capture": {
+        "m_beta": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tok&username=max&password=pw",
+      "capture": {
+        "m_tok2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/account/applications/alpha/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{s_ce}}\"},{\"id\":\"{{s_cp}}\"},{\"id\":\"{{s_cs2}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/account/applications/beta/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{s_cp}}\"},{\"id\":\"{{s_cs3}}\"},{\"id\":\"{{s_cs4}}\"},{\"id\":\"{{s_ce}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/apps3/account/applications/gamma/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{s_cs2}}\"},{\"id\":\"{{s_cs3}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Accept-Language": "fr"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications?name=a",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications/alpha/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications/beta/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Accept-Language": "es"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/apps3/account/applications/alpha/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "body": "{\"grantedScopes\":[{\"id\":\"{{s_cs4}}\"},{\"id\":\"{{s_cs3}}\"},{\"id\":\"{{s_ce}}\"},{\"id\":\"{{s_cp}}\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications/alpha/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/apps3/account/applications/beta/consent",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/applications",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/apps3/account/v1alpha1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{m_tok}}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/apps3/events?max=50&type=GRANT_CONSENT&type=UPDATE_CONSENT&type=REVOKE_GRANT",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

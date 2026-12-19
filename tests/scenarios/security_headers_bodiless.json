@@ -1,0 +1,344 @@
+{
+  "note": "answers without entity whose security headers follow DefaultSecurityHeadersProvider's media-type rule (no answer type, so the request's: JSON or XML the REST set, a form the HTML set, otherwise generic): RESTEasy's automatic OPTIONS, the CORS preflights, the admin console's redirects, the client redirect, a missing welcome resource; and admin 201s carry the browser headers of the realm in the session's context (the path's realm, the token's realm for a realm create).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "note": "realm create: the 201 carries the token realm's (master) headers, not the new realm's",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"sh\",\"enabled\":true,\"browserSecurityHeaders\":{\"xFrameOptions\":\"DENY\",\"xContentTypeOptions\":\"nosniff2\",\"referrerPolicy\":\"same-origin\",\"xRobotsTag\":\"all\",\"strictTransportSecurity\":\"max-age=1\",\"contentSecurityPolicy\":\"frame-src x;\"}}"
+    },
+    {
+      "note": "admin 201 in realm sh: sh's browser headers, REST set",
+      "method": "POST",
+      "path": "/admin/realms/sh/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user1\",\"enabled\":true}"
+    },
+    {
+      "note": "admin 201 in realm sh with application/*: sh's browser headers, generic set",
+      "method": "POST",
+      "path": "/admin/realms/sh/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/*"
+      },
+      "body": "{\"username\":\"user2\",\"enabled\":true}"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/sh/clients",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"app\",\"redirectUris\":[\"http://app.example/*\"],\"baseUrl\":\"http://app.example/base\",\"publicClient\":true}"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/sh/groups",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"g1\"}"
+    },
+    {
+      "note": "automatic OPTIONS (client registration), request Content-Type none",
+      "method": "OPTIONS",
+      "path": "/realms/sh/clients-registrations/default"
+    },
+    {
+      "note": "automatic OPTIONS (client registration), request Content-Type application/json",
+      "method": "OPTIONS",
+      "path": "/realms/sh/clients-registrations/default",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "automatic OPTIONS (client registration), request Content-Type application/x-www-form-urlencoded",
+      "method": "OPTIONS",
+      "path": "/realms/sh/clients-registrations/default",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "automatic OPTIONS (client registration install), request Content-Type none",
+      "method": "OPTIONS",
+      "path": "/realms/sh/clients-registrations/install/app"
+    },
+    {
+      "note": "automatic OPTIONS (client registration install), request Content-Type application/json",
+      "method": "OPTIONS",
+      "path": "/realms/sh/clients-registrations/install/app",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "automatic OPTIONS (client registration install), request Content-Type application/x-www-form-urlencoded",
+      "method": "OPTIONS",
+      "path": "/realms/sh/clients-registrations/install/app",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "automatic OPTIONS (SAML descriptor), request Content-Type none",
+      "method": "OPTIONS",
+      "path": "/realms/sh/protocol/saml/descriptor"
+    },
+    {
+      "note": "automatic OPTIONS (SAML descriptor), request Content-Type application/json",
+      "method": "OPTIONS",
+      "path": "/realms/sh/protocol/saml/descriptor",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "automatic OPTIONS (SAML descriptor), request Content-Type application/x-www-form-urlencoded",
+      "method": "OPTIONS",
+      "path": "/realms/sh/protocol/saml/descriptor",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "well-known CORS preflight, request Content-Type none",
+      "method": "OPTIONS",
+      "path": "/realms/sh/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://o.example"
+      }
+    },
+    {
+      "note": "well-known CORS preflight, request Content-Type application/json",
+      "method": "OPTIONS",
+      "path": "/realms/sh/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://o.example",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "well-known CORS preflight, request Content-Type application/x-www-form-urlencoded",
+      "method": "OPTIONS",
+      "path": "/realms/sh/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://o.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "admin CORS preflight, request Content-Type none",
+      "method": "OPTIONS",
+      "path": "/admin/realms/sh/users",
+      "headers": {
+        "Origin": "http://o.example"
+      }
+    },
+    {
+      "note": "admin CORS preflight, request Content-Type application/json",
+      "method": "OPTIONS",
+      "path": "/admin/realms/sh/users",
+      "headers": {
+        "Origin": "http://o.example",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "admin CORS preflight, request Content-Type application/x-www-form-urlencoded",
+      "method": "OPTIONS",
+      "path": "/admin/realms/sh/users",
+      "headers": {
+        "Origin": "http://o.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "admin console whoami CORS preflight (the console realm's headers), request Content-Type none",
+      "method": "OPTIONS",
+      "path": "/admin/sh/console/whoami",
+      "headers": {
+        "Origin": "http://o.example"
+      }
+    },
+    {
+      "note": "admin console whoami CORS preflight (the console realm's headers), request Content-Type application/json",
+      "method": "OPTIONS",
+      "path": "/admin/sh/console/whoami",
+      "headers": {
+        "Origin": "http://o.example",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "admin console whoami CORS preflight (the console realm's headers), request Content-Type application/x-www-form-urlencoded",
+      "method": "OPTIONS",
+      "path": "/admin/sh/console/whoami",
+      "headers": {
+        "Origin": "http://o.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "admin root redirect, request Content-Type none",
+      "method": "GET",
+      "path": "/admin/"
+    },
+    {
+      "note": "admin root redirect, request Content-Type application/json",
+      "method": "GET",
+      "path": "/admin/",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "admin root redirect, request Content-Type application/x-www-form-urlencoded",
+      "method": "GET",
+      "path": "/admin/",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "admin console trailing-slash redirect, request Content-Type none",
+      "method": "GET",
+      "path": "/admin/sh/console"
+    },
+    {
+      "note": "admin console trailing-slash redirect, request Content-Type application/json",
+      "method": "GET",
+      "path": "/admin/sh/console",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "admin console trailing-slash redirect, request Content-Type application/x-www-form-urlencoded",
+      "method": "GET",
+      "path": "/admin/sh/console",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "admin console index.html redirect, request Content-Type none",
+      "method": "GET",
+      "path": "/admin/sh/console/index.html"
+    },
+    {
+      "note": "admin console index.html redirect, request Content-Type application/json",
+      "method": "GET",
+      "path": "/admin/sh/console/index.html",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "admin console index.html redirect, request Content-Type application/x-www-form-urlencoded",
+      "method": "GET",
+      "path": "/admin/sh/console/index.html",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "client redirect 303, request Content-Type none",
+      "method": "GET",
+      "path": "/realms/sh/clients/app/redirect"
+    },
+    {
+      "note": "client redirect 303, request Content-Type application/json",
+      "method": "GET",
+      "path": "/realms/sh/clients/app/redirect",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "client redirect 303, request Content-Type application/x-www-form-urlencoded",
+      "method": "GET",
+      "path": "/realms/sh/clients/app/redirect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "client redirect 204 (unknown client), request Content-Type none",
+      "method": "GET",
+      "path": "/realms/sh/clients/nope/redirect"
+    },
+    {
+      "note": "client redirect 204 (unknown client), request Content-Type application/json",
+      "method": "GET",
+      "path": "/realms/sh/clients/nope/redirect",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "client redirect 204 (unknown client), request Content-Type application/x-www-form-urlencoded",
+      "method": "GET",
+      "path": "/realms/sh/clients/nope/redirect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    },
+    {
+      "note": "missing welcome resource 404, request Content-Type none",
+      "method": "GET",
+      "path": "/welcome-content/nope.css"
+    },
+    {
+      "note": "missing welcome resource 404, request Content-Type application/json",
+      "method": "GET",
+      "path": "/welcome-content/nope.css",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "note": "missing welcome resource 404, request Content-Type application/x-www-form-urlencoded",
+      "method": "GET",
+      "path": "/welcome-content/nope.css",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      }
+    }
+  ]
+}

@@ -1,0 +1,156 @@
+{
+  "note": "260-2: the blocking workflow executor's 1000 ms executor-task-timeout on a login (LOGIN user event -> USER_AUTHENTICATED, WorkflowEventListener.onEvent(Event)): a notify-user step whose realm SMTP server is a black hole (192.0.2.1, connectionTimeout 2000 ms) outlives it, so the password grant answers 500 unknown_error. The task carries on: alice is enabled right after, one login each of bob, carol and dave (each 1 s, each also timing out; distinct users so none of their own tasks has disabled them yet) later the next step has disabled her and her next login is refused. Relies on SYNs to 192.0.2.1 being dropped, not refused.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(?:access_token|refresh_token|id_token|session_state)\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"wftimeoutlogin\", \"enabled\": true, \"smtpServer\": {\"host\": \"192.0.2.1\", \"port\": \"25\", \"from\": \"auto@keycloak.org\", \"connectionTimeout\": \"2000\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutlogin/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\", \"firstName\": \"A\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutlogin/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"firstName\": \"A\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutlogin/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"carol\", \"enabled\": true, \"email\": \"carol@example.org\", \"firstName\": \"A\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutlogin/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"dave\", \"enabled\": true, \"email\": \"dave@example.org\", \"firstName\": \"A\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeoutlogin/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"slow\", \"on\": \"USER_AUTHENTICATED\", \"steps\": [{\"uses\": \"notify-user\"}, {\"uses\": \"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wftimeoutlogin/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=alice&password=secret"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wftimeoutlogin/users?username=alice&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wftimeoutlogin/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bob&password=secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wftimeoutlogin/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=carol&password=secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wftimeoutlogin/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=dave&password=secret"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wftimeoutlogin/users?username=alice&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wftimeoutlogin/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=alice&password=secret"
+    }
+  ]
+}

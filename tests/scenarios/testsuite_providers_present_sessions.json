@@ -1,0 +1,286 @@
+{
+  "note": "The old suite's testing providers JAR in providers/ (fixture): `get-last-session-refresh`, `get-client-sessions-count`, `remove-expired` and the Infinispan time service switch (`set-`/`revert-testing-infinispan-time-service`, upstream's IllegalStateExceptions on a double set or revert); then a `time-offset` move past the SSO idle timeout first with the switch off (criterion 4), then on, each followed by `remove-expired` and the offset reset. Steps from item 187's by-hand oracle check. `get-last-session-refresh` answers the server clock in seconds, masked.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "^[0-9]{9,}$",
+    "\"currentTime\":\"?(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"r187\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\"",
+        "s2": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s2}}&offline=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s2}}&offline=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session=nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=nope&session=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=r187&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session=nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=nope&session=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?session=x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-expired?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-expired?realm=nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-expired"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/remove-expired?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":\"100000\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-expired?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":\"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nope/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\"",
+        "s3": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":\"100000\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s3}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s3}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-expired?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":\"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s3}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    }
+  ]
+}

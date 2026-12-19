@@ -1,0 +1,93 @@
+{
+  "note": "spi-workflow--default--executor-task-timeout is read: raised to 5000 ms, the same black-hole SMTP task (connectionTimeout 1200 ms, past the 1000 ms default) completes within it, so the ad-hoc activation answers 204 and alice is disabled when it answers. Relies on SYNs to 192.0.2.1 being dropped, not refused.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true",
+      "--spi-workflow--default--executor-task-timeout=5000"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"wfnotimeout\", \"enabled\": true, \"smtpServer\": {\"host\": \"192.0.2.1\", \"port\": \"25\", \"from\": \"auto@keycloak.org\", \"connectionTimeout\": \"1200\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfnotimeout/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\"}",
+      "capture": {
+        "alice": {
+          "header": "Location",
+          "regex": "/users/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfnotimeout/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"slow\", \"steps\": [{\"uses\": \"notify-user\"}, {\"uses\": \"disable-user\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfnotimeout/workflows/{{wf}}/activate/USERS/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wfnotimeout/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

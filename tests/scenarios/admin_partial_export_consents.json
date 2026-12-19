@@ -1,0 +1,69 @@
+{
+  "note": "Admin partial export of a realm whose service-account user has consents (ExportUtils.exportUser's Grants: getConsentsStream as ModelToRepresentation.toRepresentation(UserConsentModel)): two consents (one granting two realm client scopes, one granting one); a regular user's consent is not exported. exportClients with and without exportGroupsAndRoles, then groups and roles alone (no users). Java hash-ordered arrays compared as sets (tests/common/canonical.rs EXPORT_CONTEXTS).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(createdDate|lastUpdatedDate)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"pec\",\"enabled\":true,\"clientScopes\":[{\"name\":\"extra\",\"protocol\":\"openid-connect\",\"attributes\":{\"include.in.token.scope\":\"true\"}},{\"name\":\"second\",\"protocol\":\"openid-connect\"}],\"clients\":[{\"clientId\":\"sa\",\"enabled\":true,\"publicClient\":false,\"secret\":\"s3cret\",\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false},{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"redirectUris\":[\"http://localhost/*\"],\"consentRequired\":true,\"optionalClientScopes\":[\"extra\"]}],\"users\":[{\"username\":\"service-account-sa\",\"enabled\":true,\"serviceAccountClientId\":\"sa\",\"clientConsents\":[{\"clientId\":\"app\",\"grantedClientScopes\":[\"extra\",\"second\"]},{\"clientId\":\"sa\",\"grantedClientScopes\":[\"second\"]}]},{\"username\":\"alice\",\"enabled\":true,\"clientConsents\":[{\"clientId\":\"app\",\"grantedClientScopes\":[\"second\"]}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pec/partial-export?exportClients=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pec/partial-export?exportGroupsAndRoles=true&exportClients=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pec/partial-export?exportGroupsAndRoles=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

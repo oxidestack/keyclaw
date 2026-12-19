@@ -1,0 +1,279 @@
+{
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=scripts"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(jti|session_state)\" ?: ?\"(?<masked>[^\"]+)\"",
+  "\"(nbf|expires_in|refresh_expires_in)\":(?<masked>[0-9]+)"
+ ],
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-deployment-26.5.3.jar"
+  }
+ },
+ "note": "deployed script authenticators (providers-deployment JAR, --features=scripts) as REQUIRED executions of a copy of the direct grant flow: auth-example.js (user binding, LOG, context.success, context.failure(INVALID_USER)) and auth-session.js (authenticationSession realm, client and protocol checks: INVALID_CLIENT_SESSION, UNKNOWN_CLIENT).",
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"test\", \"enabled\": true, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@localhost\", \"emailVerified\": true, \"firstName\": \"alice\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"username\": \"fail\", \"enabled\": true, \"email\": \"fail@localhost\", \"emailVerified\": true, \"firstName\": \"fail\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}, {\"clientId\": \"other-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"js2\", \"enabled\": true, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@localhost\", \"emailVerified\": true, \"firstName\": \"alice\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"username\": \"fail\", \"enabled\": true, \"email\": \"fail@localhost\", \"emailVerified\": true, \"firstName\": \"fail\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}, {\"clientId\": \"other-app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/test/authentication/flows/direct%20grant/copy",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"newName\": \"dg-ex\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/test/authentication/flows/dg-ex/executions/execution",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"provider\": \"script-scripts/auth-example.js\"}",
+   "capture": {
+    "ex_dg_ex": {
+     "header": "Location",
+     "regex": "/executions/([^/]+)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/authentication/flows/dg-ex/executions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"{{ex_dg_ex}}\", \"requirement\": \"REQUIRED\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/test/authentication/flows/dg-ex/executions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/test/authentication/flows/direct%20grant/copy",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"newName\": \"dg-sess\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/test/authentication/flows/dg-sess/executions/execution",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"provider\": \"script-scripts/auth-session.js\"}",
+   "capture": {
+    "ex_dg_sess": {
+     "header": "Location",
+     "regex": "/executions/([^/]+)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test/authentication/flows/dg-sess/executions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"{{ex_dg_sess}}\", \"requirement\": \"REQUIRED\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/test/authentication/flows/dg-sess/executions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/js2/authentication/flows/direct%20grant/copy",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"newName\": \"dg-sess\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/js2/authentication/flows/dg-sess/executions/execution",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"provider\": \"script-scripts/auth-session.js\"}",
+   "capture": {
+    "ex_dg_sess": {
+     "header": "Location",
+     "regex": "/executions/([^/]+)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/js2/authentication/flows/dg-sess/executions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"{{ex_dg_sess}}\", \"requirement\": \"REQUIRED\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/js2/authentication/flows/dg-sess/executions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"test\", \"directGrantFlow\": \"dg-ex\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=test-app&client_secret=secret&username=alice&password=pw"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=test-app&client_secret=secret&username=fail&password=pw"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/test",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"test\", \"directGrantFlow\": \"dg-sess\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=test-app&client_secret=secret&username=alice&password=pw"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/test/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=other-app&client_secret=secret&username=alice&password=pw"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/js2",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"js2\", \"directGrantFlow\": \"dg-sess\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/js2/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=test-app&client_secret=secret&username=alice&password=pw"
+  }
+ ]
+}

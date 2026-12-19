@@ -1,0 +1,166 @@
+{
+  "note": "Realm import validates every client it creates (DefaultExportImportManager.createClients: ValidationUtil.validateClient): the first invalid client is a RuntimeException(\"Invalid client <clientId>: <errors>\"), answered 500 unknown_error by POST /admin/realms, nothing written. URL checks, ACR values against the realm's ACR-to-LoA map and the imported browser flow's LoA conditions, session timeouts, jwks, pairwise mappers, a blank client id. Partial import validates nothing (ClientsPartialImport).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"secret\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv1\",\"enabled\":true,\"clients\":[{\"clientId\":\"c1\",\"redirectUris\":[\"http://a/#frag\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cv1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv2\",\"enabled\":true,\"clients\":[{\"clientId\":\"ok\",\"redirectUris\":[\"http://a/*\"]},{\"clientId\":\"c2\",\"rootUrl\":\"javascript:alert(1)\",\"redirectUris\":[\"http://a/#frag\"]},{\"clientId\":\"c3\",\"baseUrl\":\"javascript:x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cv2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv3\",\"enabled\":true,\"attributes\":{\"acr.loa.map\":\"{\\\"gold\\\":2}\"},\"clients\":[{\"clientId\":\"c1\",\"attributes\":{\"default.acr.values\":\"gold##silver\",\"minimum.acr.value\":\"1\",\"client.session.idle.timeout\":\"999999999\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv4\",\"enabled\":true,\"clients\":[{\"clientId\":\"c1\",\"redirectUris\":[\"http://a/x\",\"http://b/y\"],\"protocolMappers\":[{\"name\":\"pw\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv5\",\"enabled\":true,\"clients\":[{\"clientId\":\"c1\",\"redirectUris\":[\"http://a/x\"],\"protocolMappers\":[{\"name\":\"pw\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-sha256-pairwise-sub-mapper\",\"config\":{\"sectorIdentifierUri\":\"no-scheme\"}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv6\",\"enabled\":true,\"clients\":[{\"clientId\":\"c1\",\"adminUrl\":\"javascript:x\",\"attributes\":{\"use.jwks.url\":\"true\",\"use.jwks.string\":\"true\",\"jwks.url\":\"http://x/jwks\",\"jwks.string\":\"{}\",\"client.session.max.lifespan\":\"999999999\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv7\",\"enabled\":true,\"clients\":[{\"clientId\":\"c1\",\"redirectUris\":[\"http://a/*\"],\"attributes\":{\"minimum.acr.value\":\"3\",\"default.acr.values\":\"3\"}}],\"authenticationFlows\":[{\"alias\":\"loa-browser\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"auth-cookie\",\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"autheticatorFlow\":false,\"userSetupAllowed\":false},{\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"autheticatorFlow\":true,\"flowAlias\":\"loa-forms\",\"userSetupAllowed\":false}]},{\"alias\":\"loa-forms\",\"providerId\":\"basic-flow\",\"topLevel\":false,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"conditional-level-of-authentication\",\"authenticatorConfig\":\"loa3\",\"requirement\":\"REQUIRED\",\"priority\":10,\"autheticatorFlow\":false,\"userSetupAllowed\":false}]}],\"authenticatorConfig\":[{\"alias\":\"loa3\",\"config\":{\"loa-condition-level\":\"3\",\"loa-max-age\":\"36000\"}}],\"browserFlow\":\"loa-browser\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cv7/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv8\",\"enabled\":true,\"clients\":[{\"clientId\":\"c1\",\"attributes\":{\"minimum.acr.value\":\"1\"}}],\"authenticationFlows\":[{\"alias\":\"loa-browser\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"auth-cookie\",\"requirement\":\"ALTERNATIVE\",\"priority\":10,\"autheticatorFlow\":false,\"userSetupAllowed\":false},{\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"autheticatorFlow\":true,\"flowAlias\":\"loa-forms\",\"userSetupAllowed\":false}]},{\"alias\":\"loa-forms\",\"providerId\":\"basic-flow\",\"topLevel\":false,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"conditional-level-of-authentication\",\"authenticatorConfig\":\"loa3\",\"requirement\":\"REQUIRED\",\"priority\":10,\"autheticatorFlow\":false,\"userSetupAllowed\":false}]}],\"authenticatorConfig\":[{\"alias\":\"loa3\",\"config\":{\"loa-condition-level\":\"3\",\"loa-max-age\":\"36000\"}}],\"browserFlow\":\"loa-browser\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cv9\",\"enabled\":true,\"clients\":[{\"redirectUris\":[\"http://a/*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cv7/partialImport",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"ifResourceExists\":\"FAIL\",\"clients\":[{\"clientId\":\"bad\",\"rootUrl\":\"javascript:x\",\"redirectUris\":[\"http://a/#f\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cv7/clients?clientId=bad",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

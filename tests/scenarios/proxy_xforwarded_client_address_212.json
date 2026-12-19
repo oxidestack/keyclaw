@@ -1,0 +1,554 @@
+{
+  "note": "with `proxy-headers=xforwarded` the forwarded client keeps its text. `ClientConnection.getRemoteHost` (Vert.x `SocketAddress.host()` after Quarkus `ForwardedParser.parseHostAndPort`: brackets, case, leading zeros and non-addresses kept) feeds login events, brute-force lastIPFailure, admin events, user sessions and the service account's clientHost/clientAddress; `getRemoteAddr` (`hostAddress()`, an address only for a Netty-valid IP literal) feeds sslRequired=external.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--proxy-headers=xforwarded"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|lastFailure|start|lastAccess)\":(?P<masked>[0-9]+)",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(iat|exp|auth_time|nbf)\":[0-9]+",
+    "\"sid\":\"[^\"]*\"",
+    "\"kid\" : \"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "\"createdTimestamp\":(?P<masked>[0-9]+)",
+    "\"id\":\"(?P<masked>[A-Za-z0-9_-]{24})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"xff\", \"enabled\": true, \"sslRequired\": \"none\", \"eventsEnabled\": true, \"adminEventsEnabled\": true, \"bruteForceProtected\": true, \"failureFactor\": 30, \"quickLoginCheckMilliSeconds\": 0, \"users\": [{\"username\": \"user1\", \"enabled\": true, \"email\": \"user1@example.org\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"svc\", \"secret\": \"s3cret\", \"publicClient\": false, \"serviceAccountsEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "2001:db8:85a3::8a2e:370:7334"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "10.1.2.3"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "unknown"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "[2001:db8::1]:4711"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "10.1.2.3:4711"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "\"192.0.2.7\""
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "2001:DB8:0:0:0:0:0:1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "2001:db8::1:4711"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "1.2.3.4:"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "010.001.002.003"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "198.51.100.1, 5.6.7.8"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/attack-detection/brute-force/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/xff/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json",
+        "X-Forwarded-For": "2001:db8:85a3::8a2e:370:7334"
+      },
+      "body": "{\"firstName\":\"G\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/admin-events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "2001:db8:85a3::8a2e:370:7334"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/xff/users/{{uid}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xff/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "[2001:db8::5]:99"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=s3cret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"xffext\", \"enabled\": true, \"sslRequired\": \"external\", \"eventsEnabled\": true, \"adminEventsEnabled\": true, \"bruteForceProtected\": true, \"failureFactor\": 30, \"quickLoginCheckMilliSeconds\": 0, \"users\": [{\"username\": \"user1\", \"enabled\": true, \"email\": \"user1@example.org\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"svc\", \"secret\": \"s3cret\", \"publicClient\": false, \"serviceAccountsEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "010.001.002.003"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "0010.1.2.3"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "127.000.000.001"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "[::1]"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "::1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "fd00::1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "fe80::1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "169.254.1.1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "0.0.0.0"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "::"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "unknown"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "::ffff:10.0.0.1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "::ffff:8.8.8.8"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "198.51.100.1"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xffext/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "10.1.2"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=nobody&password=bad"
+    }
+  ]
+}

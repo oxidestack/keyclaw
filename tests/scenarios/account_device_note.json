@@ -1,0 +1,461 @@
+{
+  "note": "Device notes: password-grant sessions made with various User-Agent strings (and a 513-character one, which attaches nothing), each listed by account REST sessions/devices (os, osVersion, device, mobile, browser) and then logged out.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$",
+    "\"(id|sid)\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(started|lastAccess)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"expires\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ses\",\"enabled\":true,\"ssoSessionMaxLifespan\":7200,\"offlineSessionIdleTimeout\":86400,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"http://good.example\"]},{\"clientId\":\"named\",\"name\":\"Named App\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ses/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"gina\",\"enabled\":true,\"email\":\"gina@example.org\",\"firstName\":\"Gina\",\"lastName\":\"G\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.2478.67"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (iPad; CPU OS 12_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1 Mobile/15E148 Safari/604.1"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "curl/8.7.1"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/4.0 (compatible; MSIE 6.0; Windows NT 5.1; SV1)"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (Linux; U; Android 4.0.3; ko-kr; LG-L160L Build/IML74K) AppleWebkit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft; Lumia 950) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/52.0.2743.116 Mobile Safari/537.36 Edge/15.14977"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Safari"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "t": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{t}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Authorization": "Bearer {{t}}",
+        "Accept": "application/json"
+      }
+    }
+  ]
+}

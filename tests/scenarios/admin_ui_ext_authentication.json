@@ -1,0 +1,686 @@
+{
+  "note": "Admin UI extension: AuthenticationManagementResource, flows with usedBy, the clients and identity providers using a flow, required actions with configurable.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(session_state|ipAddress)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|start|lastAccess|lastFailure)\":[0-9]+",
+    "\"not-before-policy\":(?P<masked>[0-9]+)",
+    "\"secret\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "\"client\\.secret\\.creation\\.time\":\"[0-9]+\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"uxa\",\"enabled\":true,\"users\":[{\"username\":\"querier\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"querier\",\"email\":\"querier@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-clients\"]}},{\"username\":\"uq\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"uq\",\"email\":\"uq@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-users\"]}},{\"username\":\"nobody\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"nobody\",\"email\":\"nobody@test\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"myclient\",\"secret\":\"mysecret\",\"directAccessGrantsEnabled\":true},{\"clientId\":\"cb\"},{\"clientId\":\"cd\"},{\"clientId\":\"cboth\"},{\"clientId\":\"a-both\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"myflow\",\"description\":\"Mine\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"myflow2\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"myflow3\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myflow": "\"id\":\"([0-9a-f-]{36})\",\"alias\":\"myflow\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myflow2": "\"id\":\"([0-9a-f-]{36})\",\"alias\":\"myflow2\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "myflow3": "\"id\":\"([0-9a-f-]{36})\",\"alias\":\"myflow3\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/clients?clientId=cb",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cb": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/clients?clientId=cd",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cd": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/clients?clientId=cboth",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cboth": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/clients?clientId=a-both",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "aboth": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxa/clients/{{cb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cb\",\"authenticationFlowBindingOverrides\":{\"browser\":\"{{myflow}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxa/clients/{{cd}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cd\",\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"{{myflow}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxa/clients/{{cboth}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cboth\",\"authenticationFlowBindingOverrides\":{\"browser\":\"{{myflow}}\",\"direct_grant\":\"{{myflow}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxa/clients/{{aboth}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"a-both\",\"authenticationFlowBindingOverrides\":{\"browser\":\"{{myflow}}\",\"direct_grant\":\"{{myflow}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"idp1\",\"providerId\":\"oidc\",\"firstBrokerLoginFlowAlias\":\"myflow\",\"config\":{\"authorizationUrl\":\"http://localhost:1/auth\",\"tokenUrl\":\"http://localhost:1/token\",\"clientId\":\"c\",\"clientSecret\":\"s\",\"clientAuthMethod\":\"client_secret_post\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"idp2\",\"providerId\":\"oidc\",\"displayName\":\"Second\",\"postBrokerLoginFlowAlias\":\"myflow2\",\"config\":{\"authorizationUrl\":\"http://localhost:1/auth\",\"tokenUrl\":\"http://localhost:1/token\",\"clientId\":\"c\",\"clientSecret\":\"s\",\"clientAuthMethod\":\"client_secret_post\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"idp0\",\"providerId\":\"oidc\",\"firstBrokerLoginFlowAlias\":\"myflow2\",\"postBrokerLoginFlowAlias\":\"myflow2\",\"config\":{\"authorizationUrl\":\"http://localhost:1/auth\",\"tokenUrl\":\"http://localhost:1/token\",\"clientId\":\"c\",\"clientSecret\":\"s\",\"clientAuthMethod\":\"client_secret_post\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=querier&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "querier": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=uq&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "uq": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/uxa/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=myclient&username=nobody&password=password&scope=openid&client_secret=mysecret",
+      "capture": {
+        "nobody": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxa",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"directGrantFlow\":\"myflow3\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/required-actions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?search=both",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?first=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?max=2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?first=1&search=c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?first=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?first=-1&search=c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?max=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}?search=idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}?search=sec",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}?search=%22idp0%22",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}?first=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}?first=-1&max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/{{myflow2}}?max=-1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/x/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/idp/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/required-actions/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}/x",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows/x/y",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/required-actions",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/required-actions",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{querier}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows",
+      "headers": {
+        "Authorization": "Bearer {{uq}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/required-actions",
+      "headers": {
+        "Authorization": "Bearer {{uq}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{uq}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{uq}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{uq}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/flows",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/required-actions",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/uxa/ui-ext/authentication-management/clients/{{myflow}}?max=x",
+      "headers": {
+        "Authorization": "Bearer {{nobody}}"
+      }
+    }
+  ]
+}

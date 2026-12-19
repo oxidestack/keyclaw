@@ -1,0 +1,68 @@
+{
+  "note": "syncMappers' log lines (LDAPStorageProviderFactory.syncMappers, RoleLDAPStorageMapper / GroupLDAPStorageMapper sync) compared by level and text through two full syncs: 'Sync of federation mapper... finished. Status: UserFederationSyncResult [... ]' for a realm role mapper and a flat group mapper that change something (the second sync updates the groups again, the roles are unchanged and silent) and the sync's own lines. A role mapper on a missing client is left out: its WARN lines at user import (the mapper's proxy) are not ported.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"time\":[0-9]+",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"[0-9]+\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "lastSync_FULL=\\[(?<masked>[0-9]+)\\]",
+    "\"(session_state|scope)\":\"(?<masked>[^\"]*)\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "ldap": "ldap/mapper-sync.ldif",
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          },
+          "compare_body": false
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldapmaplog\", \"enabled\": true, \"clients\": [{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccccc\", \"clientId\": \"finance\", \"enabled\": true, \"bearerOnly\": true}], \"groups\": [{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddddd\", \"name\": \"flat\"}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-ms\", \"name\": \"ldap-ms\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-role-realm\", \"name\": \"role-realm\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"use.realm.roles.mapping\": [\"true\"]}}, {\"id\": \"m-group-flat\", \"name\": \"group-flat\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [\"description\"], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=FlatGroups,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"groups.path\": [\"/flat\"], \"preserve.group.inheritance\": [\"false\"], \"drop.non.existing.groups.during.sync\": [\"true\"]}}]}}, {\"id\": \"ldap-down\", \"name\": \"ldap-down\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://127.0.0.1:1\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-down-role\", \"name\": \"down-role\", \"providerId\": \"role-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"mode\": [\"READ_ONLY\"], \"use.realm.roles.mapping\": [\"true\"]}}]}}]}}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/ldapmaplog/user-storage/ldap-ms/sync?action=triggerFullSync",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/ldapmaplog/user-storage/ldap-ms/sync?action=triggerFullSync",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "note": "A cache-config-file within keyclaw's subset: CacheConfigurator.applyDefaultConfiguration WARNs when the file defines one of Keycloak's caches without cache-config-mutate=true (a cache of the user's own does not count); the file's <memory max-count> is the bound a negative cache-embedded-<cache>-max-count reverts to, a cache the file defines without one stays unbounded (no record); a transport makes the container clustered and validateWorkCacheConfiguration then refuses a work cache that is not replicated, after the WARN (ClusterConfigDistTest#testCustomCacheConfigurationWarning, #testCustomCacheConfigurationNoWarning, #testCustomUserCacheConfigurationNoWarning).",
+  "files": {
+    "conf/cache-ispn-custom-cache.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!--\n  ~ Copyright 2019 Red Hat, Inc. and/or its affiliates\n  ~ and other contributors as indicated by the @author tags.\n  ~\n  ~ Licensed under the Apache License, Version 2.0 (the \"License\");\n  ~ you may not use this file except in compliance with the License.\n  ~ You may obtain a copy of the License at\n  ~\n  ~ http://www.apache.org/licenses/LICENSE-2.0\n  ~\n  ~ Unless required by applicable law or agreed to in writing, software\n  ~ distributed under the License is distributed on an \"AS IS\" BASIS,\n  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n  ~ See the License for the specific language governing permissions and\n  ~ limitations under the License.\n  -->\n\n<infinispan\n        xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n        xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\"\n        xmlns=\"urn:infinispan:config:15.0\">\n\n    <cache-container name=\"keycloak\">\n        <transport lock-timeout=\"60000\"/>\n        <local-cache name=\"realms\">\n            <encoding>\n                <key media-type=\"application/x-java-object\"/>\n                <value media-type=\"application/x-java-object\"/>\n            </encoding>\n            <memory max-count=\"10000\"/>\n        </local-cache>\n    </cache-container>\n</infinispan>\n",
+    "conf/cache-ispn-custom-user-cache.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!--\n  ~ Copyright 2019 Red Hat, Inc. and/or its affiliates\n  ~ and other contributors as indicated by the @author tags.\n  ~\n  ~ Licensed under the Apache License, Version 2.0 (the \"License\");\n  ~ you may not use this file except in compliance with the License.\n  ~ You may obtain a copy of the License at\n  ~\n  ~ http://www.apache.org/licenses/LICENSE-2.0\n  ~\n  ~ Unless required by applicable law or agreed to in writing, software\n  ~ distributed under the License is distributed on an \"AS IS\" BASIS,\n  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n  ~ See the License for the specific language governing permissions and\n  ~ limitations under the License.\n  -->\n\n<infinispan\n        xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n        xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\"\n        xmlns=\"urn:infinispan:config:15.0\">\n\n    <cache-container name=\"keycloak\">\n        <transport lock-timeout=\"60000\"/>\n        <local-cache name=\"user-cache\" />\n    </cache-container>\n</infinispan>\n",
+    "conf/local-users.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <local-cache name=\"users\">\n            <memory max-count=\"500\"/>\n            <expiration lifespan=\"60000\" max-idle=\"30000\"/>\n        </local-cache>\n    </cache-container>\n</infinispan>\n",
+    "conf/local-realms-unbounded.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <local-cache name=\"realms\"/>\n    </cache-container>\n</infinispan>\n",
+    "conf/work-local.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:infinispan:config:15.0 http://www.infinispan.org/schemas/infinispan-config-15.0.xsd\" xmlns=\"urn:infinispan:config:15.0\">\n    <cache-container name=\"keycloak\">\n        <transport lock-timeout=\"60000\"/>\n        <local-cache name=\"work\"/>\n    </cache-container>\n</infinispan>\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=cache-ispn-custom-cache.xml"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=cache-ispn-custom-cache.xml",
+        "--cache-config-mutate=true"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=cache-ispn-custom-user-cache.xml"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=local-users.xml",
+        "--cache-embedded-users-max-count=-1"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=local-realms-unbounded.xml",
+        "--cache-embedded-realms-max-count=-1",
+        "--cache-config-mutate=true"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start-dev",
+        "--cache-config-file=work-local.xml"
+      ]
+    }
+  ]
+}

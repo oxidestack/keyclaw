@@ -1,0 +1,197 @@
+{
+  "note": "the default registration provider's PUT answer and the stored frontchannelLogout when it differs from publicClient (with and without the field), read back with GET, plus an openid-connect provider PUT. Registration access token from the admin regenerate call, recaptured after each rotating PUT (masked). UUIDs and secrets are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\"",
+    "\"client_id_issued_at\":[0-9]+",
+    "\"(registrationAccessToken|registration_access_token)\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "body": "{\"realm\":\"fcl\",\"enabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fcl/clients",
+      "body": "{\"clientId\":\"c1\",\"protocol\":\"openid-connect\",\"publicClient\":false,\"frontchannelLogout\":true}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fcl/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cid": "^\\[\\{\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fcl/clients/{{cid}}/registration-access-token",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "body": "{\"clientId\":\"c1\"}",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "body": "{\"clientId\":\"c1\",\"frontchannelLogout\":true}",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "body": "{\"clientId\":\"c1\",\"publicClient\":true,\"frontchannelLogout\":false}",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "body": "{\"clientId\":\"c1\",\"publicClient\":false}",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/fcl/clients-registrations/openid-connect/c1",
+      "body": "{\"client_id\":\"c1\",\"token_endpoint_auth_method\":\"client_secret_basic\"}",
+      "headers": {
+        "Authorization": "Bearer {{rat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rat": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fcl/clients-registrations/default/c1",
+      "headers": {
+        "Authorization": "Bearer {{rat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fcl/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

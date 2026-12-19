@@ -1,0 +1,1054 @@
+{
+  "note": "Client policies on the client-credentials grant (ServiceAccountTokenRequestContext and its response context) and the password grant (ResourceOwnerPasswordCredentialsContext and its response context): reject-request under the client-dependent conditions (client-roles, client-attributes, client-access-type, client-type, client-scopes), grant-type on requests and responses, and the executors acting on those events; each grant followed by the newest stored event.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|timestamp|client_id_issued_at|exp|iat)\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"sessionId\":\"(?P<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token|registrationAccessToken|registration_access_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cpg\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"cpg-client\",\"secret\":\"secret\",\"publicClient\":false,\"serviceAccountsEnabled\":true,\"directAccessGrantsEnabled\":true,\"attributes\":{\"cp-attr\":\"x\"}}],\"roles\":{\"client\":{\"cpg-client\":[{\"name\":\"cp-role\"}]}},\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.com\",\"firstName\":\"Alice\",\"lastName\":\"A\",\"credentials\":[{\"type\":\"password\",\"value\":\"alice\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "reject-request on any client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":false,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "disabled policy"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"grant_types\":[\"client_credentials\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "grant type client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"grant_types\":[\"password\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "grant type password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}},{\"condition\":\"grant-type\",\"configuration\":{\"grant_types\":[\"password\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "refused on the response: NO on the request, ABSTAIN on the response"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}},{\"condition\":\"grant-type\",\"configuration\":{\"grant_types\":[\"client_credentials\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "refused on the password grant's response"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-roles\",\"configuration\":{\"roles\":[\"other\",\"cp-role\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client roles"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-roles\",\"configuration\":{\"roles\":[\"other\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client roles, no match"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"cp-attr\\\", \\\"value\\\": \\\"x\\\"}]\"}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client attributes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"cp-attr\\\", \\\"value\\\": \\\"y\\\"}]\"}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client attributes, other value"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[]\"}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client attributes, empty list"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-access-type\",\"configuration\":{\"type\":[\"confidential\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client access type"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-access-type\",\"configuration\":{\"type\":[\"confidential\"],\"is-negative-logic\":true}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client access type, negative"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-type\",\"configuration\":{\"protocol\":\"openid-connect\"}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client type"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-type\",\"configuration\":{\"protocol\":\"saml\"}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client type saml"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"type\":\"Optional\",\"scopes\":[\"address\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client scopes optional"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials&scope=address"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"type\":\"Default\",\"scopes\":[\"profile\"]}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "client scopes default"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"reject-ropc-grant\",\"configuration\":{\"auto-configure\":false}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "reject ropc grant"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "confidential client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"holder-of-key-enforcer\",\"configuration\":{\"auto-configure\":false}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "holder of key"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-jwt\"]}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure client authenticator"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-client-authenticator\",\"configuration\":{\"allowed-client-authenticators\":[\"client-secret\"]}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "secure client authenticator, allowed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"use-lightweight-access-token\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "lightweight access token"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":false}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "signed JWT algorithm without an assertion"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"secure-signature-algorithm-signed-jwt\",\"configuration\":{\"require-client-assertion\":true}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"executor\"]}]}}",
+      "note": "signed JWT algorithm, assertion required"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cpg",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"fapi-1-baseline\"]}]}}",
+      "note": "global profile executors on the grants"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=password&username=alice&password=alice"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cpg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y3BnLWNsaWVudDpzZWNyZXQ="
+      },
+      "body": "grant_type=client_credentials"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cpg/events?max=1",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    }
+  ]
+}

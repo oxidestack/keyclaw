@@ -1,0 +1,482 @@
+{
+  "note": "Account REST sessions (SessionResource): the online sessions with their clients (named and unnamed) and the current one marked, devices over online and offline sessions (no User-Agent: the unknown device), logging out every other session, one session by id (unknown ids are no-ops), every session with current=true, unknown methods (405) and paths, and a user with view-profile only (reads, 403 on logouts). Session ids, times (expires included) and addresses are masked; each listing holds at most one online session, so the id order of several is not visible. Bodies with ipAddress differ in length between the oracle (container gateway) and keycloak-rs (loopback), so numeric header values (content-length) are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$",
+    "\"(id|sid)\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(started|lastAccess)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"expires\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ses\",\"enabled\":true,\"ssoSessionMaxLifespan\":7200,\"offlineSessionIdleTimeout\":86400,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"http://good.example\"]},{\"clientId\":\"named\",\"name\":\"Named App\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ses/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"gina\",\"enabled\":true,\"email\":\"gina@example.org\",\"firstName\":\"Gina\",\"lastName\":\"G\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "g1": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g1}}",
+        "Origin": "http://good.example"
+      },
+      "capture": {
+        "a": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g1}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ses/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"ivy\",\"enabled\":true,\"email\":\"ivy@example.org\",\"firstName\":\"Ivy\",\"lastName\":\"G\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=named&username=ivy&password=pw",
+      "capture": {
+        "i": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{i}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{i}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw",
+      "capture": {
+        "g2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      },
+      "capture": {
+        "b": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=gina&password=pw&scope=offline_access",
+      "capture": {
+        "g3": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g3}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g3}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/xyz",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices/x",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions/devices/x",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions/unknown-session-id",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions/{{b}}",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g3}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g3}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ses/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"hank\",\"enabled\":true,\"email\":\"hank@example.org\",\"firstName\":\"Hank\",\"lastName\":\"G\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ses/users?username=hank&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "hid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ses/roles/default-roles-ses",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "dr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ses/users/{{hid}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{dr}}\",\"name\":\"default-roles-ses\"}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ses/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "acid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ses/clients/{{acid}}/roles/view-profile",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "vp": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ses/users/{{hid}}/role-mappings/clients/{{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{vp}}\",\"name\":\"view-profile\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ses/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=hank&password=pw",
+      "capture": {
+        "h": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{h}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{h}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions/whatever",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{h}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{h}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/ses/account/sessions?current=true",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g3}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ses/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{g3}}"
+      }
+    }
+  ]
+}

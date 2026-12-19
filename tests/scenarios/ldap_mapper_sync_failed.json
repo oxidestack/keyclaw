@@ -1,0 +1,87 @@
+{
+  "note": "the flat group mapper's per-group failed counts (a group name and a group attribute value the database column cannot hold: Failed to sync group / Failed to update attributes), existing groups updated, nested Keycloak groups below the groups path dropped by drop.non.existing.groups.during.sync, through the mapper sync endpoint and syncMappers of a full user sync.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/mapper-sync-failed.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"time\":[0-9]+",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"[0-9]+\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldapfail\", \"enabled\": true, \"groups\": [{\"id\": \"dddddddd-dddd-4ddd-8ddd-dddddddddddd\", \"name\": \"flat\", \"subGroups\": [{\"id\": \"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1\", \"name\": \"stale\", \"subGroups\": [{\"id\": \"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2\", \"name\": \"kid\"}]}, {\"id\": \"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3\", \"name\": \"f-ok1\"}]}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-mf\", \"name\": \"ldap-mf\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"-1\"], \"batchSizeForSync\": [\"2\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-flat-drop\", \"name\": \"flat-drop\", \"providerId\": \"group-ldap-mapper\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"group.name.ldap.attribute\": [\"cn\"], \"group.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_GROUPS_BY_MEMBER_ATTRIBUTE\"], \"mapped.group.attributes\": [\"description\"], \"ignore.missing.groups\": [\"false\"], \"groups.dn\": [\"ou=FlatGroups,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"groups.path\": [\"/flat\"], \"preserve.group.inheritance\": [\"false\"], \"drop.non.existing.groups.during.sync\": [\"true\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapfail/user-storage/ldap-mf/mappers/m-flat-drop/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapfail/groups/dddddddd-dddd-4ddd-8ddd-dddddddddddd/children?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapfail/user-storage/ldap-mf/mappers/m-flat-drop/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldapfail/groups/dddddddd-dddd-4ddd-8ddd-dddddddddddd/children?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapfail/user-storage/ldap-mf/sync?action=triggerFullSync",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

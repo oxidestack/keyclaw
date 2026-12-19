@@ -1,0 +1,171 @@
+{
+  "note": "the second KC-SERVICES0029 / KC-SERVICES0088 record of the organization invitation and execute-actions-email callers carries the EmailException's Caused by chain.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"userProfileMetadata\":.*,\"enabled\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "smtp": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "admin": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"organizationsEnabled\": true, \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/organizations",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"acme\",\"alias\":\"acme\",\"domains\":[{\"name\":\"example.org\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/organizations?search=acme",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "capture": {
+            "org": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "smtp_script": {
+            "greeting": "554 5.3.2 no service here"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/organizations/{{org}}/members/invite-user",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "email=invitee%40example.org"
+        },
+        {
+          "smtp_script": {
+            "rcpt": "550 5.1.1 no such user"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/organizations/{{org}}/members/invite-user",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "email=invitee%40example.org"
+        },
+        {
+          "smtp_script": {
+            "message": "554 5.6.0 message rejected"
+          },
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/organizations/{{org}}/members/invite-user",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "email=invitee%40example.org"
+        },
+        {
+          "smtp_script": {
+            "greeting": "554 5.3.2 no service here"
+          },
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}/execute-actions-email",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "[\"UPDATE_PASSWORD\"]"
+        },
+        {
+          "smtp_script": {
+            "rcpt": "550 5.1.1 no such user"
+          },
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}/execute-actions-email",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "[\"UPDATE_PASSWORD\"]"
+        },
+        {
+          "smtp_script": {
+            "message": "554 5.6.0 message rejected"
+          },
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}/execute-actions-email",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "[\"UPDATE_PASSWORD\"]"
+        }
+      ]
+    }
+  ]
+}

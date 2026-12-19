@@ -1,0 +1,845 @@
+{
+  "note": "The old suite's testing providers JAR in providers/ (fixture): the event-store endpoints of `TestingResourceProvider` (`clear-event-store-for-realm`, `clear-admin-event-store-for-realm`, `clear-admin-event-store-older-than`, `clear-expired-events`, `on-event`, `on-admin-event`, `query-events`, `query-admin-events`): by-id realm lookups (a name or unknown id is `Realm not found`, none a 500), bad bodies and content types, every query filter, lenient dates and paging, then the admin events API reading what `on-event`/`on-admin-event` stored (criterion 2), older-than and expiry. Steps from item 187's by-hand oracle check. Event times are the steps' own, so they stay unmasked; ids are masked.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"r187\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r187",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "rid2": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId=master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId=nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/testing/clear-event-store-for-realm?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-for-realm?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-for-realm?realmId=nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-for-realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-expired-events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-expired-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"LOGIN\", \"time\": 1000, \"clientId\": \"c1\", \"userId\": \"u1\", \"sessionId\": \"s1\", \"ipAddress\": \"10.0.0.1\", \"details\": {\"username\": \"alice\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"LOGIN_ERROR\", \"time\": 86400005, \"clientId\": \"c2\", \"userId\": \"u2\", \"ipAddress\": \"10.0.0.2\", \"error\": \"invalid_user_credentials\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"LOGOUT\", \"time\": 172800007, \"clientId\": \"c1\", \"userId\": \"u1\", \"ipAddress\": \"10.0.0.1\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid2}}\", \"type\": \"LOGIN\", \"time\": 259200000, \"clientId\": \"c1\", \"userId\": \"u3\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"r187\", \"type\": \"CODE_TO_TOKEN\", \"time\": 345600000}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"nope\", \"type\": \"REGISTER\", \"time\": 432000000}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"UPDATE_PASSWORD\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"time\": 9}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"NOPE\", \"time\": 9}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\":\"LOGIN\",\"realmId\":\"{{rid}}\",\"x\":1}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\":\"LOGIN\",\"realmId\":\"{{rid}}\",\"time\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"LOGIN\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {},
+      "body": "{\"realmId\": \"{{rid2}}\", \"type\": \"LOGOUT\", \"time\": 518400000}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"type\": \"LOGIN\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/on-event"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\":\"{{rid2}}\",\"type\":\"LOGIN\",\"time\":7,\"details\":{\"a\":null,\"b\":\"c\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId={{rid2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId=r187"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId=nope"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?type=LOGIN"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?type=LOGIN&type=LOGOUT"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?type=NOPE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?type="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?client=c1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?user=u2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?ipAddress=10.0.0.1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateFrom=1970-01-02"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateTo=1970-01-02"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateFrom=1970-01-02&dateTo=1970-01-03"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateFrom=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateTo=2020/01/01"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateFrom=1970-01-02xyz"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateTo=1969-13-01"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?dateFrom=86400000"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId={{rid}}&first=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId={{rid}}&max=2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?first=2&max=2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?max=0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?first=-1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?max=-1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?first=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?max=1.5"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId={{rid}}&client=c1&user=u1&type=LOGIN"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId={{rid}}&direction=asc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"time\": 1000, \"authDetails\": {\"realmId\": \"{{rid}}\", \"clientId\": \"ac1\", \"userId\": \"au1\", \"ipAddress\": \"10.1.0.1\"}, \"operationType\": \"CREATE\", \"resourceType\": \"USER\", \"resourcePath\": \"users/1\", \"representation\": \"{\\\"x\\\":1}\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event?includeRepresentation=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"time\": 86400000, \"authDetails\": {\"realmId\": \"{{rid}}\", \"clientId\": \"ac2\", \"userId\": \"au1\", \"ipAddress\": \"10.1.0.1\"}, \"operationType\": \"UPDATE\", \"resourceType\": \"CLIENT\", \"resourcePath\": \"clients/2\", \"representation\": \"{\\\"y\\\":2}\", \"error\": \"boom\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event?includeRepresentation=false",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"time\": 172800000, \"authDetails\": {\"realmId\": \"{{rid}}\", \"clientId\": \"ac1\", \"userId\": \"au2\", \"ipAddress\": \"10.1.0.2\"}, \"operationType\": \"DELETE\", \"resourceType\": \"USER\", \"resourcePath\": \"users/3\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid2}}\", \"time\": 259200000, \"authDetails\": {\"realmId\": \"{{rid2}}\", \"clientId\": \"ac1\", \"userId\": \"au1\", \"ipAddress\": \"10.1.0.1\"}, \"operationType\": \"ACTION\", \"resourcePath\": \"users/4/reset\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event?includeRepresentation=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"time\": 345600000, \"authDetails\": {}, \"operationType\": \"CREATE\", \"resourceType\": \"MY_TYPE\", \"details\": {\"k\": \"v\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"operationType\": \"CREATE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"authDetails\": {\"realmId\": \"{{rid}}\", \"clientId\": \"ac1\", \"userId\": \"au1\", \"ipAddress\": \"10.1.0.1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"authDetails\": {\"realmId\": \"{{rid}}\", \"clientId\": \"ac1\", \"userId\": \"au1\", \"ipAddress\": \"10.1.0.1\"}, \"operationType\": \"NOPE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event?includeRepresentation=x",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid}}\", \"time\": 5, \"authDetails\": {\"realmId\": \"{{rid}}\", \"clientId\": \"ac1\", \"userId\": \"au1\", \"ipAddress\": \"10.1.0.1\"}, \"operationType\": \"CREATE\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-admin-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?realmId={{rid2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?operationTypes=CREATE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?operationTypes=CREATE&operationTypes=DELETE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?operationTypes=NOPE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?authRealm={{rid2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?authClient=ac2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?authUser=au2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?authIpAddress=10.1.0.2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?resourcePath=users/*"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?resourcePath=users/1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?resourcePath=users_1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?resourceTypes=CLIENT"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?dateFrom=1970-01-02"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?dateTo=1970-01-02"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?dateTo=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?first=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?max=2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?first=1&max=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?max=0"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?max=-1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?first=x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r187/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r187/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-older-than?realmId={{rid}}&olderThan=86400000"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-older-than?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-older-than?realmId={{rid}}&olderThan=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-older-than?realmId=nope&olderThan=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-for-realm?realmId={{rid2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId={{rid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/r187/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsExpiration\":3600}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\": \"{{rid2}}\", \"type\": \"LOGIN\", \"time\": 8}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-expired-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId={{rid2}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events"
+    }
+  ]
+}

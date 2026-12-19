@@ -1,0 +1,312 @@
+{
+  "note": "an admin-created user (POST users) under a WRITABLE ldap component that synchronises registrations and an LDAP_ONLY realm-role mapper. LDAPStorageProvider.addUser grants the realm's default role through the mapper proxy (RoleLDAPStorageMapper LDAP_ONLY: the directory role default-roles-<realm> gets the user as member, created when missing). With import (realm dri) and without (realm drn).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/mapper-sync.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"lastSync_(FULL|CHANGED)\":\\[\"(?<masked>[0-9]+)\"\\]",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee1\", \"realm\": \"dri\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dri/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dri\", \"name\": \"ldap-dri\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee1\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dri/components?parent=ldap-dri&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdri": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dri/components/{{cdldapdri}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dri/components?parent=ldap-dri&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdri": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dri/components/{{mdldapdri}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dri/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dri-roles\", \"name\": \"ldap-dri-roles\", \"providerId\": \"role-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-dri\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"use.realm.roles.mapping\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dri/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newdri\", \"email\": \"newdri@keycloak.org\", \"firstName\": \"newdri\", \"lastName\": \"newdri\", \"enabled\": true}",
+      "note": "LDAPStorageProvider.addUser: proxy.grantRole(realm.getDefaultRole()) through the mapper",
+      "capture": {
+        "idldapdri": {
+          "header": "Location",
+          "regex": "/users/(.+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dri/users/{{idldapdri}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "LDAP_ONLY: the realm role mappings are the directory's"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dri/roles/default-roles-dri/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the stored members plus the mapper's directory members"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dri/user-storage/ldap-dri/mappers/ldap-dri-roles/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory's roles: default-roles-<realm> exists in Keycloak already (updated)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dri/roles/ldap-admin/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory member is imported (with import) and gets the default role in the database"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dri/users/{{idldapdri}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dri/roles/default-roles-dri/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee2\", \"realm\": \"drn\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/drn/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-drn\", \"name\": \"ldap-drn\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeee2\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"false\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/drn/components?parent=ldap-drn&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdrn": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/drn/components/{{cdldapdrn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/drn/components?parent=ldap-drn&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdrn": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/drn/components/{{mdldapdrn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/drn/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-drn-roles\", \"name\": \"ldap-drn-roles\", \"providerId\": \"role-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-drn\", \"config\": {\"membership.ldap.attribute\": [\"member\"], \"membership.attribute.type\": [\"DN\"], \"role.name.ldap.attribute\": [\"cn\"], \"role.object.classes\": [\"groupOfNames\"], \"user.roles.retrieve.strategy\": [\"LOAD_ROLES_BY_MEMBER_ATTRIBUTE\"], \"roles.dn\": [\"ou=RealmRoles,dc=keycloak,dc=org\"], \"mode\": [\"LDAP_ONLY\"], \"use.realm.roles.mapping\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/drn/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"newdrn\", \"email\": \"newdrn@keycloak.org\", \"firstName\": \"newdrn\", \"lastName\": \"newdrn\", \"enabled\": true}",
+      "note": "LDAPStorageProvider.addUser: proxy.grantRole(realm.getDefaultRole()) through the mapper",
+      "capture": {
+        "idldapdrn": {
+          "header": "Location",
+          "regex": "/users/(.+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/drn/users/{{idldapdrn}}/role-mappings/realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "LDAP_ONLY: the realm role mappings are the directory's"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/drn/roles/default-roles-drn/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the stored members plus the mapper's directory members"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/drn/user-storage/ldap-drn/mappers/ldap-drn-roles/sync?direction=fedToKeycloak",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory's roles: default-roles-<realm> exists in Keycloak already (updated)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/drn/roles/ldap-admin/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the directory member is imported (with import) and gets the default role in the database"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/drn/users/{{idldapdrn}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/drn/roles/default-roles-drn/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

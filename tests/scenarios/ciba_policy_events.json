@@ -1,0 +1,404 @@
+{
+ "note": "client policy events of the CIBA endpoint and grant (BACKCHANNEL_AUTHENTICATION_REQUEST: secure-ciba-session, confidential-client, client-scopes, client-access-type abstaining; BACKCHANNEL_TOKEN_REQUEST: holder-of-key-enforcer) and the certificate binding of the CIBA tokens (checkAndBindMtlsHoKToken).",
+ "files": {
+  "conf/server.jks": {
+   "fixture": "https/server.jks"
+  },
+  "conf/x509-truststore.jks": {
+   "fixture": "https/x509-truststore.jks"
+  },
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "options": {
+  "args": [
+   "start-dev",
+   "--https-key-store-file=/opt/keycloak/conf/server.jks",
+   "--https-client-auth=request",
+   "--https-trust-store-file=/opt/keycloak/conf/x509-truststore.jks",
+   "--https-trust-store-password=password",
+   "--spi-ciba-auth-channel--provider=ciba-http-auth-channel",
+   "--spi-ciba-auth-channel--ciba-http-auth-channel--http-authentication-channel-uri={{self-url}}/realms/master/app/oidc-client-endpoints/request-authentication-channel"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+  "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+  "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]+)$",
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\"",
+  "\"auth_req_id\":\"(?<masked>[^\"]+)\"",
+  "\"bearerToken\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"uone\",\"enabled\":true,\"email\":\"u1@x.org\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"csess\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"sess\"},\"defaultClientScopes\":[],\"secret\":\"s1\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"chok\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"hok\",\"tls.client.certificate.bound.access.tokens\":\"true\"},\"defaultClientScopes\":[],\"secret\":\"s2\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cconf\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"conf\"},\"defaultClientScopes\":[],\"secret\":\"s3\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cpub\",\"publicClient\":true,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"conf\"},\"defaultClientScopes\":[]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cscope\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"scope\"},\"defaultClientScopes\":[\"profile\"],\"secret\":\"s5\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cat\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"at\"},\"defaultClientScopes\":[],\"secret\":\"s6\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cplain\",\"publicClient\":false,\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"pol\":\"none\"},\"defaultClientScopes\":[],\"secret\":\"s7\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/demo/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\":[{\"name\":\"ps\",\"executors\":[{\"executor\":\"secure-ciba-session\",\"configuration\":{}}]},{\"name\":\"ph\",\"executors\":[{\"executor\":\"holder-of-key-enforcer\",\"configuration\":{}}]},{\"name\":\"pc\",\"executors\":[{\"executor\":\"confidential-client\",\"configuration\":{}}]},{\"name\":\"pr\",\"executors\":[{\"executor\":\"reject-request\",\"configuration\":{}}]}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/demo/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\":[{\"name\":\"p1\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"pol\\\", \\\"value\\\": \\\"sess\\\"}]\"}}],\"profiles\":[\"ps\"]},{\"name\":\"p2\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"pol\\\", \\\"value\\\": \\\"hok\\\"}]\"}}],\"profiles\":[\"ph\"]},{\"name\":\"p3\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"pol\\\", \\\"value\\\": \\\"conf\\\"}]\"}}],\"profiles\":[\"pc\"]},{\"name\":\"p4\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-scopes\",\"configuration\":{\"type\":\"default\",\"scopes\":[\"profile\"]}}],\"profiles\":[\"pr\"]},{\"name\":\"p5\",\"enabled\":true,\"conditions\":[{\"condition\":\"client-access-type\",\"configuration\":{\"type\":[\"confidential\"]}},{\"condition\":\"client-attributes\",\"configuration\":{\"attributes\":\"[{\\\"key\\\": \\\"pol\\\", \\\"value\\\": \\\"at\\\"}]\"}}],\"profiles\":[\"pr\"]}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3Nlc3M6czE="
+   },
+   "body": "login_hint=uone&scope=openid"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3Nlc3M6czE="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=ok1",
+   "capture": {
+    "a1": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=ok1",
+   "capture": {
+    "b1": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3BsYWluOnM3"
+   },
+   "body": "login_hint=uone&scope=openid",
+   "capture": {
+    "a0": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=pub1&client_id=cpub"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2NvbmY6czM="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=conf1",
+   "capture": {
+    "a2": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3Njb3BlOnM1"
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=sc1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2F0OnM2"
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=at1",
+   "capture": {
+    "a3": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=at1",
+   "capture": {
+    "b3": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2hvazpzMg=="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=hk1",
+   "capture": {
+    "a4": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=hk1",
+   "capture": {
+    "b4": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2hvazpzMg=="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{a4}}"
+  },
+  {
+   "port": "https",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2hvazpzMg==",
+    "Host": "localhost:8443"
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{a4}}",
+   "scheme": "https",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{b4}}"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "https",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2hvazpzMg==",
+    "Host": "localhost:8443"
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{a4}}",
+   "scheme": "https",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3BsYWluOnM3"
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=pl1",
+   "capture": {
+    "a5": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=pl1",
+   "capture": {
+    "b5": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{b5}}"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "https",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y3BsYWluOnM3",
+    "Host": "localhost:8443"
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{a5}}",
+   "scheme": "https",
+   "client_certificate": "https/x509-client.pem"
+  }
+ ]
+}

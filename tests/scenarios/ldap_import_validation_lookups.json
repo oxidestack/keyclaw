@@ -1,0 +1,181 @@
+{
+  "note": "ImportedUserValidation (UserStorageManager.validateUser) on the other UserStorageManager paths: group and role members (importValidation of the page: a user missing from the directory is removed and drops out; a kept one under removeInvalidUsersEnabled false and one under an unreachable directory list disabled) and login lookups (getUserByAttribute for findUserByNameOrEmail: a local hit that validation removes, or whose always-read email no longer matches, falls through to the providers). The realm import is (ldap-valid, ldap-keep, ldap-down over the sidecar's default tree, uuidLDAPAttribute uid) with a group and a realm role; each path gets its own users, so no lookup hits the oracle's user cache before the one it tests, and a user count after each path shows the removal it made (counting validates nothing). UUIDs, timestamps and tokens are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"liv\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"ldap-valid\", \"name\": \"ldap-valid\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-valid-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}, {\"id\": \"m-valid-first\", \"name\": \"first name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"firstName\"], \"ldap.attribute\": [\"cn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-valid-last\", \"name\": \"last name\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"lastName\"], \"ldap.attribute\": [\"sn\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-valid-email\", \"name\": \"email\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"email\"], \"ldap.attribute\": [\"mail\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}, {\"id\": \"m-valid-postal\", \"name\": \"postal code\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"postal_code\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}]}}, {\"id\": \"ldap-keep\", \"name\": \"ldap-keep\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"removeInvalidUsersEnabled\": [\"false\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-keep-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}]}}, {\"id\": \"ldap-down\", \"name\": \"ldap-down\", \"providerId\": \"ldap\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://localhost:1\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"uid\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"], \"connectionTimeout\": [\"1000\"]}, \"subComponents\": {\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\": [{\"id\": \"m-down-username\", \"name\": \"username\", \"providerId\": \"user-attribute-ldap-mapper\", \"config\": {\"user.model.attribute\": [\"username\"], \"ldap.attribute\": [\"uid\"], \"read.only\": [\"true\"], \"always.read.value.from.ldap\": [\"false\"], \"is.mandatory.in.ldap\": [\"true\"]}}]}}]}, \"users\": [{\"id\": \"u-jbrown\", \"username\": \"jbrown\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"jbrown@local.example\", \"federationLink\": \"ldap-valid\", \"attributes\": {\"LDAP_ID\": [\"jbrown\"], \"LDAP_ENTRY_DN\": [\"uid=jbrown,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}, \"groups\": [\"/team\"], \"realmRoles\": [\"crew\"]}, {\"id\": \"u-bwilson\", \"username\": \"bwilson\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"bwilson@local.example\", \"federationLink\": \"ldap-valid\", \"attributes\": {\"LDAP_ID\": [\"bwilson\"], \"LDAP_ENTRY_DN\": [\"uid=bwilson,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}}, {\"id\": \"u-ghostg\", \"username\": \"ghostg\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"ghostg@local.example\", \"federationLink\": \"ldap-valid\", \"attributes\": {\"LDAP_ID\": [\"ghostg\"], \"LDAP_ENTRY_DN\": [\"uid=ghostg,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}, \"groups\": [\"/team\"]}, {\"id\": \"u-ghostr\", \"username\": \"ghostr\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"ghostr@local.example\", \"federationLink\": \"ldap-valid\", \"attributes\": {\"LDAP_ID\": [\"ghostr\"], \"LDAP_ENTRY_DN\": [\"uid=ghostr,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}, \"realmRoles\": [\"crew\"]}, {\"id\": \"u-ghostu\", \"username\": \"ghostu\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"ghostu@local.example\", \"federationLink\": \"ldap-valid\", \"attributes\": {\"LDAP_ID\": [\"ghostu\"], \"LDAP_ENTRY_DN\": [\"uid=ghostu,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}}, {\"id\": \"u-ghoste\", \"username\": \"ghoste\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"ghoste@local.example\", \"federationLink\": \"ldap-valid\", \"attributes\": {\"LDAP_ID\": [\"ghoste\"], \"LDAP_ENTRY_DN\": [\"uid=ghoste,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}}, {\"id\": \"u-kept\", \"username\": \"kept\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"kept@local.example\", \"federationLink\": \"ldap-keep\", \"attributes\": {\"LDAP_ID\": [\"kept\"], \"LDAP_ENTRY_DN\": [\"uid=kept,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}, \"groups\": [\"/team\"], \"realmRoles\": [\"crew\"]}, {\"id\": \"u-keptlogin\", \"username\": \"keptlogin\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"keptlogin@local.example\", \"federationLink\": \"ldap-keep\", \"attributes\": {\"LDAP_ID\": [\"keptlogin\"], \"LDAP_ENTRY_DN\": [\"uid=keptlogin,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}}, {\"id\": \"u-down\", \"username\": \"down\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"down@local.example\", \"federationLink\": \"ldap-down\", \"attributes\": {\"LDAP_ID\": [\"down\"], \"LDAP_ENTRY_DN\": [\"uid=down,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}, \"groups\": [\"/team\"]}, {\"id\": \"u-downlogin\", \"username\": \"downlogin\", \"enabled\": true, \"firstName\": \"Local\", \"lastName\": \"Local\", \"email\": \"downlogin@local.example\", \"federationLink\": \"ldap-down\", \"attributes\": {\"LDAP_ID\": [\"downlogin\"], \"LDAP_ENTRY_DN\": [\"uid=downlogin,ou=People,dc=keycloak,dc=org\"], \"postal_code\": [\"00000\"]}}], \"groups\": [{\"id\": \"g-team\", \"name\": \"team\"}], \"roles\": {\"realm\": [{\"name\": \"crew\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/groups/g-team/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/groups/g-team/members?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/roles/crew/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/roles/crew/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=ghostu&password=password"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=ghoste@local.example&password=password"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/liv/users/count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bwilson@local.example&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bwilson@keycloak.org&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=bwilson&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=keptlogin&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=downlogin&password=password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/liv/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password"
+    }
+  ]
+}

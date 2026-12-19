@@ -1,0 +1,911 @@
+{
+  "note": "the SAML SOAP binding at protocol/saml (SamlService.soapBinding, SamlEcpProfileService). ECP AuthnRequests in a SOAP message: the client's saml.allow.ecp.flow, the saml ecp flow's HTTP basic authenticator (no header, wrong password, unknown and disabled user, undecodable credentials), the SOAP response with the ecp:Response header and a transient user session, signing clients, application/soap+xml, non-SOAP bodies. Cookie-less SOAP LogoutRequests: the LogoutResponse in the SOAP answer (signed with the key-info Extensions for a signing client), a missing or foreign Destination, an unsigned request of a signing client, an unknown session. Sessions after each, events at the end. Requests carry Host sp.example. (keys there).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "MessageSigningKeyId"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "[?&]Signature=(?<masked>[^&\"]+)",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+    "(IssueInstant|NotBefore|NotOnOrAfter|AuthnInstant|SessionNotOnOrAfter)=\"(?<masked>[^\"]+)\"",
+    "<(?:ds|dsig):(?:SignatureValue|DigestValue|X509Certificate|KeyName)>(?<masked>[^<]*)<",
+    "MessageSigningKeyId=\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"sb\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"20000000-0000-4000-8000-000000000001\",\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@example.com\",\"emailVerified\":true,\"firstName\":\"U1\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000002\",\"username\":\"u2\",\"enabled\":true,\"email\":\"u2@example.com\",\"emailVerified\":true,\"firstName\":\"U2\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000003\",\"username\":\"u3\",\"enabled\":true,\"email\":\"u3@example.com\",\"emailVerified\":true,\"firstName\":\"U3\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000004\",\"username\":\"u4\",\"enabled\":true,\"email\":\"u4@example.com\",\"emailVerified\":true,\"firstName\":\"U4\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000005\",\"username\":\"u5\",\"enabled\":true,\"email\":\"u5@example.com\",\"emailVerified\":true,\"firstName\":\"U5\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000006\",\"username\":\"u6\",\"enabled\":true,\"email\":\"u6@example.com\",\"emailVerified\":true,\"firstName\":\"U6\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000007\",\"username\":\"u7\",\"enabled\":true,\"email\":\"u7@example.com\",\"emailVerified\":true,\"firstName\":\"U7\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000008\",\"username\":\"u8\",\"enabled\":true,\"email\":\"u8@example.com\",\"emailVerified\":true,\"firstName\":\"U8\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000009\",\"username\":\"u9\",\"enabled\":true,\"email\":\"u9@example.com\",\"emailVerified\":true,\"firstName\":\"U9\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000010\",\"username\":\"u10\",\"enabled\":true,\"email\":\"u10@example.com\",\"emailVerified\":true,\"firstName\":\"U10\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"id\":\"20000000-0000-4000-8000-000000000099\",\"username\":\"off\",\"enabled\":false,\"email\":\"off@example.com\",\"emailVerified\":true,\"firstName\":\"Off\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"id\":\"10000000-0000-4000-8000-000000000001\",\"clientId\":\"plain-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.allow.ecp.flow\":\"true\"}},{\"id\":\"10000000-0000-4000-8000-000000000002\",\"clientId\":\"sig-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"true\",\"saml.server.signature\":\"true\",\"saml.server.signature.keyinfo.ext\":\"true\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml.allow.ecp.flow\":\"true\",\"saml_single_logout_service_url_soap\":\"http://sp.example/soap-slo\",\"saml.signing.certificate\":\"MIICqDCCAZCgAwIBAgIURCc7fGGiKN5kS07OPM+YOQporoUwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVFgf6c99CWsK0yJF8X+XlSATBYUIIU/UFGIiHq+CNdnrICVFoToEgxRbc57jhadqgmmV2GMzRf+uwzO7FFxgHUmJSE5H9iSNDCfHr6rTk7uiZEb4Rapu0My8zRGY4Ku6fJVV0MFyEIKqJNHR75VyHaQghkV04vI9Tm+vzR5w0gWDCBPuDOSzXjtFZGSA6YNQC489Nt2lT89hNmrvH299T2upC/vkazOaBPJqZdmGhB25y64LwAFGNIqAozR/WCIp/mehnRcfSsqfMDxoCQbBfJJUR0zbPFE2q3tmKAWdZYIp/AvF7FZ4MIOcnVYqHecrhFYQxhuyDKAv4UddKQctwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQCSNweIbFYV98+URMVT2hI7E1Lrzhw9eTQ20UvNx3oFAvrXTqZnV2qIHZFbx4OKNaUJlCs8U/A0G7y2HFdQak08iXweF8V47J2fXsCMH1PaDWtjUBERrGCMRixc5T4xj9BR5AzJh5k/SDKnh78QL+4arBZjt6/TYhX2uNF6zosMGz/xnqxTrYrf5Lc4pMavkSmHRkYdqGHoWRPMJHxl4EfcXE5uVvUwzWHDvgvMbn4YKScF/UQ/gXf9j3/H1Nmb+9sOtkc1Omb/pAA2SW6V6rz50FOMe5vKQOa8PhPxs/faKXnFBsF+xAytRN0wSKPzEXOapddiJ8p8JtFZLtUi0r/d\"}},{\"id\":\"10000000-0000-4000-8000-000000000003\",\"clientId\":\"noecp-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.server.signature.keyinfo.ext\":\"false\",\"saml.assertion.signature\":\"false\",\"saml.force.post.binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e0\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">noecp-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: client without saml.allow.ecp.flow"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: no Authorization header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6YmFk"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: wrong password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic bm9ib2R5OnB3"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: unknown user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic b2ZmOnB3"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: disabled user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: user and no password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic a"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: undecodable credentials"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic a b"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: three words"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: success"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/soap+xml; charset=utf-8",
+        "Authorization": "Basic dTI6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" ID=\"ID_e2\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: success over application/soap+xml, no Destination"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTM6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e3\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">sig-sp</saml:Issuer><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod><ds:Reference URI=\"#ID_e3\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod><ds:DigestValue>zj26ThUynbx+zFVALhynEfocFRZkdVsJjSBw5OyW3/I=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>qxUdkwhi0Wgbtdzc7yg1SFJ4MEkoa0xVYeBoRIHbMMle+U1Ao6XMqeD02VrUG5eUxoimP+STSNFQXcV5z6uem6BzNhBuHO4p5NtYX1W0V1NMTLjNG5ZYtoCdrpH7lDYxeGClh2KNqHf116fwzfxa6Jm43KTNlMlE5uU2AwSD9vfV9DdZ6hJ0/xV+fTmdXQpm8C+i0ze4tFtbxAUbVN3sQ63ewFnW9f5JWkDn9fwFtRn4kZ8o5nvqRNE7IPSlIt2FUGQUcsOm4ICRK8jH1WPFSCozWza5LwTuKMfr9/+HincqY2L4K7bEQFmbAUIJyVDbCiYcuuj5a7vzeVMC1B0LwA==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIICqDCCAZCgAwIBAgIURCc7fGGiKN5kS07OPM+YOQporoUwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVFgf6c99CWsK0yJF8X+XlSATBYUIIU/UFGIiHq+CNdnrICVFoToEgxRbc57jhadqgmmV2GMzRf+uwzO7FFxgHUmJSE5H9iSNDCfHr6rTk7uiZEb4Rapu0My8zRGY4Ku6fJVV0MFyEIKqJNHR75VyHaQghkV04vI9Tm+vzR5w0gWDCBPuDOSzXjtFZGSA6YNQC489Nt2lT89hNmrvH299T2upC/vkazOaBPJqZdmGhB25y64LwAFGNIqAozR/WCIp/mehnRcfSsqfMDxoCQbBfJJUR0zbPFE2q3tmKAWdZYIp/AvF7FZ4MIOcnVYqHecrhFYQxhuyDKAv4UddKQctwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQCSNweIbFYV98+URMVT2hI7E1Lrzhw9eTQ20UvNx3oFAvrXTqZnV2qIHZFbx4OKNaUJlCs8U/A0G7y2HFdQak08iXweF8V47J2fXsCMH1PaDWtjUBERrGCMRixc5T4xj9BR5AzJh5k/SDKnh78QL+4arBZjt6/TYhX2uNF6zosMGz/xnqxTrYrf5Lc4pMavkSmHRkYdqGHoWRPMJHxl4EfcXE5uVvUwzWHDvgvMbn4YKScF/UQ/gXf9j3/H1Nmb+9sOtkc1Omb/pAA2SW6V6rz50FOMe5vKQOa8PhPxs/faKXnFBsF+xAytRN0wSKPzEXOapddiJ8p8JtFZLtUi0r/d</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: signed request of a signing client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTM6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">sig-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: unsigned request of a signing client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTM6YmFk"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e4\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">sig-sp</saml:Issuer><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod><ds:Reference URI=\"#ID_e4\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod><ds:DigestValue>1tKocf84pBByuWH1ddKsHT7rFkO7Gee+xbOv67f8yVU=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>eK1NvuOdRcqZqHrVDtkKwMP5CjX/piyw4kyhTIOpsF8o2q55HxDXtYjRJzSEVIjZMxMxEjcTYAKNuYN/Ym9j5b/vQZEGR1w7gAXIOWI/vZG4eFxItsI9SmyLBti5m+Emhutcc1OIQwZ3ItODRSw05ANFX+xgaodA0PXX/+pdXXLPwFKJkZetlMS4Esm9mZXGf+6a0OCcsZ3XzT1dUz3GuEpLkGqOW+T1mhz0tIfhXMwnEXrwD690xEMoX8EoV6CzYTyZ6TpYqzHkBMBzdQBRz0r8MDNs/bHQ/rruRCI45cjCvOVgNX2uOEkfWYlB6pO7P7hfijHcP8xeSHpS6Hcl5A==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIICqDCCAZCgAwIBAgIURCc7fGGiKN5kS07OPM+YOQporoUwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVFgf6c99CWsK0yJF8X+XlSATBYUIIU/UFGIiHq+CNdnrICVFoToEgxRbc57jhadqgmmV2GMzRf+uwzO7FFxgHUmJSE5H9iSNDCfHr6rTk7uiZEb4Rapu0My8zRGY4Ku6fJVV0MFyEIKqJNHR75VyHaQghkV04vI9Tm+vzR5w0gWDCBPuDOSzXjtFZGSA6YNQC489Nt2lT89hNmrvH299T2upC/vkazOaBPJqZdmGhB25y64LwAFGNIqAozR/WCIp/mehnRcfSsqfMDxoCQbBfJJUR0zbPFE2q3tmKAWdZYIp/AvF7FZ4MIOcnVYqHecrhFYQxhuyDKAv4UddKQctwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQCSNweIbFYV98+URMVT2hI7E1Lrzhw9eTQ20UvNx3oFAvrXTqZnV2qIHZFbx4OKNaUJlCs8U/A0G7y2HFdQak08iXweF8V47J2fXsCMH1PaDWtjUBERrGCMRixc5T4xj9BR5AzJh5k/SDKnh78QL+4arBZjt6/TYhX2uNF6zosMGz/xnqxTrYrf5Lc4pMavkSmHRkYdqGHoWRPMJHxl4EfcXE5uVvUwzWHDvgvMbn4YKScF/UQ/gXf9j3/H1Nmb+9sOtkc1Omb/pAA2SW6V6rz50FOMe5vKQOa8PhPxs/faKXnFBsF+xAytRN0wSKPzEXOapddiJ8p8JtFZLtUi0r/d</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: signed request of a signing client, wrong password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTQ6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"><soap:Body><samlp:AuthnRequest AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer>plain-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp: namespaces declared on the envelope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><foo/></soap:Body></soap:Envelope>",
+      "note": "not a SAML message in the body"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "hello",
+      "note": "not a SOAP message"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body></soap:Body></soap:Envelope>",
+      "note": "an empty SOAP body"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000001/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u1: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000002/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u2: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000003/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u3: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sb/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvqLLAdRBLIlsMCHQtNtsMuw83EarBlz3JGP39JukIHo6CDhJ70np4KVtZ4qKd4oB1%2BTcgxOVpDDGujFFMgcIo1AymLDHGEvn7aQr7JwAcX3eiMSGpmDFE7enDEk8XQY%2FjWI77stqU4xOhBSvYbPCrrDUo1skiamUuTWqb%2BwwRUxrLkvTzTyEWSSNqmFG3zrm7nlHnCljgqiqXIs%2FwuzW7mGLIM1ngTSfc7fa%2FpQ9Pn9Yv2JxDD4zB0affcDyJ5xcCrxhkgqmIRAStxuHDq%2Blp1tkdU3ihNKftCXiyqTtXfP1Q%2F&RelayState=rs-ID_a5",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u5tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u5cd": "client_data=([A-Za-z0-9_-]+)",
+        "u5sc": "session_code=([A-Za-z0-9_-]+)",
+        "u5ex": "execution=([A-Za-z0-9_-]+)",
+        "u5auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u5: AuthnRequest of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/login-actions/authenticate?session_code={{u5sc}}&execution={{u5ex}}&client_id=plain-sp&tab_id={{u5tab}}&client_data={{u5cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u5auth}}"
+      },
+      "body": "username=u5&password=pw&credentialId=",
+      "note": "u5: credentials, the SAML response of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000005/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u5sid": "\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "note": "u5: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_l5\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u5</saml:NameID><samlp:SessionIndex>{{u5sid}}::10000000-0000-4000-8000-000000000001</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: plain-sp, session index of u5"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000005/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u5: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sb/protocol/saml?SAMLRequest=fVHBasMwDP0V43vqLIceRBLIlsMCHQtNtsMuw83EarAVz3JGP39JukIHo6CDhJ70np5y1s56qKZ4pD1%2BTchRnJwlhrVRyCkQjJoNA2mHDHGArnraQbZJwYcxjsNopaiYMUQz0sNIPDkMHYZvM%2BDLflfIY4welGK%2FwZN23qLSA0tRz1yG9DL1Hyagto4VH9SFRi2SpGjqQjb1u97OKfOEDXHUFAuZpdk2Se%2Fm6NMU1niTov2dvjf0Yejz9kWHM4jhse%2FbpH3ueileMfCqcQbIMl9EwEocrpy6vVZf7JGlt9pQwj5XV4vKc%2FX3D%2BUP&RelayState=rs-ID_a6",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u6tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u6cd": "client_data=([A-Za-z0-9_-]+)",
+        "u6sc": "session_code=([A-Za-z0-9_-]+)",
+        "u6ex": "execution=([A-Za-z0-9_-]+)",
+        "u6auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u6: AuthnRequest of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/login-actions/authenticate?session_code={{u6sc}}&execution={{u6ex}}&client_id=plain-sp&tab_id={{u6tab}}&client_data={{u6cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u6auth}}"
+      },
+      "body": "username=u6&password=pw&credentialId=",
+      "note": "u6: credentials, the SAML response of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000006/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u6sid": "\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "note": "u6: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_l6\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u6</saml:NameID><samlp:SessionIndex>{{u6sid}}::10000000-0000-4000-8000-000000000001</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: plain-sp, no Destination"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000006/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u6: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sb/protocol/saml?SAMLRequest=fVHBasMwDP2V4HvqLIcNRBLIlsMCHQtNtsMuw83EarBlz3JGP39JukIHo6CDhJ70np4KVtZ4qKd4oB1%2BTcgxOVpDDGujFFMgcIo1AymLDHGEvn7aQr7JwAcX3eiMSGpmDFE7enDEk8XQY%2FjWI77stqU4xOhBSvYbPCrrDUo1skiamUuTWqb%2BwwRUxrLkvTzTyEWSSNqmFG3zru7mlHnCljgqiqXIs%2Fw2zW7mGLIM1ngTSfc7fa%2FpQ9Pn9Yv2JxDD4zB0affcDyJ5xcCrxhkgqmIRAStxuHDq%2Blp1tkdU3ihNKftCXiyqTtXfP1Q%2F&RelayState=rs-ID_a7",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u7tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u7cd": "client_data=([A-Za-z0-9_-]+)",
+        "u7sc": "session_code=([A-Za-z0-9_-]+)",
+        "u7ex": "execution=([A-Za-z0-9_-]+)",
+        "u7auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u7: AuthnRequest of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/login-actions/authenticate?session_code={{u7sc}}&execution={{u7ex}}&client_id=plain-sp&tab_id={{u7tab}}&client_data={{u7cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u7auth}}"
+      },
+      "body": "username=u7&password=pw&credentialId=",
+      "note": "u7: credentials, the SAML response of plain-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000007/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u7sid": "\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "note": "u7: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" Destination=\"http://other.example/realms/sb/protocol/saml\" ID=\"ID_l7\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u7</saml:NameID><samlp:SessionIndex>{{u7sid}}::10000000-0000-4000-8000-000000000001</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: plain-sp, a Destination that is not this endpoint"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000007/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u7: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_l8\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">plain-sp</saml:Issuer><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u7</saml:NameID><samlp:SessionIndex>nosuchsession::10000000-0000-4000-8000-000000000001</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: plain-sp, a session that does not exist"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sb/protocol/saml?SAMLRequest=fVHLasNADPyVRXdnXR9KEbYhqQ81pNTEbg%2B9lI0rkgXvo6t1yefXdhpIoQR0kNBIMxrlrMzgcT3Go93R10gcxckMlnFpFDAGi06xZrTKEGPssV0%2FbzFbpeiDi653A4g1M4WonX10lkdDoaXwrXt63W0LOMboUUr2Kzop4weSqmcQ1cSlrZqn%2FsMEUoNhyXt5oZGzJBB1VUBdfaiHKWUeqbYclY0FZGl2n6R3U3Rpiku8g2h%2Bpzfafmp7uH3R%2FgxifOq6Jmle2g7EGwVeNE4AKPNZBC7E4cqp22vVxR4oWR8S9rm8WlOeq79fKH8A&RelayState=rs-ID_a8&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=HHj9Xa7JumAmDqDASP4KkHpepucgoHFAYW08qvFhshrlDQJFhnOsJ8INEAUYMx%2BhoeHzZxysBZ%2BtCRteHIYz%2FtG5zhVTsV5bqb%2Bim8TCmSDkjdBKoYo4%2Fuc3utKoZkRYDj6bb40tIwfuXECVYwxU93PpKskCv5WFWcx7TNsmOm32OrXkNk8fjEMVUwug%2BLTHhNphQsVsY5D2h3X3oZrnBCJhKx3NbSdlonJG8DAdMFC0AgMmiDiP2zTej%2BT%2BpYiicVjx8CHiPPVcAX8drkIEwVHQ1xXAUirJvX8ZgzRN5xjiRmGs2zygP5bUhygucMSYEOWBB9hzyHGexAaB63SkSw%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u8tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u8cd": "client_data=([A-Za-z0-9_-]+)",
+        "u8sc": "session_code=([A-Za-z0-9_-]+)",
+        "u8ex": "execution=([A-Za-z0-9_-]+)",
+        "u8auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u8: AuthnRequest of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/login-actions/authenticate?session_code={{u8sc}}&execution={{u8ex}}&client_id=sig-sp&tab_id={{u8tab}}&client_data={{u8cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u8auth}}"
+      },
+      "body": "username=u8&password=pw&credentialId=",
+      "note": "u8: credentials, the SAML response of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000008/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u8sid": "\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "note": "u8: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_l9\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">sig-sp</saml:Issuer><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod><ds:Reference URI=\"#ID_l9\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod><ds:DigestValue>Bh9Z05OHxDj8ZjdUwdNEPXW5C4VQtbO+JVk/dR/hDns=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>Jj3zAQDoPsHP7LiMiS07iSJQnkXtNfUoX3ATqPXanSxV1a+fIFbjxS6bUFRkThlBrCZL/hoVl6I1TdSP3o8JGL87a9yq+c3XxKXR1Ka+k74bsXa3uivA/YzfE1Tk8wRCgaQgh5kpnUfDQul6BHFbj2WSxzDNFJfIYQNli4hKYWVbXzpM4VMU+N3f6vu7SfE9rFAQdiThE0Sh+7+IdB15S+tmGvbY5NAI3WSc7BPps24O1ovJ8a6mtAV00DmnQ01OThkMwPzu/fVueAK/Uzw1fZN4Pp2LRbGrjrNV46WP0N0I9vDeCBhCX0DGaE33ZbVSUWkKr7UZeq+CSoc4i0Gcww==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIICqDCCAZCgAwIBAgIURCc7fGGiKN5kS07OPM+YOQporoUwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVFgf6c99CWsK0yJF8X+XlSATBYUIIU/UFGIiHq+CNdnrICVFoToEgxRbc57jhadqgmmV2GMzRf+uwzO7FFxgHUmJSE5H9iSNDCfHr6rTk7uiZEb4Rapu0My8zRGY4Ku6fJVV0MFyEIKqJNHR75VyHaQghkV04vI9Tm+vzR5w0gWDCBPuDOSzXjtFZGSA6YNQC489Nt2lT89hNmrvH299T2upC/vkazOaBPJqZdmGhB25y64LwAFGNIqAozR/WCIp/mehnRcfSsqfMDxoCQbBfJJUR0zbPFE2q3tmKAWdZYIp/AvF7FZ4MIOcnVYqHecrhFYQxhuyDKAv4UddKQctwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQCSNweIbFYV98+URMVT2hI7E1Lrzhw9eTQ20UvNx3oFAvrXTqZnV2qIHZFbx4OKNaUJlCs8U/A0G7y2HFdQak08iXweF8V47J2fXsCMH1PaDWtjUBERrGCMRixc5T4xj9BR5AzJh5k/SDKnh78QL+4arBZjt6/TYhX2uNF6zosMGz/xnqxTrYrf5Lc4pMavkSmHRkYdqGHoWRPMJHxl4EfcXE5uVvUwzWHDvgvMbn4YKScF/UQ/gXf9j3/H1Nmb+9sOtkc1Omb/pAA2SW6V6rz50FOMe5vKQOa8PhPxs/faKXnFBsF+xAytRN0wSKPzEXOapddiJ8p8JtFZLtUi0r/d</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u8</saml:NameID><samlp:SessionIndex>{{u8sid}}::10000000-0000-4000-8000-000000000002</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: sig-sp signed, session index of u8: the signed LogoutResponse"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000008/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u8: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sb/protocol/saml?SAMLRequest=fVHLasNADPyVRXdnXR8KFbYhqQ81pNTEbg%2B9lI0rkgXvo6t1yefXdhpIoQR0kNBIMxrlrMzgcT3Go93R10gcxckMlnFpFDAGi06xZrTKEGPssV0%2FbzFbpeiDi653A4g1M4WonX10lkdDoaXwrXt63W0LOMboUUr2Kzop4weSqmcQ1cSlrZqn%2FsMEUoNhyXt5oZGzJBB1VUBdfaiHKWUeqbYclY0FZGl2n6R3U3Rpiku8g2h%2Bpzfafmp7uH3R%2FgxifOq6Jmle2g7EGwVeNE4AKPNZBC7E4cqp22vVxR4oWR8S9rm8WlOeq79fKH8A&RelayState=rs-ID_a9&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=pCFjdIzrcOF0y6dPjRfzwvuGG%2B6libBJ0tQKCVjCiIY4w9QktqaL%2F7XvXjJ5AriU0aoOM1ppZNDLVdNYyy6HDTzi383PTgWc%2FL757uo7H7kXBngP3l%2Fqd%2B54jEuP3uDDdeHtZeBtWZOneod8o7%2FV4QAYN%2FS9FIB2i8uz977%2FfGnmyJMU44MW7v%2F0eibTN4%2FjUkKYOLjYdHn%2Bnqu19iBYkoDGA1RsuEMDl1xFLX7JfE1v%2F4tU4ZYKKVYWWNV1nVXXYtW2Ecawjkqxf3YhaTzf8dfhuBk8Muf%2FxYxOp0Apu3zj%2B%2Fi5V4kYMaSMAym35Ouq42ud6Xwf%2B%2Bi0j9ZAm4xRGw%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u9tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u9cd": "client_data=([A-Za-z0-9_-]+)",
+        "u9sc": "session_code=([A-Za-z0-9_-]+)",
+        "u9ex": "execution=([A-Za-z0-9_-]+)",
+        "u9auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u9: AuthnRequest of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/login-actions/authenticate?session_code={{u9sc}}&execution={{u9ex}}&client_id=sig-sp&tab_id={{u9tab}}&client_data={{u9cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u9auth}}"
+      },
+      "body": "username=u9&password=pw&credentialId=",
+      "note": "u9: credentials, the SAML response of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000009/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u9sid": "\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "note": "u9: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"ID_l10\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">sig-sp</saml:Issuer><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod><ds:Reference URI=\"#ID_l10\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod><ds:DigestValue>o9zaixela7fLdU/JLpJsNHnTFgFNJBdUiM1NvSvHh2M=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>YbolFJFJbasBGPeV+O2121xXOw77jdWAQbtWRhbGzqqzmNBPb2j0zG05NhLu0Q37O+PQKPRTesvAb47CHim9M9jUT0IhtYa4lu0c9elsMhpIndZw7BiztKa+VY7yxFEXJKuwgU0CWRm8siNptMtoBNuW6TMqb+Qt8pAyh+CDFxtNAEPHjQKTsSk/vndNY2hCgsJaYWuvHZaASRdxnyHdG8+w/6Sb9qy8/Flz0VnzKs/A6AaUAlZaBcvRH4Yzbr+dWghseoIdX4npHpOa5Zcirkjh2vfY07J5BywbN3o35G8FzcDHmNllG2+B6NwZnRaxuIsjEmknuilMp3fDKVIp4w==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIICqDCCAZCgAwIBAgIURCc7fGGiKN5kS07OPM+YOQporoUwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCc3AwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAnNwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVFgf6c99CWsK0yJF8X+XlSATBYUIIU/UFGIiHq+CNdnrICVFoToEgxRbc57jhadqgmmV2GMzRf+uwzO7FFxgHUmJSE5H9iSNDCfHr6rTk7uiZEb4Rapu0My8zRGY4Ku6fJVV0MFyEIKqJNHR75VyHaQghkV04vI9Tm+vzR5w0gWDCBPuDOSzXjtFZGSA6YNQC489Nt2lT89hNmrvH299T2upC/vkazOaBPJqZdmGhB25y64LwAFGNIqAozR/WCIp/mehnRcfSsqfMDxoCQbBfJJUR0zbPFE2q3tmKAWdZYIp/AvF7FZ4MIOcnVYqHecrhFYQxhuyDKAv4UddKQctwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQCSNweIbFYV98+URMVT2hI7E1Lrzhw9eTQ20UvNx3oFAvrXTqZnV2qIHZFbx4OKNaUJlCs8U/A0G7y2HFdQak08iXweF8V47J2fXsCMH1PaDWtjUBERrGCMRixc5T4xj9BR5AzJh5k/SDKnh78QL+4arBZjt6/TYhX2uNF6zosMGz/xnqxTrYrf5Lc4pMavkSmHRkYdqGHoWRPMJHxl4EfcXE5uVvUwzWHDvgvMbn4YKScF/UQ/gXf9j3/H1Nmb+9sOtkc1Omb/pAA2SW6V6rz50FOMe5vKQOa8PhPxs/faKXnFBsF+xAytRN0wSKPzEXOapddiJ8p8JtFZLtUi0r/d</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u9</saml:NameID><samlp:SessionIndex>{{u9sid}}::10000000-0000-4000-8000-000000000002</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: sig-sp signed, no Destination"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000009/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u9: sessions"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sb/protocol/saml?SAMLRequest=fVFNa8MwDP0rxvfUbg49iCSQNYcFWhaabIddhpuJ1hB%2FzHJGf%2F6SdIUORkEHCT3pPT1lpMzgoRzj2R7wa0SK7GIGS7A0cj4GC06RJrDKIEHsoS33O0hXEnxw0fVu4KwkwhC1s1tnaTQYWgzfusfXwy7n5xg9CEF%2BhRdl%2FIBC9cRZNXFpq%2Bap%2FzAB1WBI0FHcaMQsibO6ynldfai1nHKiEWtLUdmY81Smm0Sup%2BikhCXeOWt%2Bx5%2B0%2FdT29Pik4xVE8Nx1TdK8tB1nbxhoETkBeJHNKmAhDndWPV6rbv7wgvQpIZ%2BJuzXFtfr7huIH&RelayState=rs-ID_a10&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=PUhP9J%2F878MH%2BeV3eD4frj5shjnDzCGRUlJBo2wH8IbxdaJqNNB5CH8s61IGAz3IH7Pkyji0wkBp2SAczN%2B75F31xkM%2BD7AJ6QF%2FQ08pc0n4cydPqZHmXZyGXvEtNbqw2%2FkttFQ78Quf502q1Gxa5jr3y6YBHlf0VVy9%2Fiw4iImA4CTWmrsKsLOgatV6lBv03luXM3xFOhkZJ42MT%2BOZQpPsq7KYV0f3crkQmlTIfZL4%2FffeblsrAVI%2BYSP%2B29Z76J8FFvTriNOe%2Fcx8SavPeVGr33XBIB5RRXb7uxYhanzFZxG%2FyH4yrsuTuuqbuAn1jF9Zi813vz5ohGWgVUad1g%3D%3D",
+      "headers": {
+        "Host": "sp.example"
+      },
+      "capture": {
+        "u10tab": "tab_id=([A-Za-z0-9_-]+)",
+        "u10cd": "client_data=([A-Za-z0-9_-]+)",
+        "u10sc": "session_code=([A-Za-z0-9_-]+)",
+        "u10ex": "execution=([A-Za-z0-9_-]+)",
+        "u10auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "u10: AuthnRequest of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/login-actions/authenticate?session_code={{u10sc}}&execution={{u10ex}}&client_id=sig-sp&tab_id={{u10tab}}&client_data={{u10cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{u10auth}}"
+      },
+      "body": "username=u10&password=pw&credentialId=",
+      "note": "u10: credentials, the SAML response of sig-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000010/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u10sid": "\\[\\{\"id\":\"([^\"]+)\""
+      },
+      "note": "u10: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_l11\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">sig-sp</saml:Issuer><saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">u10</saml:NameID><samlp:SessionIndex>{{u10sid}}::10000000-0000-4000-8000-000000000002</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: sig-sp unsigned: refused"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/users/20000000-0000-4000-8000-000000000010/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "u10: sessions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sb/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml"
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"><soap:Body><samlp:LogoutRequest Destination=\"http://sp.example/realms/sb/protocol/saml\" ID=\"ID_l12\" IssueInstant=\"2026-01-01T00:00:00Z\" Version=\"2.0\"><saml:Issuer>plain-sp</saml:Issuer><saml:NameID>u1</saml:NameID><samlp:SessionIndex>nosuchsession::10000000-0000-4000-8000-000000000001</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>",
+      "note": "logout: namespaces declared on the envelope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sb/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

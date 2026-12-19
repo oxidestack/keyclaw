@@ -1,0 +1,429 @@
+{
+  "note": "the old suite JAR's realm resource `example` (`ExampleRealmResourceProviderFactory`, `domainextension/rest`) over `EXAMPLE_COMPANY`: create (generated or given id, Location from the request's absolute path), list per realm, get by id (any realm's: `EntityManager.find`), delete all of a realm, as `CustomExtensionTest` drives it; then binding failures, the duplicate id (409), a null name or body (500), RESTEasy Reactive's routing of the locator tree (405/404/OPTIONS), and `companies-auth` (no or invalid bearer 401, a token without realm role `admin` 403). Steps from a by-hand oracle check.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"access_token\":\"[^\"]*\"",
+    "\"refresh_token\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"foo\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"foo-company\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"c1\",\"name\":\"bar-company\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"m1\",\"name\":\"master-company\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies/c1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/example/companies/c1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies/nope"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/foo/example/companies/c1"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/foo/example/companies/nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"c1\",\"name\":\"dup\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"c2\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"c3\",\"name\":null}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "notjson"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"x\",\"zzz\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":5,\"name\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "body": "{\"id\":\"nct\",\"name\":\"no content type\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies?x=1",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"q1\",\"name\":\"query\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies/",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"t1\",\"name\":\"trailing\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"a b/c\",\"name\":\"sp\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies/a%20b%2Fc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/foo/example/companies",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/foo/example/companies/c1",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/foo/example/companies/c1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example/companies/c1",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies/c1/x"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/foo/example/companies/c1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/foo/example"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/foo/example"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/foo/example",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/other"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/foo/example/other"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/foo/example/other"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies-auth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer garbage"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/foo/example/companies-auth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies-auth",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/example/companies",
+      "headers": {
+        "Authorization": "Bearer garbage"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/example/companies"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/foo/example/companies/c1"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/example/companies/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/example/companies"
+    }
+  ]
+}

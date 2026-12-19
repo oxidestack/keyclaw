@@ -1,0 +1,424 @@
+{
+  "note": "`keycloak-tests-custom-providers`' `DummyUserFederationProvider` (`dummy`) as a user storage: its `addUser` takes every user the admin API creates (a local user linked to the component, its name in the factory's server-wide map), its `removeUser` drops the name (false when the map lacks it: `User couldn't be deleted`), its `getUserByUsername` answers from the map after the local store. Then `DeleteUserWorkflowStepTest`'s federated run-on-server lambdas (class server as `run_on_server_assertion`) around a blocking delete-user workflow with `propagate-to-provider` `false` (realm dfs: local user removed, the map keeps the name) and `TRUE` (realm dfs2: both removed).",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    },
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/keycloak-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-26.5.3.jar",
+    "class-server/keycloak-test-framework-remote-26.5.3.jar",
+    "class-server/keycloak-test-framework-core-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/opentest4j-1.3.0.jar",
+    "class-server/junit-jupiter-api-5.13.4.jar",
+    "class-server/junit-platform-commons-1.13.4.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true"
+    ],
+    "workdir": "/opt/keycloak/bin",
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "UserAdapter@(?<masked>[0-9a-f]+)",
+    "\"(?:expected|actual)\":(?<masked>null|\\{\"annotations\":\\[\\],\"class\":\"org\\.opentest4j\\.ValueWrapper\",\"fields\":\\{[^{}]*(?:\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}[^{}]*)*\\}\\})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dfs\", \"enabled\": true, \"editUsernameAllowed\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-000000000264\", \"name\": \"dummy\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user2\", \"email\": \"user2@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs/users?username=user2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user2\", \"email\": \"user2@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user2&password=passwd1",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dfs/users/{{user2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user2\", \"email\": \"user2@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs/users?username=user2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dfs/users/{{user2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user2b\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dfs/users/{{user2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs/users?username=user2b&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"myworkflow\", \"on\": \"USER_AUTHENTICATED\", \"steps\": [{\"uses\": \"delete-user\", \"after\": \"86400\", \"with\": {\"propagate-to-provider\": \"false\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"email\": \"user1@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}], \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000264\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=passwd1",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyAA1qYXZhLnRpbWUuU2VylV2EuhsiSLIMAAB4cHcNAQAAAAAAAAAAAAAAAHh2cgAwb3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LkFic3RyYWN0V29ya2Zsb3dUZXN0AAAAAAAAAAAAAAB4cHQAQ29yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvUnVuT25TZXJ2ZXJ0AANydW50ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWdAAwb3JnL2tleWNsb2FrL3Rlc3RzL3dvcmtmbG93L0Fic3RyYWN0V29ya2Zsb3dUZXN0dAAjbGFtYmRhJHJ1blNjaGVkdWxlZFN0ZXBzJGNkMzgyYjkwJDF0ADwoTGphdmEvdGltZS9EdXJhdGlvbjtMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyADtvcmcua2V5Y2xvYWsudGVzdHMud29ya2Zsb3cuc3RlcC5EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdAAAAAAAAAAAAAAAeHB0AENvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQAO29yZy9rZXljbG9hay90ZXN0cy93b3JrZmxvdy9zdGVwL0RlbGV0ZVVzZXJXb3JrZmxvd1N0ZXBUZXN0dAA4bGFtYmRhJHRlc3REZWxldGVGZWRlcmF0ZWRVc2VyV2l0aEZsYWdFbmFibGVkJGVkNzliZjE4JDF0ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAs="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyAA1qYXZhLnRpbWUuU2VylV2EuhsiSLIMAAB4cHcNAQAAAAAAAqMAAAAAAHh2cgAwb3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LkFic3RyYWN0V29ya2Zsb3dUZXN0AAAAAAAAAAAAAAB4cHQAQ29yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvUnVuT25TZXJ2ZXJ0AANydW50ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWdAAwb3JnL2tleWNsb2FrL3Rlc3RzL3dvcmtmbG93L0Fic3RyYWN0V29ya2Zsb3dUZXN0dAAjbGFtYmRhJHJ1blNjaGVkdWxlZFN0ZXBzJGNkMzgyYjkwJDF0ADwoTGphdmEvdGltZS9EdXJhdGlvbjtMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"email\": \"user1@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}], \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000264\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAnNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAF0ACQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDB2cgA7b3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LnN0ZXAuRGVsZXRlVXNlcldvcmtmbG93U3RlcFRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0ADtvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvc3RlcC9EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdHQAN2xhbWJkYSR0ZXN0RGVsZXRlVXNlclJlbW92ZXNBbGxTY2hlZHVsZWRTdGVwcyQxY2RlOWNjJDF0ADsoWkxqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnEAfgAO"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"email\": \"user1@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}], \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000264\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAB2cgA7b3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LnN0ZXAuRGVsZXRlVXNlcldvcmtmbG93U3RlcFRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0ADtvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvc3RlcC9EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdHQAOGxhbWJkYSR0ZXN0RGVsZXRlRmVkZXJhdGVkVXNlcldpdGhGbGFnRW5hYmxlZCQ3Mjk0NmZkNSQxdAApKFpMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAB2cgA7b3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LnN0ZXAuRGVsZXRlVXNlcldvcmtmbG93U3RlcFRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0ADtvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvc3RlcC9EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdHQAOGxhbWJkYSR0ZXN0RGVsZXRlRmVkZXJhdGVkVXNlcldpdGhGbGFnRW5hYmxlZCQ3Mjk0NmZkNSQxdAApKFpMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "user1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dfs/users/{{user1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dfs2\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs2/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-000000000265\", \"name\": \"dummy\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs2/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"myworkflow\", \"on\": \"USER_AUTHENTICATED\", \"steps\": [{\"uses\": \"delete-user\", \"after\": \"86400\", \"with\": {\"propagate-to-provider\": \"TRUE\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs2/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"email\": \"user1@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}], \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000265\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs2/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=user1&password=passwd1",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs2/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyAA1qYXZhLnRpbWUuU2VylV2EuhsiSLIMAAB4cHcNAQAAAAAAAAAAAAAAAHh2cgAwb3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LkFic3RyYWN0V29ya2Zsb3dUZXN0AAAAAAAAAAAAAAB4cHQAQ29yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvUnVuT25TZXJ2ZXJ0AANydW50ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWdAAwb3JnL2tleWNsb2FrL3Rlc3RzL3dvcmtmbG93L0Fic3RyYWN0V29ya2Zsb3dUZXN0dAAjbGFtYmRhJHJ1blNjaGVkdWxlZFN0ZXBzJGNkMzgyYjkwJDF0ADwoTGphdmEvdGltZS9EdXJhdGlvbjtMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs2/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyADtvcmcua2V5Y2xvYWsudGVzdHMud29ya2Zsb3cuc3RlcC5EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdAAAAAAAAAAAAAAAeHB0AENvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQAO29yZy9rZXljbG9hay90ZXN0cy93b3JrZmxvdy9zdGVwL0RlbGV0ZVVzZXJXb3JrZmxvd1N0ZXBUZXN0dAA4bGFtYmRhJHRlc3REZWxldGVGZWRlcmF0ZWRVc2VyV2l0aEZsYWdFbmFibGVkJGVkNzliZjE4JDF0ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAs="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs2/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyAA1qYXZhLnRpbWUuU2VylV2EuhsiSLIMAAB4cHcNAQAAAAAAAqMAAAAAAHh2cgAwb3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LkFic3RyYWN0V29ya2Zsb3dUZXN0AAAAAAAAAAAAAAB4cHQAQ29yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvUnVuT25TZXJ2ZXJ0AANydW50ACgoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWdAAwb3JnL2tleWNsb2FrL3Rlc3RzL3dvcmtmbG93L0Fic3RyYWN0V29ya2Zsb3dUZXN0dAAjbGFtYmRhJHJ1blNjaGVkdWxlZFN0ZXBzJGNkMzgyYjkwJDF0ADwoTGphdmEvdGltZS9EdXJhdGlvbjtMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dfs2/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs2/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAF2cgA7b3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LnN0ZXAuRGVsZXRlVXNlcldvcmtmbG93U3RlcFRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0ADtvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvc3RlcC9EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdHQAOGxhbWJkYSR0ZXN0RGVsZXRlRmVkZXJhdGVkVXNlcldpdGhGbGFnRW5hYmxlZCQ3Mjk0NmZkNSQxdAApKFpMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dfs2/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"email\": \"user1@localhost\", \"firstName\": \"Federated\", \"lastName\": \"User\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"passwd1\"}], \"federationLink\": \"aaaaaaaa-0000-4000-8000-000000000265\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dfs2/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAF2cgA7b3JnLmtleWNsb2FrLnRlc3RzLndvcmtmbG93LnN0ZXAuRGVsZXRlVXNlcldvcmtmbG93U3RlcFRlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0ADtvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvc3RlcC9EZWxldGVVc2VyV29ya2Zsb3dTdGVwVGVzdHQAOGxhbWJkYSR0ZXN0RGVsZXRlRmVkZXJhdGVkVXNlcldpdGhGbGFnRW5hYmxlZCQ3Mjk0NmZkNSQxdAApKFpMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ADQ=="
+    }
+  ]
+}

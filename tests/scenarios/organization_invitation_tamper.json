@@ -1,0 +1,189 @@
+{
+  "note": "wave 138: OrganizationInvitationLinkTest.testRegistrationUsingRegistrationEndpoint: an invitation token whose payload email was changed and whose signature is the original refuses on the registrations endpoint, with and without a registration page opened first, and on the form POST; no user, member or consumed invitation results.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$",
+    "token=(?<masked>[A-Za-z0-9_.-]+)",
+    "\"(sentDate|expiresAt)\":(?<masked>[0-9]+)",
+    "(key|tab_id|client_data)=(?<masked>[^&\"]+)",
+    "\"asid\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgtamper\", \"enabled\": true, \"registrationAllowed\": true, \"organizationsEnabled\": true, \"eventsEnabled\": true, \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgtamper/organizations",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"neworg\", \"alias\": \"neworg\", \"enabled\": true, \"domains\": [{\"name\": \"neworg.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgtamper/organizations?search=neworg",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "o1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgtamper/organizations/{{o1}}/members/invite-user",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "email=inviteduser%40neworg.org&firstName=Homer&lastName=Simpson"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgtamper/organizations/{{o1}}/invitations?email=inviteduser%40neworg.org",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "t1": "\"inviteLink\":\"[^\"]*[?&]token=([^\"&]+)\""
+      }
+    },
+    {
+      "jwt_claims": {
+        "token": "{{t1}}",
+        "set": {
+          "email": "myemail@some.org"
+        },
+        "into": "bad"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgtamper/protocol/openid-connect/registrations?response_type=code&client_id=account&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Forgtamper%2Faccount%2F&token={{bad}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgtamper/protocol/openid-connect/registrations?response_type=code&client_id=account&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Forgtamper%2Faccount%2F",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgtamper/protocol/openid-connect/registrations?response_type=code&client_id=account&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Forgtamper%2Faccount%2F&token={{bad}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgtamper/login-actions/registration?session_code={{code}}&execution={{execution}}&client_id=account&tab_id={{tab}}&client_data={{data}}&token={{bad}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}"
+      },
+      "body": "username=inviteduser&email=myemail%40some.org&firstName=Homer&lastName=Simpson&password=pw&password-confirm=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgtamper/organizations/{{o1}}/members",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgtamper/organizations/{{o1}}/invitations",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgtamper/users?search=some.org",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgtamper/events?max=40",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

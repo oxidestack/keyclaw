@@ -1,0 +1,83 @@
+{
+  "note": "JBossLoggingEventListenerProvider logs an admin event through EventListenerTransaction, enlisted after completion: the line is logged after the request's transaction commits, and a commit that fails (or a rollback) logs nothing. The PUT with a 300-character description (CLIENT.DESCRIPTION is VARCHAR(255)) sends its UPDATE event, then fails when the request's writes are flushed; the PUT after it, with a short description, is logged. Ids, IP addresses, tokens, the LOGIN user event line are masked. KeycloakErrorHandler's category is off: the uncaught error's text is the JDBC driver's exception chain, which this scenario is not about.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "type=\".*",
+    "ipAddress=\"[^\"]*\"",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"secret\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(default|optional)ClientScopes\":\\[[^\\]]*\\]"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log-level=info,org.keycloak.events:debug,org.keycloak.services.error:off"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"committed\"}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/clients?clientId=committed",
+          "headers": {
+            "Authorization": "Bearer {{admin}}"
+          },
+          "capture": {
+            "client": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/clients/{{client}}",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"committed\",\"description\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/clients/{{client}}",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"committed\",\"description\":\"short\"}"
+        }
+      ]
+    }
+  ]
+}

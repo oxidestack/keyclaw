@@ -1,0 +1,48 @@
+{
+  "note": "start-dev on a data/h2 whose DATABASECHANGELOGLOCK rows 1 and 1000 are LOCKED=TRUE (LOCKGRANTED and LOCKEDBY set, as Liquibase's StandardLockService leaves them when killed). The fixture tests/fixtures/dev-file-lock/keycloakdb.mv.db was written by the oracle's first start-dev (bootstrap admin admin/admin), then its lock rows were updated with H2 2.3.230's Shell from the oracle image. The oracle does not wait: Keycloak's DB lock is `SELECT ID FROM PUBLIC.DATABASECHANGELOGLOCK WHERE ID=<n> FOR UPDATE` (CustomLockDatabaseChangeLogGenerator), Liquibase's own lock service is DummyLockService (model/jpa META-INF/services/liquibase.lockservice.LockService), and the LOCKED column is never read or written; it starts at once and serves the stored realm, and the rows stay as they were. The token answers' scope is masked: its word order is a set's.",
+  "files": {
+    "data/h2/keycloakdb.mv.db": { "fixture": "dev-file-lock/keycloakdb.mv.db" }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev"],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users/count",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        }
+      ]
+    },
+    {
+      "args": ["start-dev"],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+        }
+      ]
+    }
+  ]
+}

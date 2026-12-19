@@ -1,0 +1,32 @@
+{
+  "note": "QuarkusPropertiesAutoBuildDistTest#nonXADatasourceFailsToStart and #nonXADatasourceStart (upstream/keycloak/quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesAutoBuildDistTest.java:114,123): a second datasource with non-XA transactions next to the non-XA default one fails the start, unless QUARKUS_TRANSACTION_MANAGER_UNSAFE_MULTIPLE_LAST_RESOURCES=ALLOW. Properties as the test's AddNonXADatasource writes them to conf/keycloak.conf.",
+  "files": {
+    "conf/keycloak.conf": "db-kind-user-store3=dev-mem\ntransaction-xa-enabled-user-store3=false\ndb-username-user-store3=sa\ndb-url-full-user-store3=jdbc:h2:mem:user-store2;DB_CLOSE_DELAY=-1\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start",
+        "--db=dev-file",
+        "--http-enabled=true",
+        "--hostname-strict=false"
+      ],
+      "env": {
+        "KEYCLOAK_RS_BIND_PORTS": "8080:0,8443:0,9000:0"
+      }
+    },
+    {
+      "args": [
+        "start",
+        "--db=dev-file",
+        "--http-enabled=true",
+        "--hostname-strict=false"
+      ],
+      "env": {
+        "KEYCLOAK_RS_BIND_PORTS": "8080:0,8443:0,9000:0",
+        "QUARKUS_TRANSACTION_MANAGER_UNSAFE_MULTIPLE_LAST_RESOURCES": "ALLOW"
+      },
+      "server": true
+    }
+  ]
+}

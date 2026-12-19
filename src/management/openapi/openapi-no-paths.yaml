@@ -1,0 +1,305 @@
+---
+openapi: 3.1.0
+components:
+  schemas:
+    ComponentExportRepresentation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        providerId:
+          type: string
+        subType:
+          type: string
+        subComponents:
+          $ref: "#/components/schemas/MultivaluedHashMapStringComponentExportRepresentation"
+        config:
+          $ref: "#/components/schemas/MultivaluedHashMapStringString"
+    Composites:
+      type: object
+      properties:
+        realm:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        client:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        application:
+          type: object
+          deprecated: true
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    DecisionEffect:
+      type: string
+      enum:
+      - PERMIT
+      - DENY
+    DecisionStrategy:
+      type: string
+      enum:
+      - AFFIRMATIVE
+      - UNANIMOUS
+      - CONSENSUS
+    ErrorRepresentation:
+      type: object
+      properties:
+        field:
+          type: string
+        errorMessage:
+          type: string
+        params:
+          type: array
+          items: {}
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorRepresentation"
+    GroupRepresentation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        path:
+          type: string
+        parentId:
+          type: string
+        subGroupCount:
+          type: integer
+          format: int64
+        subGroups:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupRepresentation"
+        attributes:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        realmRoles:
+          type: array
+          items:
+            type: string
+        clientRoles:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        access:
+          type: object
+          additionalProperties:
+            type: boolean
+    Logic:
+      type: string
+      enum:
+      - POSITIVE
+      - NEGATIVE
+    MultivaluedHashMapStringComponentExportRepresentation:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          $ref: "#/components/schemas/ComponentExportRepresentation"
+    MultivaluedHashMapStringString:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+    PolicyRepresentation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+        policies:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        resources:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        scopes:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        logic:
+          $ref: "#/components/schemas/Logic"
+        decisionStrategy:
+          $ref: "#/components/schemas/DecisionStrategy"
+        owner:
+          type: string
+        resourceType:
+          type: string
+        resourcesData:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ResourceRepresentation"
+        scopesData:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ScopeRepresentation"
+        config:
+          type: object
+          additionalProperties:
+            type: string
+    PolicyResultRepresentation:
+      type: object
+      properties:
+        policy:
+          $ref: "#/components/schemas/PolicyRepresentation"
+        status:
+          $ref: "#/components/schemas/DecisionEffect"
+        associatedPolicies:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyResultRepresentation"
+        scopes:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        resourceType:
+          type: string
+    ResourceOwnerRepresentation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    ResourceRepresentation:
+      type: object
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        uris:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        type:
+          type: string
+        scopes:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ScopeRepresentation"
+        icon_uri:
+          type: string
+        owner:
+          $ref: "#/components/schemas/ResourceOwnerRepresentation"
+          type: object
+          readOnly: true
+        ownerManagedAccess:
+          type: boolean
+        displayName:
+          type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        uri:
+          type: string
+          writeOnly: true
+          deprecated: true
+        scopesUma:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ScopeRepresentation"
+    RoleRepresentation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        scopeParamRequired:
+          type: boolean
+          deprecated: true
+        composite:
+          type: boolean
+        composites:
+          $ref: "#/components/schemas/Composites"
+        clientRole:
+          type: boolean
+        containerId:
+          type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    ScopeMappingRepresentation:
+      type: object
+      properties:
+        self:
+          type: string
+        client:
+          type: string
+        clientTemplate:
+          type: string
+          deprecated: true
+        clientScope:
+          type: string
+        roles:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+    ScopeRepresentation:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        iconUri:
+          type: string
+        policies:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyRepresentation"
+        resources:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResourceRepresentation"
+        displayName:
+          type: string
+paths: {}
+info:
+  title: Keycloak API
+  version: 26.5.3

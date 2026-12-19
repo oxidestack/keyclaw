@@ -1,0 +1,396 @@
+{
+  "note": "backchannel logout requests from the other callers of AuthenticationManager.backchannelLogout: the account console's DELETE sessions and DELETE sessions/{id}, impersonation within the caller's realm (the caller's own session), AuthenticatorUtil.logoutOtherSessions (UPDATE_PASSWORD with logout-sessions) and UserSessionLimitsAuthenticator's Terminate oldest session (in the reset-credentials flow). The server delivers to itself (--hostname={{self-url}}, the old suite JAR's app resource); each poll-backchannel-logout reads one logout token back. Users carry default-roles-t (an imported user gets no default roles; without manage-account the account API answers 401). A poll that times out keeps waiting on the server for 20 s and takes the next delivery, so one missing delivery shifts the later ones.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname={{self-url}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"(exp|iat|expiration|time)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|id|sessionId|code_id|realmId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]{36})",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "executions/(?<masked>[0-9a-f-]{36})/config",
+    "/config/(?<masked>[0-9a-f-]{36})",
+    "[?&]iss=(?<masked>[^&\"]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"t\",\"enabled\":true,\"eventsEnabled\":true,\"enabledEventTypes\":[\"LOGOUT\"],\"resetPasswordAllowed\":true,\"resetCredentialsFlow\":\"t-reset\",\"authenticationFlows\":[{\"alias\":\"t-reset\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"reset-credentials-choose-user\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":10,\"userSetupAllowed\":false},{\"authenticator\":\"user-session-limits\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":20,\"userSetupAllowed\":false},{\"authenticator\":\"reset-password\",\"authenticatorFlow\":false,\"requirement\":\"REQUIRED\",\"priority\":90,\"userSetupAllowed\":false}]}],\"clients\":[{\"clientId\":\"bc\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"frontchannelLogout\":false,\"attributes\":{\"backchannel.logout.url\":\"{{self-url}}/realms/master/app/admin/backchannelLogout\",\"backchannel.logout.session.required\":\"true\"}},{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"frontchannelLogout\":false},{\"clientId\":\"web\",\"enabled\":true,\"publicClient\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://127.0.0.1:8500/*\"]}],\"users\":[{\"id\":\"22222222-2222-4222-8222-000000000001\",\"username\":\"uall\",\"enabled\":true,\"email\":\"uall@example.org\",\"emailVerified\":true,\"firstName\":\"uall\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-t\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"22222222-2222-4222-8222-000000000002\",\"username\":\"uone\",\"enabled\":true,\"email\":\"uone@example.org\",\"emailVerified\":true,\"firstName\":\"uone\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-t\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"22222222-2222-4222-8222-000000000003\",\"username\":\"utarget\",\"enabled\":true,\"email\":\"utarget@example.org\",\"emailVerified\":true,\"firstName\":\"utarget\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-t\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"22222222-2222-4222-8222-000000000004\",\"username\":\"boss\",\"enabled\":true,\"email\":\"boss@example.org\",\"emailVerified\":true,\"firstName\":\"boss\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-t\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"clientRoles\":{\"realm-management\":[\"impersonation\",\"view-users\"]}},{\"id\":\"22222222-2222-4222-8222-000000000005\",\"username\":\"upw\",\"enabled\":true,\"email\":\"upw@example.org\",\"emailVerified\":true,\"firstName\":\"upw\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-t\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"22222222-2222-4222-8222-000000000006\",\"username\":\"ulim\",\"enabled\":true,\"email\":\"ulim@example.org\",\"emailVerified\":true,\"firstName\":\"ulim\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-t\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/t/authentication/flows/t-reset/executions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"user-session-limits\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/t/authentication/executions/{{cid}}/config",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"t-limits\",\"config\":{\"userRealmLimit\":\"1\",\"userClientLimit\":\"0\",\"behavior\":\"Terminate oldest session\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=bc&username=uall&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "uall: a session of bc (backchannel logout URL)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=uall&password=pw&scope=openid",
+      "compare_body": false,
+      "capture": {
+        "uall_app": "\"access_token\":\"([^\"]+)\""
+      },
+      "note": "uall: the current session, of app (no logout URL)"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/t/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{uall_app}}"
+      },
+      "note": "account: every session but the current one (SessionResource.logout(false))"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "what bc received for uall's other session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=bc&username=uone&password=pw&scope=openid",
+      "compare_body": false,
+      "capture": {
+        "uone_sid": "\"session_state\":\"([^\"]+)\""
+      },
+      "note": "uone: a session of bc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=uone&password=pw&scope=openid",
+      "compare_body": false,
+      "capture": {
+        "uone_app": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/t/account/sessions/{{uone_sid}}",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{uone_app}}"
+      },
+      "note": "account: the bc session by id"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "what bc received for uone's session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=bc&username=boss&password=pw&scope=openid",
+      "compare_body": false,
+      "capture": {
+        "boss_tok": "\"access_token\":\"([^\"]+)\""
+      },
+      "note": "boss (realm-management impersonation): a session of bc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/t/users/22222222-2222-4222-8222-000000000003/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{boss_tok}}",
+        "Content-Type": "application/json"
+      },
+      "note": "impersonation within the caller's realm logs the caller's session out"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "what bc received for boss's session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=bc&username=upw&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "upw: a session of bc on another device"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/t/users/22222222-2222-4222-8222-000000000005",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredActions\":[\"UPDATE_PASSWORD\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/t/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "lcode": "session_code=([A-Za-z0-9_-]+)",
+        "lexec": "execution=([0-9a-f-]+)",
+        "ltab": "tab_id=([A-Za-z0-9_-]+)",
+        "ldata": "client_data=([A-Za-z0-9_-]+)",
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "upw: the login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/login-actions/authenticate?session_code={{lcode}}&execution={{lexec}}&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "username=upw&password=pw&credentialId=",
+      "compare_body": false,
+      "note": "upw: to UPDATE_PASSWORD"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/t/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "capture": {
+        "pcode": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "upw: the update password form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/login-actions/required-action?session_code={{pcode}}&execution=UPDATE_PASSWORD&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "password-new=npw&password-confirm=npw&logout-sessions=on",
+      "compare_body": false,
+      "note": "upw: the new password, signing out the other sessions (AuthenticatorUtil.logoutOtherSessions)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "what bc received for upw's other session"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/t/users/22222222-2222-4222-8222-000000000005/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "note": "upw: only the browser session is left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/t/events?type=LOGOUT&user=22222222-2222-4222-8222-000000000005",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "the LOGOUT events so far"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=bc&username=ulim&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "ulim: a session of bc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/t/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "rtab": "reset-credentials\\?client_id=web&amp;tab_id=([A-Za-z0-9_-]+)",
+        "rdata": "reset-credentials\\?client_id=web&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "ulim: the login page with its reset link"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/t/login-actions/reset-credentials?client_id=web&tab_id={{rtab}}&client_data={{rdata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "capture": {
+        "rcode": "reset-credentials\\?session_code=([A-Za-z0-9_-]+)",
+        "rexec": "reset-credentials\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)"
+      },
+      "compare_body": false,
+      "note": "ulim: the choose-user form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/t/login-actions/reset-credentials?session_code={{rcode}}&execution={{rexec}}&client_id=web&tab_id={{rtab}}&client_data={{rdata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "username=ulim",
+      "compare_body": false,
+      "note": "ulim: session limits (realm limit 1) terminate the bc session"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "what bc received for ulim's session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/t/users/22222222-2222-4222-8222-000000000006/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "note": "ulim: the sessions left"
+    }
+  ]
+}

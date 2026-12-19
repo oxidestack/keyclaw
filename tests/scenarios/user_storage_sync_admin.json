@@ -1,0 +1,136 @@
+{
+  "note": "`StoreSyncEvent` from the admin endpoints. A `dummy` user storage component (an `ImportSynchronization` factory of keycloak-tests-custom-providers) created over admin REST with `changedSyncPeriod=1` gets a `UserStorageSyncTask` (`UserStorageManager.onCreate`); its timer runs store `lastSync_CHANGED`. One imported with its realm (`RealmManager.importRealm`) is scheduled too. A component whose `changedSyncPeriod` an update sets to -1 right after creation (`onUpdate`, `isSyncSettingsUpdated`) has its task cancelled before the first run (period 3 s), so it never syncs. The stored configuration (`lastSync_CHANGED` included) is read with `RunHelpers.internalComponent` over `testing-run-on-server` (`FetchOnServer`, the new framework's remote providers JAR, `RunHelpers$2` from the class-server sidecar), since the admin representation drops undeclared keys. Then the periodic one is deleted (`preRemove`) and the realm removed (`removeRealm`).",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    },
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"lastSync_CHANGED\":\\[\"(?P<masked>[0-9]+)\"\\]"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"sync\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-4000-8000-00000000000d\", \"name\": \"imported\", \"providerId\": \"dummy\", \"config\": {\"priority\": [\"0\"], \"changedSyncPeriod\": [\"1\"]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sync/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-00000000000a\", \"name\": \"periodic\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"priority\": [\"0\"], \"changedSyncPeriod\": [\"1\"], \"fullSyncPeriod\": [\"-1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sync/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-00000000000b\", \"name\": \"switched-off\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"priority\": [\"0\"], \"changedSyncPeriod\": [\"3\"], \"fullSyncPeriod\": [\"-1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sync/components/aaaaaaaa-0000-4000-8000-00000000000b",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-00000000000b\", \"name\": \"switched-off\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"priority\": [\"0\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}"
+    },
+    {
+      "sleep_ms": 5000
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sync/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAJGFhYWFhYWFhLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwYXZyADFvcmcua2V5Y2xvYWsudGVzdHMudXRpbHMucnVub25zZXJ2ZXIuUnVuSGVscGVycyQyAAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAMW9yZy9rZXljbG9hay90ZXN0cy91dGlscy9ydW5vbnNlcnZlci9SdW5IZWxwZXJzJDJ0AB9sYW1iZGEkZ2V0UnVuT25TZXJ2ZXIkMWQ4MjIxOCQxdABLKExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7cQB+AAw="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sync/testing-run-on-server?executionId=2",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAJGFhYWFhYWFhLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwYnZyADFvcmcua2V5Y2xvYWsudGVzdHMudXRpbHMucnVub25zZXJ2ZXIuUnVuSGVscGVycyQyAAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAMW9yZy9rZXljbG9hay90ZXN0cy91dGlscy9ydW5vbnNlcnZlci9SdW5IZWxwZXJzJDJ0AB9sYW1iZGEkZ2V0UnVuT25TZXJ2ZXIkMWQ4MjIxOCQxdABLKExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7cQB+AAw="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sync/testing-run-on-server?executionId=3",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAJGFhYWFhYWFhLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwZHZyADFvcmcua2V5Y2xvYWsudGVzdHMudXRpbHMucnVub25zZXJ2ZXIuUnVuSGVscGVycyQyAAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAMW9yZy9rZXljbG9hay90ZXN0cy91dGlscy9ydW5vbnNlcnZlci9SdW5IZWxwZXJzJDJ0AB9sYW1iZGEkZ2V0UnVuT25TZXJ2ZXIkMWQ4MjIxOCQxdABLKExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7cQB+AAw="
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/sync/components/aaaaaaaa-0000-4000-8000-00000000000a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sync/components/aaaaaaaa-0000-4000-8000-00000000000a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/sync",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ],
+  "class_server": [
+    "class-server/keycloak-tests-utils-26.5.3.jar"
+  ]
+}

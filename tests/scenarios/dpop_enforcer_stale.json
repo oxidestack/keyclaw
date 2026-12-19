@@ -1,0 +1,258 @@
+{
+  "note": "out-of-window DPoP proofs (30 s old, 20 s ahead; wrong key and right key) on a revoke for a bound client; upstream order claims, http, active, replay, binding.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+    "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]+)$",
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+    "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"bound\",\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"attributes\":{\"dpop.bound.access.tokens\":\"true\"}},{\"clientId\":\"plain\",\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/token",
+        "htm": "POST",
+        "into": "p1"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{p1}}"
+      },
+      "body": "grant_type=password&client_id=bound&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "atB": "\"access_token\":\"([^\"]+)\"",
+        "rtB": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/token",
+        "htm": "POST",
+        "into": "p2"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{p2}}"
+      },
+      "body": "grant_type=password&client_id=bound&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "atB2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/token",
+        "htm": "POST",
+        "into": "p3"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{p3}}"
+      },
+      "body": "grant_type=password&client_id=bound&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "atB3": "\"access_token\":\"([^\"]+)\"",
+        "rtB3": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=plain&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "atP": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=plain&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "atP3": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"profiles\":[{\"name\":\"enf\",\"executors\":[{\"executor\":\"dpop-bind-enforcer\",\"configuration\":{\"auto-configure\":false,\"enforce-authorization-code-binding-to-dpop\":true,\"allow-only-refresh-token-binding\":false}}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/demo/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":[{\"name\":\"all\",\"enabled\":true,\"conditions\":[{\"condition\":\"any-client\",\"configuration\":{}}],\"profiles\":[\"enf\"]}]}"
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/other.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/revoke",
+        "htm": "POST",
+        "into": "s1",
+        "iat_offset": -30
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{s1}}"
+      },
+      "body": "client_id=bound&token={{atB2}}"
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/revoke",
+        "htm": "POST",
+        "into": "s2",
+        "iat_offset": -30
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{s2}}"
+      },
+      "body": "client_id=bound&token={{atB2}}"
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/other.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/revoke",
+        "htm": "POST",
+        "into": "s5",
+        "iat_offset": 20
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{s5}}"
+      },
+      "body": "client_id=bound&token={{atB2}}"
+    },
+    {
+      "dpop": {
+        "jwk": "dpop/key.jwk.json",
+        "htu": "http://localhost:{{http-port}}/realms/demo/protocol/openid-connect/revoke",
+        "htm": "POST",
+        "into": "s7",
+        "iat_offset": 20
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "{{s7}}"
+      },
+      "body": "client_id=bound&token={{atB2}}"
+    }
+  ]
+}

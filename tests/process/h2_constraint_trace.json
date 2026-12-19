@@ -1,0 +1,298 @@
+{
+  "note": "on start-dev (dev-file H2) a write whose flush meets a unique index (a duplicate client, top-level or child group, client scope or identity provider; a client, client scope, identity provider or role renamed onto another) makes Hibernate log HHH100503 at INFO under org.hibernate.orm.jdbc.batch and HHH000247 plus H2's own message (index, the existing row's key and indexed values, the statement text on a continuation line, [23505-230]) at WARN under org.hibernate.orm.jdbc.error. Duplicate users and roles, and a group renamed onto a sibling, are refused before any flush and log nothing. Ids, the realm id inside the H2 message included, are masked; the H2 row keys are not. the Hibernate and H2 output is library output and dropped from the oracle's side with its continuation lines (the statements included); a library line keycloak-rs prints is a difference (its emulation is retired). What remains is the HTTP answers to the duplicates and the startup records.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"dup\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"dup\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"id\":\"ffffffff-ffff-4fff-bfff-fffffffffff1\",\"clientId\":\"dup2\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/clients/ffffffff-ffff-4fff-bfff-fffffffffff1",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"dup\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/groups",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupg\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/groups",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupg\"}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/groups?search=dupg&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{admin}}"
+          },
+          "capture": {
+            "group": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/groups/{{group}}/children",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"kid\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/groups/{{group}}/children",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"kid\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/groups",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupg2\"}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/groups?search=dupg2&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{admin}}"
+          },
+          "capture": {
+            "group2": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/groups/{{group2}}",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupg\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/client-scopes",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dups\",\"protocol\":\"openid-connect\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/client-scopes",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dups\",\"protocol\":\"openid-connect\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/client-scopes",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"id\":\"ffffffff-ffff-4fff-bfff-fffffffffff2\",\"name\":\"dups2\",\"protocol\":\"openid-connect\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/client-scopes/ffffffff-ffff-4fff-bfff-fffffffffff2",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dups\",\"protocol\":\"openid-connect\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/identity-provider/instances",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"alias\":\"dupi\",\"providerId\":\"oidc\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/identity-provider/instances",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"alias\":\"dupi\",\"providerId\":\"oidc\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/identity-provider/instances",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"alias\":\"dupi2\",\"providerId\":\"oidc\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/identity-provider/instances/dupi2",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"alias\":\"dupi\",\"providerId\":\"oidc\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"dupu\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"dupu\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/roles",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupr\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/roles",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupr\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/roles",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupr2\"}"
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/roles/dupr2",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"dupr\"}"
+        }
+      ]
+    }
+  ]
+}

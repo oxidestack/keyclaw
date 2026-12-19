@@ -1,0 +1,168 @@
+{
+  "description": "AuthenticationFlowResolver.resolveBrowserFlow at the SAML endpoint. A SAML client whose authenticationFlowBindingOverrides.browser names a flow of the testsuite JAR's push-button-authenticator then the login form: the redirect-binding AuthnRequest answers the button page, submit1 the login form, the credentials the SAML response; with the SSO cookie the same client gets the button page again (the override has no cookie authenticator); another client without the override logs in by the cookie (realm browser flow).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"samlflow\",\"enabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"authenticationFlows\":[{\"alias\":\"override-flow\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false,\"authenticationExecutions\":[{\"flowAlias\":\"override-sub\",\"requirement\":\"ALTERNATIVE\",\"priority\":20,\"authenticatorFlow\":true,\"userSetupAllowed\":false}]},{\"alias\":\"override-sub\",\"providerId\":\"basic-flow\",\"topLevel\":false,\"builtIn\":false,\"authenticationExecutions\":[{\"authenticator\":\"push-button-authenticator\",\"requirement\":\"REQUIRED\",\"priority\":10,\"authenticatorFlow\":false,\"userSetupAllowed\":false},{\"authenticator\":\"auth-username-password-form\",\"requirement\":\"REQUIRED\",\"priority\":20,\"authenticatorFlow\":false,\"userSetupAllowed\":false}]}],\"clients\":[{\"id\":\"c1548-sp1\",\"clientId\":\"sp1\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\"}},{\"id\":\"c1548-sp2\",\"clientId\":\"sp2\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\"}}]}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/samlflow/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "oflow": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"override-flow\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/samlflow/clients/c1548-sp1",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"c1548-sp1\",\"clientId\":\"sp1\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\"},\"authenticationFlowBindingOverrides\":{\"browser\":\"{{oflow}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlflow/protocol/saml?SAMLRequest=fZBLC8JADIT%2FSsndttuDYGgLxV4KeqmPgxdZSsBC9%2BEmK%2F58qyLoRcgl32SGISVrM3lsolxsT9dILMndTJbxJVQQg0WneWS02hCjDLhrthss0hx9cOIGN8GX5b9DM1OQ0VlIuraCrj0HuipIjhR4phXMR7PEHKmzLNrKjPJiuVBqUaz2Ksf8OSdImk%2FS2lmOhsKOwm0c6NBvKriIeMwy9indtfETZXpgqMtnQXylh5q9KrNv8N5%2Bf1E%2FAA%3D%3D&RelayState=rs1",
+      "capture": {
+        "code1": "session_code=([A-Za-z0-9_-]+)",
+        "exec1": "execution=([0-9a-f-]+)",
+        "tab1": "tab_id=([A-Za-z0-9_-]+)",
+        "data1": "client_data=([A-Za-z0-9_-]+)",
+        "session1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/samlflow/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=sp1&tab_id={{tab1}}&client_data={{data1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+      },
+      "body": "submit1=Submit",
+      "capture": {
+        "code2": "session_code=([A-Za-z0-9_-]+)",
+        "exec2": "execution=([0-9a-f-]+)",
+        "tab2": "tab_id=([A-Za-z0-9_-]+)",
+        "data2": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/samlflow/login-actions/authenticate?session_code={{code2}}&execution={{exec2}}&client_id=sp1&tab_id={{tab2}}&client_data={{data2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlflow/protocol/saml?SAMLRequest=fZBLC8JADIT%2FSsld%2BzgIhrZQ7KVQL74OXmQpAQvdRzdZ8efbVgS9CLnkm8wwJGelB4dVkLs50BiIJXrqwTAuQgHBG7SKe0ajNDFKh8dq32K2TtB5K7azA3xZ%2FjsUM3nprYGoqQto6punMYPoQp4nWsB0NEnMgRrDooxMKMk2qzRdZdtTmmAyzxWi6pO0s4aDJn8k%2F%2Bg7Oh%2FaAu4iDuOY3ZqeSruBYtUxlPlcEJd0X7JL8%2FgbvLffX5Qv&RelayState=rs2",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlflow/protocol/saml?SAMLRequest=fZBLC8JADIT%2FSsld%2BxAEQ1so9lLQi1UPXmQpgRa6DzdZ6c%2B3KoJehFzyTWYYkrPSo8MqSG8OdAvEEk16NIwvoYDgDVrFA6NRmhilw7ba7zBbJui8FdvZEb4s%2Fx2KmbwM1kDU1AU09dXTbQXRmTzPtID5aJaYAzWGRRmZUZKtF2m6yDbHNMHkOReIqk%2FS1hoOmnxL%2Fj50dDrsCuhFHMYxuyVNSruRYtUxlPmzIL7Sfckuy%2BNv8N5%2Bf1E%2BAA%3D%3D&RelayState=rs3",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    }
+  ]
+}

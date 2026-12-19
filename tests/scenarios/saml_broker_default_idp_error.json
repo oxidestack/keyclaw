@@ -1,0 +1,244 @@
+{
+  "note": "KcSamlDefaultIdpTest.testDefaultIdpSetTriedAndReturnedError (AbstractDefaultIdpTest, KEYCLOAK-17368) by hand. Realm `prov` is the SAML identity provider of realm `cons` (provider `saml-prov`, KcSamlBrokerConfiguration's POST bindings); its SAML client, the consumer's entity id, requires consent. Realm `cons` copies the browser flow and gives its identity-provider-redirector `defaultProvider` = `saml-prov` (AbstractDefaultIdpTest.configureFlow), bound as the browser flow. broker-app's login goes straight to the provider; the user logs in there and denies consent (SamlProtocol.sendError CONSENT_DENIED: status RequestDenied, no message); the consumer's endpoint (SAMLEndpoint.handleLoginResponse -> IdentityBrokerService.error) runs the browser flow again with the forwarded error, where the redirector is only `attempted`, and answers the username/password form with `identityProviderUnexpectedErrorMessage`. The browser's redirects and auto-post forms are followed by hand.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "SessionIndex=\"(?<masked>[^\":]+)::"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"prov\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"testuser\",\"enabled\":true,\"email\":\"testuser@example.com\",\"emailVerified\":true,\"firstName\":\"Test\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"cons-sp\",\"protocol\":\"saml\",\"enabled\":true,\"consentRequired\":true,\"redirectUris\":[\"http://localhost:{{http-port}}/realms/cons/broker/saml-prov/endpoint\"],\"attributes\":{\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_post\":\"http://localhost:{{http-port}}/realms/cons/broker/saml-prov/endpoint\",\"saml_assertion_consumer_url_post\":\"http://localhost:{{http-port}}/realms/cons/broker/saml-prov/endpoint\",\"saml_force_name_id_format\":\"true\",\"saml_name_id_format\":\"username\",\"saml.assertion.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.client.signature\":\"false\",\"saml.encrypt\":\"false\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cons\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"broker-app\",\"secret\":\"secret\",\"redirectUris\":[\"http://app.example/*\"]}],\"identityProviders\":[{\"alias\":\"saml-prov\",\"providerId\":\"saml\",\"enabled\":true,\"trustEmail\":true,\"config\":{\"syncMode\":\"IMPORT\",\"entityId\":\"cons-sp\",\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/prov/protocol/saml\",\"singleLogoutServiceUrl\":\"http://localhost:{{http-port}}/realms/prov/protocol/saml\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"forceAuthn\":\"false\",\"postBindingResponse\":\"true\",\"postBindingAuthnRequest\":\"true\",\"validateSignature\":\"false\",\"wantAuthnRequestsSigned\":\"false\",\"backchannelSupported\":\"false\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cons/authentication/flows/browser/copy",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"newName\": \"browser-default-idp\"}",
+      "note": "AbstractDefaultIdpTest.configureFlow: copyBrowserFlow"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cons/authentication/flows/browser-default-idp/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "rex": "\"id\":\"([^\"]+)\",\"requirement\":\"[A-Z]+\",\"displayName\":\"Identity Provider Redirector\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cons/authentication/executions/{{rex}}/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"cfg-default-idp\", \"config\": {\"defaultProvider\": \"saml-prov\"}}",
+      "note": "the redirector's DEFAULT_PROVIDER"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cons",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"browserFlow\": \"browser-default-idp\"}",
+      "note": "defineAsBrowserFlow"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cons/protocol/openid-connect/auth?client_id=broker-app&response_type=code&redirect_uri=http%3A%2F%2Fapp.example%2Fcb&scope=openid&state=s1",
+      "capture": {
+        "bq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "cauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "broker-app's login: the redirector sends the browser to saml-prov"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cons/broker/saml-prov/login?{{bq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{cauth}}"
+      },
+      "capture": {
+        "areq": {
+          "regex": "name=\"SAMLRequest\" value=\"([^\"]+)\"",
+          "encode": "form"
+        },
+        "arelay": {
+          "regex": "name=\"RelayState\" value=\"([^\"]+)\"",
+          "encode": "form"
+        }
+      },
+      "note": "the AuthnRequest's auto-post form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/prov/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLRequest={{areq}}&RelayState={{arelay}}",
+      "capture": {
+        "pq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/login-actions/authenticate?{{pq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}"
+      },
+      "capture": {
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "the provider's login form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/prov/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=cons-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=testuser&password=pw&credentialId=",
+      "capture": {
+        "rq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/login-actions/required-action?{{rq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}"
+      },
+      "capture": {
+        "gcode": "name=\"code\" value=\"([^\"]+)\"",
+        "gtab": "consent\\?client_id=[^&\"]+&amp;tab_id=([A-Za-z0-9_-]+)",
+        "gcd": "consent\\?client_id=[^&\"]+&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "the consent page (OAUTH_GRANT)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/prov/login-actions/consent?client_id=cons-sp&tab_id={{gtab}}&client_data={{gcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "code={{gcode}}&cancel=No",
+      "capture": {
+        "eresp": {
+          "regex": "name=\"SAMLResponse\" value=\"([^\"]+)\"",
+          "encode": "form"
+        },
+        "erelay": {
+          "regex": "name=\"RelayState\" value=\"([^\"]+)\"",
+          "encode": "form"
+        }
+      },
+      "note": "consent denied: the provider's error SAMLResponse (RequestDenied)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cons/broker/saml-prov/endpoint",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{cauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "SAMLResponse={{eresp}}&RelayState={{erelay}}",
+      "note": "the consumer's login form with identityProviderUnexpectedErrorMessage"
+    }
+  ]
+}

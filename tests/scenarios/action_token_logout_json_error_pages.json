@@ -1,0 +1,311 @@
+{
+  "note": "FreeMarkerLoginFormsProvider.createErrorPage answers {\"error\": <formatted message>} when Accept names application/json or application/* (MediaTypeMatcher.isJsonRequest), on the action token, detached info and browser logout error pages; each with */* as the HTML control. Realm `jt` plain, `ji` with internationalization (the detached state cookie). Action token: a key that is not a token. Detached info: the invalid redirect_uri page's state, then detached-info (also with kc_locale) and an invalid state checker. Logout: an id_token_hint that is not a token, a post_logout_redirect_uri alone, the confirmation POST without a logout session.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "challenge : \"(?<masked>[A-Za-z0-9_-]+)\"",
+    "(KC_STATE_CHECKER|KEYCLOAK_LOCALE)=(?<masked>[^;]+);",
+    "kc_state_checker=(?<masked>[0-9a-f-]{36})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"jt\",\"enabled\":true,\"clients\":[{\"clientId\":\"app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ji\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"de\",\"en\"],\"clients\":[{\"clientId\":\"app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/login-actions/action-token?key=garbage",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/login-actions/action-token?key=garbage",
+      "headers": {
+        "Accept": "application/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/login-actions/action-token?key=garbage",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/action-token?key=garbage",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/action-token?key=garbage",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2Finvalid&scope=openid&state=s",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2Finvalid&scope=openid&state=s",
+      "capture": {
+        "st": "kc_state_checker=([0-9a-f-]{36})",
+        "sc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_STATE_CHECKER=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/detached-info?kc_state_checker={{st}}",
+      "headers": {
+        "Cookie": "KC_STATE_CHECKER={{sc}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/detached-info?kc_state_checker={{st}}",
+      "headers": {
+        "Cookie": "KC_STATE_CHECKER={{sc}}",
+        "Accept": "application/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/detached-info?kc_state_checker={{st}}&kc_locale=de",
+      "headers": {
+        "Cookie": "KC_STATE_CHECKER={{sc}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/detached-info?kc_state_checker={{st}}",
+      "headers": {
+        "Cookie": "KC_STATE_CHECKER={{sc}}",
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/detached-info?kc_state_checker=invalid",
+      "headers": {
+        "Cookie": "KC_STATE_CHECKER={{sc}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/login-actions/detached-info?kc_state_checker=invalid",
+      "headers": {
+        "Cookie": "KC_STATE_CHECKER={{sc}}",
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/protocol/openid-connect/logout?id_token_hint=garbage",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/protocol/openid-connect/logout?id_token_hint=garbage",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/protocol/openid-connect/logout?post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jt/protocol/openid-connect/logout?post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jt/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "session_code=nope&confirmLogout=Yes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jt/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/*"
+      },
+      "body": "session_code=nope&confirmLogout=Yes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jt/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*"
+      },
+      "body": "session_code=nope&confirmLogout=Yes"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/protocol/openid-connect/logout?id_token_hint=garbage",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/protocol/openid-connect/logout?id_token_hint=garbage",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/protocol/openid-connect/logout?post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ji/protocol/openid-connect/logout?post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ji/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "session_code=nope&confirmLogout=Yes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ji/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/*"
+      },
+      "body": "session_code=nope&confirmLogout=Yes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ji/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "*/*"
+      },
+      "body": "session_code=nope&confirmLogout=Yes"
+    }
+  ]
+}

@@ -1,0 +1,546 @@
+{
+  "note": "the local-date validator's locale in the UPDATE_PROFILE required action POST (kc_locale note, user locale, ui_locales, cookie, Accept-Language, realm default). The email is invalid on purpose so the form comes back with the errors.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rla\", \"enabled\": true, \"internationalizationEnabled\": true, \"supportedLocales\": [\"de\", \"en\", \"ja\"], \"defaultLocale\": \"de\", \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"una\", \"enabled\": true, \"email\": \"una@localhost\", \"emailVerified\": true, \"firstName\": \"UNA\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PROFILE\"]}, {\"username\": \"uja\", \"enabled\": true, \"email\": \"uja@localhost\", \"emailVerified\": true, \"firstName\": \"UJA\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PROFILE\"], \"attributes\": {\"locale\": [\"ja\"]}}, {\"username\": \"unb\", \"enabled\": true, \"email\": \"unb@localhost\", \"emailVerified\": true, \"firstName\": \"UNB\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PROFILE\"]}, {\"username\": \"unc\", \"enabled\": true, \"email\": \"unc@localhost\", \"emailVerified\": true, \"firstName\": \"UNC\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PROFILE\"]}, {\"username\": \"und\", \"enabled\": true, \"email\": \"und@localhost\", \"emailVerified\": true, \"firstName\": \"UND\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}], \"requiredActions\": [\"UPDATE_PROFILE\"], \"attributes\": {\"locale\": [\"ja\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rla/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}}}, {\"name\": \"email\", \"validations\": {\"email\": {}}}, {\"name\": \"firstName\"}, {\"name\": \"lastName\"}, {\"name\": \"born\", \"displayName\": \"Born\", \"validations\": {\"local-date\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=sta",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)",
+        "execa": "execution=([0-9a-f-]+)",
+        "taba": "tab_id=([A-Za-z0-9_-]+)",
+        "dataa": "client_data=([A-Za-z0-9_-]+)",
+        "sessiona": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hasha": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restarta": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session a: una",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/authenticate?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "body": "username=una&password=password&credentialId=",
+      "note": "the login hands over to UPDATE_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codea}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=13.12.21",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no user locale, no inputs: realm default de"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codea}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codea}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}",
+        "Accept-Language": "en"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "Accept-Language en"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codea}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}",
+        "Accept-Language": "en"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=13.12.21",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "Accept-Language en: dd.MM.yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codea}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}; KEYCLOAK_LOCALE=ja"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=2021/12/13",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cookie ja"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codea}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}; KEYCLOAK_LOCALE=ja",
+        "Accept-Language": "en"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cookie wins over Accept-Language: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stb",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)",
+        "execb": "execution=([0-9a-f-]+)",
+        "tabb": "tab_id=([A-Za-z0-9_-]+)",
+        "datab": "client_data=([A-Za-z0-9_-]+)",
+        "sessionb": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashb": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartb": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session b: uja",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/authenticate?session_code={{codeb}}&execution={{execb}}&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "username=uja&password=password&credentialId=",
+      "note": "the login hands over to UPDATE_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codeb}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=2021/12/13",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "user locale ja"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codeb}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "user locale ja: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codeb}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}; KEYCLOAK_LOCALE=en",
+        "Accept-Language": "en"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "user locale beats cookie and header: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codeb}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}; KEYCLOAK_LOCALE=en",
+        "Accept-Language": "en"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=2021/12/13",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "user locale beats cookie and header"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stc&kc_locale=en",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)",
+        "execc": "execution=([0-9a-f-]+)",
+        "tabc": "tab_id=([A-Za-z0-9_-]+)",
+        "datac": "client_data=([A-Za-z0-9_-]+)",
+        "sessionc": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session c: unb",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/authenticate?session_code={{codec}}&execution={{execc}}&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "body": "username=unb&password=password&credentialId=",
+      "note": "the login hands over to UPDATE_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codec}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "kc_locale note en"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codec}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=13.12.21",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "kc_locale note en: dd.MM.yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codec}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}; KEYCLOAK_LOCALE=ja",
+        "Accept-Language": "ja"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "note beats cookie and header"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=std&kc_locale=en",
+      "capture": {
+        "coded": "session_code=([A-Za-z0-9_-]+)",
+        "execd": "execution=([0-9a-f-]+)",
+        "tabd": "tab_id=([A-Za-z0-9_-]+)",
+        "datad": "client_data=([A-Za-z0-9_-]+)",
+        "sessiond": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashd": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartd": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session d: und",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/authenticate?session_code={{coded}}&execution={{execd}}&client_id=test-app&tab_id={{tabd}}&client_data={{datad}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiond}}; KC_AUTH_SESSION_HASH={{hashd}}; KC_RESTART={{restartd}}"
+      },
+      "body": "username=und&password=password&credentialId=",
+      "note": "the login hands over to UPDATE_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabd}}&client_data={{datad}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessiond}}; KC_AUTH_SESSION_HASH={{hashd}}; KC_RESTART={{restartd}}"
+      },
+      "capture": {
+        "coded": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{coded}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabd}}&client_data={{datad}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiond}}; KC_AUTH_SESSION_HASH={{hashd}}; KC_RESTART={{restartd}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "coded": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "kc_locale note en beats the user's locale ja"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{coded}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabd}}&client_data={{datad}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiond}}; KC_AUTH_SESSION_HASH={{hashd}}; KC_RESTART={{restartd}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=2021/12/13",
+      "capture": {
+        "coded": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "note en beats user ja: yyyy/MM/dd is an error"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=ste&ui_locales=en%20ja",
+      "capture": {
+        "codee": "session_code=([A-Za-z0-9_-]+)",
+        "exece": "execution=([0-9a-f-]+)",
+        "tabe": "tab_id=([A-Za-z0-9_-]+)",
+        "datae": "client_data=([A-Za-z0-9_-]+)",
+        "sessione": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashe": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restarte": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session e: unc",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/authenticate?session_code={{codee}}&execution={{exece}}&client_id=test-app&tab_id={{tabe}}&client_data={{datae}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessione}}; KC_AUTH_SESSION_HASH={{hashe}}; KC_RESTART={{restarte}}"
+      },
+      "body": "username=unc&password=password&credentialId=",
+      "note": "the login hands over to UPDATE_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rla/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabe}}&client_data={{datae}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessione}}; KC_AUTH_SESSION_HASH={{hashe}}; KC_RESTART={{restarte}}"
+      },
+      "capture": {
+        "codee": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codee}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabe}}&client_data={{datae}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessione}}; KC_AUTH_SESSION_HASH={{hashe}}; KC_RESTART={{restarte}}"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=12/13/21",
+      "capture": {
+        "codee": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ui_locales en"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rla/login-actions/required-action?session_code={{codee}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tabe}}&client_data={{datae}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessione}}; KC_AUTH_SESSION_HASH={{hashe}}; KC_RESTART={{restarte}}; KEYCLOAK_LOCALE=ja"
+      },
+      "body": "email=not-an-email&firstName=X&lastName=Y&born=2021/12/13",
+      "capture": {
+        "codee": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ui_locales beats cookie: yyyy/MM/dd is an error"
+    }
+  ]
+}

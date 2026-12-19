@@ -1,0 +1,893 @@
+# The gate for keyclaw on GitHub Actions, the only CI. Modelled on the oxidestack sibling repositories' ci.yml.
+#
+# This file holds the cheap gates: commit messages and the DCO sign-off, the publication check, the tests of tools/,
+# the licences, credentials, and the workflows themselves. The test, Docker and upstream-suite jobs are added to this
+# file by their own changes; each is a job under `jobs:` that carries the header every job here does.
+#
+# - `container:` names a job's image, pinned by digest, and `timeout-minutes:` its deadline. The runners are
+#   GitHub-hosted, two vCPUs on a private repository and four on a public one.
+# - actions/cache keys on `hashFiles('Cargo.lock')`. Only the cargo registry is cached, not `target/`.
+# - The jobs run on the runner or in a job container, and every tool a job needs besides the image's is a release
+#   binary pinned by sha256 in tools/lint/tools.txt (tools/lint/fetch-tool.sh).
+# - Submodules: a job that builds the workspace checks out `crates/*` with plain https; `upstream/keycloak`, the
+#   read-only upstream source, is for the jobs that read it and none here does.
+#
+# Every action is pinned by its full commit, its release in a comment; every checkout keeps no credential.
+
+name: CI
+
+# Every push to every branch and every pull request once the repository is public, and a manual run (`gh workflow
+# run ci.yml`, or Actions -> CI -> Run workflow) at any time.
+#
+# While the repository is private, a push or a pull request starts no job: every job carries the same `if:`, so such
+# a run is all skipped and bills no minute, and a manual run is the whole CI. Publishing the repository turns the
+# automatic runs on with no edit here.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# A newer run of the same kind on the same branch (or pull request) cancels this workflow's run still going there, but
+# on `main`, where each push keeps its whole result.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Nothing at the top: each job is granted what it uses, `contents: read` for actions/checkout.
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  # A job never makes a second build in the same tree, so incremental artifacts are cache weight only.
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "3"
+  # A job container runs as root on a workspace the runner's user owns, which git refuses as a dubious ownership.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: "*"
+
+jobs:
+  lint-commits:
+    # The commit messages after the base (tools/lint/commits.py, CONTRIBUTING.md "Commit messages"): a pull request's
+    # own base, else commits.py's BASE, the public history's root. So the whole history, and a pull request's head
+    # rather than the merge commit GitHub makes, which the `merge` rule would refuse. This job is the DCO check: every
+    # commit's last footer is its author's `Signed-off-by:`. BASE is empty until the first public commit exists: with
+    # no base the job checks the rules' own fixtures alone.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+    timeout-minutes: 5
+    env:
+      COMMITS_BASE: ${{ github.event.pull_request.base.sha }}
+      COMMITS_SIGNOFF: "1"
+    steps:
+      - run: apk add --no-cache make git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: make commits-check
+
+  public-check:
+    # The publication gate (`make public-check`, tools/public/): a private name, a local path, an internal host or a
+    # reference to a private worklog in a tracked file, and a worklog path in the tree. The denylist of private names
+    # is a secret, `PUBLIC_DENYLIST`, written to a file for the run; a run without it (a fork's pull request, which
+    # gets no secrets) checks the built-in patterns and the worklog rule alone. A finding fails the run.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+    timeout-minutes: 5
+    steps:
+      - run: apk add --no-cache make git ripgrep
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+        run: |
+          if [ -n "$DENYLIST" ]; then
+            printf '%s\n' "$DENYLIST" > "$RUNNER_TEMP/public-denylist"
+            echo "PUBLIC_DENYLIST=$RUNNER_TEMP/public-denylist" >> "$GITHUB_ENV"
+          else
+            echo "PUBLIC_DENYLIST=none" >> "$GITHUB_ENV"
+          fi
+      - run: make public-check PUBLIC_WORKLOG_PATHS=findings
+
+  tools-test:
+    # The tests of tools/ (`make tools-test`: the layering gate, the tools' unit tests, the publication gate's own
+    # tests) and of the commit-message gate (tools/lint). The publication gate's tests search with ripgrep, and the
+    # commit gate's build a throwaway repository with git.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+    timeout-minutes: 10
+    steps:
+      - run: apk add --no-cache make git ripgrep
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make tools-test
+      - run: python3 -m unittest discover -s tools/lint
+
+  licenses:
+    # Every crate of the workspace's graph carries a licence on the allowlist, or a named exception, in deny.toml
+    # (`make deny`). cargo-deny is its release binary (tools/lint/tools.txt), not a compile of 300 crates. The
+    # workspace members under crates/ are submodules.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: PATH="$(dirname "$(sh tools/lint/fetch-tool.sh cargo-deny)"):$PATH" make deny
+
+  gitleaks:
+    # Credentials in every commit the clone has (the whole history) and in the tree (tools/ci/gitleaks.sh, gitleaks'
+    # rules and .gitleaks.toml's allowlist of the classified test material).
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: sh tools/ci/gitleaks.sh
+
+  lint-actions:
+    # actionlint and zizmor on .github/ (tools/ci/lint-actions.sh); the rust image for zizmor's glibc.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh tools/ci/lint-actions.sh
+
+  # The tests: `test` is every target but the two scenario replays and the service suites, `test-oracle-build` and
+  # `test-oracle` the oracle scenarios, `test-process` the process scenarios. The recorded goldens are replayed; the oracle
+  # image is not reachable from a job, and none of these jobs has Docker (KEYCLOAK_RS_NO_DOCKER skips the scenarios that
+  # start an LDAP sidecar and names them; the Docker jobs below run those). Each cache keys on `hashFiles('Cargo.lock')`.
+  # The three shared setup steps (the submodules, lld, the dump directory) are repeated in each job, as GitHub Actions has
+  # no anchors.
+  #
+  # The jobs run in the rust image, so the checkout is /__w/keycloak-rs/keycloak-rs in every one of them: the test
+  # binaries `test-oracle-build` hands to the shards were built at that path, which the paths compiled into them
+  # (CARGO_MANIFEST_DIR, CARGO_BIN_EXE_keyclaw) need. No golden holds a workspace path.
+  test:
+    # Pinned to an exact patch: a floating tag would change the toolchain under the cache with no commit to show for it.
+    # Every tests/*.rs target but SERVICE_SUITES (the PostgreSQL suites, which need a database service) and SPLIT_SUITES
+    # (the scenario targets, in their own jobs), the lib's and the bin's unit tests, and the doctests.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 90
+    env:
+      KEYCLOAK_RS_NO_DOCKER: "1"
+      SERVICE_SUITES: postgres upstream_sql postgres_tokens postgres_admin
+      SPLIT_SUITES: oracle process
+      # Line tables only (file:line in backtraces, no variable info): the cold build takes about half as long, and the
+      # runner's free disk is ~14 GB.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: test-registry-${{ hashFiles('Cargo.lock') }}
+      # The four crates (workspace members, so cargo refuses to load the workspace without them) by plain https at their
+      # pinned commits, and upstream/keycloak, which the process and PostgreSQL harnesses read keycloak.conf from.
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      # Each scenario's actual answers, shaped like its golden, for comparing a failure without rerunning it.
+      - run: |
+          echo "KEYCLOAK_RS_DUMP=$PWD/scenario-actuals" >> "$GITHUB_ENV"
+          mkdir -p scenario-actuals
+      - run: bin/check-java-compat-rev
+      # One step: a step is its own shell, so `targets` would not reach the next one.
+      - run: |
+          set -eu
+          targets=()
+          for f in tests/*.rs; do
+            t="$(basename "$f" .rs)"
+            case " $SERVICE_SUITES " in *" $t "*) echo "run by the postgres job:$t"; continue;; esac
+            case " $SPLIT_SUITES " in *" $t "*) echo "run by the test-$t job:$t"; continue;; esac
+            targets+=(--test "$t")
+          done
+          # Everything but the lib's unit tests first, then those: in one `cargo test` the lib, lib test and bin rustcs of
+          # keyclaw ran at once and their peak memory was the job's. `cargo test --no-run`, not `cargo build`: tests unify
+          # dev-dependency features, so a plain build's lib would be built again.
+          cargo test --locked --no-run --bins "${targets[@]}"
+          echo "cargo test --lib --bins ${targets[*]}"
+          # Every test binary runs even after one fails. The whole run goes to a file as well, and its failures and the
+          # Docker scenarios it did not run are printed again at the end, so the end of the log names the result.
+          ( cargo test --locked --no-fail-fast --lib --bins "${targets[@]}" && echo 0 > "$KEYCLOAK_RS_DUMP/cargo-test.exit" || echo $? > "$KEYCLOAK_RS_DUMP/cargo-test.exit" ) 2>&1 | tee "$KEYCLOAK_RS_DUMP/cargo-test.log"
+          status="$(cat "$KEYCLOAK_RS_DUMP/cargo-test.exit")"; echo "== test recap (exit $status) =="; cat "$KEYCLOAK_RS_DUMP/not-run.txt" 2>/dev/null || true; grep -E '^(test result|error: )|^failures:|panicked at|difference\(s\)' "$KEYCLOAK_RS_DUMP/cargo-test.log" || true; grep -h -A40 'panicked at' "$KEYCLOAK_RS_DUMP/cargo-test.log" | cut -c1-300 || true; test "$status" = 0
+          cargo test --locked --doc
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-diagnostics
+          path: scenario-actuals/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test-oracle-build:
+    # The shards' one build: each of them used to compile the same test binary cold. This job builds it once and hands
+    # the test binary and target/debug/keyclaw to the shards as one archive (ci/oracle-shard.sh), so each shard is its
+    # replay alone. The archive is already gzip: the artifact is stored as it is (compression-level 0).
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: test-oracle-build-registry-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash ci/lld.sh
+      - run: bin/check-java-compat-rev
+      - run: bash ci/oracle-shard.sh build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: oracle-shard
+          path: target/oracle-shard/oracle.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  test-oracle:
+    # tests/oracle.rs in three shards, each replaying the scenarios whose name hashes to its shard (KEYCLOAK_RS_SHARD=<i>/3,
+    # FNV-1a, tests/oracle.rs): a scenario added later lands in one shard and moves no other. Raise N here and in the
+    # matrix together. Runs when `test-oracle-build` failed too: its upload can fail after a good build, and a failed need
+    # otherwise skips this job; `ci/oracle-shard.sh run` then finds no archive and builds here, so a lost artifact costs
+    # time, never a result. `!cancelled()` keeps the job's own `if:`, which a bare `needs:` would skip on a failure.
+    name: test-oracle-${{ matrix.shard }}of3
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [test-oracle-build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      KEYCLOAK_RS_NO_DOCKER: "1"
+      KEYCLOAK_RS_SHARD: ${{ matrix.shard }}/3
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # The registry only, for the fallback build (ci/oracle-shard.sh run), which runs when the artifact did not arrive.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: test-oracle-registry-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash ci/lld.sh
+      - run: |
+          echo "KEYCLOAK_RS_DUMP=$PWD/scenario-actuals" >> "$GITHUB_ENV"
+          mkdir -p scenario-actuals
+      # A missing artifact is not an error here: `run` builds the test binary itself.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        continue-on-error: true
+        with:
+          name: oracle-shard
+          path: target/oracle-shard
+      # Unpacks test-oracle-build's binaries and replays this shard; builds here only if they did not arrive.
+      - run: bash ci/oracle-shard.sh run
+      # The recap is a step of its own: the last command's status is the step's.
+      - run: bash ci/lib/test-recap.sh
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-oracle-${{ matrix.shard }}of3-diagnostics
+          path: scenario-actuals/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test-process:
+    # tests/process.rs, the `kc.sh` invocations' scenarios, replayed against the recorded goldens. The job has no Docker
+    # socket: the invocations' `ldap` scenarios are skipped and named.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 60
+    env:
+      KEYCLOAK_RS_NO_DOCKER: "1"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: test-process-registry-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash ci/lld.sh
+      - run: |
+          echo "KEYCLOAK_RS_DUMP=$PWD/scenario-actuals" >> "$GITHUB_ENV"
+          mkdir -p scenario-actuals
+      - run: bin/check-java-compat-rev
+      - run: |
+          set -eu
+          cargo test --locked --no-run --test process
+          echo "cargo test --test process"
+          # The whole run goes to a file as well, and its recap is printed at the end (see `test`).
+          ( cargo test --locked --no-fail-fast --test process && echo 0 > "$KEYCLOAK_RS_DUMP/cargo-test.exit" || echo $? > "$KEYCLOAK_RS_DUMP/cargo-test.exit" ) 2>&1 | tee "$KEYCLOAK_RS_DUMP/cargo-test.log"
+          status="$(cat "$KEYCLOAK_RS_DUMP/cargo-test.exit")"; echo "== test recap (exit $status) =="; cat "$KEYCLOAK_RS_DUMP/not-run.txt" 2>/dev/null || true; grep -E '^(test result|error: )|^failures:|panicked at|difference\(s\)' "$KEYCLOAK_RS_DUMP/cargo-test.log" || true; grep -h -A40 'panicked at' "$KEYCLOAK_RS_DUMP/cargo-test.log" | cut -c1-300 || true; test "$status" = 0
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-process-diagnostics
+          path: scenario-actuals/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The Docker-bound jobs, the ones that need a Docker daemon beside the test, on the GitHub-hosted runner with no job
+  # container: `cargo test` and the containers it starts share the runner's own Docker daemon, so a
+  # published port is reachable on 127.0.0.1 and a bind mount names a real host path. Each job
+  # - drops the toolchains the runner preinstalls for other languages (its free disk is ~14 GB), then installs the
+  #   exact rust toolchain with rustup (the rust image of the jobs above is a container, which has no Docker);
+  # - runs one script of ci/ (or consumer-tests/), which bounds its own run (ci/lib/bounded.sh: CI_RUN_BOUND seconds,
+  #   under the job's timeout), sweeps what it started at exit and fails when the suite skipped, which cargo calls a
+  #   pass (the scripts' own counts: a run that started no container is red);
+  # - uploads its logs when it fails.
+  # `timeout-minutes` is the cold build plus the script's bound plus the cleanup. The VM is the job's alone and is
+  # discarded with it, so the scripts' sweeps are defence, not hygiene.
+
+  test-oracle-docker:
+    # The oracle scenarios that start an LDAP directory sidecar (`needs_docker` in tests/oracle.rs), replayed against keycloak-rs
+    # (ci/scenario-docker.sh oracle: KEYCLOAK_RS_ONLY_DOCKER=1, the complement of `test-oracle`'s NO_DOCKER). Every scenario's
+    # server home is ~67 MB of H2 the server fsyncs, so TMPDIR is a tmpfs.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: test-oracle-docker-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: |
+          echo "KEYCLOAK_RS_DUMP=$PWD/scenario-actuals" >> "$GITHUB_ENV"
+          sudo mkdir -p /mnt/scenario-tmp
+          sudo mount -t tmpfs -o size=4g,mode=1777 tmpfs /mnt/scenario-tmp
+          echo "TMPDIR=/mnt/scenario-tmp" >> "$GITHUB_ENV"
+      - run: bin/check-java-compat-rev
+      - run: bash ci/scenario-docker.sh oracle
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-oracle-docker-diagnostics
+          path: |
+            scenario-actuals/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test-process-docker:
+    # The process scenarios that start an LDAP directory sidecar (`needs_docker` in tests/process.rs), the same way
+    # (ci/scenario-docker.sh process).
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: test-process-docker-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: |
+          echo "KEYCLOAK_RS_DUMP=$PWD/scenario-actuals" >> "$GITHUB_ENV"
+          sudo mkdir -p /mnt/scenario-tmp
+          sudo mount -t tmpfs -o size=4g,mode=1777 tmpfs /mnt/scenario-tmp
+          echo "TMPDIR=/mnt/scenario-tmp" >> "$GITHUB_ENV"
+      - run: bin/check-java-compat-rev
+      - run: bash ci/scenario-docker.sh process
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-process-docker-diagnostics
+          path: |
+            scenario-actuals/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  postgres:
+    # tests/postgres.rs, tests/upstream_sql.rs, tests/postgres_tokens.rs and tests/postgres_admin.rs in replay mode: they need
+    # PostgreSQL and no oracle. `postgres:18.1-alpine` is a job service on the runner's Docker (published on localhost:5432), and
+    # the suite's external-server mode (KEYCLOAK_RS_POSTGRES, tests/postgres_support) gives every test a database of its own on
+    # it and runs psql and pg_dump as client binaries: PostgreSQL 18 from the PGDG apt repository, the server's major, so a dump
+    # compares byte for byte with src/storage/postgres/golden/. The service's user is a superuser, which creating a database per
+    # test needs. The two readiness tests stop the server beside an oracle container and skip themselves here, as does
+    # recording. The oracle comparisons of postgres_tokens and postgres_admin are opt-in (KEYCLOAK_RS_SWAP=1): `postgres-swap`.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_USER: keycloak
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: keycloak
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U keycloak"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      KEYCLOAK_RS_POSTGRES: localhost:5432
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: postgres-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: |
+          sudo bash ci/lib/apt-retry.sh ca-certificates curl gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo bash ci/lib/apt-retry.sh postgresql-client-18
+          # The runner ships its own PostgreSQL client: put 18 first.
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - run: pg_dump --version
+      # The suites skip themselves without the service, which cargo counts as a pass: the service must answer first.
+      - run: pg_isready -h localhost -p 5432 -t 60
+      - run: cargo test --locked --no-fail-fast --test postgres --test upstream_sql --test postgres_tokens --test postgres_admin
+
+  postgres-swap:
+    # The PostgreSQL oracle comparisons: tests/postgres_tokens.rs and tests/postgres_admin.rs with KEYCLOAK_RS_SWAP=1, which the
+    # `postgres` job runs without (there they return at once). Each test starts a throwaway PostgreSQL and the oracle on it
+    # (ci/postgres-swap.sh: labels what the suites create, sweeps at exit, fails when no oracle container was started). The
+    # throwaway databases keep their data in memory (KEYCLOAK_RS_PG_TMPFS=1, set by the script).
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: postgres-swap-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: bash ci/postgres-swap.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: postgres-swap-logs
+          path: |
+            postgres-swap-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  postgres-upgrade:
+    # tests/postgres_upgrade.rs, opt-in (KEYCLOAK_RS_POSTGRES_UPGRADE=1): outdated PostgreSQL databases of Keycloak 26.0.0 ...
+    # 26.5.2 restored from tests/postgres/old-<version>.sql into throwaway postgres:18.1-alpine containers, updated by keycloak-rs
+    # and compared with the goldens the oracle left (no oracle runs). ci/postgres-upgrade.sh fails when the suite skipped (fewer
+    # database containers started than tests passed).
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: postgres-upgrade-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: bash ci/postgres-upgrade.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: postgres-upgrade-logs
+          path: |
+            postgres-upgrade-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  cluster:
+    # tests/cluster.rs and its harness tests/cluster_support, opt-in (KEYCLOAK_RS_CLUSTER=1): N nodes on one PostgreSQL and one
+    # docker network, two oracle nodes (quay.io/keycloak/keycloak:26.5.3, prebuilt as keycloak-rs-cluster-1656-oracle:26.5.3)
+    # forming a jdbc-ping cluster, the session flow across them against tests/cluster/*.golden.json, and the same flow on one
+    # oracle node and one keycloak-rs node. ci/cluster.sh fails when the suite skipped.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cluster-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: bash ci/cluster.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cluster-logs
+          path: |
+            cluster-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  mysql-schema:
+    # The MariaDB and MySQL suites, opt-in (KEYCLOAK_RS_MYSQL=1): tests/mysql_schema.rs, mysql_start.rs and mysql_upgrade.rs, then
+    # tests/mysql_failures.rs (the oracle's answers replayed from tests/mysql/failures-<vendor>.golden.json) and
+    # tests/mysql_pool.rs (on two database containers the script starts, which the test stops and starts), in this one job
+    # (MYSQL_SUITE=all) so a single cold build serves them. The throwaway servers keep their data in memory
+    # (ci/mysql-schema.sh adds the tmpfs). ci/mysql-schema.sh fails when a group started no database container.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      MYSQL_SUITE: all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: mysql-schema-registry-${{ hashFiles('Cargo.lock') }}
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: rustup toolchain install 1.98.0 --profile minimal --no-self-update
+      # Links with the toolchain's rust-lld, not GNU ld (ci/lld.sh says why).
+      - run: bash ci/lld.sh
+      - run: bash ci/mysql-schema.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mysql-schema-logs
+          path: |
+            mysql-logs-all/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  consumer-testcontainers:
+    # testcontainers-keycloak 4.1.1's own suite, unmodified, against the keycloak-rs image built from this checkout
+    # (`make image`: a cold release build, then the suite, 38 tests), gated on
+    # consumer-tests/testcontainers-keycloak/expected-failures.txt. The suite needs a JDK 21 and Maven beside the daemon, and
+    # reaches the containers it starts at localhost (TESTCONTAINERS_HOST_OVERRIDE, set by the script).
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/consumer-m2
+          key: consumer-m2-testcontainers-keycloak-4.1.1
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: |
+          sudo bash ci/lib/apt-retry.sh openjdk-21-jdk-headless maven python3
+          # The runner's JAVA_HOME names its own preinstalled JDK 17, which mvn would take.
+          echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
+      - run: bash consumer-tests/testcontainers-keycloak/ci.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: consumer-testcontainers-results
+          path: |
+            consumer-tests/testcontainers-keycloak/target/rs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  old-suite-cli:
+    # Upstream's old Arquillian suite, cli tranche: the 71 kcadm.sh/kcreg.sh tests against the Rust CLIs, three runs (upstream's
+    # server with its Java CLI as the baseline, client-cli-rs on upstream's server, client-cli-rs on the keycloak-rs image built
+    # from this checkout), printed test by test with tallies and diffs, then gated by upstream-tests/old-suite/cli-gate.py
+    # (ci/old-suite-cli.sh). run.sh starts Maven and Rust containers of its own and bind-mounts the checkout, which the runner's
+    # own daemon resolves. Cold: the release build of the image, the old suite's build from the submodule, three runs.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
+      # other languages, none of which the job uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash ci/old-suite-cli.sh
+      - if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: old-suite-cli-results
+          path: |
+            upstream-tests/old-suite/target/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  upstream-home:
+    # keycloak-rs's Keycloak home for the upstream suites: the release binary as bin/kc.sh in the /opt/keycloak layout of the
+    # image (upstream-tests/rs-home.sh follows the Dockerfile's `dist` stage), packed as a tar so bin/kc.sh keeps its exec bit,
+    # and handed to `upstream-t1` as an artifact. Built on the image `test` uses: its glibc (2.36) is older than the runner's
+    # (Ubuntu 24.04, 2.39), so the binary runs there. A cold release build took 10 to 15 minutes; 60 leaves room for ci.sh's one
+    # rebuild after a SIGKILLed compiler. The registry only is cached: a release `target/` is bigger than a cache archive may be.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: upstream-home-registry-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash ci/lld.sh
+      - run: bash upstream-tests/ci.sh home
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: upstream-home
+          path: target/upstream-home/rs.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  upstream-t1:
+    # Tranche T1 of upstream's new-framework suite (keycloak-tests-base 26.5.3, unmodified; headless OIDC: keys, grants, tokens,
+    # client authentication, protocol mappers, CORS) against keycloak-rs. Runs on the runner itself: it has Maven and a JDK 21,
+    # and ci.sh needs no Docker (the home comes from `upstream-home`). The Maven repository is cached on the upstream poms.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    needs: [upstream-home]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/upstream-m2
+          key: upstream-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream-tests/new-framework/pom.xml') }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: upstream-home
+          path: target/upstream-home
+      # The runner's JAVA_HOME may name another JDK; the suite needs 21.
+      - run: |
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          elif [ -n "${JAVA_HOME_21_arm64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
+          else
+            sudo bash ci/lib/apt-retry.sh openjdk-21-jdk-headless
+            echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
+          fi
+      - run: |
+          started=$SECONDS
+          code=0
+          SUITE_TIMEOUT=3000 bash upstream-tests/ci.sh run new-framework t1 || code=$?
+          echo "upstream-t1: exit $code, $(( (SECONDS - started) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: upstream-t1-results
+          path: |
+            upstream-tests/new-framework/target/rs/surefire-reports/
+            upstream-tests/new-framework/target/rs/server-logs/
+          retention-days: 7
+          if-no-files-found: ignore

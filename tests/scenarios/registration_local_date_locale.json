@@ -1,0 +1,354 @@
+{
+  "note": "the local-date validator's locale in the registration POST (DefaultLocaleSelectorProvider: kc_locale note, ui_locales client note, KEYCLOAK_LOCALE cookie, Accept-Language, realm default). The email is invalid on purpose so the form comes back with the errors.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rld\", \"enabled\": true, \"internationalizationEnabled\": true, \"supportedLocales\": [\"de\", \"en\", \"ja\"], \"defaultLocale\": \"de\", \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"registrationAllowed\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/rld/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}}}, {\"name\": \"email\", \"validations\": {\"email\": {}}}, {\"name\": \"firstName\"}, {\"name\": \"lastName\"}, {\"name\": \"born\", \"displayName\": \"Born\", \"validations\": {\"local-date\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rld/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=sta",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)",
+        "execa": "execution=([0-9a-f-]+)",
+        "taba": "tab_id=([A-Za-z0-9_-]+)",
+        "dataa": "client_data=([A-Za-z0-9_-]+)",
+        "sessiona": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hasha": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restarta": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session a: registration page",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=13.12.21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no locale input: the realm default de reads dd.MM.yy"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=12/13/21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no locale input: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}",
+        "Accept-Language": "en"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=12/13/21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "Accept-Language en"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}",
+        "Accept-Language": "en"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=13.12.21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "Accept-Language en: dd.MM.yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}",
+        "Accept-Language": "fr;q=0.9, ja;q=0.5"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=2021/12/13&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "Accept-Language skips the unsupported fr"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}; KEYCLOAK_LOCALE=ja"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=2021/12/13&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "KEYCLOAK_LOCALE cookie ja"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}; KEYCLOAK_LOCALE=ja",
+        "Accept-Language": "en"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=12/13/21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cookie wins over Accept-Language: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codea}}&execution={{execa}}&client_id=test-app&tab_id={{taba}}&client_data={{dataa}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessiona}}; KC_AUTH_SESSION_HASH={{hasha}}; KC_RESTART={{restarta}}; KEYCLOAK_LOCALE=ja",
+        "Accept-Language": "en"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=2021/12/13&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codea": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cookie wins over Accept-Language"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rld/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stb&kc_locale=ja",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)",
+        "execb": "execution=([0-9a-f-]+)",
+        "tabb": "tab_id=([A-Za-z0-9_-]+)",
+        "datab": "client_data=([A-Za-z0-9_-]+)",
+        "sessionb": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashb": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartb": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session b: registration page",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codeb}}&execution={{execb}}&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=2021/12/13&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "kc_locale note ja"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codeb}}&execution={{execb}}&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=12/13/21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "kc_locale note ja: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codeb}}&execution={{execb}}&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}; KEYCLOAK_LOCALE=en",
+        "Accept-Language": "en"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=2021/12/13&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the note wins over the cookie and the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codeb}}&execution={{execb}}&client_id=test-app&tab_id={{tabb}}&client_data={{datab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionb}}; KC_AUTH_SESSION_HASH={{hashb}}; KC_RESTART={{restartb}}; KEYCLOAK_LOCALE=en",
+        "Accept-Language": "en"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=12/13/21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codeb": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the note wins: MM/dd/yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rld/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stc&ui_locales=en%20ja",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)",
+        "execc": "execution=([0-9a-f-]+)",
+        "tabc": "tab_id=([A-Za-z0-9_-]+)",
+        "datac": "client_data=([A-Za-z0-9_-]+)",
+        "sessionc": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartc": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "session c: ui_locales (client note)",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codec}}&execution={{execc}}&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=12/13/21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ui_locales en: MM/dd/yy"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codec}}&execution={{execc}}&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=13.12.21&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ui_locales en: dd.MM.yy is an error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/rld/login-actions/registration?session_code={{codec}}&execution={{execc}}&client_id=test-app&tab_id={{tabc}}&client_data={{datac}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessionc}}; KC_AUTH_SESSION_HASH={{hashc}}; KC_RESTART={{restartc}}; KEYCLOAK_LOCALE=ja"
+      },
+      "body": "username=newbie&email=not-an-email&firstName=New&lastName=Bie&born=2021/12/13&password=pass1234&password-confirm=pass1234",
+      "capture": {
+        "codec": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the client note wins over the cookie: yyyy/MM/dd is an error"
+    }
+  ]
+}

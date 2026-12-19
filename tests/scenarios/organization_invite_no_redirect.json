@@ -1,0 +1,418 @@
+{
+ "note": "the organization invitation link of an existing user ends as InviteOrgActionTokenHandler.handleToken does after adding the member: AuthenticationManager.nextRequiredAction, then a 302 to the token's reduri when nothing is left (END_AFTER_REQUIRED_ACTIONS removed), otherwise redirectToRequiredActions. An invitation link always carries a reduri (OrganizationInvitationResource: the organization's redirectUrl, else the account client's base URL), so the no-redirect branch is not reachable through the admin API. Organization acme has no redirectUrl: anna (no required action) is sent to the account console; bob (UPDATE_PASSWORD) gets the action's page and after it the account-updated page whose back link is the account console. Organization beta has a redirectUrl: carl (UPDATE_PASSWORD) gets the action, then the account-updated page whose back link is that URL (SET_REDIRECT_URI_AFTER_REQUIRED_ACTIONS). Then the memberships, invitations, users and the events by type (UPDATE_PASSWORD and UPDATE_CREDENTIAL share a millisecond, so one list would compare the oracle's tie order).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "smtp": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "(key|tab_id|client_data|session_code)=(?<masked>[^&\"]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&#](session_state|code|iss)=(?<masked>[^&\"]+)",
+  "\"(createdTimestamp|sentDate|expiresAt|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"(code_id|token_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+  "^[0-9]{3,5}$"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"orgnr\", \"enabled\": true, \"organizationsEnabled\": true, \"eventsEnabled\": true, \"sslRequired\": \"none\", \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}, \"users\": [{\"username\": \"anna\", \"enabled\": true, \"email\": \"anna@example.org\", \"firstName\": \"Anna\", \"lastName\": \"Alt\"}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"firstName\": \"Bob\", \"lastName\": \"Bee\", \"requiredActions\": [\"UPDATE_PASSWORD\"]}, {\"username\": \"carl\", \"enabled\": true, \"email\": \"carl@example.org\", \"firstName\": \"Carl\", \"lastName\": \"Cee\", \"requiredActions\": [\"UPDATE_PASSWORD\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orgnr/organizations",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"acme\", \"alias\": \"acme\", \"domains\": [{\"name\": \"acme.org\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orgnr/organizations",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"beta\", \"alias\": \"beta\", \"domains\": [{\"name\": \"beta.org\"}], \"redirectUrl\": \"http://example.org/after\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations?search=acme&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "org": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations?search=beta&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "org2": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/users?username=anna&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "anna": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/users?username=bob&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "bob": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/users?username=carl&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "carl": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orgnr/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{anna}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "key_a": "\"email\":\"anna@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orgnr/login-actions/action-token?key={{key_a}}",
+   "capture": {
+    "ckey_a": "login-actions/action-token\\?key=([^&\"]+)",
+    "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+    "data_a": "client_data=([A-Za-z0-9_-]+)",
+    "session_a": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash_a": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orgnr/login-actions/action-token?key={{ckey_a}}&client_id=account&tab_id={{tab_a}}&client_data={{data_a}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orgnr/organizations/{{org}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{bob}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "key_b": "\"email\":\"bob@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orgnr/login-actions/action-token?key={{key_b}}",
+   "capture": {
+    "ckey_b": "login-actions/action-token\\?key=([^&\"]+)",
+    "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+    "data_b": "client_data=([A-Za-z0-9_-]+)",
+    "session_b": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash_b": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orgnr/login-actions/action-token?key={{ckey_b}}&client_id=account&tab_id={{tab_b}}&client_data={{data_b}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}"
+   },
+   "capture": {
+    "next_b": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/orgnr/login-actions/required-action\\?[^ ]+)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{next_b}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}"
+   },
+   "capture": {
+    "code_b": "session_code=([A-Za-z0-9_-]+)",
+    "data2_b": "required-action\\?session_code=[A-Za-z0-9_-]+&amp;execution=[A-Z_]+&amp;client_id=[^&\"]+&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/orgnr/login-actions/required-action?session_code={{code_b}}&execution=UPDATE_PASSWORD&client_id=account&tab_id={{tab_b}}&client_data={{data2_b}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "password-new=n1&password-confirm=n1"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/orgnr/organizations/{{org2}}/members/invite-existing-user",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "id={{carl}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org2}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "key_c": "\"email\":\"carl@example.org\"[^}]*\"inviteLink\":\"[^\"]*key=([^\"&]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orgnr/login-actions/action-token?key={{key_c}}",
+   "capture": {
+    "ckey_c": "login-actions/action-token\\?key=([^&\"]+)",
+    "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+    "data_c": "client_data=([A-Za-z0-9_-]+)",
+    "session_c": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash_c": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/orgnr/login-actions/action-token?key={{ckey_c}}&client_id=account&tab_id={{tab_c}}&client_data={{data_c}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}"
+   },
+   "capture": {
+    "next_c": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/orgnr/login-actions/required-action\\?[^ ]+)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{next_c}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}"
+   },
+   "capture": {
+    "code_c": "session_code=([A-Za-z0-9_-]+)",
+    "data2_c": "required-action\\?session_code=[A-Za-z0-9_-]+&amp;execution=[A-Z_]+&amp;client_id=[^&\"]+&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/orgnr/login-actions/required-action?session_code={{code_c}}&execution=UPDATE_PASSWORD&client_id=account&tab_id={{tab_c}}&client_data={{data2_c}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "password-new=n1&password-confirm=n1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org}}/members",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org2}}/members",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/organizations/{{org2}}/invitations",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/users/{{anna}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/users/{{bob}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/users/{{carl}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/events?type=INVITE_ORG&max=20",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/events?type=UPDATE_PASSWORD&max=20",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/events?type=UPDATE_CREDENTIAL&max=20",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/orgnr/events?type=LOGIN&max=20",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  }
+ ]
+}

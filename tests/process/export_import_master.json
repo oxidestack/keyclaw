@@ -1,0 +1,127 @@
+{
+  "note": "The exported master realm imported back (dir and singleFile, with and without --override) on dev-mem: a new install whose import brings the admin realm skips createMasterRealm (KeycloakApplication.bootstrap: isImportMasterIncluded), so no KC-SERVICES0050, and each import logs `Realm 'master' imported` (RealmManager.importRealm for the admin realm). Sliced from the export_import_files invocations 0, 5, 12-15. The export invocations read back the files they wrote (`read_json`): Jackson layout on each side, content canonical under the export set rules, generated values masked (ids, 13-digit timestamps, credential `secretData`, generated key material). on dev-file (data/h2 shared by the invocations) a realm with an organization (attributes, a domain, an identity provider, an unmanaged and a managed member), a user with a consent and a federated user (`f:` id) with a consent is imported, then exported as a directory (realm, users and federated users files) and as a single file: ExportUtils.exportRealm's `organizations` (not in partial exports), exportUser's and exportFederatedUser's `clientConsents`.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\\b\\d{13}\\b",
+    "\"secretData\" : \"(?:[^\"\\\\]|\\\\.)*\"",
+    "\"(?:certificate|privateKey|secret)\" : \\[ \"[^\"]*\" \\]"
+  ],
+  "files": {
+    "data/given/orgs.json": "{\"realm\": \"orgs\", \"enabled\": true, \"organizationsEnabled\": true, \"clients\": [{\"clientId\": \"app\", \"enabled\": true, \"consentRequired\": true, \"publicClient\": true, \"redirectUris\": [\"http://localhost/*\"]}], \"identityProviders\": [{\"alias\": \"idp1\", \"providerId\": \"oidc\", \"enabled\": true, \"config\": {\"clientId\": \"c\", \"clientSecret\": \"s\", \"authorizationUrl\": \"http://localhost/auth\", \"tokenUrl\": \"http://localhost/token\", \"kc.org.domain\": \"acme.org\"}}], \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@acme.org\", \"clientConsents\": [{\"clientId\": \"app\", \"grantedClientScopes\": [\"email\"], \"createdDate\": 1700000000000, \"lastUpdatedDate\": 1700000001000}]}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@acme.org\", \"federatedIdentities\": [{\"identityProvider\": \"idp1\", \"userId\": \"bob-ext\", \"userName\": \"bob\"}]}], \"federatedUsers\": [{\"id\": \"f:ffffffff-ffff-4fff-bfff-fffffffffff0:fred\", \"attributes\": {\"color\": [\"blue\"]}, \"requiredActions\": [\"UPDATE_PASSWORD\"], \"clientConsents\": [{\"clientId\": \"app\", \"grantedClientScopes\": [\"profile\"], \"createdDate\": 1700000002000, \"lastUpdatedDate\": 1700000003000}]}], \"organizations\": [{\"name\": \"Acme\", \"alias\": \"acme\", \"enabled\": true, \"description\": \"Acme Inc\", \"redirectUrl\": \"http://localhost/acme\", \"attributes\": {\"tier\": [\"gold\"]}, \"domains\": [{\"name\": \"acme.org\", \"verified\": false}], \"identityProviders\": [{\"alias\": \"idp1\"}], \"members\": [{\"username\": \"alice\", \"membershipType\": \"UNMANAGED\"}, {\"username\": \"bob\", \"membershipType\": \"MANAGED\"}]}]}\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "export",
+        "--db=dev-mem",
+        "--cache=local",
+        "--dir",
+        "/opt/keycloak/data/exp"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin",
+        "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret"
+      },
+      "read_json": [
+        "data/exp/master-realm.json",
+        "data/exp/master-users-0.json"
+      ]
+    },
+    {
+      "args": [
+        "export",
+        "--db=dev-mem",
+        "--cache=local",
+        "--file",
+        "/opt/keycloak/data/all.json"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "read_json": [
+        "data/all.json"
+      ]
+    },
+    {
+      "args": [
+        "import",
+        "--db=dev-mem",
+        "--cache=local",
+        "--dir",
+        "/opt/keycloak/data/exp",
+        "--override",
+        "false"
+      ]
+    },
+    {
+      "args": [
+        "import",
+        "--db=dev-mem",
+        "--cache=local",
+        "--dir",
+        "/opt/keycloak/data/exp"
+      ]
+    },
+    {
+      "args": [
+        "import",
+        "--db=dev-mem",
+        "--cache=local",
+        "--file",
+        "/opt/keycloak/data/all.json",
+        "--override",
+        "false"
+      ]
+    },
+    {
+      "args": [
+        "import",
+        "--db=dev-mem",
+        "--cache=local",
+        "--file",
+        "/opt/keycloak/data/all.json"
+      ]
+    },
+    {
+      "args": [
+        "import",
+        "--db=dev-file",
+        "--cache=local",
+        "--file",
+        "/opt/keycloak/data/given/orgs.json"
+      ]
+    },
+    {
+      "args": [
+        "export",
+        "--db=dev-file",
+        "--cache=local",
+        "--dir",
+        "/opt/keycloak/data/orgexp",
+        "--realm",
+        "orgs"
+      ],
+      "read_json": [
+        "data/orgexp/orgs-realm.json",
+        "data/orgexp/orgs-users-0.json",
+        "data/orgexp/orgs-federated-users-0.json"
+      ]
+    },
+    {
+      "args": [
+        "export",
+        "--db=dev-file",
+        "--cache=local",
+        "--file",
+        "/opt/keycloak/data/orgs.json",
+        "--realm",
+        "orgs"
+      ],
+      "read_json": [
+        "data/orgs.json"
+      ]
+    }
+  ]
+}

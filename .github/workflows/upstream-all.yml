@@ -1,0 +1,164 @@
+# Upstream's new-framework suite beyond tranche T1, against keycloak-rs: every class (`upstream-all`, nightly) and upstream's
+# distribution tests (`upstream-cli-dist`, by hand). Tranche T1 runs on every push and pull request in ci.yml; these are too
+# long for that (every class: ~30 min on a fast host; the distribution tests: ~1 h 30 min).
+#
+# Own workflow, not ci.yml: a `schedule:` trigger on ci.yml would start every job there too. The home job below repeats
+# ci.yml's `upstream-home` for the same reason (an artifact does not cross workflows).
+#
+# Run by hand: `gh workflow run upstream-all.yml -f all=true -f cli_dist=true`, or Actions -> Upstream suites -> Run workflow.
+# While the repository is private the nightly run starts nothing.
+
+name: Upstream suites
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Run every class of the new-framework suite
+        type: boolean
+        default: true
+      cli_dist:
+        description: Run upstream's distribution tests (T5; cannot finish on rs yet, ends at SUITE_TIMEOUT)
+        type: boolean
+        default: false
+
+concurrency:
+  group: upstream-all-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "3"
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: "*"
+
+jobs:
+  upstream-home:
+    # See ci.yml's `upstream-home`.
+    if: ${{ (github.event_name == 'schedule' && !github.event.repository.private) || (github.event_name == 'workflow_dispatch' && (inputs.all || inputs.cli_dist)) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: upstream-home-registry-${{ hashFiles('Cargo.lock') }}
+      - run: git submodule update --init --depth 1 -- crates
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - run: bash ci/lld.sh
+      - run: bash upstream-tests/ci.sh home
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: upstream-home
+          path: target/upstream-home/rs.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  upstream-all:
+    # Every class of keycloak-tests-base (T1-T4 and the rest), one Maven run.
+    if: ${{ github.event_name == 'schedule' || inputs.all }}
+    needs: [upstream-home]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/upstream-m2
+          key: upstream-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream-tests/new-framework/pom.xml') }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: upstream-home
+          path: target/upstream-home
+      - run: |
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          elif [ -n "${JAVA_HOME_21_arm64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
+          else
+            sudo bash ci/lib/apt-retry.sh openjdk-21-jdk-headless
+            echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
+          fi
+      - run: |
+          started=$SECONDS
+          code=0
+          SUITE_TIMEOUT=4800 bash upstream-tests/ci.sh run new-framework all || code=$?
+          echo "upstream-all: exit $code, $(( (SECONDS - started) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: upstream-all-results
+          path: |
+            upstream-tests/new-framework/target/rs/surefire-reports/
+            upstream-tests/new-framework/target/rs/server-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  upstream-cli-dist:
+    # T5, upstream's distribution tests (quarkus/tests/integration 26.5.3, `org.keycloak.it.cli.dist`), by hand only. Every class
+    # needs bin/kcadm.sh in the home (RawKeycloakDistribution.prepareDistribution); ci.sh adds the oracle's CLIs from upstream's
+    # dist zip. It cannot finish on rs until keycloak-rs exits after start under `-Dkc.launch.mode=test`, as KeycloakMain does:
+    # the first short-lived @Launch waits for ever, and SUITE_TIMEOUT ends the run. It compiles the upstream module's sources, so
+    # it needs upstream/keycloak (tag 26.5.3). Only the dist zip ci.sh downloads (165 MB) is cached.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.cli_dist }}
+    needs: [upstream-home]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read  # actions/checkout reads the repository
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/upstream-dist
+          key: upstream-dist-${{ hashFiles('upstream/keycloak/pom.xml') }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: upstream-home
+          path: target/upstream-home
+      - run: |
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          elif [ -n "${JAVA_HOME_21_arm64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
+          else
+            sudo bash ci/lib/apt-retry.sh openjdk-21-jdk-headless
+            echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
+          fi
+      - run: |
+          started=$SECONDS
+          code=0
+          SUITE_TIMEOUT=8400 bash upstream-tests/ci.sh run distribution cli-dist || code=$?
+          echo "upstream-cli-dist: exit $code, $(( (SECONDS - started) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: upstream-cli-dist-results
+          path: upstream-tests/distribution/target/rs/surefire-reports/
+          retention-days: 7
+          if-no-files-found: ignore

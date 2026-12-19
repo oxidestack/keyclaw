@@ -1,0 +1,583 @@
+{
+ "note": "the logout endpoint's certificate check (LogoutEndpoint.java:535: 401 unauthorized_client / not_allowed) and the LOGOUT_REQUEST client-policy event (LogoutRequestContext): holder-of-key-enforcer (checkLogout), secure-client-authenticator, secure-signature-algorithm-signed-jwt and the client conditions.",
+ "files": {
+  "conf/server.jks": {
+   "fixture": "https/server.jks"
+  },
+  "conf/x509-truststore.jks": {
+   "fixture": "https/x509-truststore.jks"
+  }
+ },
+ "options": {
+  "args": [
+   "start-dev",
+   "--https-key-store-file=/opt/keycloak/conf/server.jks",
+   "--https-client-auth=request",
+   "--https-trust-store-file=/opt/keycloak/conf/x509-truststore.jks",
+   "--https-trust-store-password=password"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "sort_scopes": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+  "\"(time|code_id)\":\"?(?<masked>[^,\"]+)\"?",
+  "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]+)$",
+  "\"kid\" : \"[^\"]*\"",
+  "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+  "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+  "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+  "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"lgo\", \"enabled\": true, \"users\": [{\"username\": \"basic-user\", \"enabled\": true, \"email\": \"basic@localhost\", \"firstName\": \"First\", \"lastName\": \"Last\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"bound\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {\"tls.client.certificate.bound.access.tokens\": \"true\"}}, {\"clientId\": \"plain\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {}}, {\"clientId\": \"tagged\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"], \"attributes\": {\"pol\": \"yes\"}}]}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=bound&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "b1": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=bound&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "b2": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=bound&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "b3": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=bound&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "b4": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=bound&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "b5": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=plain&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "p1": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=plain&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "p2": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=plain&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "p3": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=tagged&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "t1": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=tagged&client_secret=secret&username=basic-user&password=password&scope=openid",
+   "client_certificate": "https/x509-client.pem",
+   "capture": {
+    "t2": "\"refresh_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b1}}",
+   "client_certificate": "https/client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b1}}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token=garbage",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b1}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b1}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"hok\", \"executors\": [{\"executor\": \"holder-of-key-enforcer\", \"configuration\": {\"auto-configure\": false}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"any-client\", \"configuration\": {}}], \"profiles\": [\"hok\"]}]}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b2}}",
+   "client_certificate": "https/client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b2}}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token=garbage",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p1}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p1}}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b2}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b3}}&refresh_token=second",
+   "client_certificate": "https/client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"auth\", \"executors\": [{\"executor\": \"secure-client-authenticator\", \"configuration\": {\"allowed-client-authenticators\": [\"client-jwt\"], \"default-client-authenticator\": \"client-jwt\"}}, {\"executor\": \"secure-signature-algorithm-signed-jwt\", \"configuration\": {\"require-client-assertion\": true}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"client-attributes\", \"configuration\": {\"attributes\": \"[{\\\"key\\\": \\\"pol\\\", \\\"value\\\": \\\"yes\\\"}]\"}}], \"profiles\": [\"auth\"]}]}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=tagged&client_secret=secret&refresh_token={{t1}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p2}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=bound&client_secret=secret&refresh_token={{b3}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"sig\", \"executors\": [{\"executor\": \"secure-signature-algorithm-signed-jwt\", \"configuration\": {\"require-client-assertion\": true}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"client-access-type\", \"configuration\": {\"type\": [\"confidential\"]}}], \"profiles\": [\"sig\"]}]}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p2}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p2}}&client_assertion=not-a-jwt",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"hok\", \"executors\": [{\"executor\": \"holder-of-key-enforcer\", \"configuration\": {\"auto-configure\": false}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"client-type\", \"configuration\": {\"protocol\": \"openid-connect\"}}], \"profiles\": [\"hok\"]}]}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p3}}",
+   "client_certificate": "https/x509-client.pem"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"hok\", \"executors\": [{\"executor\": \"holder-of-key-enforcer\", \"configuration\": {\"auto-configure\": false}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/lgo/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"client-type\", \"configuration\": {\"protocol\": \"saml\"}}], \"profiles\": [\"hok\"]}]}"
+  },
+  {
+   "port": "https",
+   "scheme": "https",
+   "method": "POST",
+   "path": "/realms/lgo/protocol/openid-connect/logout",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=plain&client_secret=secret&refresh_token={{p3}}",
+   "client_certificate": "https/x509-client.pem"
+  }
+ ]
+}

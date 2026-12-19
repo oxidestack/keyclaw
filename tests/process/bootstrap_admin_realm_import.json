@@ -1,0 +1,48 @@
+{
+  "note": "on a new install whose --import-realm directory brings another realm than master, KeycloakApplication.bootstrap runs createMasterRealm, runImport() and then createTemporaryAdmin (KeycloakApplication.java:144-150), so the bootstrap admin user and service account (QuarkusKeycloakApplication.createTemporaryAdmin) are logged after the import's lines. dev-mem, so every start is a new install; the token answers show both temporary admins exist in master and the imported realm serves. Ids, IP addresses, tokens, the realm's generated public key and the event details (HashMap order) are masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"public_key\":\"[^\"]*\"",
+    "ipAddress=\"[^\"]*\"",
+    ", (auth_method|grant_type|client_auth_method|username|reason)=\"[^\"]*\""
+  ],
+  "files": {
+    "data/import/t-realm.json": "{\"realm\":\"t\",\"enabled\":true}\n"
+  },
+  "invocations": [
+    {
+      "args": ["start-dev", "--db=dev-mem", "--import-realm"],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin",
+        "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=client_credentials&client_id=temp-admin&client_secret=s3cret"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/t"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "note": "QuarkusPropertiesDistTest after UpdateConsoleHandlerFromKeycloakConf (no quarkus.properties; the console-2 key in keycloak.conf is ignored), then testSmallRyeKeyStoreConfigSource: kc.log-level=org.keycloak.timer:debug from the test's PKCS12 config keystore (upstream src/test/resources/keystore, verbatim) prints `DEBUG [org.keycloak.timer` records and no `DEBUG [org.keycloak.services`.",
+  "files": {
+    "conf/keycloak.conf": "quarkus.log.handler.console.\"console-2\".enable=false\n",
+    "conf/keystore": {
+      "base64": "MIIBnQIBAzCCAUcGCSqGSIb3DQEHAaCCATgEggE0MIIBMDCCASwGCSqGSIb3DQEHAaCCAR0EggEZMIIBFTCCAREGCyqGSIb3DQEMCgEFoIGzMIGwBgsqhkiG9w0BDAoBAqCBoASBnTCBmjBmBgkqhkiG9w0BBQ0wWTA4BgkqhkiG9w0BBQwwKwQU1ijOJxj8kLtlYzVJCqaw9DqBD0wCAicQAgEgMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBBrpW9Xsh68yD+dqloLXkZvBDBwSyf0VPNq3JnWlPzTH5VfQ9mEFz2mdD4Yj7pfKFuUWXq9e3+Fg7L4p2cXOs5KLd8xTDAnBgkqhkiG9w0BCRQxGh4YAGsAYwAuAGwAbwBnAC0AbABlAHYAZQBsMCEGCSqGSIb3DQEJFTEUBBJUaW1lIDE3Mzg3NzAzNDc4NDcwTTAxMA0GCWCGSAFlAwQCAQUABCCQnzNxE7CVr+Q1ckDPPODAoHk0tDWruqbwKCxM4yE0RQQUEyCqGbD4i+pzTHAmruKWP92Mi90CAicQ"
+    }
+  },
+  "invocations": [
+    {
+      "test": "testIgnoreQuarkusPropertyFromKeycloakConf",
+      "args": [
+        "build",
+        "--db=dev-file"
+      ],
+      "env": {
+        "KC_CACHE": "local"
+      },
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesDistTest.java:114",
+          "absent": "Keycloak is the best"
+        }
+      ]
+    },
+    {
+      "test": "testSmallRyeKeyStoreConfigSource",
+      "args": [
+        "start",
+        "--http-enabled=true",
+        "--hostname-strict=false",
+        "--config-keystore=/opt/keycloak/conf/keystore",
+        "--config-keystore-password=secret",
+        "--db=dev-file"
+      ],
+      "env": {
+        "KC_CACHE": "local"
+      },
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesDistTest.java:193",
+          "absent": "DEBUG [org.keycloak.services"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesDistTest.java:194",
+          "contains": "DEBUG [org.keycloak.timer"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,683 @@
+{
+ "note": "Account REST profile POST (AccountRestService.updateAccount): the ACCOUNT context update with validation errors (ErrorRepresentation with display-name parameters), read-only attributes, removal of attributes missing from the body, unmanaged attributes, an email change resetting emailVerified, locale, body and token failures, the UPDATE_PROFILE event details, and a token without manage-account.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"session_state\":\"[^\"]*\"",
+  "\"(createdTimestamp|createdDate)\":[0-9]+",
+  "^[0-9]+$",
+  "\"time\":(?<masked>[0-9]+)",
+  "\"(ipAddress)\":\"(?<masked>[^\"]*)\"",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "adm": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"pup\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"en\",\"de\"],\"defaultLocale\":\"en\",\"eventsEnabled\":true,\"eventsListeners\":[\"jboss-logging\"],\"enabledEventTypes\":[\"UPDATE_PROFILE\",\"LOGIN\"],\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"*\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/pup/users/profile",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"annotations\":{\"inputType\":\"html5-email\"},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"dept\",\"displayName\":\"Department\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"secret\",\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"nick\",\"validations\":{\"length\":{\"min\":2,\"max\":20}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"badge\",\"required\":{\"roles\":[\"admin\"]},\"permissions\":{\"view\":[],\"edit\":[\"admin\",\"user\"]},\"group\":\"user-metadata\",\"multivalued\":true,\"annotations\":{\"inputType\":\"multiselect\",\"x\":1}},{\"name\":\"plain\",\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pup/users",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"enabled\":true,\"email\":\"eve@example.org\",\"emailVerified\":true,\"firstName\":\"Eve\",\"lastName\":\"L\",\"attributes\":{\"dept\":[\"eng\"],\"secret\":[\"s3\"],\"nick\":[\"nn\"],\"badge\":[\"b1\",\"b2\"],\"plain\":[\"p\"],\"hobby\":[\"chess\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/pup/users",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"fay\",\"enabled\":true,\"email\":\"fay@example.org\",\"emailVerified\":true,\"firstName\":\"Fay\",\"lastName\":\"L\",\"attributes\":{\"dept\":[\"eng\"],\"secret\":[\"s3\"],\"nick\":[\"nn\"],\"badge\":[\"b1\",\"b2\"],\"plain\":[\"p\"],\"hobby\":[\"chess\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=eve&password=pw",
+   "capture": {
+    "e": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=fay&password=pw",
+   "capture": {
+    "f": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"emailVerified\":false,\"enabled\":false,\"id\":\"x\",\"attributes\":{\"nick\":[\"evie\"],\"badge\":[\"b1\"],\"hobby\":[\"chess\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"plain\":[\"p\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"hobby\":\"single\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"hobby\":[1,true]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"hobby\":[null]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"hobby\":[]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":null}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "null"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": ""
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Accept": "application/json"
+   },
+   "body": "{\"firstName\":\"x\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"hobby\":[\"chess\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"firstName\":\"x\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "application/json"
+   },
+   "body": "firstName=x"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "not json"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "[]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"unknownField\":1}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"not-an-email\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"x\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"xxxxxxxxxxxxxxxxxxxxx\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"fay@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"fay\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"dept\":[\"ops\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"secret\":[\"zz\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve2\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"EVE\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve@example.org\",\"firstName\":\"Eva\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"badge\":[\"b3\",\"b4\"],\"hobby\":[\"go\",\"tennis\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"Eve.New@Example.org\",\"firstName\":\"\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve.new@example.org\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"locale\":[\"de\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve.new@example.org\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"],\"locale\":[\"xx\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/v1alpha1/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve.new@example.org\",\"firstName\":\"V\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"eve\",\"email\":\"eve.new@example.org\",\"firstName\":\"V\",\"lastName\":\"Lee\",\"attributes\":{\"nick\":[\"evie\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{e}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"firstName\":\"x\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/pup/events?type=UPDATE_PROFILE&max=50",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/pup/users?username=fay&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "fid": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/pup/clients?clientId=account",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "acc": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/pup/clients/{{acc}}/roles/manage-account",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "mrole": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/pup/roles/default-roles-pup/composites",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{mrole}}\",\"name\":\"manage-account\",\"clientRole\":true}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=fay&password=pw",
+   "capture": {
+    "f2": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{f2}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"fay\",\"email\":\"fay@example.org\",\"firstName\":\"X\",\"lastName\":\"L\",\"attributes\":{\"nick\":[\"nn\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/pup/account/",
+   "headers": {
+    "Authorization": "Bearer {{f2}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  }
+ ]
+}

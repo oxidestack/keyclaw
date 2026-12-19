@@ -1,0 +1,251 @@
+{
+  "note": "LoginStatusIframeEndpoint.preCheck: login-status-iframe.html/init answers 204 when the enabled client's WebOriginsUtils.resolveValidWebOrigins plus the request origin contain '*' or the origin, else 403. Listed, '*', '+' (absolute and relative redirect URIs, rootUrl), no web origins, a disabled and an unknown client, missing parameters, request origin by Host and X-Forwarded-Proto; methods, unknown realm.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"iframe-listed\",\"publicClient\":true,\"webOrigins\":[\"http://allowed.example\"],\"redirectUris\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"iframe-star\",\"publicClient\":true,\"webOrigins\":[\"*\"],\"redirectUris\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"iframe-plus\",\"publicClient\":true,\"rootUrl\":\"https://root.example\",\"webOrigins\":[\"+\"],\"redirectUris\":[\"https://app.example/cb/*\",\"/relative/*\",\"custom:/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"iframe-plus-noroot\",\"publicClient\":true,\"webOrigins\":[\"+\"],\"redirectUris\":[\"/relative/*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"iframe-disabled\",\"enabled\":false,\"publicClient\":true,\"webOrigins\":[\"*\"],\"redirectUris\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"iframe-none\",\"publicClient\":true,\"redirectUris\":[\"https://none.example/*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?origin=http%3A%2F%2Fallowed.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=&origin=http%3A%2F%2Fallowed.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=nosuch&origin=http%3A%2F%2Fallowed.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed&origin=http%3A%2F%2Fallowed.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed&origin=http%3A%2F%2Fallowed.example%2F"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed&origin=http%3A%2F%2Fother.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed&origin=http%3A%2F%2Flocalhost%3A8080",
+      "headers": {
+        "Host": "localhost:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed&origin=http%3A%2F%2Fkc.example",
+      "headers": {
+        "Host": "kc.example:80"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-listed&origin=https%3A%2F%2Fkc.example",
+      "headers": {
+        "Host": "kc.example",
+        "X-Forwarded-Proto": "https"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-star&origin=http%3A%2F%2Fanything.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-star"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-plus&origin=https%3A%2F%2Fapp.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-plus&origin=https%3A%2F%2Froot.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-plus&origin=custom%3A"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-plus&origin=http%3A%2F%2Fapp.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-plus-noroot&origin=http%3A%2F%2Fkc.example%3A8080",
+      "headers": {
+        "Host": "kc.example:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-disabled&origin=http%3A%2F%2Fanything.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-none&origin=https%3A%2F%2Fnone.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=security-admin-console&origin=http%3A%2F%2Fkc.example%3A8080",
+      "headers": {
+        "Host": "kc.example:8080"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=security-admin-console&origin=http%3A%2F%2Fother.example"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=account&origin=http%3A%2F%2Fother.example"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-star&origin=x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-star&origin=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-star&origin=x",
+      "headers": {
+        "Origin": "http://other.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/protocol/openid-connect/login-status-iframe.html/init?client_id=iframe-star&origin=x"
+    }
+  ]
+}

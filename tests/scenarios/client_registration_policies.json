@@ -1,0 +1,375 @@
+{
+  "note": "Client registration policies: the default policy components updated through the components resource (with their validation), then anonymous registrations against trusted URIs, the client limit, client scopes and the anonymous web origins, and authenticated ones against the authenticated web origins, a client-disabled policy, protocol mapper types and client scopes. The requesting host is not checked: the oracle sees a container gateway where keycloak-rs sees loopback.",
+  "decode_jwt": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(timestamp|client_id_issued_at|time|exp|iat)\":[0-9]+",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(secret|client_secret)\":\"[A-Za-z0-9]{32,}\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "body": "{\"id\":\"crp\",\"realm\":\"crp\",\"enabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crp/components?type=org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "th": "\"id\":\"([^\"]+)\",\"name\":\"Trusted Hosts\",\"providerId\":\"[^\"]+\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\"",
+        "mc": "\"id\":\"([^\"]+)\",\"name\":\"Max Clients Limit\",\"providerId\":\"[^\"]+\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\"",
+        "wa": "\"id\":\"([^\"]+)\",\"name\":\"Allowed Registration Web Origins\",\"providerId\":\"[^\"]+\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\"",
+        "wb": "\"id\":\"([^\"]+)\",\"name\":\"Allowed Registration Web Origins\",\"providerId\":\"[^\"]+\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"authenticated\"",
+        "cs": "\"id\":\"([^\"]+)\",\"name\":\"Allowed Client Scopes\",\"providerId\":\"[^\"]+\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"authenticated\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{th}}",
+      "body": "{\"id\":\"{{th}}\",\"name\":\"Trusted Hosts\",\"providerId\":\"trusted-hosts\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\",\"config\":{\"trusted-hosts\":[],\"host-sending-registration-request-must-match\":[\"false\"],\"client-uris-must-match\":[\"false\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{th}}",
+      "body": "{\"id\":\"{{th}}\",\"name\":\"Trusted Hosts\",\"providerId\":\"trusted-hosts\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\",\"config\":{\"host-sending-registration-request-must-match\":[\"maybe\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{mc}}",
+      "body": "{\"id\":\"{{mc}}\",\"name\":\"Max Clients Limit\",\"providerId\":\"max-clients\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\",\"config\":{\"max-clients\":[\"many\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{cs}}",
+      "body": "{\"id\":\"{{cs}}\",\"name\":\"Allowed Client Scopes\",\"providerId\":\"allowed-client-templates\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"authenticated\",\"config\":{\"allowed-client-scopes\":[\"nope\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{th}}",
+      "body": "{\"id\":\"{{th}}\",\"name\":\"Trusted Hosts\",\"providerId\":\"trusted-hosts\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\",\"config\":{\"trusted-hosts\":[\"app.example\",\"*.trusted.example\"],\"host-sending-registration-request-must-match\":[\"false\"],\"client-uris-must-match\":[\"true\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{mc}}",
+      "body": "{\"id\":\"{{mc}}\",\"name\":\"Max Clients Limit\",\"providerId\":\"max-clients\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\",\"config\":{\"max-clients\":[\"8\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{wa}}",
+      "body": "{\"id\":\"{{wa}}\",\"name\":\"Allowed Registration Web Origins\",\"providerId\":\"registration-web-origins\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"anonymous\",\"config\":{\"web-origins\":[\"https://anon\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"evil\",\"redirect_uris\":[\"https://evil.example/cb\"]}",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"evil\",\"client_uri\":\"https://evil.example\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"evil\",\"redirect_uris\":[\"/relative\"]}",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"scoped\",\"redirect_uris\":[\"https://app.example/cb\"],\"scope\":\"nope\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"anon\",\"redirect_uris\":[\"https://a.trusted.example/x\"],\"client_uri\":\"https://app.example\"}",
+      "headers": {
+        "Origin": "https://anon",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "arat": "\"registration_access_token\":\"([^\"]+)\"",
+        "acid": "\"client_id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"anon2\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Origin": "https://other",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"anon3\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"anon4\",\"redirect_uris\":[\"https://app.example/cb\"]}",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/crp/clients-registrations/openid-connect/{{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{arat}}",
+        "Origin": "https://anon"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crp/clients?clientId={{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crp/clients-registrations/openid-connect/{{acid}}",
+      "body": "{\"client_id\":\"{{acid}}\",\"client_name\":\"anon-updated\",\"redirect_uris\":[\"https://evil.example/cb\"]}",
+      "headers": {
+        "Authorization": "Bearer {{arat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crp/clients-registrations/openid-connect/{{acid}}",
+      "body": "{\"client_id\":\"{{acid}}\",\"client_name\":\"anon-updated\",\"redirect_uris\":[\"https://app.example/cb2\"]}",
+      "headers": {
+        "Authorization": "Bearer {{arat}}",
+        "Origin": "https://anon",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "arat2": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/crp/clients-registrations/openid-connect/{{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{arat2}}",
+        "Origin": "https://anon"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/crp/components/{{wb}}",
+      "body": "{\"id\":\"{{wb}}\",\"name\":\"Allowed Registration Web Origins\",\"providerId\":\"registration-web-origins\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"authenticated\",\"config\":{\"web-origins\":[\"https://authn\"]}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/crp/components",
+      "body": "{\"name\":\"Disabled\",\"providerId\":\"client-disabled\",\"providerType\":\"org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy\",\"parentId\":\"crp\",\"subType\":\"authenticated\"}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/crp/clients-initial-access",
+      "body": "{\"count\":5}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "iat": "\"token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"authn\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Origin": "https://authn",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "bcid": "\"client_id\":\"([^\"]+)\"",
+        "brat": "\"registration_access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/crp/clients?clientId={{bcid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/default",
+      "body": "{\"clientId\":\"mapped\",\"protocolMappers\":[{\"name\":\"hc\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-hardcoded-claim-mapper\",\"config\":{\"claim.name\":\"x\",\"claim.value\":\"y\"}}]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/default",
+      "body": "{\"clientId\":\"fullname\",\"protocolMappers\":[{\"name\":\"fn\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-full-name-mapper\",\"config\":{\"access.token.claim\":\"true\"}}]}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "frat": "\"registrationAccessToken\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/crp/clients-registrations/default/fullname",
+      "body": "{\"clientId\":\"fullname\",\"enabled\":true}",
+      "headers": {
+        "Authorization": "Bearer {{frat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"scoped\",\"scope\":\"address\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/crp/clients-registrations/openid-connect",
+      "body": "{\"client_name\":\"scoped\",\"scope\":\"nope\"}",
+      "headers": {
+        "Authorization": "Bearer {{iat}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/crp",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

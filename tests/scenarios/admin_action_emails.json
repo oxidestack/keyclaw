@@ -1,0 +1,460 @@
+{
+  "note": "PUT users/{id}/execute-actions-email, send-verify-email and reset-password-email (UserResource.java:973-1120): verifySendEmailParams errors (no email, disabled user, client id missing, unknown and disabled client, invalid redirect uri), invalid required actions, body and lifespan conversion failures, wrong content type and method, the answers without SMTP and with an unreachable server, then the mails sent (execute-actions ignores Accept-Language, verify-email does not), the _system client SystemClientUtil creates when account is disabled, and the ACTION admin events. Masks as email_templates_admin (action-token key lines), ids and event times. The 7bit text parts carry the key unencoded: masked as well. A quoted-printable token line may end with the href's closing quote and a soft break; the admin events' Content-Length varies with the masked ipAddress.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--proxy-headers=xforwarded"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mail_mask": ["(key|token)(=3D|&#61;|=)(?<masked>[A-Za-z0-9_.-]*(=\n[A-Za-z0-9_.-]*)*)"],
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^[0-9]{4}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"actmail\", \"enabled\": true, \"displayName\": \"Action Mail\", \"internationalizationEnabled\": true, \"supportedLocales\": [\"en\", \"de\"], \"defaultLocale\": \"en\", \"adminEventsEnabled\": true, \"sslRequired\": \"none\", \"users\": [{\"username\": \"nomail\", \"enabled\": true}, {\"username\": \"off\", \"enabled\": false, \"email\": \"off@example.org\"}, {\"username\": \"eve\", \"enabled\": true, \"email\": \"eve@example.org\", \"firstName\": \"Eve\", \"lastName\": \"Adams\"}], \"clients\": [{\"clientId\": \"myclient\", \"enabled\": true, \"redirectUris\": [\"http://myclient.com/*\"]}, {\"clientId\": \"offclient\", \"enabled\": false, \"redirectUris\": [\"*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/users?username=nomail&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "nomail": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/users?username=off&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "off": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/users?username=eve&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "eve": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{nomail}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{off}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{nomail}}/send-verify-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{off}}/reset-password-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email?redirect_uri=http%3A%2F%2Fmyclient.com%2Fhome.html",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email?client_id=nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email?client_id=offclient",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email?client_id=myclient&redirect_uri=http%3A%2F%2Funregistered-uri.com%2F",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/send-verify-email?client_id=myclient&redirect_uri=http%3A%2F%2Funregistered-uri.com%2F",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\",\"FOO\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[null]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"a\":1}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "not json"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email?lifespan=abc",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/send-verify-email?lifespan=abc",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/users/{{eve}}/send-verify-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/00000000-0000-0000-0000-000000000000/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/send-verify-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/reset-password-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-closed-port}}\", \"from\": \"auto@keycloak.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/send-verify-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email?client_id=myclient&redirect_uri=http%3A%2F%2Fmyclient.com%2Fhome.html&lifespan=600",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Accept-Language": "de"
+      },
+      "body": "[\"UPDATE_PASSWORD\",\"CONFIGURE_TOTP\"]"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/send-verify-email?lifespan=90",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/reset-password-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "account": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/clients/{{account}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"account\", \"enabled\": false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/clients?clientId=_system",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/actmail/users/{{eve}}/execute-actions-email",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[\"UPDATE_PASSWORD\"]"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/clients?clientId=_system&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/actmail/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,355 @@
+{
+  "note": "consent after required actions (AuthenticationManager.actionRequired). A consent-required client: a form login of a user with UPDATE_PASSWORD gets the required action, then on the action's POST the consent screen itself (login-oauth-grant.ftl, 200), a reload of it, then accept and the code; an SSO (identity cookie) login of a user given UPDATE_PASSWORD afterwards does the same; consents, tokens and events. Masked as browser_flow_consent.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cara\",\"enabled\":true,\"eventsEnabled\":true,\"clientScopes\":[{\"name\":\"profile\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${profileScopeConsentText}\",\"gui.order\":\"2\"}},{\"name\":\"email\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${emailScopeConsentText}\",\"gui.order\":\"1\"}}],\"defaultDefaultClientScopes\":[\"profile\",\"email\"],\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000000273\",\"username\":\"ann\",\"enabled\":true,\"email\":\"ann@localhost\",\"emailVerified\":true,\"firstName\":\"Ann\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"UPDATE_PASSWORD\"]},{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000000274\",\"username\":\"sam\",\"enabled\":true,\"email\":\"sam@localhost\",\"emailVerified\":true,\"firstName\":\"Sam\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"name\":\"Test App\",\"secret\":\"secret\",\"publicClient\":false,\"consentRequired\":true,\"defaultClientScopes\":[\"profile\",\"email\"],\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]},{\"clientId\":\"plain\",\"secret\":\"secret\",\"publicClient\":false,\"defaultClientScopes\":[\"profile\",\"email\"],\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cara/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "form login: ann has UPDATE_PASSWORD, test-app requires consent"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=ann&password=password&credentialId=",
+      "capture": {
+        "ra_a": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/cara/login-actions/required-action\\?.*)$"
+        }
+      },
+      "note": "the required action first"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{ra_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "login-update-password.ftl"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "password-new=new-pass&password-confirm=new-pass",
+      "capture": {
+        "grant_a": "name=\"code\" value=\"([^\"]+)\""
+      },
+      "note": "the password updated: the consent screen, not the code"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cara/login-actions/required-action?execution=OAUTH_GRANT&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "grant_a": "name=\"code\" value=\"([^\"]+)\""
+      },
+      "note": "a reload of the consent screen"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/login-actions/consent?client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "code={{grant_a}}&accept=",
+      "capture": {
+        "authcode_a": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      },
+      "note": "accepted: the code"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_a}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/users/5f0e0e7a-1111-4a2b-9c3d-000000000273",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the action gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/users/5f0e0e7a-1111-4a2b-9c3d-000000000273/consents",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cara/protocol/openid-connect/auth?response_type=code&client_id=plain&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_s": "session_code=([A-Za-z0-9_-]+)",
+        "exec_s": "execution=([0-9a-f-]+)",
+        "tab_s": "tab_id=([A-Za-z0-9_-]+)",
+        "data_s": "client_data=([A-Za-z0-9_-]+)",
+        "session_s": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_s": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_s": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "SSO: sam logs in to plain (no consent, no action)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/login-actions/authenticate?session_code={{code_s}}&execution={{exec_s}}&client_id=plain&tab_id={{tab_s}}&client_data={{data_s}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_s}}; KC_AUTH_SESSION_HASH={{hash_s}}; KC_RESTART={{restart_s}}"
+      },
+      "body": "username=sam&password=password&credentialId=",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cara/users/5f0e0e7a-1111-4a2b-9c3d-000000000274",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"sam\",\"enabled\":true,\"email\":\"sam@localhost\",\"emailVerified\":true,\"firstName\":\"Sam\",\"lastName\":\"User\",\"requiredActions\":[\"UPDATE_PASSWORD\"]}",
+      "note": "sam gets UPDATE_PASSWORD"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cara/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "ra_c": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/cara/login-actions/required-action\\?.*)$"
+        },
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "tab_c": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_c": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        }
+      },
+      "note": "SSO login to test-app: the required action first"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{ra_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/login-actions/required-action?session_code={{code_c}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "body": "password-new=new-pass&password-confirm=new-pass",
+      "capture": {
+        "grant_c": "name=\"code\" value=\"([^\"]+)\""
+      },
+      "note": "the password updated: the consent screen"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/login-actions/consent?client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "body": "code={{grant_c}}&accept=",
+      "capture": {
+        "authcode_c": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      },
+      "note": "accepted: the code, in the SSO session"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cara/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode_c}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/users/5f0e0e7a-1111-4a2b-9c3d-000000000274/consents",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/events?user=5f0e0e7a-1111-4a2b-9c3d-000000000273&max=50&type=LOGIN&type=LOGIN_ERROR&type=CODE_TO_TOKEN&type=UPDATE_PASSWORD",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of ann (UPDATE_CREDENTIAL apart: it shares UPDATE_PASSWORD's millisecond, so their order is a tie)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/events?user=5f0e0e7a-1111-4a2b-9c3d-000000000273&max=50&type=UPDATE_CREDENTIAL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/events?user=5f0e0e7a-1111-4a2b-9c3d-000000000274&max=50&type=LOGIN&type=LOGIN_ERROR&type=CODE_TO_TOKEN&type=UPDATE_PASSWORD",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of sam (UPDATE_CREDENTIAL apart: it shares UPDATE_PASSWORD's millisecond, so their order is a tie)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cara/events?user=5f0e0e7a-1111-4a2b-9c3d-000000000274&max=50&type=UPDATE_CREDENTIAL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

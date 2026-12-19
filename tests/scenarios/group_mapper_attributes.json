@@ -1,0 +1,161 @@
+{
+  "note": "the user-attribute mapper's KeycloakModelUtils.resolveAttribute on a group tree (top{color:red,blue; size:small,large} > mid{color:green} > leaf, other{color:black}): a user without the attribute takes the first group's (by name) values, climbing to ancestors while empty; with aggregate.attrs the user's and every group's values with their ancestors' are merged; multivalued on and off. Tokens (decoded), userinfo and introspection for four users. group-derived values are a HashSet upstream, so color, color_all, size and size_all are declared set-valued for this scenario (tests/common/canonical.rs); the values are words whose java.lang.String hash order differs from sorted order (e.g. red, green, blue), so the golden carries the oracle's hash order and the rule, not the choice of values, makes it compare equal. color_one only ever resolves a single value (mid's green), so which element a single-valued mapper picks from a set is not exercised.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"gm\",\"enabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":false,\"secret\":\"secret\",\"directAccessGrantsEnabled\":true,\"protocolMappers\":[{\"name\":\"color\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"color\",\"claim.name\":\"color\",\"jsonType.label\":\"String\",\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\",\"multivalued\":\"true\"}},{\"name\":\"color_all\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"color\",\"claim.name\":\"color_all\",\"jsonType.label\":\"String\",\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\",\"multivalued\":\"true\",\"aggregate.attrs\":\"true\"}},{\"name\":\"color_one\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"color\",\"claim.name\":\"color_one\",\"jsonType.label\":\"String\",\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"size\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"size\",\"claim.name\":\"size\",\"jsonType.label\":\"String\",\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\",\"multivalued\":\"true\"}},{\"name\":\"size_all\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"size\",\"claim.name\":\"size_all\",\"jsonType.label\":\"String\",\"access.token.claim\":\"true\",\"id.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"introspection.token.claim\":\"true\",\"multivalued\":\"true\",\"aggregate.attrs\":\"true\"}}]}],\"groups\":[{\"name\":\"top\",\"attributes\":{\"color\":[\"red\",\"blue\"],\"size\":[\"small\",\"large\"]},\"subGroups\":[{\"name\":\"mid\",\"attributes\":{\"color\":[\"green\"]},\"subGroups\":[{\"name\":\"leaf\"}]}]},{\"name\":\"other\",\"attributes\":{\"color\":[\"black\"]}}],\"users\":[{\"username\":\"user1\",\"enabled\":true,\"email\":\"user1@example.com\",\"emailVerified\":true,\"firstName\":\"user1\",\"lastName\":\"Doe\",\"attributes\":{},\"groups\":[\"/top/mid/leaf\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"user2\",\"enabled\":true,\"email\":\"user2@example.com\",\"emailVerified\":true,\"firstName\":\"user2\",\"lastName\":\"Doe\",\"attributes\":{\"color\":[\"pink\",\"teal\"]},\"groups\":[\"/top/mid\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"user3\",\"enabled\":true,\"email\":\"user3@example.com\",\"emailVerified\":true,\"firstName\":\"user3\",\"lastName\":\"Doe\",\"attributes\":{},\"groups\":[\"/top/mid\",\"/other\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"user4\",\"enabled\":true,\"email\":\"user4@example.com\",\"emailVerified\":true,\"firstName\":\"user4\",\"lastName\":\"Doe\",\"attributes\":{\"size\":[\"medium\"]},\"groups\":[\"/other\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=secret&username=user1&password=pw&scope=openid",
+      "capture": {
+        "user1": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gm/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{user1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "token={{user1}}&client_id=app&client_secret=secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=secret&username=user2&password=pw&scope=openid",
+      "capture": {
+        "user2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gm/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{user2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "token={{user2}}&client_id=app&client_secret=secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=secret&username=user3&password=pw&scope=openid",
+      "capture": {
+        "user3": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gm/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{user3}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "token={{user3}}&client_id=app&client_secret=secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&client_secret=secret&username=user4&password=pw&scope=openid",
+      "capture": {
+        "user4": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/gm/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{user4}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/gm/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "token={{user4}}&client_id=app&client_secret=secret"
+    }
+  ]
+}

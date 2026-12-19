@@ -1,0 +1,44 @@
+{
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/certs?probe=1",
+      "headers": {
+        "User-Agent": "tracing-probe/1.0"
+      },
+      "compare_body": false,
+      "note": "The keys are random; the body's size is still compared in the server span (an RSA-2048 JWKS has a fixed length)."
+    },
+    {
+      "method": "GET",
+      "path": "/realms/nonexistent/.well-known/openid-configuration"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/nonexistent/protocol/openid-connect/certs"
+    },
+    {
+      "spans": 9,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    }
+  ]
+}

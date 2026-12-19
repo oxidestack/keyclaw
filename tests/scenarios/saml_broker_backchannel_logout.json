@@ -1,0 +1,1009 @@
+{
+  "note": "non-browser logout of sessions brokered by a SAML identity provider with backchannelSupported (SAMLIdentityProvider.backchannelLogout through AuthenticationManager.backchannelLogout(All)): admin session delete, user logout, the logout endpoint's hint-only path, realm logout-all. Each provider session must be gone afterwards; both realms' events at the end.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "[?&]id_token_hint=(?<masked>[A-Za-z0-9_.-]+)",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]{20,})",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "[?&]Signature=(?<masked>[^&\"]+)",
+    "\"userId\":\"(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"adam\",\"enabled\":true,\"email\":\"adam@example.com\",\"emailVerified\":true,\"firstName\":\"Adam\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"uma\",\"enabled\":true,\"email\":\"uma@example.com\",\"emailVerified\":true,\"firstName\":\"Uma\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"hal\",\"enabled\":true,\"email\":\"hal@example.com\",\"emailVerified\":true,\"firstName\":\"Hal\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"alma\",\"enabled\":true,\"email\":\"alma@example.com\",\"emailVerified\":true,\"firstName\":\"Alma\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}],\"clients\":[{\"clientId\":\"sp-saml-adm\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"{{self-url}}/realms/consumer/broker/saml-adm/endpoint\",\"saml_single_logout_service_url_post\":\"{{self-url}}/realms/consumer/broker/saml-adm/endpoint\"}},{\"clientId\":\"sp-saml-usr\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"{{self-url}}/realms/consumer/broker/saml-usr/endpoint\",\"saml_single_logout_service_url_post\":\"{{self-url}}/realms/consumer/broker/saml-usr/endpoint\"}},{\"clientId\":\"sp-saml-hint\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"{{self-url}}/realms/consumer/broker/saml-hint/endpoint\",\"saml_single_logout_service_url_post\":\"{{self-url}}/realms/consumer/broker/saml-hint/endpoint\"}},{\"clientId\":\"sp-saml-all\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\",\"saml_single_logout_service_url_redirect\":\"{{self-url}}/realms/consumer/broker/saml-all/endpoint\",\"saml_single_logout_service_url_post\":\"{{self-url}}/realms/consumer/broker/saml-all/endpoint\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"],\"attributes\":{\"post.logout.redirect.uris\":\"http://127.0.0.1:8500/callback\"}}],\"identityProviders\":[{\"alias\":\"saml-adm\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-adm\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"{{self-url}}/realms/provider/protocol/saml\",\"backchannelSupported\":\"true\"}},{\"alias\":\"saml-usr\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-usr\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"{{self-url}}/realms/provider/protocol/saml\",\"backchannelSupported\":\"true\"}},{\"alias\":\"saml-hint\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-hint\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"{{self-url}}/realms/provider/protocol/saml\",\"backchannelSupported\":\"true\"}},{\"alias\":\"saml-all\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"sp-saml-all\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"singleLogoutServiceUrl\":\"{{self-url}}/realms/provider/protocol/saml\",\"backchannelSupported\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "adamtab": "tab_id=([A-Za-z0-9_-]+)",
+        "adamcd": "client_data=([A-Za-z0-9_-]+)",
+        "adamsc": "session_code=([A-Za-z0-9_-]+)",
+        "adamauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-adm/login?client_id=app&tab_id={{adamtab}}&client_data={{adamcd}}&session_code={{adamsc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{adamauth}}"
+      },
+      "capture": {
+        "adamq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{adamq}}",
+      "capture": {
+        "adamptab": "tab_id=([A-Za-z0-9_-]+)",
+        "adampcd": "client_data=([A-Za-z0-9_-]+)",
+        "adampsc": "session_code=([A-Za-z0-9_-]+)",
+        "adampex": "execution=([A-Za-z0-9_-]+)",
+        "adampauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{adampsc}}&execution={{adampex}}&client_id=sp-saml-adm&tab_id={{adamptab}}&client_data={{adampcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{adampauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=adam&password=pw&credentialId=",
+      "capture": {
+        "adameq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-adm/endpoint?{{adameq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{adamauth}}"
+      },
+      "capture": {
+        "adamfbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{adamfbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{adamauth}}"
+      },
+      "capture": {
+        "adamtab": "tab_id=([A-Za-z0-9_-]+)",
+        "adamcd": "client_data=([A-Za-z0-9_-]+)",
+        "adamsc": "session_code=([A-Za-z0-9_-]+)",
+        "adamex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{adamsc}}&execution={{adamex}}&client_id=app&tab_id={{adamtab}}&client_data={{adamcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{adamauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=adam%40example.com&email=adam%40example.com&firstName=Adam&lastName=Brokered",
+      "capture": {
+        "adamafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{adamafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{adamauth}}"
+      },
+      "capture": {
+        "adamcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "adamcid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{adamcode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "adamidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=adam&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "adampu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=adam%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "adamcu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{adampu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{adamcu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "adamcs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "umatab": "tab_id=([A-Za-z0-9_-]+)",
+        "umacd": "client_data=([A-Za-z0-9_-]+)",
+        "umasc": "session_code=([A-Za-z0-9_-]+)",
+        "umaauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-usr/login?client_id=app&tab_id={{umatab}}&client_data={{umacd}}&session_code={{umasc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{umaauth}}"
+      },
+      "capture": {
+        "umaq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{umaq}}",
+      "capture": {
+        "umaptab": "tab_id=([A-Za-z0-9_-]+)",
+        "umapcd": "client_data=([A-Za-z0-9_-]+)",
+        "umapsc": "session_code=([A-Za-z0-9_-]+)",
+        "umapex": "execution=([A-Za-z0-9_-]+)",
+        "umapauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{umapsc}}&execution={{umapex}}&client_id=sp-saml-usr&tab_id={{umaptab}}&client_data={{umapcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{umapauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=uma&password=pw&credentialId=",
+      "capture": {
+        "umaeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-usr/endpoint?{{umaeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{umaauth}}"
+      },
+      "capture": {
+        "umafbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{umafbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{umaauth}}"
+      },
+      "capture": {
+        "umatab": "tab_id=([A-Za-z0-9_-]+)",
+        "umacd": "client_data=([A-Za-z0-9_-]+)",
+        "umasc": "session_code=([A-Za-z0-9_-]+)",
+        "umaex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{umasc}}&execution={{umaex}}&client_id=app&tab_id={{umatab}}&client_data={{umacd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{umaauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=uma%40example.com&email=uma%40example.com&firstName=Uma&lastName=Brokered",
+      "capture": {
+        "umaafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{umaafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{umaauth}}"
+      },
+      "capture": {
+        "umacode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "umacid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{umacode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "umaidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=uma&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "umapu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=uma%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "umacu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{umapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{umacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "umacs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "haltab": "tab_id=([A-Za-z0-9_-]+)",
+        "halcd": "client_data=([A-Za-z0-9_-]+)",
+        "halsc": "session_code=([A-Za-z0-9_-]+)",
+        "halauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-hint/login?client_id=app&tab_id={{haltab}}&client_data={{halcd}}&session_code={{halsc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{halauth}}"
+      },
+      "capture": {
+        "halq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{halq}}",
+      "capture": {
+        "halptab": "tab_id=([A-Za-z0-9_-]+)",
+        "halpcd": "client_data=([A-Za-z0-9_-]+)",
+        "halpsc": "session_code=([A-Za-z0-9_-]+)",
+        "halpex": "execution=([A-Za-z0-9_-]+)",
+        "halpauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{halpsc}}&execution={{halpex}}&client_id=sp-saml-hint&tab_id={{halptab}}&client_data={{halpcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{halpauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=hal&password=pw&credentialId=",
+      "capture": {
+        "haleq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-hint/endpoint?{{haleq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{halauth}}"
+      },
+      "capture": {
+        "halfbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{halfbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{halauth}}"
+      },
+      "capture": {
+        "haltab": "tab_id=([A-Za-z0-9_-]+)",
+        "halcd": "client_data=([A-Za-z0-9_-]+)",
+        "halsc": "session_code=([A-Za-z0-9_-]+)",
+        "halex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{halsc}}&execution={{halex}}&client_id=app&tab_id={{haltab}}&client_data={{halcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{halauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=hal%40example.com&email=hal%40example.com&firstName=Hal&lastName=Brokered",
+      "capture": {
+        "halafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{halafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{halauth}}"
+      },
+      "capture": {
+        "halcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "halcid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{halcode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "halidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=hal&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "halpu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=hal%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "halcu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{halpu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{halcu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "halcs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "almatab": "tab_id=([A-Za-z0-9_-]+)",
+        "almacd": "client_data=([A-Za-z0-9_-]+)",
+        "almasc": "session_code=([A-Za-z0-9_-]+)",
+        "almaauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-all/login?client_id=app&tab_id={{almatab}}&client_data={{almacd}}&session_code={{almasc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{almaauth}}"
+      },
+      "capture": {
+        "almaq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{almaq}}",
+      "capture": {
+        "almaptab": "tab_id=([A-Za-z0-9_-]+)",
+        "almapcd": "client_data=([A-Za-z0-9_-]+)",
+        "almapsc": "session_code=([A-Za-z0-9_-]+)",
+        "almapex": "execution=([A-Za-z0-9_-]+)",
+        "almapauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{almapsc}}&execution={{almapex}}&client_id=sp-saml-all&tab_id={{almaptab}}&client_data={{almapcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{almapauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=alma&password=pw&credentialId=",
+      "capture": {
+        "almaeq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-all/endpoint?{{almaeq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{almaauth}}"
+      },
+      "capture": {
+        "almafbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{almafbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{almaauth}}"
+      },
+      "capture": {
+        "almatab": "tab_id=([A-Za-z0-9_-]+)",
+        "almacd": "client_data=([A-Za-z0-9_-]+)",
+        "almasc": "session_code=([A-Za-z0-9_-]+)",
+        "almaex": "execution=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/first-broker-login?session_code={{almasc}}&execution={{almaex}}&client_id=app&tab_id={{almatab}}&client_data={{almacd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{almaauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=alma%40example.com&email=alma%40example.com&firstName=Alma&lastName=Brokered",
+      "capture": {
+        "almaafter": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{almaafter}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{almaauth}}"
+      },
+      "capture": {
+        "almacode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "almacid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&code={{almacode}}&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "almaidt": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=alma&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "almapu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=alma%40example.com&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "almacu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{almapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{almacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "almacs": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/consumer/sessions/{{adamcs}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{adampu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{adamcu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/users/{{umacu}}/logout",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{umapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{umacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/logout?id_token_hint={{halidt}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&state=st-hal"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{halpu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{halcu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/logout-all",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{almapu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{almacu}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

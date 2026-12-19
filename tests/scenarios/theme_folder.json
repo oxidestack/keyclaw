@@ -1,0 +1,107 @@
+{
+  "note": "the twin of theme_custom with the same themes as folder themes, written by the harness into nested directories under /opt/keycloak/themes/<name>/login/ (the themes of src/theme/golden/themes, whose login.ftl override the render-level test src/theme/login_forms.rs custom_folder_theme_overriding_login_ftl_and_messages compares; the authorization endpoint does not render the login form here yet, so the error page carries the theme: error.ftl through the chain with the custom messages). A template that does not parse gives the error handler's 500; an unknown login theme falls back to the default. Then the folder theme's own resource, a resource inherited from its parent keycloak.v2, and a missing one.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "themes/broken/login/error.ftl": "<#import \"template.ftl\" as layout>\n<@layout.registrationLayout; section>\n    ${msg(\"errorTitle\")\n</@layout.registrationLayout>\n",
+    "themes/broken/login/login.ftl": "<#import \"template.ftl\" as layout>\n<@layout.registrationLayout; section>\n    <#if section = \"header\">\n        ${msg(\"loginAccountTitle\")\n    </#if>\n</@layout.registrationLayout>\n",
+    "themes/broken/login/theme.properties": "parent=keycloak.v2\n",
+    "themes/mytheme/login/login.ftl": "<#import \"template.ftl\" as layout>\n<#import \"buttons.ftl\" as buttons>\n<@layout.registrationLayout displayInfo=false; section>\n<!-- custom: login.ftl -->\n    <#if section = \"header\">\n        ${msg(\"loginAccountTitle\", realm.displayName)}\n    <#elseif section = \"form\">\n        <form id=\"kc-form-login\" class=\"${properties.kcFormClass!}\" action=\"${url.loginAction}\" method=\"post\">\n            <input id=\"username\" name=\"username\" value=\"${login.username!''}\" type=\"text\"/>\n            <input id=\"password\" name=\"password\" type=\"password\"/>\n            <@buttons.loginButton />\n        </form>\n    </#if>\n</@layout.registrationLayout>\n",
+    "themes/mytheme/login/messages/messages_en.properties": "loginAccountTitle=Welcome to {0}, it''s nice\ndoLogIn=Let me in\nerrorTitle=Custom error title\n",
+    "themes/mytheme/login/resources/css/custom.css": ".my-form { color: rebeccapurple; }\n",
+    "themes/mytheme/login/theme.properties": "parent=keycloak.v2\nkcFormClass=my-form\n"
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"custom\", \"enabled\": true, \"loginTheme\": \"mytheme\", \"displayName\": \"Custom Realm\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"brokenrealm\", \"enabled\": true, \"loginTheme\": \"broken\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"unknowntheme\", \"enabled\": true, \"loginTheme\": \"nosuchtheme\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/custom/protocol/openid-connect/auth",
+      "capture": {
+        "tag": "/resources/([0-9a-z]{5})/"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/brokenrealm/protocol/openid-connect/auth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/unknowntheme/protocol/openid-connect/auth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/login/mytheme/css/custom.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/login/mytheme/css/styles.css",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/login/mytheme/css/nope.css"
+    }
+  ]
+}

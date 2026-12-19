@@ -1,0 +1,96 @@
+# Layering: every back-edge use of layers.txt assigned to its break (first match wins).
+# <break-id> <item-path-prefix> [<using-file-prefix>]
+# Moves up first (they take whole files out of a lower module), file-scoped.
+U1-boot         *               realm/mod.rs
+U1-boot         *               storage/mod.rs
+U2-router       *               realm/http.rs
+U3-hostname-dbg *               hostname/debug.rs
+U4-wf-ros       *               workflows/run_on_server.rs
+# Traits in the lower crate, implementations registered at startup.
+T1-user-storage providers::custom_storage
+T1-user-storage providers::testsuite::sync_dummy
+T2-listeners    providers::testsuite
+T2-listeners    workflows::engine::on_user_events_or_timeout
+T2-listeners    workflows::engine::prepare
+T2-listeners    workflows::engine::submit_or_timeout
+T2-listeners    admin::attack_detection::user_removed
+T2-listeners    admin::attack_detection::removed_users
+T3-host-realm   realm::Realm    hostname.rs
+T4-metrics      credential::StoredPassword
+T4-metrics      realm::realm    metrics.rs
+# Moves down.
+M1-json         admin::json
+M1-json         oidc::jose::json_string
+M1-json         oidc::jose::ObjectWriter
+M2-java         validation::java_uri
+M2-java         user_profile::java_pattern_error
+M2-java         oidc::password::java_ip
+M2-java         providers::jser
+M3-runtime      realm::features
+M3-runtime      providers::server_options
+M3-runtime      providers::Known
+M3-runtime      providers::enabled
+M3-runtime      providers::idp_factory_enabled
+M3-runtime      providers::self
+M3-runtime      realm::http::percent_decode
+M3-runtime      realm::http::path_segment
+M3-runtime      admin::realms::query_param
+M3-runtime      oidc::cookies::secure_context
+M3-runtime      main_plane::boxed
+M4-replies      admin::error
+M4-replies      admin::error_message_in
+M4-replies      admin::warn
+M4-replies      admin::log_error
+M4-replies      admin::log_error_in
+M4-replies      admin::log_uncaught
+M4-replies      admin::uncaught
+M4-replies      admin::entity_with
+M4-replies      admin::no_content
+M4-replies      admin::automatic_options
+M4-replies      admin::security_headers_by_media_type
+M4-replies      admin::security_headers_only
+M4-replies      admin::NOT_FOUND
+M4-replies      admin::SERVER_ERROR
+M4-replies      admin::METHOD_NOT_ALLOWED
+M4-replies      admin::location
+M5-managers     admin::users
+M5-managers     admin::clients
+M5-managers     admin::groups
+M5-managers     admin::realm_input
+M5-managers     admin::realm_update
+M5-managers     admin::components
+M5-managers     admin::redirect_uri
+M5-managers     admin::attack_detection
+M5-managers     admin::client_initial_access
+M5-managers     admin::event_store
+M5-managers     oidc::tokens
+M5-managers     workflows::engine::TIMEOUT_EXCEPTION
+M6-admin-auth   admin::auth
+M6-admin-auth   admin::console::resolve_locale
+M7-scripts      providers::scripts
+M7-scripts      providers::click_through
+
+# Added 2026-11-07: uses that appeared after the 2026-10-27 measurement, assigned to the break whose
+# fix removes them; N* are new, provisional until the layering names them.
+T4-metrics      realm::realm    metrics/
+M3-runtime      realm::http::QUERY_SEPARATORS
+M4-replies      admin::OUTPUT_BUFFER_SIZE
+M4-replies      admin::chunk
+M4-replies      admin::management
+M4-replies      admin::no_content_with
+M4-replies      admin::FORBIDDEN
+# ldap and tracing_provider (new top-level modules, placed in kc-services in layers.txt).
+N1-ldap         ldap
+N1-ldap         *               ldap/
+N2-tracing      tracing_provider
+N2-tracing      oidc::session_cache::observe   store.rs
+N2-tracing      *               tracing_provider.rs
+# Client policy executors name OIDC token/PAR/mTLS helpers; the example entity's changelog is named by the backends.
+N3-client-policy *              realm/client_policies/
+N4-example-entity providers::example_entity     storage/
+# user_profile renders theme form views.
+N5-profile-theme theme          user_profile
+
+# Added 2026-11-10.
+# The first-broker-login flow hands user events to the workflow engine (prepare, then submit_or_timeout after the
+# commit): the same event-listener seam as T2, so the registry in kc-model takes both.

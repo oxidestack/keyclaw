@@ -1,0 +1,348 @@
+{
+  "note": "request objects pushed to the PAR endpoint (ParEndpointRequestParserProcessor, ParEndpointRequestObjectParser: the object's parameters replace the pushed form's, absent ones included; errors as invalid_request_object) and taken back at the authorization endpoint (AuthzEndpointParParser with a pushed request: the object's parameters replace the query's). HS256 and none objects (JWTs built by the scenario author with the client secret 'secret'); an object without state (the pushed and query state dropped, SSO cookie login); a form response_type differing from the object's; an over-long login_hint in the object dropped; a broken signature, a request_uri claim, a foreign redirect_uri, another client_id, an unknown response_type, an invalid scope, not a JWT, a wrong key; a client with request.object.required=request; the redirect_uri only in the form.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A(?<masked>[A-Za-z0-9-]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]},{\"clientId\":\"none-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"attributes\":{\"request.object.signature.alg\":\"none\"}},{\"clientId\":\"req-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"attributes\":{\"request.object.required\":\"request only\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&state=formstate&login_hint=other&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvMSIsImxvZ2luX2hpbnQiOiJiYXNpYy11c2VyIiwibm9uY2UiOiJuMSJ9.QY9VlGRpoNY_JiQH92bxLrJ71QNxQTx3ixQjBPH-tUE",
+      "capture": {
+        "ru1": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&request_uri={{ru1}}",
+      "capture": {
+        "flow": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{flow}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&request_uri={{ru1}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&state=formstate&scope=openid&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIn0.OR_UwzzYJ5flP1jY3eMO2Hkpqn1m8MTNr8fwnOGe2IE",
+      "capture": {
+        "ru2": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&state=querystate&request_uri={{ru2}}",
+      "capture": {
+        "flow": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{flow}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}; AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&response_type=token&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvMyJ9.HScTEwuqenU6Ad0_Ng4WXxgllFqRZnjoWitRAfUgoF4",
+      "capture": {
+        "ru3": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvNCIsImxvZ2luX2hpbnQiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIn0.bXQ8MBt8AuHr9wnRhVMPnlraGMUiBIa3w-1dZVsilFE",
+      "capture": {
+        "ru4": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?client_id=test-app&request_uri={{ru4}}",
+      "capture": {
+        "flow": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/.*)$"
+        },
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{flow}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJub25lIn0.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvNSJ9."
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=none-app&client_secret=secret&request=eyJhbGciOiJub25lIn0.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6Im5vbmUtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvNSJ9."
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvNiJ9.HNT3VUKdRHS0iIam9p-nxvNP90ayWLbriYZZdevAAAA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJyZXF1ZXN0X3VyaSI6Imh0dHBzOi8vZXZpbC5leGFtcGxlL3IifQ.KLBkhOdrltXLosQkrHIMorMP3JoRe7-yKmWbk64vMG4"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovL2V2aWwuZXhhbXBsZS9jYiIsInNjb3BlIjoib3BlbmlkIn0.n5958BOczmcGBDCy8Ung3He6d6qXjnqG78tM7fU9GCM"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6Im5vbmUtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQifQ.zXpNe-9bjkZhqoNs2-oJ_l5YXZb8hCrjJEPrLhEcgRs"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiYm9ndXMiLCJjbGllbnRfaWQiOiJ0ZXN0LWFwcCIsInJlZGlyZWN0X3VyaSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODUwMC9jYWxsYmFjay9vYXV0aCIsInNjb3BlIjoib3BlbmlkIn0.NwxGkBpwIKTh00chCbcf9pzaFoNxznOnvcGfK_WBK9w"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQgdW5rbm93bi1zY29wZSJ9.XjljSO-vc9gU3cKnlsdJspByf6FX0Viewkbo5EzkHsw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=not-a-jwt"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwicmVkaXJlY3RfdXJpIjoiaHR0cDovLzEyNy4wLjAuMTo4NTAwL2NhbGxiYWNrL29hdXRoIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6InBvNiJ9.iPPGlWz9dGfUOvFhB3j4Es-y2mWpL2EEndtjhTuOI5o"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=req-app&client_secret=secret&response_type=code&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=req-app&client_secret=secret&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InJlcS1hcHAiLCJyZWRpcmVjdF91cmkiOiJodHRwOi8vMTI3LjAuMC4xOjg1MDAvY2FsbGJhY2svb2F1dGgiLCJzY29wZSI6Im9wZW5pZCIsInN0YXRlIjoicG83In0.KAGSFL4XxHCvmX_9dHTMTZ0xwx1Tm96G5UIDEAK0d5w"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=test-app&client_secret=secret&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&request=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZXNwb25zZV90eXBlIjoiY29kZSIsImNsaWVudF9pZCI6InRlc3QtYXBwIiwic2NvcGUiOiJvcGVuaWQifQ.YJXRvgL4GEv2IEXf2r__Z31pdfWCcawGBurhj1jypXU"
+    }
+  ]
+}

@@ -1,0 +1,1275 @@
+//! The SAML identity provider's response endpoint (`SAMLEndpoint`): `GET|POST
+//! /realms/{realm}/broker/{alias}/endpoint` of a `providerId: saml` provider takes the provider's `SAMLResponse` (redirect
+//! binding: deflated in the query; POST binding: the form), checks it as Keycloak 26.5.3 does (`basicChecks`, the
+//! document, `Destination`, the binding's signature, then `handleLoginResponse`: the `RelayState`'s authentication
+//! session, the status, the assertion, the issuers, `InResponseTo` against the `SAML_REQUEST_ID_BROKER` client note,
+//! the signature requirements, the principal, the conditions) and hands the brokered identity to
+//! `IdentityBrokerService.authenticated` ([`crate::oidc::broker`]). A `LogoutResponse` finishes the browser logout
+//! that sent the provider its `LogoutRequest` (`handleLogoutResponse`). `GET.../endpoint/descriptor` is the
+//! SP descriptor.
+//!
+//! Signatures are verified with `getIDPKeyLocator`'s keys ([`idp_locator`]): the redirect binding's
+//! `SigAlg`/`Signature` over the query, the POST document's `ds:Signature`s ([`super::signature::verify_document`]) and
+//! the assertion's ([`super::signature::assertion_signature_valid`]).
+//!
+//! Not ported (an exception, the `unknown_error` page): encrypted assertions and IDs (`wantAssertionsEncrypted` answers as upstream), `SAMLRequest`s at the
+//! endpoint (IdP-initiated `LogoutRequest`s), the artifact binding (`SAMLart`), IdP-initiated logins at `endpoint/clients/{client_id}`, identity provider mappers.
+
+use std::io::Read;
+
+use roxmltree::{Document, Node};
+use serde_json::{Value, json};
+
+use super::Params;
+use super::xml::{ASSERTION_NS, DSIG_NS, PROTOCOL_NS};
+use crate::http1::{Request, Response};
+use crate::oidc::broker::{self as idb, SamlSession};
+use crate::oidc::event::EventBuilder;
+use crate::realm::Realm;
+use crate::realm::idps::IdentityProvider;
+
+const STATUS_SUCCESS: &str = "urn:oasis:names:tc:SAML:2.0:status:Success";
+const NAMEID_FORMAT_EMAIL: &str = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress";
+/// `Constants.AUTHENTICATION_EXPIRED_MESSAGE`.
+const AUTHENTICATION_EXPIRED: &str = "authentication_expired";
+/// `X500SAMLProfileConstants.EMAIL`.
+const X500_EMAIL_URI: &str = "urn:oid:1.2.840.113549.1.9.1";
+const X500_EMAIL_FRIENDLY: &str = "email";
+/// `SAMLEndpoint.SAML_FEDERATED_SUBJECT_NAMEID` / `SAML_FEDERATED_SESSION_INDEX` (user session notes).
+pub const SAML_FEDERATED_SUBJECT_NAMEID: &str = "SAML_FEDERATED_SUBJECT_NAMEID";
+pub const SAML_FEDERATED_SESSION_INDEX: &str = "SAML_FEDERATED_SESSION_INDEX";
+
+// ---------------------------------------------------------------------------------------------------------------
+// The document
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A `NameIDType`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NameId {
+    pub value: String,
+    pub format: Option<String>,
+    pub name_qualifier: Option<String>,
+    pub sp_name_qualifier: Option<String>,
+    pub sp_provided_id: Option<String>,
+}
+
+impl NameId {
+    /// `NameIDType.serializeAsString` (`StringSerialization.serialize`): each field `N` when null, else `V` and the
+    /// value with `;` doubled, joined by `;`.
+    pub fn serialize(&self) -> String {
+        let field = |v: Option<&str>| match v {
+            None => "N".to_owned(),
+            Some(s) => format!("V{}", s.replace(';', ";;")),
+        };
+        [
+            field(self.name_qualifier.as_deref()),
+            field(self.sp_name_qualifier.as_deref()),
+            field(Some(&self.value)),
+            field(self.format.as_deref()),
+            field(self.sp_provided_id.as_deref()),
+        ]
+        .join(";")
+    }
+
+    /// `NameIDType.deserializeFromString` (`StringSerialization.Deserializer`): fields `N` (null) or `V<value>`,
+    /// separated by a single `;` (a doubled `;;` is an escaped `;`), in the order [`Self::serialize`] writes them.
+    pub fn deserialize(s: &str) -> NameId {
+        let mut fields: Vec<Option<String>> = Vec::new();
+        let mut chars = s.chars().peekable();
+        while let Some(kind) = chars.next() {
+            let mut value = String::new();
+            while let Some(c) = chars.next() {
+                if c == ';' {
+                    if chars.peek() == Some(&';') {
+                        chars.next();
+                        value.push(';');
+                        continue;
+                    }
+                    break;
+                }
+                value.push(c);
+            }
+            fields.push((kind == 'V').then_some(value));
+        }
+        let mut field = |i: usize| fields.get_mut(i).and_then(Option::take);
+        NameId {
+            name_qualifier: field(0),
+            sp_name_qualifier: field(1),
+            value: field(2).unwrap_or_default(),
+            format: field(3),
+            sp_provided_id: field(4),
+        }
+    }
+}
+
+/// An `AttributeType` of an `AttributeStatement`.
+#[derive(Clone, Debug, Default)]
+pub struct Attribute {
+    pub name: Option<String>,
+    pub friendly_name: Option<String>,
+    pub values: Vec<String>,
+}
+
+/// `ConditionsType`.
+#[derive(Clone, Debug, Default)]
+pub struct Conditions {
+    pub not_before: Option<String>,
+    pub not_on_or_after: Option<String>,
+    /// Each `AudienceRestriction`'s audiences.
+    pub audience_restrictions: Vec<Vec<String>>,
+    /// A condition `ConditionsValidator` does not know (`INDETERMINATE`).
+    pub unknown: bool,
+}
+
+/// What `SAMLEndpoint` reads of an `AssertionType`.
+#[derive(Clone, Debug, Default)]
+pub struct Assertion {
+    pub id: Option<String>,
+    pub issuer: Option<String>,
+    pub name_id: Option<NameId>,
+    pub has_subject: bool,
+    /// The first `SubjectConfirmation`'s `SubjectConfirmationData/@InResponseTo`, when there is one.
+    pub confirmation_in_response_to: Option<String>,
+    pub conditions: Option<Conditions>,
+    pub authn_statement: bool,
+    pub session_index: Option<String>,
+    pub attributes: Vec<Attribute>,
+    /// `AssertionUtil.isSignedElement`: a `ds:Signature` of the document signs it
+    /// ([`super::signature::assertion_signed`]).
+    pub signed: bool,
+}
+
+/// What `SAMLEndpoint` reads of a `StatusResponseType`.
+#[derive(Clone, Debug, Default)]
+pub struct SamlResponse {
+    /// A `samlp:Response` (`ResponseType`), not another status response.
+    pub is_login_response: bool,
+    pub destination: Option<String>,
+    pub in_response_to: Option<String>,
+    pub issuer: Option<String>,
+    pub status_code: Option<String>,
+    pub status_message: Option<String>,
+    /// Plain and encrypted assertions, in order (`getAssertions`).
+    pub assertion_count: usize,
+    pub assertion_encrypted: bool,
+    pub assertion: Option<Assertion>,
+    /// A `ds:Signature` anywhere in the document (`PostBinding.containsUnencryptedSignature`).
+    pub has_signature: bool,
+    /// The decoded document, for its signatures.
+    pub xml: String,
+}
+
+fn child<'a, 'i>(n: Node<'a, 'i>, ns: &str, name: &str) -> Option<Node<'a, 'i>> {
+    n.children().find(|c| {
+        c.is_element() && c.tag_name().namespace() == Some(ns) && c.tag_name().name() == name
+    })
+}
+
+fn children<'a, 'i: 'a>(
+    n: Node<'a, 'i>,
+    ns: &'a str,
+    name: &'a str,
+) -> impl Iterator<Item = Node<'a, 'i>> + 'a {
+    n.children().filter(move |c| {
+        c.is_element() && c.tag_name().namespace() == Some(ns) && c.tag_name().name() == name
+    })
+}
+
+fn node_text(n: Node) -> String {
+    n.descendants()
+        .filter(|d| d.is_text())
+        .filter_map(|d| d.text())
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn attr(n: Node, name: &str) -> Option<String> {
+    n.attribute(name).map(str::to_owned)
+}
+
+/// `SAMLRequestParser.parseResponseRedirectBinding` / `PostBindingUtil.base64Decode` and `parseResponseDocument`:
+/// `None` where the holder is null (not base64, not deflated, not a document, a DTD, not a status response).
+pub fn decode(post: bool, value: &str) -> Option<SamlResponse> {
+    let bytes = super::request::mime_base64(value).ok()?;
+    let xml = if post {
+        bytes
+    } else {
+        let mut out = Vec::new();
+        flate2::read::DeflateDecoder::new(bytes.as_slice())
+            .read_to_end(&mut out)
+            .ok()?;
+        out
+    };
+    parse(&String::from_utf8(xml).ok()?)
+}
+
+/// The document as `SAMLParser` reads a status response.
+pub fn parse(text: &str) -> Option<SamlResponse> {
+    let doc = Document::parse(text).ok()?;
+    let root = doc.root_element();
+    if root.tag_name().namespace() != Some(PROTOCOL_NS)
+        || !root.tag_name().name().ends_with("Response")
+    {
+        return None;
+    }
+    let status = child(root, PROTOCOL_NS, "Status");
+    let mut out = SamlResponse {
+        is_login_response: root.tag_name().name() == "Response",
+        destination: attr(root, "Destination"),
+        in_response_to: attr(root, "InResponseTo"),
+        issuer: child(root, ASSERTION_NS, "Issuer").map(node_text),
+        status_code: status
+            .and_then(|s| child(s, PROTOCOL_NS, "StatusCode"))
+            .and_then(|c| attr(c, "Value")),
+        status_message: status
+            .and_then(|s| child(s, PROTOCOL_NS, "StatusMessage"))
+            .map(node_text),
+        has_signature: root.descendants().any(|n| {
+            n.is_element()
+                && n.tag_name().namespace() == Some(DSIG_NS)
+                && n.tag_name().name() == "Signature"
+        }),
+        ..SamlResponse::default()
+    };
+    for n in root
+        .children()
+        .filter(|c| c.is_element() && c.tag_name().namespace() == Some(ASSERTION_NS))
+    {
+        match n.tag_name().name() {
+            "Assertion" => {
+                if out.assertion_count == 0 {
+                    out.assertion = Some(assertion(n));
+                }
+                out.assertion_count += 1;
+            }
+            "EncryptedAssertion" => {
+                if out.assertion_count == 0 {
+                    out.assertion_encrypted = true;
+                }
+                out.assertion_count += 1;
+            }
+            _ => {}
+        }
+    }
+    if let Some(assertion) = out.assertion.as_mut() {
+        assertion.signed = super::signature::assertion_signed(text);
+    }
+    out.xml = text.to_owned();
+    Some(out)
+}
+
+fn assertion(n: Node) -> Assertion {
+    let subject = child(n, ASSERTION_NS, "Subject");
+    let name_id = subject
+        .and_then(|s| child(s, ASSERTION_NS, "NameID"))
+        .map(|e| NameId {
+            value: node_text(e),
+            format: attr(e, "Format"),
+            name_qualifier: attr(e, "NameQualifier"),
+            sp_name_qualifier: attr(e, "SPNameQualifier"),
+            sp_provided_id: attr(e, "SPProvidedID"),
+        });
+    let confirmation_in_response_to = subject
+        .and_then(|s| child(s, ASSERTION_NS, "SubjectConfirmation"))
+        .and_then(|c| child(c, ASSERTION_NS, "SubjectConfirmationData"))
+        .and_then(|d| attr(d, "InResponseTo"));
+    let conditions = child(n, ASSERTION_NS, "Conditions").map(|c| {
+        let mut out = Conditions {
+            not_before: attr(c, "NotBefore"),
+            not_on_or_after: attr(c, "NotOnOrAfter"),
+            ..Conditions::default()
+        };
+        for cond in c.children().filter(Node::is_element) {
+            match (cond.tag_name().namespace(), cond.tag_name().name()) {
+                (Some(ASSERTION_NS), "AudienceRestriction") => out.audience_restrictions.push(
+                    children(cond, ASSERTION_NS, "Audience")
+                        .map(node_text)
+                        .collect(),
+                ),
+                (Some(ASSERTION_NS), "OneTimeUse" | "ProxyRestriction") => {}
+                _ => out.unknown = true,
+            }
+        }
+        out
+    });
+    let authn = child(n, ASSERTION_NS, "AuthnStatement");
+    let attributes = children(n, ASSERTION_NS, "AttributeStatement")
+        .flat_map(|s| children(s, ASSERTION_NS, "Attribute").collect::<Vec<_>>())
+        .map(|a| Attribute {
+            name: attr(a, "Name"),
+            friendly_name: attr(a, "FriendlyName"),
+            values: children(a, ASSERTION_NS, "AttributeValue")
+                .map(node_text)
+                .collect(),
+        })
+        .collect();
+    Assertion {
+        id: attr(n, "ID"),
+        issuer: child(n, ASSERTION_NS, "Issuer").map(node_text),
+        has_subject: subject.is_some(),
+        name_id,
+        confirmation_in_response_to,
+        conditions,
+        authn_statement: authn.is_some(),
+        session_index: authn.and_then(|a| attr(a, "SessionIndex")),
+        attributes,
+        signed: false,
+    }
+}
+
+/// An `xs:dateTime` as milliseconds since the epoch (`XMLTimeUtil.parse`), `None` when it does not parse.
+pub fn instant_millis(v: &str) -> Option<i64> {
+    let v = v.trim();
+    let b = v.as_bytes();
+    if b.len() < 19
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+    {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| v.get(r)?.parse::<i64>().ok();
+    let (y, mo, d, h, mi, s) = (
+        num(0..4)?,
+        num(5..7)?,
+        num(8..10)?,
+        num(11..13)?,
+        num(14..16)?,
+        num(17..19)?,
+    );
+    let mut rest = &v[19..];
+    let mut millis = 0;
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let n = fraction.bytes().take_while(u8::is_ascii_digit).count();
+        if n == 0 {
+            return None;
+        }
+        let digits = format!("{:0<3}", &fraction[..n.min(3)]);
+        millis = digits.parse::<i64>().ok()?;
+        rest = &fraction[n..];
+    }
+    let offset = match rest {
+        "" | "Z" => 0,
+        z if z.len() == 6 && (z.starts_with('+') || z.starts_with('-')) && &z[3..4] == ":" => {
+            let sign = if z.starts_with('-') { -1 } else { 1 };
+            sign * (z[1..3].parse::<i64>().ok()? * 3600 + z[4..6].parse::<i64>().ok()? * 60)
+        }
+        _ => return None,
+    };
+    // Howard Hinnant's `days_from_civil`.
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some((days * 86_400 + h * 3600 + mi * 60 + s - offset) * 1000 + millis)
+}
+
+/// `DestinationValidator.validate(expected, actual)`: equal URIs, or equal once the scheme's default port is added
+/// to or dropped from the expected one. An absent actual destination is valid.
+pub fn destination_valid(expected: &str, actual: Option<&str>) -> bool {
+    let Some(actual) = actual else {
+        return true;
+    };
+    if expected == actual {
+        return true;
+    }
+    let Some((scheme, rest)) = expected.split_once("://") else {
+        return false;
+    };
+    let default = match scheme {
+        "http" => "80",
+        "https" => "443",
+        _ => return false,
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let updated = match authority.rsplit_once(':') {
+        Some((host, port)) if port == default => format!("{scheme}://{host}{path}"),
+        Some(_) => return false,
+        None => format!("{scheme}://{authority}:{default}{path}"),
+    };
+    updated == actual
+}
+
+/// `ConditionsValidator.isValid`: the validity window widened by the clock skew, then each condition (an audience
+/// restriction must name one of the allowed audiences; an unknown condition is not valid).
+fn conditions_valid(conditions: Option<&Conditions>, skew_millis: i64, allowed: &[String]) -> bool {
+    let Some(c) = conditions else {
+        return true;
+    };
+    let not_before = c.not_before.as_deref().map(instant_millis);
+    let not_on_or_after = c.not_on_or_after.as_deref().map(instant_millis);
+    if not_before == Some(None) || not_on_or_after == Some(None) {
+        return false;
+    }
+    let (not_before, not_on_or_after) = (not_before.flatten(), not_on_or_after.flatten());
+    if let (Some(nb), Some(na)) = (not_before, not_on_or_after)
+        && nb >= na
+    {
+        return false;
+    }
+    let now = crate::clock::current_time() * 1000;
+    if not_before.is_some_and(|nb| now < nb - skew_millis)
+        || not_on_or_after.is_some_and(|na| now >= na + skew_millis)
+    {
+        return false;
+    }
+    if c.unknown {
+        return false;
+    }
+    c.audience_restrictions.iter().all(|audiences| {
+        audiences
+            .iter()
+            .any(|aud| allowed.iter().any(|a| destination_valid(aud, Some(a))))
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The endpoint
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `ErrorPage.error(session, null, status, message)`: the realm's error page, no cache header (the endpoint's resource
+/// methods are not `@NoCache`).
+fn error_page(request: &Request, realm: &Realm, status: u16, message: &str) -> Response {
+    let mut page = crate::theme::resources::error_page(realm, request, status, message);
+    page.headers
+        .retain(|(k, _)| !k.eq_ignore_ascii_case("Cache-Control"));
+    page
+}
+
+/// `PostBinding` / `RedirectBinding`.
+struct Binding<'a> {
+    realm_id: &'a str,
+    post: bool,
+    params: &'a Params,
+    request: &'a Request,
+}
+
+impl Binding<'_> {
+    /// `containsUnencryptedSignature`: a `ds:Signature` in the POST document; `SigAlg` and `Signature` in the
+    /// redirect query.
+    fn contains_unencrypted_signature(&self, doc: &SamlResponse) -> bool {
+        if self.post {
+            doc.has_signature
+        } else {
+            let q = super::query(self.request);
+            q.first("SigAlg").is_some() && q.first("Signature").is_some()
+        }
+    }
+
+    /// `verifySignature(SAML_RESPONSE_KEY, holder)`: `Ok(false)` for a `VerificationException`, `Err` for the
+    /// `RuntimeException` of a key locator that cannot be built or (POST binding) a key load that failed.
+    fn verify_signature(&self, doc: &SamlResponse, idp: &IdentityProvider) -> Result<bool, String> {
+        if self.post {
+            // `PostBinding.verifySignature`: an unsigned login response with assertions is checked on its assertion.
+            if !doc.has_signature && doc.is_login_response && doc.assertion_count > 0 {
+                return Ok(true);
+            }
+            // `SamlProtocolUtils.verifyDocumentSignature(document, getIDPKeyLocator())`.
+            let locator = idp_locator(self.realm_id, idp)?;
+            match super::signature::verify_document(&doc.xml, &locator) {
+                Ok(()) => Ok(true),
+                Err(super::signature::Failure::Invalid(_)) => Ok(false),
+                Err(super::signature::Failure::Load(cause)) => {
+                    Err(format!("java.lang.RuntimeException: {cause}"))
+                }
+            }
+        } else {
+            // `SamlProtocolUtils.verifyRedirectSignature(holder, getIDPKeyLocator(), uri, SAMLResponse)`: every failure
+            // inside, a key load's too, is the `VerificationException`.
+            let locator = idp_locator(self.realm_id, idp)?;
+            let raw = self.request.target.split_once('?').map_or("", |(_, q)| q);
+            Ok(super::signature::verify_redirect_param(
+                raw,
+                "SAMLResponse",
+                Some(&doc.xml),
+                &locator,
+            )
+            .is_ok())
+        }
+    }
+}
+
+/// `getIDPKeyLocator`: the keys of the provider's metadata descriptor (`SamlMetadataKeyLocator` over
+/// `SamlMetadataPublicKeyLoader(forIdP)`, model key `<realm id>::idp::<internalId>`) or of its `signingCertificate` list
+/// ([`super::signature::certificates_locator`]).
+fn idp_locator(
+    realm_id: &str,
+    idp: &IdentityProvider,
+) -> Result<super::signature::Locator, String> {
+    if let Some(url) = idp
+        .config("metadataDescriptorUrl")
+        .filter(|u| !u.trim().is_empty())
+        && idp_config_true(idp, "useMetadataDescriptorUrl")
+    {
+        return Ok(super::signature::Locator::Metadata {
+            model: super::metadata_keys::idp_model_key(realm_id, &idp.internal_id),
+            url: url.to_owned(),
+            for_idp: true,
+        });
+    }
+    super::signature::certificates_locator(
+        idp.config("signingCertificate"),
+        crate::clock::current_time_millis(),
+    )
+    .map_err(|e| format!("java.lang.RuntimeException: {e}"))
+}
+
+fn idp_config_true(idp: &IdentityProvider, key: &str) -> bool {
+    idp.config(key)
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+}
+
+/// `redirectBinding` / `postBinding` (`@Consumes` form) and `Binding.execute` for `GET|POST broker/{alias}/endpoint`
+/// of a SAML provider; `None` for a POST that is not a form.
+pub async fn endpoint(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    post: bool,
+    client_name: Option<&str>,
+) -> Result<Option<Response>, String> {
+    let params = if post {
+        if !super::form_content_type(request) {
+            return Ok(None);
+        }
+        if let Some(refused) = crate::oidc::form_refused(request, realm) {
+            return Ok(Some(refused));
+        }
+        Params(crate::oidc::form(request))
+    } else {
+        super::query(request)
+    };
+    // `SAMLEndpoint`'s own builder, and `IdentityBrokerService`'s (`IDENTITY_PROVIDER_LOGIN`), the callback's.
+    let mut ev = EventBuilder::new(realm, request);
+    let mut event = EventBuilder::new(realm, request);
+    event.event("IDENTITY_PROVIDER_LOGIN");
+    // `samlIdpInitiatedSSO`'s `noBackButtonCacheControlHeader`, set before its error pages too.
+    let mut no_back_button = false;
+    let answer = execute(
+        request,
+        realm,
+        idp,
+        &params,
+        post,
+        client_name,
+        &mut no_back_button,
+        &mut ev,
+        &mut event,
+    )
+    .await;
+    ev.flush().await;
+    event.flush().await;
+    answer.map(|r| {
+        let mut r = if post {
+            form_security_headers(r, realm)
+        } else {
+            r
+        };
+        if no_back_button {
+            r.headers.insert(
+                0,
+                (
+                    "Cache-Control",
+                    crate::oidc::browser::NO_BACK_BUTTON.to_owned(),
+                ),
+            );
+        }
+        Some(r)
+    })
+}
+
+/// `DefaultSecurityHeadersProvider.isHtml` for the POST binding's form request: an answer without a media type (the
+/// `302`s of `IdentityBrokerService.authenticated`, built with the generic set) gets the HTML set, CSP and
+/// `X-Frame-Options` included. The JAX-RS headers come out sorted by name (case-insensitively) after the cookies, with
+/// the length last, as on the oracle.
+fn form_security_headers(r: Response, realm: &Realm) -> Response {
+    let has =
+        |r: &Response, name: &str| r.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name));
+    if has(&r, "Content-Type") || has(&r, "Content-Security-Policy") {
+        return r;
+    }
+    const GENERIC: [&str; 5] = [
+        "Referrer-Policy",
+        "Strict-Transport-Security",
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "X-Robots-Tag",
+    ];
+    let mut r = r;
+    let all = std::mem::take(&mut r.headers);
+    let (mut cookies, mut rest, mut length) = (Vec::new(), Vec::new(), Vec::new());
+    for (k, v) in all {
+        if GENERIC.iter().any(|g| g.eq_ignore_ascii_case(&k)) {
+            continue;
+        }
+        if k.eq_ignore_ascii_case("Set-Cookie") {
+            cookies.push((k, v));
+        } else if k.eq_ignore_ascii_case("content-length") {
+            length.push((k, v));
+        } else {
+            rest.push((k, v));
+        }
+    }
+    let mut r = crate::realm::http::html_security_headers(r, Some(realm));
+    rest.append(&mut r.headers);
+    rest.sort_by_key(|(k, _)| k.to_ascii_lowercase());
+    cookies.append(&mut rest);
+    cookies.append(&mut length);
+    r.headers = cookies;
+    r
+}
+
+async fn execute(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    params: &Params,
+    post: bool,
+    client_name: Option<&str>,
+    no_back_button: &mut bool,
+    ev: &mut EventBuilder,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    let saml_request = params.first("SAMLRequest");
+    let saml_response = params.first("SAMLResponse");
+    let saml_art = params.first("SAMLart");
+    // `basicChecks` (the SSL check passes for the connections `sslRequired` lets through everywhere else).
+    if !realm.column_bool("enabled") {
+        ev.event("LOGIN_ERROR");
+        ev.error("realm_disabled");
+        return Ok(error_page(request, realm, 400, "realmNotEnabledMessage"));
+    }
+    if saml_request.is_none() && saml_response.is_none() && saml_art.is_none() {
+        ev.event("LOGIN");
+        ev.error("invalid_request");
+        return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
+    }
+    if saml_request.is_some() {
+        return Err("SAML requests at the identity provider endpoint (IdP-initiated logout) are not supported".into());
+    }
+    if saml_art.is_some() {
+        return Err(
+            "the SAML artifact binding at the identity provider endpoint is not supported".into(),
+        );
+    }
+    let saml_response = saml_response.unwrap_or_default();
+    let binding = Binding {
+        realm_id: &realm.id,
+        post,
+        params,
+        request,
+    };
+    // `handleSamlResponse`.
+    let Some(doc) = decode(post, saml_response) else {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.detail("reason", Some("invalid_saml_document"));
+        ev.error("invalid_saml_response");
+        return Ok(error_page(
+            request,
+            realm,
+            400,
+            "identityProviderInvalidResponseMessage",
+        ));
+    };
+    let alias = idp.alias.clone().unwrap_or_default();
+    // `getExpectedDestination(alias, clientId)`.
+    let expected = match client_name {
+        Some(c) => format!("{}/clients/{c}", idb::endpoint_url(request, realm, &alias)),
+        None => idb::endpoint_url(request, realm, &alias),
+    };
+    if doc.destination.is_none() && binding.contains_unencrypted_signature(&doc) {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.detail("reason", Some("missing_required_destination"));
+        ev.error("invalid_saml_response");
+        return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
+    }
+    if !destination_valid(&expected, doc.destination.as_deref()) {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.detail("reason", Some("invalid_destination"));
+        ev.error("invalid_saml_response");
+        return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
+    }
+    if idp_config_true(idp, "validateSignature") && !binding.verify_signature(&doc, idp)? {
+        log_error("validation failed");
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_signature");
+        return Ok(error_page(
+            request,
+            realm,
+            400,
+            "identityProviderInvalidSignatureMessage",
+        ));
+    }
+    if !doc.is_login_response {
+        return logout_response(request, realm, params.first("RelayState"), ev).await;
+    }
+    let _ = binding.params;
+    login_response(
+        request,
+        realm,
+        idp,
+        &doc,
+        &binding,
+        params.first("RelayState"),
+        client_name,
+        no_back_button,
+        ev,
+        event,
+    )
+    .await
+}
+
+/// `handleLogoutResponse`: the `RelayState` names the user session the browser logout sent to the
+/// provider ([`super::broker_logout`]); one in `LOGGING_OUT` is finished by `AuthenticationManager.finishBrowserLogout`.
+/// The response's status is not read.
+async fn logout_response(
+    request: &Request,
+    realm: &Realm,
+    relay_state: Option<&str>,
+    ev: &mut EventBuilder,
+) -> Result<Response, String> {
+    let refuse = |ev: &mut EventBuilder, log: &str, message: &str| -> Result<Response, String> {
+        log_error(log);
+        ev.event("LOGOUT");
+        ev.error("user_session_not_found");
+        Ok(error_page(request, realm, 400, message))
+    };
+    let Some(relay_state) = relay_state else {
+        return refuse(
+            ev,
+            "no valid user session",
+            "identityProviderUnexpectedErrorMessage",
+        );
+    };
+    let Some(us) = crate::oidc::session::load(relay_state, false, "").await? else {
+        return refuse(
+            ev,
+            "no valid user session",
+            "identityProviderUnexpectedErrorMessage",
+        );
+    };
+    if !idb::is_logging_out(&us.id) {
+        return refuse(
+            ev,
+            "usersession in different state",
+            "sessionNotActiveMessage",
+        );
+    }
+    let mut r =
+        crate::oidc::logout::browser::finish_saml_brokered_logout(request, realm, &us).await?;
+    // The pages and redirects carry `LogoutEndpoint`'s `@NoCache`; this resource method has none. A SAML client's
+    // `LogoutResponse` redirect keeps its binding's `no-cache, no-store` (oracle).
+    r.headers
+        .retain(|(k, v)| !(k.eq_ignore_ascii_case("Cache-Control") && v == "no-cache"));
+    Ok(r)
+}
+
+/// `handleLoginResponse`.
+#[allow(clippy::too_many_arguments)]
+async fn login_response(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    doc: &SamlResponse,
+    binding: &Binding<'_>,
+    relay_state: Option<&str>,
+    client_name: Option<&str>,
+    no_back_button: &mut bool,
+    ev: &mut EventBuilder,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    // The cookies of an IdP-initiated login's new root session, for the answer.
+    let mut cookies = crate::oidc::cookies::Cookies::new(request, realm);
+    let mut new_session = false;
+    let (root, tab, client) = if let Some(name) = client_name.filter(|c| !c.trim().is_empty()) {
+        // `samlIdpInitiatedSSO(clientId)`, which throws its error pages: the first client with that
+        // `saml_idp_initiated_sso_url_name`, whatever its protocol or state.
+        ev.event("LOGIN");
+        *no_back_button = true;
+        let Some(client) = realm
+            .clients
+            .iter()
+            .find(|c| c.attribute("saml_idp_initiated_sso_url_name") == Some(name))
+            .cloned()
+        else {
+            ev.error("client_not_found");
+            return Ok(error_page(request, realm, 400, "clientNotFoundMessage"));
+        };
+        let Some((mut root, tab)) =
+            super::idp_initiated_login_session(request, realm, &client, None, &mut cookies).await?
+        else {
+            ev.error("invalid_redirect_uri");
+            return Ok(error_page(request, realm, 400, "invalidRedirectUriMessage"));
+        };
+        // `createAuthenticationSession` adds the tab to the root session (the browser flow's `first_form` does it
+        // for `protocol/saml/clients/{name}`).
+        root.tabs.push(tab.clone());
+        new_session = true;
+        (root, tab, client)
+    } else if let Some(relay_state) = relay_state.filter(|r| !r.trim().is_empty()) {
+        match idb::saml_auth_session(request, realm, relay_state, event).await? {
+            SamlSession::Found(root, tab, client) => (root, tab, client),
+            SamlSession::Answer(r) => return Ok(r),
+        }
+    } else {
+        log_error("SAML RelayState parameter was null when it should be returned by the IDP");
+        ev.event("LOGIN");
+        ev.error("invalid_saml_response");
+        return Ok(error_page(
+            request,
+            realm,
+            400,
+            "identityProviderUnexpectedErrorMessage",
+        ));
+    };
+    let alias = idp.alias.clone().unwrap_or_default();
+    if doc.status_code.as_deref() != Some(STATUS_SUCCESS) {
+        let message = doc
+            .status_message
+            .clone()
+            .unwrap_or_else(|| "identityProviderUnexpectedErrorMessage".to_owned());
+        if message == AUTHENTICATION_EXPIRED {
+            return idb::saml_retry_login(request, realm, idp, root, tab, event).await;
+        }
+        return idb::saml_error(request, realm, idp, &client, root, tab, &message, event).await;
+    }
+    if doc.assertion_count == 0 {
+        return idb::saml_error(
+            request,
+            realm,
+            idp,
+            &client,
+            root,
+            tab,
+            "identityProviderUnexpectedErrorMessage",
+            event,
+        )
+        .await;
+    }
+    let tab_error = |message: &'static str| {
+        let (request, realm, client, root, tab) = (request, realm, &client, &root, &tab);
+        async move {
+            crate::oidc::browser::tab_error_page(
+                request,
+                realm,
+                client,
+                &root.id,
+                tab,
+                crate::oidc::browser::Headers::default(),
+                false,
+                400,
+                message,
+                &[],
+            )
+            .await
+        }
+    };
+    if idp_config_true(idp, "wantAssertionsEncrypted") && !doc.assertion_encrypted {
+        log_error("The assertion is not encrypted, which is required.");
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_saml_response");
+        return Ok(tab_error("invalidRequesterMessage").await);
+    }
+    if doc.assertion_encrypted {
+        return Err("encrypted assertions from a SAML identity provider are not supported".into());
+    }
+    let idp_entity_id = idp.config("idpEntityId");
+    if let Some(expected) = idp_entity_id
+        && doc.issuer.as_deref() != Some(expected)
+    {
+        log_error(&format!(
+            "Response Issuer validation failed: expected {expected}, actual {}",
+            doc.issuer.as_deref().unwrap_or("null")
+        ));
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_saml_response");
+        return Ok(tab_error("invalidRequesterMessage").await);
+    }
+    let assertion = doc.assertion.clone().unwrap_or_default();
+    let expected_id = tab
+        .note(super::broker::SAML_REQUEST_ID_BROKER)
+        .map(str::to_owned);
+    if !in_response_to_valid(doc, &assertion, expected_id.as_deref()) {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_saml_response");
+        return Ok(tab_error("invalidRequesterMessage").await);
+    }
+    let validate = idp_config_true(idp, "validateSignature");
+    let required_missing = idp_config_true(idp, "wantAssertionsSigned") && !assertion.signed;
+    let not_valid = assertion.signed
+        && validate
+        && !super::signature::assertion_signature_valid(&doc.xml, &idp_locator(&realm.id, idp)?);
+    let none_when_required =
+        !assertion.signed && validate && !binding.contains_unencrypted_signature(doc);
+    if required_missing || not_valid || none_when_required {
+        log_error("validation failed");
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_signature");
+        return Ok(tab_error("identityProviderInvalidSignatureMessage").await);
+    }
+    if let Some(expected) = idp_entity_id
+        && assertion.issuer.as_deref() != Some(expected)
+    {
+        log_error(&format!(
+            "Assertion Issuer validation failed: expected {expected}, actual {}",
+            assertion.issuer.as_deref().unwrap_or("null")
+        ));
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_saml_response");
+        return Ok(tab_error("invalidRequesterMessage").await);
+    }
+    if !assertion.has_subject {
+        return Err("java.lang.NullPointerException: the assertion has no subject".into());
+    }
+    let Some(principal) = principal(idp, &assertion) else {
+        log_error(&format!(
+            "no principal in assertion; expected: {}",
+            expected_principal_type(idp)
+        ));
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_saml_response");
+        return Ok(tab_error("invalidRequesterMessage").await);
+    };
+    let mut email = assertion
+        .name_id
+        .as_ref()
+        .filter(|n| n.format.as_deref() == Some(NAMEID_FORMAT_EMAIL))
+        .map(|n| n.value.clone());
+    // `ConditionsValidator` with the realm's entity id and the response's destination as audiences.
+    let mut allowed = vec![super::broker::entity_id(request, realm, idp)];
+    if let Some(d) = &doc.destination {
+        allowed.push(d.clone());
+    }
+    if !conditions_valid(
+        assertion.conditions.as_ref(),
+        1000 * idp.allowed_clock_skew(),
+        &allowed,
+    ) {
+        log_error("Assertion expired.");
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        ev.error("invalid_saml_response");
+        return Ok(tab_error("expiredCodeMessage").await);
+    }
+    if let Some(e) = assertion
+        .attributes
+        .iter()
+        .filter(|a| {
+            a.name.as_deref() == Some(X500_EMAIL_URI)
+                || a.friendly_name.as_deref() == Some(X500_EMAIL_FRIENDLY)
+        })
+        .flat_map(|a| a.values.first())
+        .next()
+    {
+        email = Some(e.clone());
+    }
+    let session_index = assertion
+        .session_index
+        .clone()
+        .filter(|_| assertion.authn_statement);
+    let identity = idb::Identity {
+        id: principal.clone(),
+        username: principal.clone(),
+        email,
+        broker_user_id: format!("{alias}.{principal}"),
+        broker_session_id: session_index.as_ref().map(|s| format!("{alias}.{s}")),
+        saml: Some(json!({
+            SAML_FEDERATED_SUBJECT_NAMEID: assertion.name_id.as_ref().map(NameId::serialize),
+            SAML_FEDERATED_SESSION_INDEX: session_index,
+            // `SAMLEndpoint.SAML_ASSERTION` of the context data: what the attribute mappers read of the assertion.
+            crate::oidc::broker_mappers::SAML_ASSERTION_ATTRIBUTES: assertion.attributes.iter().map(|a| json!({
+                "name": a.name,
+                "friendlyName": a.friendly_name,
+                "values": a.values,
+            })).collect::<Vec<_>>(),
+        })),
+        ..idb::Identity::default()
+    };
+    let mut identity = identity;
+    preprocess_mappers(realm, &alias, &assertion, &mut identity)?;
+    idb::saml_authenticated(
+        request,
+        realm,
+        idp,
+        &client,
+        root,
+        tab,
+        identity,
+        new_session.then_some(cookies),
+        event,
+    )
+    .await
+}
+
+/// `IdentityBrokerService.authenticated`'s `preprocessFederatedIdentity` of the provider's mappers. Ported: the
+/// SAML `UsernameTemplateMapper` (`saml-username-idp-mapper`: `${ALIAS}`, `${UUID}`, `${NAMEID}`, `${ATTRIBUTE.<name>}`
+/// with the `uppercase`, `lowercase` and `localpart` transformers, into the `LOCAL`, `BROKER_ID` or `BROKER_USERNAME`
+/// target); any other mapper has no preprocessing here. Its `updateBrokeredUser` (the `LOCAL` target on an existing
+/// user) and the other mappers' import and update steps are not ported.
+fn preprocess_mappers(
+    realm: &Realm,
+    alias: &str,
+    assertion: &Assertion,
+    identity: &mut idb::Identity,
+) -> Result<(), String> {
+    for mapper in realm
+        .idp_mappers
+        .iter()
+        .filter(|m| m.idp_alias.as_deref() == Some(alias))
+        .filter(|m| m.mapper.as_deref() == Some("saml-username-idp-mapper"))
+    {
+        let config = |k: &str| {
+            mapper
+                .config
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.as_str())
+        };
+        // `UsernameTemplateMapper.setUserNameFromTemplate`: `SUBSTITUTION` is `\$\{([^}]+?)(?:\s*\|\s*(\S+)\s*)?\}`.
+        let template = config("template").ok_or("java.lang.NullPointerException: no template")?;
+        let value = expand_template(template, alias, assertion)?;
+        match config("target") {
+            Some("BROKER_ID") => identity.id = value,
+            Some("BROKER_USERNAME") => identity.username = value,
+            _ => identity.model_username = Some(value),
+        }
+    }
+    Ok(())
+}
+
+/// The template's `${...}` substitutions, in order, by `UsernameTemplateMapper`'s regex and transformers.
+fn expand_template(template: &str, alias: &str, assertion: &Assertion) -> Result<String, String> {
+    let re = regex::Regex::new(r"\$\{([^}]+?)(?:\s*\|\s*(\S+)\s*)?\}").expect("regex");
+    let mut out = String::new();
+    let mut last = 0;
+    for m in re.captures_iter(template) {
+        let whole = m.get(0).expect("group 0");
+        out.push_str(&template[last..whole.start()]);
+        last = whole.end();
+        let variable = &m[1];
+        let transform = |v: String| match m.get(2).map(|t| t.as_str()) {
+            Some("uppercase") => v.to_uppercase(),
+            Some("lowercase") => v.to_lowercase(),
+            Some("localpart") => match v.rfind('@') {
+                Some(i) => v[..i].to_owned(),
+                None => v,
+            },
+            _ => v,
+        };
+        let value = if variable == "ALIAS" {
+            transform(alias.to_owned())
+        } else if variable == "UUID" {
+            transform(crate::crypto::uuid_v4())
+        } else if variable == "NAMEID" {
+            let name_id = assertion
+                .name_id
+                .as_ref()
+                .ok_or("java.lang.NullPointerException: the assertion has no NameID")?;
+            transform(name_id.value.clone())
+        } else if let Some(name) = variable.strip_prefix("ATTRIBUTE.") {
+            let mut value = String::new();
+            if let Some(a) = assertion.attributes.iter().find(|a| {
+                a.name.as_deref() == Some(name) || a.friendly_name.as_deref() == Some(name)
+            }) && let Some(first) = a.values.first()
+            {
+                value = first.clone();
+            }
+            transform(value)
+        } else {
+            variable.to_owned()
+        };
+        out.push_str(&value);
+    }
+    out.push_str(&template[last..]);
+    Ok(out)
+}
+
+/// `validateInResponseToAttribute`.
+fn in_response_to_valid(doc: &SamlResponse, assertion: &Assertion, expected: Option<&str>) -> bool {
+    let Some(expected) = expected.filter(|e| !e.is_empty()) else {
+        return true;
+    };
+    match doc.in_response_to.as_deref() {
+        None => {
+            log_error(
+                "Response Validation Error: InResponseTo attribute was expected but not present in received response",
+            );
+            return false;
+        }
+        Some("") => {
+            log_error(
+                "Response Validation Error: InResponseTo attribute was expected but it is empty in received response",
+            );
+            return false;
+        }
+        Some(v) if v != expected => {
+            log_error(
+                "Response Validation Error: received InResponseTo attribute does not match the expected request ID",
+            );
+            return false;
+        }
+        Some(_) => {}
+    }
+    match assertion.confirmation_in_response_to.as_deref() {
+        Some("") => {
+            log_error(
+                "Response Validation Error: SubjectConfirmationData InResponseTo attribute was expected but it is empty in received response",
+            );
+            false
+        }
+        Some(v) if v != expected => {
+            log_error(
+                "Response Validation Error: received SubjectConfirmationData InResponseTo attribute does not match the expected request ID",
+            );
+            false
+        }
+        _ => true,
+    }
+}
+
+/// `getPrincipal` by `principalType` (`SUBJECT` by default).
+fn principal(idp: &IdentityProvider, assertion: &Assertion) -> Option<String> {
+    let first = |pred: &dyn Fn(&Attribute) -> bool| {
+        assertion
+            .attributes
+            .iter()
+            .filter(|a| pred(a))
+            .flat_map(|a| a.values.first())
+            .next()
+            .cloned()
+    };
+    let wanted = idp.config("principalAttribute");
+    match idp.config("principalType").unwrap_or("SUBJECT") {
+        "ATTRIBUTE" => first(&|a| a.name.as_deref() == wanted),
+        "FRIENDLY_ATTRIBUTE" => first(&|a| a.friendly_name.as_deref() == wanted),
+        _ => assertion.name_id.as_ref().map(|n| n.value.clone()),
+    }
+}
+
+/// `expectedPrincipalType`.
+fn expected_principal_type(idp: &IdentityProvider) -> String {
+    match idp.config("principalType").unwrap_or("SUBJECT") {
+        t @ ("ATTRIBUTE" | "FRIENDLY_ATTRIBUTE") => {
+            format!(
+                "{t}({})",
+                idp.config("principalAttribute").unwrap_or("null")
+            )
+        }
+        t => t.to_owned(),
+    }
+}
+
+/// An `ERROR` record of `SAMLEndpoint`'s logger.
+fn log_error(message: &str) {
+    crate::logging::log(&crate::logging::Record {
+        level: crate::logging::Level::Error,
+        category: "org.keycloak.broker.saml.SAMLEndpoint",
+        logger_class: "org.jboss.logging.Logger",
+        thread: "executor-thread-1",
+        thread_id: 1,
+        message,
+    });
+}
+
+/// The user session notes `SAMLIdentityProvider.authenticationFinished` adds (the subject's NameID, serialized, and
+/// the `AuthnStatement`'s session index), from the brokered context's SAML data.
+pub fn finished_notes(saml: &Value) -> Vec<(&'static str, String)> {
+    [SAML_FEDERATED_SUBJECT_NAMEID, SAML_FEDERATED_SESSION_INDEX]
+        .into_iter()
+        .filter_map(|k| {
+            saml.get(k)
+                .and_then(Value::as_str)
+                .map(|v| (k, v.to_owned()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_id_serializes_as_string_serialization_does() {
+        let n = NameId {
+            value: "a;b".into(),
+            format: Some(NAMEID_FORMAT_EMAIL.into()),
+            ..NameId::default()
+        };
+        assert_eq!(n.serialize(), format!("N;N;Va;;b;V{NAMEID_FORMAT_EMAIL};N"));
+    }
+
+    #[test]
+    fn destinations_match_with_and_without_the_default_port() {
+        assert!(destination_valid("http://h/x", None));
+        assert!(destination_valid(
+            "http://h:8080/x",
+            Some("http://h:8080/x")
+        ));
+        assert!(destination_valid("http://h/x", Some("http://h:80/x")));
+        assert!(destination_valid("https://h:443/x", Some("https://h/x")));
+        assert!(!destination_valid("http://h:8080/x", Some("http://h/x")));
+        assert!(!destination_valid("http://h/x", Some("http://evil/x")));
+    }
+
+    #[test]
+    fn name_ids_deserialize_as_string_serialization_reads_them() {
+        // `NameIDType.serializeAsString` of upstream's own `StringSerializationTest`-style values: nulls, an escaped
+        // separator, a URI format.
+        let id = NameId {
+            value: "a;b".into(),
+            format: Some("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress".into()),
+            name_qualifier: None,
+            sp_name_qualifier: Some("sp".into()),
+            sp_provided_id: None,
+        };
+        let s = id.serialize();
+        assert_eq!(
+            s,
+            "N;Vsp;Va;;b;Vurn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress;N"
+        );
+        assert_eq!(NameId::deserialize(&s), id);
+        assert_eq!(NameId::deserialize("N;N;V;N;N").value, "");
+    }
+
+    #[test]
+    fn instants_parse_as_xs_date_times() {
+        assert_eq!(instant_millis("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(instant_millis("1970-01-01T00:00:01.5Z"), Some(1500));
+        assert_eq!(instant_millis("1970-01-01T01:00:00+01:00"), Some(0));
+        assert_eq!(
+            instant_millis("2026-01-01T00:00:00Z"),
+            Some(1_767_225_600_000)
+        );
+        assert_eq!(instant_millis("yesterday"), None);
+    }
+
+    #[test]
+    fn a_login_response_is_read() {
+        let xml = r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="r" InResponseTo="req" Destination="http://sp/acs"><saml:Issuer>idp</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion ID="a"><saml:Issuer>idp</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">u@x</saml:NameID><saml:SubjectConfirmation><saml:SubjectConfirmationData InResponseTo="req"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="2020-01-01T00:00:00Z"><saml:AudienceRestriction><saml:Audience>sp</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement SessionIndex="s1"/><saml:AttributeStatement><saml:Attribute Name="urn:oid:1.2.840.113549.1.9.1"><saml:AttributeValue>m@x</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion></samlp:Response>"#;
+        let r = parse(xml).unwrap();
+        assert!(r.is_login_response && !r.has_signature);
+        assert_eq!(r.status_code.as_deref(), Some(STATUS_SUCCESS));
+        let a = r.assertion.clone().unwrap();
+        assert_eq!(a.name_id.as_ref().unwrap().value, "u@x");
+        assert_eq!(a.session_index.as_deref(), Some("s1"));
+        assert_eq!(a.attributes[0].values, vec!["m@x".to_owned()]);
+        assert!(in_response_to_valid(&r, &a, Some("req")));
+        assert!(!in_response_to_valid(&r, &a, Some("other")));
+        assert!(conditions_valid(
+            a.conditions.as_ref(),
+            0,
+            &["sp".to_owned()]
+        ));
+        assert!(!conditions_valid(
+            a.conditions.as_ref(),
+            0,
+            &["other".to_owned()]
+        ));
+        assert!(parse("<x/>").is_none());
+    }
+}

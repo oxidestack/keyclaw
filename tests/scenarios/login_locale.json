@@ -1,0 +1,209 @@
+{
+  "note": "the login page of realms with internationalization on (DefaultLocaleSelectorProvider, LocaleBean, ExtendingTheme.addlocaleTranslations): realm i18n (de, en; no default) and i18n-fr (en, de, fr, ar, pt-BR, zh-CN; default fr). Plain request, Accept-Language (with qualities and a region), ui_locales (first supported wins; over Accept-Language), the KEYCLOAK_LOCALE cookie (under ui_locales), kc_locale on the authorization endpoint (ignored there), the language dropdown's link (GET login-actions/authenticate with kc_locale: the auth note, the KEYCLOAK_LOCALE cookie, the page in German), the login that follows (UpdateUserLocaleAction: the locale cookie and the user's locale attribute), a right-to-left language and the labels of regional and script locales.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"i18n\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"de\",\"en\"],\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"i18n-fr\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"en\",\"de\",\"fr\",\"ar\",\"pt-BR\",\"zh-CN\"],\"defaultLocale\":\"fr\",\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Accept-Language": "fr;q=0.9, de-AT;q=0.5, en;q=0.1"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&ui_locales=de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&ui_locales=fr%20de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&ui_locales=en%20de",
+      "headers": {
+        "Accept-Language": "de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Cookie": "KEYCLOAK_LOCALE=de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&ui_locales=en",
+      "headers": {
+        "Cookie": "KEYCLOAK_LOCALE=de"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s&kc_locale=de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/login-actions/authenticate?client_id=test-app&tab_id={{tab}}&client_data={{data}}&execution={{execution}}&kc_locale=de",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/i18n/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/i18n/users?username=basic-user&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Cookie": "KEYCLOAK_LOCALE=en"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n-fr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n-fr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Accept-Language": "ar"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n-fr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Accept-Language": "pt-BR"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n-fr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Accept-Language": "zh-CN"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/i18n-fr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "headers": {
+        "Accept-Language": "de-CH"
+      }
+    }
+  ]
+}

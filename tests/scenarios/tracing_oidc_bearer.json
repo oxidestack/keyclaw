@@ -1,0 +1,108 @@
+{
+  "note": "What an OIDC endpoint that validates a bearer access token reports to the request trace: `UserSessionUtil.findValidSessionForAccessToken`'s `validSession` sets the token's user session (`kc.sessionId`), here access-token revocation (`TokenRevocationEndpoint`; userinfo and introspection have their own scenarios; standard token exchange, which keyclaw does not serve, is left out). Setup (an admin token, a confidential client, a password grant) is drained unseen. Ids, sessions and tokens are masked. Server and customizer scopes only.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token|registration_access_token|client_secret|issued_token_type)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in|client_id_issued_at|client_secret_expires_at)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "[?&](session_state|code|iss|state|nonce|redirect_uri)=(?<masked>[^&\"]+)",
+    "\"(sid|jti|sub)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf)\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin&scope=openid",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"tracing-app\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=tracing-app&client_secret=secret&username=admin&password=admin&scope=openid",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/revoke",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "token={{at}}&token_type_hint=access_token&client_id=tracing-app&client_secret=secret"
+    },
+    {
+      "spans": 4,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token",
+        "url.query"
+      ]
+    }
+  ]
+}

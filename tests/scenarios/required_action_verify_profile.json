@@ -1,0 +1,807 @@
+{
+  "note": "VERIFY_PROFILE after a browser login (VerifyUserProfile): the trigger on the session's required actions, the challenge with the profile's errors and its event, processAction as UPDATE_PROFILE, re-evaluation after other actions, the provider disabled.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"vp\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"vera\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vera@localhost\",\"emailVerified\":true,\"firstName\":\"Vera\"},{\"username\":\"vic\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vic@localhost\",\"emailVerified\":true,\"firstName\":\"Vic\",\"lastName\":\"Valid\",\"requiredActions\":[\"VERIFY_PROFILE\"]},{\"username\":\"vik\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vik@localhost\",\"emailVerified\":true,\"firstName\":\"Vik\",\"requiredActions\":[\"VERIFY_PROFILE\"]},{\"username\":\"vlad\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vlad@localhost\",\"emailVerified\":true,\"lastName\":\"Pass\",\"requiredActions\":[\"UPDATE_PASSWORD\"]},{\"username\":\"vince\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"vince@localhost\",\"emailVerified\":true,\"requiredActions\":[\"UPDATE_PROFILE\"]},{\"username\":\"wes\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"wes@localhost\",\"emailVerified\":true},{\"username\":\"wren\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"email\":\"wren-at-localhost\",\"emailVerified\":true,\"firstName\":\"W<ren>\"}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=vera&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vera": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=vic&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vic": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=vik&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vik": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=vlad&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vlad": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=vince&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "vince": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=wes&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "wes": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users?username=wren&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "wren": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/authentication/required-actions/VERIFY_PROFILE",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "VERIFY_PROFILE is enabled in a new realm (priority 100)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=vera&password=password&credentialId=",
+      "note": "no last name: the trigger adds VERIFY_PROFILE to the session"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/login-actions/required-action?execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "login-update-profile.ftl with the lastName error; a VERIFY_PROFILE event"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/login-actions/required-action?execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a refresh: the challenge again, another VERIFY_PROFILE event"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/required-action?session_code={{code_a}}&execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=vera%40localhost&firstName=Vera&lastName=",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "still no last name: the errors, the posted values"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/required-action?session_code={{code_a}}&execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=vera%40localhost&firstName=Vera&lastName=Profile",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "valid: UPDATE_PROFILE event, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users/{{vera}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "names set, no stored required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-b",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=vic&password=password&credentialId=",
+      "note": "a stored VERIFY_PROFILE with a valid profile: removed by the trigger, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users/{{vic}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "no required actions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-c",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=vik&password=password&credentialId=",
+      "note": "a stored VERIFY_PROFILE, no last name"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/login-actions/required-action?execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the page with the lastName error"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/required-action?session_code={{code_c}}&execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "email=vik%40localhost&firstName=Vik&lastName=Stored",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "valid: the stored action is removed"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users/{{vik}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "no required actions left"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-d",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)",
+        "exec_d": "execution=([0-9a-f-]+)",
+        "tab_d": "tab_id=([A-Za-z0-9_-]+)",
+        "data_d": "client_data=([A-Za-z0-9_-]+)",
+        "session_d": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_d}}&execution={{exec_d}}&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "username=vlad&password=password&credentialId=",
+      "note": "UPDATE_PASSWORD (30) comes before VERIFY_PROFILE (100)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the update-password page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/required-action?session_code={{code_d}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "password-new=newpassword&password-confirm=newpassword",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "password set; the VERIFY_PROFILE challenge answers this POST"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/required-action?session_code={{code_d}}&execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "email=vlad%40localhost&firstName=Vlad&lastName=Pass",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "valid: the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users/{{vlad}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "names set"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-e",
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)",
+        "exec_e": "execution=([0-9a-f-]+)",
+        "tab_e": "tab_id=([A-Za-z0-9_-]+)",
+        "data_e": "client_data=([A-Za-z0-9_-]+)",
+        "session_e": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_e}}&execution={{exec_e}}&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "body": "username=vince&password=password&credentialId=",
+      "note": "UPDATE_PROFILE (40) before VERIFY_PROFILE (100)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the update-profile page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/required-action?session_code={{code_e}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_e}}&client_data={{data_e}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_e}}; KC_AUTH_SESSION_HASH={{hash_e}}; KC_RESTART={{restart_e}}"
+      },
+      "body": "email=vince%40localhost&firstName=Vince&lastName=Update",
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the profile is now valid: the trigger drops VERIFY_PROFILE, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users/{{vince}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "names set"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-g",
+      "capture": {
+        "code_g": "session_code=([A-Za-z0-9_-]+)",
+        "exec_g": "execution=([0-9a-f-]+)",
+        "tab_g": "tab_id=([A-Za-z0-9_-]+)",
+        "data_g": "client_data=([A-Za-z0-9_-]+)",
+        "session_g": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_g": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_g": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_g}}&execution={{exec_g}}&client_id=test-app&tab_id={{tab_g}}&client_data={{data_g}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_g}}; KC_AUTH_SESSION_HASH={{hash_g}}; KC_RESTART={{restart_g}}"
+      },
+      "body": "username=wren&password=password&credentialId=",
+      "note": "an invalid email, a first name with prohibited characters, no last name: the trigger adds VERIFY_PROFILE"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/login-actions/required-action?execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_g}}&client_data={{data_g}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_g}}; KC_AUTH_SESSION_HASH={{hash_g}}; KC_RESTART={{restart_g}}"
+      },
+      "capture": {
+        "code_g": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the challenge with three fields failing three validators (three ValidationException groups); a VERIFY_PROFILE event naming them all"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vp/authentication/required-actions/VERIFY_PROFILE",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"VERIFY_PROFILE\",\"name\":\"Verify Profile\",\"providerId\":\"VERIFY_PROFILE\",\"enabled\":false,\"defaultAction\":false,\"priority\":100,\"config\":{}}",
+      "note": "VERIFY_PROFILE disabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-f",
+      "capture": {
+        "code_f": "session_code=([A-Za-z0-9_-]+)",
+        "exec_f": "execution=([0-9a-f-]+)",
+        "tab_f": "tab_id=([A-Za-z0-9_-]+)",
+        "data_f": "client_data=([A-Za-z0-9_-]+)",
+        "session_f": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_f": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_f": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/vp/login-actions/authenticate?session_code={{code_f}}&execution={{exec_f}}&client_id=test-app&tab_id={{tab_f}}&client_data={{data_f}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_f}}; KC_AUTH_SESSION_HASH={{hash_f}}; KC_RESTART={{restart_f}}"
+      },
+      "body": "username=wes&password=password&credentialId=",
+      "note": "provider disabled: no trigger, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "the admin token again: on a loaded host the steps since the last one can outlast its 60 s lifespan"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/users/{{wes}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "unchanged"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vera}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of vera"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vic}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of vic"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vik}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of vik"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vlad}}&type=LOGIN&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN events of vlad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vlad}}&type=UPDATE_PROFILE&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PROFILE events of vlad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vlad}}&type=VERIFY_PROFILE&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "VERIFY_PROFILE events of vlad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vlad}}&type=UPDATE_PASSWORD&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD events of vlad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vlad}}&type=UPDATE_CREDENTIAL&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL events of vlad"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{vince}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of vince"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{wes}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of wes"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vp/events?user={{wren}}&type=VERIFY_PROFILE&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "VERIFY_PROFILE events of wren: fields_to_update compared as a comma-separated set"
+    }
+  ]
+}

@@ -1,0 +1,1090 @@
+{
+  "note": "ValidateX509CertificateUsername's OCSP check against a configured responder URI served by the harness (http_files POST, canned DER answers under tests/fixtures/x509/ocsp/): GOOD (signed by the issuing CA by name and by key hash, a lone client certificate whose CA comes from truststore-paths), REVOKED (reasons key compromise, none, certificate hold; fail-open does not help), UNKNOWN (and fail-open), a broken signature (and fail-open), an unknown signer, a signer named as the CA with another key, delegated responders (with OCSPSigning, without it, issued by another CA, expired, not included in the answer), x509-cert-auth.ocsp-responder-certificate (overrides the EKU check), a nonce that does not match, out-of-date answers (stale, future, no nextUpdate), an answer about another certificate, the non-successful statuses, a non-basic response type, garbage and a 404; the realm's events.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/ocsp/truststore.jks",
+      "--https-trust-store-password=password",
+      "--truststore-paths=/opt/keycloak/conf/ocsp/ca-bundle.pem"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/ocsp/truststore.jks": {
+      "fixture": "x509/ocsp/truststore.jks"
+    },
+    "conf/ocsp/ca-bundle.pem": {
+      "fixture": "x509/ocsp/ca-bundle.pem"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>-?[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "mask_content_length": true,
+  "http_files": {
+    "/ocsp/good": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/good.der"
+      }
+    },
+    "/ocsp/goodkeyhash": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/goodkeyhash.der"
+      }
+    },
+    "/ocsp/revoked": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/revoked.der"
+      }
+    },
+    "/ocsp/revokednoreason": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/revokednoreason.der"
+      }
+    },
+    "/ocsp/revokedhold": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/revokedhold.der"
+      }
+    },
+    "/ocsp/unknown": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/unknown.der"
+      }
+    },
+    "/ocsp/badsig": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/badsig.der"
+      }
+    },
+    "/ocsp/unknownsigner": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/unknownsigner.der"
+      }
+    },
+    "/ocsp/fakeca": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/fakeca.der"
+      }
+    },
+    "/ocsp/delegated": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/delegated.der"
+      }
+    },
+    "/ocsp/delegatedkeyhash": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/delegatedkeyhash.der"
+      }
+    },
+    "/ocsp/delegatedrevoked": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/delegatedrevoked.der"
+      }
+    },
+    "/ocsp/noeku": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/noeku.der"
+      }
+    },
+    "/ocsp/respother": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/respother.der"
+      }
+    },
+    "/ocsp/respexpired": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/respexpired.der"
+      }
+    },
+    "/ocsp/respnocerts": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/respnocerts.der"
+      }
+    },
+    "/ocsp/noekunocerts": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/noekunocerts.der"
+      }
+    },
+    "/ocsp/nonce": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/nonce.der"
+      }
+    },
+    "/ocsp/stale": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/stale.der"
+      }
+    },
+    "/ocsp/future": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/future.der"
+      }
+    },
+    "/ocsp/nonextupdate": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/nonextupdate.der"
+      }
+    },
+    "/ocsp/wrongid": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/wrongid.der"
+      }
+    },
+    "/ocsp/malformed": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/malformed.der"
+      }
+    },
+    "/ocsp/internalerror": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/internalerror.der"
+      }
+    },
+    "/ocsp/trylater": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/trylater.der"
+      }
+    },
+    "/ocsp/sigrequired": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/sigrequired.der"
+      }
+    },
+    "/ocsp/unauthorized": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/unauthorized.der"
+      }
+    },
+    "/ocsp/nonbasic": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/nonbasic.der"
+      }
+    },
+    "/ocsp/garbage": {
+      "content_type": "application/ocsp-response",
+      "body": {
+        "fixture": "x509/ocsp/garbage.der"
+      }
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dgxo\", \"enabled\": true, \"eventsEnabled\": true, \"authenticationFlows\": [{\"alias\": \"f-good\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-good\"}]}, {\"alias\": \"f-goodkeyhash\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-goodkeyhash\"}]}, {\"alias\": \"f-revoked\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-revoked\"}]}, {\"alias\": \"f-revokednoreason\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-revokednoreason\"}]}, {\"alias\": \"f-revokedhold\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-revokedhold\"}]}, {\"alias\": \"f-revokedfailopen\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-revokedfailopen\"}]}, {\"alias\": \"f-unknown\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-unknown\"}]}, {\"alias\": \"f-unknownfailopen\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-unknownfailopen\"}]}, {\"alias\": \"f-badsig\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-badsig\"}]}, {\"alias\": \"f-badsigfailopen\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-badsigfailopen\"}]}, {\"alias\": \"f-unknownsigner\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-unknownsigner\"}]}, {\"alias\": \"f-fakeca\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-fakeca\"}]}, {\"alias\": \"f-delegated\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-delegated\"}]}, {\"alias\": \"f-delegatedkeyhash\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-delegatedkeyhash\"}]}, {\"alias\": \"f-delegatedrevoked\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-delegatedrevoked\"}]}, {\"alias\": \"f-noeku\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-noeku\"}]}, {\"alias\": \"f-respother\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-respother\"}]}, {\"alias\": \"f-respexpired\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-respexpired\"}]}, {\"alias\": \"f-respnocerts\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-respnocerts\"}]}, {\"alias\": \"f-respcert\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-respcert\"}]}, {\"alias\": \"f-respcertnoeku\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-respcertnoeku\"}]}, {\"alias\": \"f-respcertother\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-respcertother\"}]}, {\"alias\": \"f-nonce\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-nonce\"}]}, {\"alias\": \"f-stale\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-stale\"}]}, {\"alias\": \"f-future\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-future\"}]}, {\"alias\": \"f-nonextupdate\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-nonextupdate\"}]}, {\"alias\": \"f-wrongid\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-wrongid\"}]}, {\"alias\": \"f-malformed\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-malformed\"}]}, {\"alias\": \"f-internalerror\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-internalerror\"}]}, {\"alias\": \"f-trylater\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-trylater\"}]}, {\"alias\": \"f-trylaterfailopen\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-trylaterfailopen\"}]}, {\"alias\": \"f-sigrequired\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-sigrequired\"}]}, {\"alias\": \"f-unauthorized\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-unauthorized\"}]}, {\"alias\": \"f-nonbasic\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-nonbasic\"}]}, {\"alias\": \"f-garbage\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-garbage\"}]}, {\"alias\": \"f-missing\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-missing\"}]}], \"authenticatorConfig\": [{\"alias\": \"cfg-good\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/good\"}}, {\"alias\": \"cfg-goodkeyhash\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/goodkeyhash\"}}, {\"alias\": \"cfg-revoked\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/revoked\"}}, {\"alias\": \"cfg-revokednoreason\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/revokednoreason\"}}, {\"alias\": \"cfg-revokedhold\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/revokedhold\"}}, {\"alias\": \"cfg-revokedfailopen\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/revoked\", \"x509-cert-auth.ocsp-fail-open\": \"true\"}}, {\"alias\": \"cfg-unknown\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/unknown\"}}, {\"alias\": \"cfg-unknownfailopen\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/unknown\", \"x509-cert-auth.ocsp-fail-open\": \"true\"}}, {\"alias\": \"cfg-badsig\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/badsig\"}}, {\"alias\": \"cfg-badsigfailopen\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/badsig\", \"x509-cert-auth.ocsp-fail-open\": \"true\"}}, {\"alias\": \"cfg-unknownsigner\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/unknownsigner\"}}, {\"alias\": \"cfg-fakeca\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/fakeca\"}}, {\"alias\": \"cfg-delegated\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/delegated\"}}, {\"alias\": \"cfg-delegatedkeyhash\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/delegatedkeyhash\"}}, {\"alias\": \"cfg-delegatedrevoked\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/delegatedrevoked\"}}, {\"alias\": \"cfg-noeku\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/noeku\"}}, {\"alias\": \"cfg-respother\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/respother\"}}, {\"alias\": \"cfg-respexpired\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/respexpired\"}}, {\"alias\": \"cfg-respnocerts\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/respnocerts\"}}, {\"alias\": \"cfg-respcert\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/respnocerts\", \"x509-cert-auth.ocsp-responder-certificate\": \"MIIDbzCCAlegAwIBAgIBCjANBgkqhkiG9w0BAQsFADBOMQswCQYDVQQGEwJVUzEUMBIGA1UECgwLa2V5Y2xvYWstcnMxDTALBgNVBAsMBE9DU1AxGjAYBgNVBAMMEXg1MDkgT0NTUCBUZXN0IENBMCAXDTI2MDEwMTAwMDAwMFoYDzIxMjYwMTAxMDAwMDAwWjBQMQswCQYDVQQGEwJVUzEUMBIGA1UECgwLa2V5Y2xvYWstcnMxDTALBgNVBAsMBE9DU1AxHDAaBgNVBAMME3g1MDkgT0NTUCBSZXNwb25kZXIwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDbRd60g+PC3IVdIsxX7lKPwKyt0izOXNFBNCxKca5nrkoGLo3H/RzqpttyM4MXjD3F7LZrzBgHm0x5YK4CC8oMZsUDGh23Cq44pkcr8dEHFtG8odi3E0G1VxtLe4QFv/i1LdTJd5MaVj/OXkQwMcRXvswByWRpMY6nArbNNrnndORRUdGKjcJdA8bhQ1tec+hjl9PTGLC6LWtFadEr+M8x0HcN2ewjlwdHR1sR3YPjbwjIeElzyrBY3WEIBWcIjECrGRfuC/TD41IQ78m+u+EOIW/gdrLCK2VNohGcaHt0+kVsAZZBXO9SFMLgjcP4vn/Iqq82T4VP2tSRgfWaeVbxAgMBAAGjVDBSMAwGA1UdEwEB/wQCMAAwHQYDVR0OBBYEFHETZWFKb2ea0m3Ah+nP9IaDih/sMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDCTANBgkqhkiG9w0BAQsFAAOCAQEAEmY5lghXzYVXS9Bv2lYbI371Cqj54kgC5PCJmA8V7ug5gzXfIce5stw58z0pM2v0hbVDgDPA6vr0zWH7DFRpHo06iflCMSF2Il/beBiyqSvBdKnCGYqmvO0AyLm6K3+bkpkliiYk0rrx3O6iCWcshHledQK3MM/RmcFPRIcKw1nfEv/JxR0Wn0hd20nPatLtE/FXZzl8dnw5gtLN2t3YOOJNuAPpPqAVR2ab6DpcjoyiX3TX5pQBaJxOQSi2GQwurJqdkePhzd/M7tcalzBNAFhpXCxX712kwdPN1tJUumdqPRRjtQ/5BkaW2sbv3/guMBbgqQF2zuhe48E3mZKVZA==\"}}, {\"alias\": \"cfg-respcertnoeku\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/noekunocerts\", \"x509-cert-auth.ocsp-responder-certificate\": \"MIIDYDCCAkigAwIBAgIBCzANBgkqhkiG9w0BAQsFADBOMQswCQYDVQQGEwJVUzEUMBIGA1UECgwLa2V5Y2xvYWstcnMxDTALBgNVBAsMBE9DU1AxGjAYBgNVBAMMEXg1MDkgT0NTUCBUZXN0IENBMCAXDTI2MDEwMTAwMDAwMFoYDzIxMjYwMTAxMDAwMDAwWjBWMQswCQYDVQQGEwJVUzEUMBIGA1UECgwLa2V5Y2xvYWstcnMxDTALBgNVBAsMBE9DU1AxIjAgBgNVBAMMGXg1MDkgT0NTUCBSZXNwb25kZXIgTm9FS1UwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCMNbNrMj5vCNRscN5nqzqPO4jtU/g7y0lJR1CI1H9BDGRFtnP3O+FQHY4IDQay3p4+cikX8TEVWQbzGYHvIpKK1Ue7z9CgbJiwJf5APh+4Vcie0vkaYbNSSkfY4uiK6bKHUVuGAvGYETCoItfLD50TW3azDbyXelPMLqmzb5+ZrCUw6Ph7WViePnydOsOxlN6gPIGG35UYz6VWTfHFL/iZrrLmUpS4jjLyLnrNiuoBw4gZEV/Reftuw+dI/EhNcOjuMg+Bm98lr8/d3ZHDZLJt+ToMlFIrHqAlsaHpIaJSmF7dSrmTeRoaaw8tPuEkOiPAlxq+064s62FqAh7pv6W3AgMBAAGjPzA9MAwGA1UdEwEB/wQCMAAwHQYDVR0OBBYEFNdpo3am9hyjL0lHx+hh0JYf+o2iMA4GA1UdDwEB/wQEAwIHgDANBgkqhkiG9w0BAQsFAAOCAQEA3Ie1HB1gCTupm/bKaPRh7EtQmyGQIBY/OWX4lO4DIpR9njstS+xOgZagcBHZpYDeL/7njuH8kaDhURqMjHV1Zu1Wejw4PrNvsnw8snBi9hXrHIIB+ABhtAr+PGETOZ1/96u23Qi2JjyDQeOhpVL6z7qgiXtmKkvkIh2Y/td4iXY8B6muZPjB/XpqGcmI9MqC8/xGHFIvmLE/4Lnn++RLT7y8dHTe0RlFs6u6IN4EKt3FzYk3kB6AffG4ltmckA32nnqpEBh7iKU6CSBKltL3OHvWvjgIUJVEmAYU51r7c8dJINsYOu5WAVQl7okIpgSJVyUJcS9FFc0BWVQ2pIYSBg==\"}}, {\"alias\": \"cfg-respcertother\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/respother\", \"x509-cert-auth.ocsp-responder-certificate\": \"MIIDdjCCAl6gAwIBAgIBDDANBgkqhkiG9w0BAQsFADBPMQswCQYDVQQGEwJVUzEUMBIGA1UECgwLa2V5Y2xvYWstcnMxDTALBgNVBAsMBE9DU1AxGzAZBgNVBAMMEng1MDkgT0NTUCBPdGhlciBDQTAgFw0yNjAxMDEwMDAwMDBaGA8yMTI2MDEwMTAwMDAwMFowVjELMAkGA1UEBhMCVVMxFDASBgNVBAoMC2tleWNsb2FrLXJzMQ0wCwYDVQQLDARPQ1NQMSIwIAYDVQQDDBl4NTA5IE9DU1AgUmVzcG9uZGVyIE90aGVyMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsIqUqeU56k1wQpBdwAHd8A+URm3fbz9vD8ftCACVLZRglEsfb+vVomxu0eIwDhaH4oMKPKIV4l9IMWpFpD3n/D/VfVl93GxR8wVIijHnbkzy6qBerGrDEP3CISigNsJL9XKpXauYOcMuPCXFIstZqr0ygi2yFdNC0maPdqxIk9CVRm0wLC50ENy04BfB01N+y7Ka1ndClZkt1BIRTWIWnrjIe70h6y8YOkRtMJcm0FkvKqJbwM/ui/UCMvAwQ4rqfELKq+Mg5NwwpojGbqDRa5Vowkt2zJ/kptYuwmoaEcCFytbfbGCNq2KRUWk53VUW96+DIs2UXbZqrOoHXDNc7QIDAQABo1QwUjAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBQsV+0ZglTf86GiU1Xud0FqD9uuvjAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwkwDQYJKoZIhvcNAQELBQADggEBAFSZQYzYayA40JB3RcVnaiTfFn0g/znDhbrPRavE8gsVuSFByXGJnOXMqzMhz8oaRhFXsSb7EaHWy05TguV7+/uKQYXsJb701sNaOzB+oGysCe/EyXQGuJUrtyNspvJdkHmUeSZ3FbVNls/RsNxXk+N8HuZuEK3a3Kl4YmIC9iZVe0XAhzCee2OMv3TxrWbxT0TuIz0lSnw+MKaEBrNXFZQSlg+iEi+kU52FdaMhZTkPTvQBLgUjFscP0dAFzS3UwMo55NuqbokYxx0nvwBk2Eo9zjxfEHokIPAnnXu6mpU3Nw9Fq40Dyq4jqyvaNgLGdpkwzg/XHa3WxqBCFDT5y2g=\"}}, {\"alias\": \"cfg-nonce\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/nonce\"}}, {\"alias\": \"cfg-stale\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/stale\"}}, {\"alias\": \"cfg-future\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/future\"}}, {\"alias\": \"cfg-nonextupdate\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/nonextupdate\"}}, {\"alias\": \"cfg-wrongid\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/wrongid\"}}, {\"alias\": \"cfg-malformed\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/malformed\"}}, {\"alias\": \"cfg-internalerror\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/internalerror\"}}, {\"alias\": \"cfg-trylater\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/trylater\"}}, {\"alias\": \"cfg-trylaterfailopen\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/trylater\", \"x509-cert-auth.ocsp-fail-open\": \"true\"}}, {\"alias\": \"cfg-sigrequired\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/sigrequired\"}}, {\"alias\": \"cfg-unauthorized\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/unauthorized\"}}, {\"alias\": \"cfg-nonbasic\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/nonbasic\"}}, {\"alias\": \"cfg-garbage\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/garbage\"}}, {\"alias\": \"cfg-missing\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"{{files-url}}/ocsp/missing\"}}], \"users\": [{\"username\": \"ocsp\", \"enabled\": true, \"email\": \"ocsp@example.com\", \"firstName\": \"ocsp\", \"lastName\": \"X\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgxo/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "f_good": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-good\"",
+        "f_goodkeyhash": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-goodkeyhash\"",
+        "f_revoked": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-revoked\"",
+        "f_revokednoreason": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-revokednoreason\"",
+        "f_revokedhold": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-revokedhold\"",
+        "f_revokedfailopen": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-revokedfailopen\"",
+        "f_unknown": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-unknown\"",
+        "f_unknownfailopen": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-unknownfailopen\"",
+        "f_badsig": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-badsig\"",
+        "f_badsigfailopen": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-badsigfailopen\"",
+        "f_unknownsigner": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-unknownsigner\"",
+        "f_fakeca": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-fakeca\"",
+        "f_delegated": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-delegated\"",
+        "f_delegatedkeyhash": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-delegatedkeyhash\"",
+        "f_delegatedrevoked": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-delegatedrevoked\"",
+        "f_noeku": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-noeku\"",
+        "f_respother": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-respother\"",
+        "f_respexpired": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-respexpired\"",
+        "f_respnocerts": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-respnocerts\"",
+        "f_respcert": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-respcert\"",
+        "f_respcertnoeku": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-respcertnoeku\"",
+        "f_respcertother": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-respcertother\"",
+        "f_nonce": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-nonce\"",
+        "f_stale": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-stale\"",
+        "f_future": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-future\"",
+        "f_nonextupdate": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-nonextupdate\"",
+        "f_wrongid": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-wrongid\"",
+        "f_malformed": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-malformed\"",
+        "f_internalerror": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-internalerror\"",
+        "f_trylater": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-trylater\"",
+        "f_trylaterfailopen": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-trylaterfailopen\"",
+        "f_sigrequired": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-sigrequired\"",
+        "f_unauthorized": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-unauthorized\"",
+        "f_nonbasic": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-nonbasic\"",
+        "f_garbage": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-garbage\"",
+        "f_missing": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-missing\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-good\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_good}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-goodkeyhash\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_goodkeyhash}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-revoked\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_revoked}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-revokednoreason\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_revokednoreason}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-revokedhold\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_revokedhold}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-revokedfailopen\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_revokedfailopen}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-unknown\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_unknown}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-unknownfailopen\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_unknownfailopen}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-badsig\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_badsig}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-badsigfailopen\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_badsigfailopen}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-unknownsigner\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_unknownsigner}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-fakeca\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_fakeca}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-delegated\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_delegated}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-delegatedkeyhash\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_delegatedkeyhash}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-delegatedrevoked\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_delegatedrevoked}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-noeku\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_noeku}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-respother\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_respother}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-respexpired\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_respexpired}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-respnocerts\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_respnocerts}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-respcert\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_respcert}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-respcertnoeku\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_respcertnoeku}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-respcertother\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_respcertother}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-nonce\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_nonce}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-stale\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_stale}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-future\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_future}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-nonextupdate\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_nonextupdate}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-wrongid\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_wrongid}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-malformed\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_malformed}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-internalerror\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_internalerror}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-trylater\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_trylater}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-trylaterfailopen\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_trylaterfailopen}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-sigrequired\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_sigrequired}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-unauthorized\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_unauthorized}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-nonbasic\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_nonbasic}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-garbage\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_garbage}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxo/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-missing\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_missing}}\"}}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/dgxo/.well-known/openid-configuration",
+      "compare_body": false
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-good&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-good&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client-alone.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-goodkeyhash&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-revoked&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-revoked&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client-alone.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-revokednoreason&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-revokedhold&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-revokedfailopen&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-unknown&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-unknownfailopen&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-badsig&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-badsigfailopen&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-unknownsigner&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-fakeca&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-delegated&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-delegated&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client-alone.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-delegatedkeyhash&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-delegatedrevoked&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-noeku&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-respother&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-respexpired&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-respnocerts&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-respcert&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-respcertnoeku&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-respcertother&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-nonce&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-stale&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-future&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-nonextupdate&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-wrongid&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-malformed&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-internalerror&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-trylater&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-trylaterfailopen&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-sigrequired&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-unauthorized&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-nonbasic&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-garbage&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-missing&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/ocsp/client.pem"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgxo/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

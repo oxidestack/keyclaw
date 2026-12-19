@@ -1,0 +1,421 @@
+{
+ "note": "the CIBA backchannel authentication request accepted through the HTTP authentication channel (the old suite JAR's request-authentication-channel on the server's own address), the auth_req_id answer, what the channel received, the grant's polling answers (pending, slow_down, access_denied, a used request), the callback endpoint (SUCCEED, UNAUTHORIZED, CANCELLED, its refusals) and the ping notification.",
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "options": {
+  "args": [
+   "start-dev",
+   "--spi-ciba-auth-channel--provider=ciba-http-auth-channel",
+   "--spi-ciba-auth-channel--ciba-http-auth-channel--http-authentication-channel-uri={{self-url}}/realms/master/app/oidc-client-endpoints/request-authentication-channel"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"auth_req_id\":\"(?<masked>[^\"]+)\"",
+  "\"bearerToken\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"demo\",\"enabled\":true}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/users",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"uone\",\"enabled\":true,\"email\":\"u1@x.org\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cb\",\"secret\":\"s3\",\"publicClient\":false,\"defaultClientScopes\":[\"profile\"],\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/demo/clients",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"cbp\",\"secret\":\"s5\",\"publicClient\":false,\"defaultClientScopes\":[],\"attributes\":{\"oidc.ciba.grant.enabled\":\"true\",\"ciba.backchannel.token.delivery.mode\":\"ping\",\"ciba.backchannel.client.notification.endpoint\":\"{{self-url}}/realms/master/app/oidc-client-endpoints/push-ciba-client-notification\"}}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=bm1",
+   "capture": {
+    "ar1": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bm1",
+   "capture": {
+    "bt1": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar1}}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt1}}"
+   },
+   "body": "{\"status\":\"SUCCEED\",\"k\":\"v\"}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar1}}",
+   "capture": {
+    "at1": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/userinfo",
+   "headers": {
+    "Authorization": "Bearer {{at1}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt1}}"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar1}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=bm2",
+   "capture": {
+    "ar2": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bm2",
+   "capture": {
+    "bt2": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt2}}"
+   },
+   "body": "{\"status\":\"UNAUTHORIZED\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar2}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=bm3&requested_expiry=300&acr_values=2&foo=bar&blank=%20",
+   "capture": {
+    "ar3": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bm3",
+   "capture": {
+    "bt3": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt3}}"
+   },
+   "body": "{\"status\":\"CANCELLED\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt3}}"
+   },
+   "body": "{\"status\":\"CANCELLED\"}"
+  },
+  {
+   "sleep_ms": 5500
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar3}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2I6czM="
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=bm4",
+   "capture": {
+    "ar4": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bm4",
+   "capture": {
+    "bt4": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{ar4}}"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt4}}"
+   },
+   "body": "{}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt4}}"
+   },
+   "body": "{\"status\":\"BOGUS\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt4}}"
+   },
+   "body": "{"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Bearer {{bt4}}"
+   },
+   "body": "status=SUCCEED"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2JwOnM1"
+   },
+   "body": "grant_type=urn%3Aopenid%3Aparams%3Agrant-type%3Aciba&auth_req_id={{ar4}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic Y2JwOnM1"
+   },
+   "body": "login_hint=uone&scope=openid&binding_message=bm5&client_notification_token=tok1",
+   "capture": {
+    "ar5": "\"auth_req_id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-authentication-channel?bindingMessage=bm5",
+   "capture": {
+    "bt5": "\"bearerToken\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{bt5}}"
+   },
+   "body": "{\"status\":\"SUCCEED\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/master/app/oidc-client-endpoints/get-pushed-ciba-client-notification?clientNotificationToken=tok1"
+  }
+ ]
+}

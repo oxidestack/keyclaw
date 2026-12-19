@@ -1,0 +1,39 @@
+{
+  "note": "an uncaught admin error logs ERROR [org.keycloak.services.error.KeycloakErrorHandler] (executor-thread-1) Uncaught server error: <exception>. POST users with a deprecated-format password credential without hashIterations is a NullPointerException in RepresentationToModel.convertDeprecatedCredentialsFormat (500 unknown_error), after the WARN about the deprecated format. The bearer token comes from the token step's capture; Java stack frames are dropped from the comparison.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+"
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--db=dev-mem"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"username\": \"noiter\", \"credentials\": [{\"type\": \"password\", \"hashedSaltedValue\": \"x\", \"salt\": \"eQ==\", \"algorithm\": \"pbkdf2\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=noiter&exact=true",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        }
+      ]
+    }
+  ]
+}

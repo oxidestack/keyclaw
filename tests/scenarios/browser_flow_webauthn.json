@@ -1,0 +1,556 @@
+{
+ "note": "the webauthn-authenticator execution of a browser flow (second factor after the username/password form): its page with the user's authenticators, the browser API's error, an empty form, refused assertions (wrong type, relying party, origin, user presence, challenge, signature, unknown user handle, unknown credential, another user's handle), a verified assertion with and without a user handle, a user without a credential (required: SETUP_REQUIRED), the stored credential and the events. Masked: challenges, session codes, cookies, ids and times.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_jwt": true,
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+  "challenge : \"(?<masked>[^\"]+)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "kc-webauthn-authenticator-created-[0-9]+\">\\s*<i>(?<masked>[^<]+)</i>"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"wa2fa\", \"enabled\": true, \"eventsEnabled\": true, \"browserFlow\": \"wa-browser\", \"users\": [{\"id\": \"3a3a3a3a-1161-4161-8161-000000000001\", \"username\": \"pat\", \"enabled\": true, \"email\": \"pat@localhost\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"webauthn\", \"userLabel\": \"Laptop\", \"secretData\": \"{}\", \"credentialData\": \"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}]}, {\"id\": \"3a3a3a3a-1161-4161-8161-000000000002\", \"username\": \"sam\", \"enabled\": true, \"email\": \"sam@localhost\", \"emailVerified\": true, \"firstName\": \"Sam\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"authenticationFlows\": [{\"alias\": \"wa-browser\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"userSetupAllowed\": false, \"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false}, {\"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"userSetupAllowed\": false, \"flowAlias\": \"wa-forms\", \"authenticatorFlow\": true}]}, {\"alias\": \"wa-forms\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false, \"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false, \"authenticator\": \"webauthn-authenticator\", \"authenticatorFlow\": false}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wa2fa/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s1",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the login page of a flow with the webauthn execution after the password form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&password=password&credentialId=",
+   "note": "the password of a user with a webauthn credential: login-webauthn.ftl with the user's authenticators",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "note": "the webauthn page again",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON=&authenticatorData=&signature=&credentialId=&userHandle=&error=NotAllowedError",
+   "note": "the browser API failed (navigator.credentials.get error)",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON=&authenticatorData=&signature=&credentialId=&userHandle=&error=",
+   "note": "an empty assertion: missing compulsory parameters",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "create",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001",
+    "type": "webauthn.create"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{create-client-data}}&authenticatorData={{create-authenticator-data}}&signature={{create-signature}}&credentialId={{create-id}}&userHandle={{create-user-handle}}&error=",
+   "note": "a client data of type webauthn.create",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "badrp",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001",
+    "rp_id": "example.org"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{badrp-client-data}}&authenticatorData={{badrp-authenticator-data}}&signature={{badrp-signature}}&credentialId={{badrp-id}}&userHandle={{badrp-user-handle}}&error=",
+   "note": "an authenticator data for another relying party",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://example.org",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "badorigin",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{badorigin-client-data}}&authenticatorData={{badorigin-authenticator-data}}&signature={{badorigin-signature}}&credentialId={{badorigin-id}}&userHandle={{badorigin-user-handle}}&error=",
+   "note": "a client data of another origin",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "noup",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001",
+    "flags": 4
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{noup-client-data}}&authenticatorData={{noup-authenticator-data}}&signature={{noup-signature}}&credentialId={{noup-id}}&userHandle={{noup-user-handle}}&error=",
+   "note": "user presence missing",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "AAAAAAAAAAAAAAAAAAAAAA",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "badchal",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{badchal-client-data}}&authenticatorData={{badchal-authenticator-data}}&signature={{badchal-signature}}&credentialId={{badchal-id}}&userHandle={{badchal-user-handle}}&error=",
+   "note": "a response to another challenge",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "tamper",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001",
+    "tamper": true
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{tamper-client-data}}&authenticatorData={{tamper-authenticator-data}}&signature={{tamper-signature}}&credentialId={{tamper-id}}&userHandle={{tamper-user-handle}}&error=",
+   "note": "a tampered signature",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "nobody",
+    "user_handle": "no-such-user-id"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{nobody-client-data}}&authenticatorData={{nobody-authenticator-data}}&signature={{nobody-signature}}&credentialId={{nobody-id}}&userHandle={{nobody-user-handle}}&error=",
+   "note": "a user handle of a user that does not exist",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "b3RoZXItY3JlZGVudGlhbC1pZA",
+    "into": "othercred",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{othercred-client-data}}&authenticatorData={{othercred-authenticator-data}}&signature={{othercred-signature}}&credentialId={{othercred-id}}&userHandle={{othercred-user-handle}}&error=",
+   "note": "a credential the user does not hold",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "otheruser",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000002"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{otheruser-client-data}}&authenticatorData={{otheruser-authenticator-data}}&signature={{otheruser-signature}}&credentialId={{otheruser-id}}&userHandle={{otheruser-user-handle}}&error=",
+   "note": "the user handle of another user",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "good",
+    "user_handle": "3a3a3a3a-1161-4161-8161-000000000001"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{good-client-data}}&authenticatorData={{good-authenticator-data}}&signature={{good-signature}}&credentialId={{good-id}}&userHandle={{good-user-handle}}&error=",
+   "note": "the webauthn login: a redirect to the client with a code",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+   "note": "the tokens of the webauthn login (acr, amr)"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wa2fa/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s2",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a second login page"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=pat&password=password&credentialId=",
+   "note": "the webauthn page for a second session",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "webauthn": {
+    "kind": "get",
+    "jwk": "dpop/key.jwk.json",
+    "challenge": "{{challenge}}",
+    "origin": "http://localhost:{{http-port}}",
+    "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+    "into": "nohandle"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "clientDataJSON={{nohandle-client-data}}&authenticatorData={{nohandle-authenticator-data}}&signature={{nohandle-signature}}&credentialId={{nohandle-id}}&userHandle=&error=",
+   "note": "an assertion without a user handle: the flow's user",
+   "capture": {
+    "authcode": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/wa2fa/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s3",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "challenge": "challenge : \"([^\"]+)\"",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "a third login page"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/wa2fa/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=sam&password=password&credentialId=",
+   "note": "a user without a webauthn credential: the execution is required, so SETUP_REQUIRED (the register page)",
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "exec": "execution=([0-9a-f-]+)",
+    "challenge": "challenge : \"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wa2fa/users/3a3a3a3a-1161-4161-8161-000000000001/credentials",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "the credential after its use"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/wa2fa/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "the events"
+  }
+ ]
+}

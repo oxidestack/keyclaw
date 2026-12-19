@@ -1,0 +1,74 @@
+{
+  "note": "QuarkusPropertiesDistTest's console handler declared in conf/quarkus.properties (AddConsoleHandlerFromQuarkusProps) prints its literal format, also when a -D system property tries to disable it, at start and at build. The class runs with --db=dev-file and KC_CACHE=local.",
+  "files": {
+    "conf/quarkus.properties": "quarkus.log.handler.console.\"console-2\".enable=true\nquarkus.log.handler.console.\"console-2\".format=Keycloak is the best\nquarkus.log.handlers=console-2\n"
+  },
+  "invocations": [
+    {
+      "test": "testBuildWithPropertyFromQuarkusProperties",
+      "args": [
+        "build",
+        "--db=dev-file"
+      ],
+      "env": {
+        "KC_CACHE": "local"
+      }
+    },
+    {
+      "test": "testPropertyEnabledAtRuntime",
+      "args": [
+        "start",
+        "--http-enabled=true",
+        "--hostname-strict=false",
+        "--db=dev-file"
+      ],
+      "env": {
+        "KC_CACHE": "local"
+      },
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesDistTest.java:71",
+          "contains": "Keycloak is the best"
+        }
+      ]
+    },
+    {
+      "test": "testIgnoreQuarkusSystemPropertiesAtStart",
+      "args": [
+        "-Dquarkus.log.handler.console.\"console-2\".enable=false",
+        "start",
+        "--http-enabled=true",
+        "--hostname-strict=false",
+        "--db=dev-file"
+      ],
+      "env": {
+        "KC_CACHE": "local"
+      },
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesDistTest.java:79",
+          "contains": "Keycloak is the best"
+        }
+      ]
+    },
+    {
+      "test": "testIgnoreQuarkusSystemPropertyAtBuild",
+      "args": [
+        "-Dquarkus.log.handler.console.\"console-2\".enable=false",
+        "build",
+        "--db=dev-file"
+      ],
+      "env": {
+        "KC_CACHE": "local"
+      },
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/QuarkusPropertiesDistTest.java:95",
+          "contains": "Keycloak is the best"
+        }
+      ]
+    }
+  ]
+}

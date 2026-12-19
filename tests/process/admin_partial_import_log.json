@@ -1,0 +1,237 @@
+{
+  "note": "AbstractPartialImport.doImport logs KC-SERVICES0037 `Error creating <name>` / KC-SERVICES0036 `Error overwriting <name>` with the exception before rethrowing, for every resource type: a client with an unknown flow binding override (create, overwrite), an identity provider with an unknown providerId (create) or first-broker-login flow (overwrite: a ModelException, which nothing catches, so 500), a group with client roles of an unknown client (create, overwrite), users with client roles of an unknown client or an unknown group path (create, overwrite). Exception texts are the oracle's; Java stack frames are dropped from the comparison. a client whose authorization settings name an unknown resource, scope or policy, through the policy's config (a plain RuntimeException) or its `resources`/`scopes`/`policies` fields (RuntimeException 'Resource [x] does not exist or is not owned by the resource server.', ModelValidationException 'Scope [x] does not exist.' answered 400 without an uncaught record, RuntimeException 'Policy [x] does not exist'), by partial import and by realm import.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"p\", \"enabled\": true, \"clients\": [{\"clientId\": \"c1\"}], \"groups\": [{\"name\": \"g1\"}], \"users\": [{\"username\": \"u1\"}], \"identityProviders\": [{\"alias\": \"i1\", \"providerId\": \"oidc\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"c2\", \"authenticationFlowBindingOverrides\": {\"browser\": \"nosuch\"}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"OVERWRITE\", \"clients\": [{\"clientId\": \"c1\", \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"nosuch\"}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"identityProviders\": [{\"alias\": \"i2\", \"providerId\": \"nosuch\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"OVERWRITE\", \"identityProviders\": [{\"alias\": \"i1\", \"providerId\": \"oidc\", \"firstBrokerLoginFlowAlias\": \"nosuch\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"groups\": [{\"name\": \"g2\", \"clientRoles\": {\"nosuch\": [\"r\"]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"OVERWRITE\", \"groups\": [{\"name\": \"g1\", \"path\": \"/g1\", \"clientRoles\": {\"nosuch\": [\"r\"]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"username\": \"new1\", \"clientRoles\": {\"nosuch\": [\"r\"]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"username\": \"new2\", \"groups\": [\"/nosuch\"]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"OVERWRITE\", \"users\": [{\"username\": \"u1\", \"clientRoles\": {\"nosuch\": [\"r\"]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"az1\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"nosuch\\\"]\"}}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"az2\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"type\": \"scope\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"scopes\": \"[\\\"nosuch\\\"]\"}}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"r3\", \"enabled\": true, \"clients\": [{\"clientId\": \"az3\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"type\": \"resource\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"resources\": \"[\\\"nosuch\\\"]\"}}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"r4\", \"enabled\": true, \"clients\": [{\"clientId\": \"az4\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"type\": \"scope\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"config\": {\"scopes\": \"[\\\"nosuch\\\"]\"}}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"az5\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"type\": \"resource\", \"resources\": [\"nosuch\"]}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"az6\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"type\": \"scope\", \"scopes\": [\"nosuch\"]}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"az7\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"type\": \"aggregate\", \"policies\": [\"nosuch\"]}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"raz9\", \"enabled\": true, \"clients\": [{\"clientId\": \"az9\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"type\": \"resource\", \"resources\": [\"nosuch\"]}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"raz10\", \"enabled\": true, \"clients\": [{\"clientId\": \"az10\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"type\": \"scope\", \"scopes\": [\"nosuch\"]}]}}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"raz11\", \"enabled\": true, \"clients\": [{\"clientId\": \"az11\", \"serviceAccountsEnabled\": true, \"authorizationServicesEnabled\": true, \"authorizationSettings\": {\"allowRemoteResourceManagement\": true, \"policyEnforcementMode\": \"ENFORCING\", \"resources\": [], \"scopes\": [], \"policies\": [{\"name\": \"pol\", \"logic\": \"POSITIVE\", \"decisionStrategy\": \"UNANIMOUS\", \"type\": \"aggregate\", \"policies\": [\"nosuch\"]}]}}]}"
+        }
+      ]
+    }
+  ]
+}

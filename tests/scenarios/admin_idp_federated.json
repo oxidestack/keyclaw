@@ -1,0 +1,284 @@
+{
+  "note": "Federated client authentication: a realm imported with OIDC identity providers that verify client assertions with a fixed EC public key, clients authenticating with federated-jwt, and static ES256 assertions refused at each validation step (expired, audience, exp, signature, key id, unknown subject, issuer, disabled or non-supporting provider, assertion type, client_id); an import with an invalid provider configuration. The Host header is fixed so the expected audience is the same on every run. UUIDs are masked.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=client-auth-federated,spiffe,kubernetes-service-accounts"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bad\",\"identityProviders\":[{\"alias\":\"s\",\"providerId\":\"oidc\",\"config\":{\"validateSignature\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bad",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fed\",\"enabled\":true,\"identityProviders\":[{\"alias\":\"ext\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://issuer.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeLxgAGh4wReakay4614YsYU/8vNU46BllQ9987xXVX0pa0Xp+DQ5J/8Fw5AcxnBlViQKh7GDNQ+3kaV9H2ucVg==\",\"publicKeySignatureVerifierKeyId\":\"fixed\",\"validateSignature\":\"true\",\"supportsClientAssertions\":\"true\"}},{\"alias\":\"off\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://disabled.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeLxgAGh4wReakay4614YsYU/8vNU46BllQ9987xXVX0pa0Xp+DQ5J/8Fw5AcxnBlViQKh7GDNQ+3kaV9H2ucVg==\",\"publicKeySignatureVerifierKeyId\":\"fixed\",\"validateSignature\":\"true\",\"supportsClientAssertions\":\"true\"},\"enabled\":false},{\"alias\":\"nca\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://nca.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeLxgAGh4wReakay4614YsYU/8vNU46BllQ9987xXVX0pa0Xp+DQ5J/8Fw5AcxnBlViQKh7GDNQ+3kaV9H2ucVg==\",\"publicKeySignatureVerifierKeyId\":\"fixed\",\"validateSignature\":\"true\",\"supportsClientAssertions\":\"false\"}}],\"clients\":[{\"clientId\":\"fed-client\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"ext\",\"jwt.credential.sub\":\"ext-client\"}},{\"clientId\":\"off-client\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"off\",\"jwt.credential.sub\":\"ext-client\"}},{\"clientId\":\"nca-client\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"nca\",\"jwt.credential.sub\":\"ext-client\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/identity-provider/instances?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/identity-provider/instances/off",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.sjhAY5Jo72B8kw3YZYm3_W_MpuEUdhGFMgtXsXAI6pQeG0u7D3ThDYYxevNFT6EDjZhQ88eYzUvyTVxUgNHOeg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtYXVkIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6ImludmFsaWQiLCJpYXQiOjEwMDAwMDAwMDAsImV4cCI6MTAwMDAwMDMwMCwic3ViIjoiZXh0LWNsaWVudCJ9.BNvaQkbyM7aiEcABgXWNtbko3YhtCyWshKS2Y7EeW9BiVD6DWSSdX9HC-hRQNh19iLPQKB2Bwn0MPmAVJeEBww"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtYXVkIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImlhdCI6MTAwMDAwMDAwMCwiZXhwIjoxMDAwMDAwMzAwLCJzdWIiOiJleHQtY2xpZW50In0.uISkb5Gj4hyCfViZSzTf2hXWtUhlYpwJ7PavmbqPs1gOGcfzzejShga_VdADj8f1gyL0WTc5jTII-9dIH_U_xA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtYXVkIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6WyJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2ZlZCIsImludmFsaWQiXSwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.GfxP8UVvxejDfoLPo24qeXOdYt9iepdezwtBlHDM5cBRKpmZ2LXBGgIQCPoLVS485ZU-pgsF0b4j_1Y_ygolNw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtZXhwIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJzdWIiOiJleHQtY2xpZW50In0.xXS5vdA_r4J5GXGmnfSvsNCVj1TGTYZnRQqBUVeAPR2x4h5gZCyuW8qkk25-iRfX3WoDLTWhACRv_gJlJrMB0Q"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTItZXhwLWlhdCIsImlzcyI6Imh0dHBzOi8vaXNzdWVyLmV4YW1wbGUiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2ZlZCIsInN1YiI6ImV4dC1jbGllbnQifQ.9PdrehuXR4VI00jrCDtTaxnSM04rWtDC6JswJr_ZUKCO8qU0xHuHzu4TaO4ACNlewzoU5a7fnm2A40YmpJ85Cw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.pgqeEc6I7z7ab1eU2Trb_GhUwe6_xgV1ykyYFXfo_WooQXjEWhMultnVjXC95OXh9IOx5ujtYCvVLaM21-fvMA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InVua25vd24ifQ.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.om9fzy4XCq7wBnkZPk4xhgdKY7QiicxxMaQwkwdzWv4Lk8aBDn2HVdHGkiaiw-wIQkCrFEqmujXKAeCNBytJJg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtc3ViIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6Im5vYm9keSJ9.AobE36cyGWn73Mnh9ySqaVHJ_UcJDNsK8unwT_yhKAg9-sl65gwWD7_1AQdg-6Y04Kh-nruEypwsg949WB7-Fw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtaXNzIiwiaXNzIjoiaHR0cHM6Ly91bmtub3duLmV4YW1wbGUiLCJhdWQiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvcmVhbG1zL2ZlZCIsImlhdCI6MTAwMDAwMDAwMCwiZXhwIjoxMDAwMDAwMzAwLCJzdWIiOiJleHQtY2xpZW50In0.5wGvYPr-dOP6mlhGMfJT5jZBH0YTI1Spkh9wFxwKCwVpqHkva5kAgwTwubtsTFcjLsukBuQbiMin6xQc-yB2_w"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtaXNzIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9mZWQiLCJpYXQiOjEwMDAwMDAwMDAsImV4cCI6MTAwMDAwMDMwMCwic3ViIjoiZXh0LWNsaWVudCJ9.ebCWDMpcH98TAObvjzV78tHlwPbyVk-m69G2O1RpXNlbk-iXmW8Qx16jesLqx0tQ1k--1mEhr8Un6HLCLJm0PA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtaXNzIiwiaXNzIjoiaHR0cHM6Ly9kaXNhYmxlZC5leGFtcGxlIiwiYXVkIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL3JlYWxtcy9mZWQiLCJpYXQiOjEwMDAwMDAwMDAsImV4cCI6MTAwMDAwMDMwMCwic3ViIjoiZXh0LWNsaWVudCJ9.YHvloaHDz-i2MqXLc5TD0k5bP5jbNHo4G4TlLJc1dYQJd5_VV-_1xhmXPz_T234DnStgGRPjXOgDA2zZKsHtGg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtaXNzIiwiaXNzIjoiaHR0cHM6Ly9uY2EuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.r7fpB6HKR40pwexC9qQ0npfBL6SyT5-RaFmKuxiqju4erz2rQF7MuaCAl4bV1wTgYgcAxM1za32Uc8irUJnVtw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ainvalid&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.OY1M7EC77jkAI1YVj1iR1WS5wtihZYH51dEAvb8cNWS2tD72W9KpjuHPC3samUdrrI6auo1NK67s8ikyW4sN3g"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtc3ViIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDB9.Npfde9MLqfDp-1qrECwx6KplwNp79z4x03iMUe0mqmNZxvOuY4HMaXowYiCOmdQMsmv8pWkvPMcYSjIJiGPsOw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.JYmTyO13QztEECGjmjicld9snEoavrr-eSfCVdTtxrJ8mgct_po51oklhQOZ01emJcSFTMa2gJkjXRyhs5jVPw&client_id=other"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.pBHxrKmO2gT9MxV9DZSr1E1owH2IncM_OyAYG6LvJAEkF53K2grxHcsDVtI-nzrwKswufm1kMRPmRzZUok6VtA&client_id=ext-client"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTEtaXNzIiwiaXNzIjoiZXh0LWNsaWVudCIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.p_6BkzN9F7-DpffZ6Y6pFauhLyCrMNY-D2-5mn54S9xxKhRLVUD87ZrUSRLRJmxZ63DP0eWv_DUHEdV4XJPS3Q"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fed/identity-provider/instances/ext",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"ext\",\"providerId\":\"oidc\",\"config\":{\"issuer\":\"https://issuer.example\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeLxgAGh4wReakay4614YsYU/8vNU46BllQ9987xXVX0pa0Xp+DQ5J/8Fw5AcxnBlViQKh7GDNQ+3kaV9H2ucVg==\",\"publicKeySignatureVerifierKeyId\":\"fixed\",\"validateSignature\":\"true\",\"supportsClientAssertions\":\"true\"},\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.k2ivyDCZ25IEgCaUrqo2LBUnDhGPA3X7zwrddpnik8twVAb-w_mma1GFkFVm4_bxPiTRQLCwDiK-HGa99WJJOg"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fed",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

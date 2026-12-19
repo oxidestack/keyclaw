@@ -1,0 +1,246 @@
+{
+  "note": "The old suite's testing providers JAR in providers/: `testing/cache/keys` on an identity provider's entry `<realm>::idp::<internal id>`, loaded by a federated-jwt client assertion (the static expired ES256 assertion of admin_idp_federated: the signature is verified before `exp`). The entry goes on an identity provider update or removal, on `POST clear-keys-cache` of any realm (the whole cache), and on the testing `clear`.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=client-auth-federated"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"c770\", \"realm\": \"fed\", \"enabled\": true, \"identityProviders\": [{\"alias\": \"ext\", \"providerId\": \"oidc\", \"config\": {\"issuer\": \"https://issuer.example\", \"useJwksUrl\": \"false\", \"publicKeySignatureVerifier\": \"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeLxgAGh4wReakay4614YsYU/8vNU46BllQ9987xXVX0pa0Xp+DQ5J/8Fw5AcxnBlViQKh7GDNQ+3kaV9H2ucVg==\", \"publicKeySignatureVerifierKeyId\": \"fixed\", \"validateSignature\": \"true\", \"supportsClientAssertions\": \"true\"}}], \"clients\": [{\"clientId\": \"fed-client\", \"serviceAccountsEnabled\": true, \"clientAuthenticatorType\": \"federated-jwt\", \"attributes\": {\"jwt.credential.issuer\": \"ext\", \"jwt.credential.sub\": \"ext-client\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/fed/identity-provider/instances/ext",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "iid": "\"internalId\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.sjhAY5Jo72B8kw3YZYm3_W_MpuEUdhGFMgtXsXAI6pQeG0u7D3ThDYYxevNFT6EDjZhQ88eYzUvyTVxUgNHOeg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/enumerate-keys"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fed/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/fed/identity-provider/instances/ext",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"ext\", \"providerId\": \"oidc\", \"config\": {\"issuer\": \"https://issuer.example\", \"useJwksUrl\": \"false\", \"publicKeySignatureVerifier\": \"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeLxgAGh4wReakay4614YsYU/8vNU46BllQ9987xXVX0pa0Xp+DQ5J/8Fw5AcxnBlViQKh7GDNQ+3kaV9H2ucVg==\", \"publicKeySignatureVerifierKeyId\": \"fixed\", \"validateSignature\": \"true\", \"supportsClientAssertions\": \"true\", \"jwksUrl\": \"https://localhost:43214/non-existent\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.sjhAY5Jo72B8kw3YZYm3_W_MpuEUdhGFMgtXsXAI6pQeG0u7D3ThDYYxevNFT6EDjZhQ88eYzUvyTVxUgNHOeg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/fed/clear-keys-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.sjhAY5Jo72B8kw3YZYm3_W_MpuEUdhGFMgtXsXAI6pQeG0u7D3ThDYYxevNFT6EDjZhQ88eYzUvyTVxUgNHOeg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clear-keys-cache",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.sjhAY5Jo72B8kw3YZYm3_W_MpuEUdhGFMgtXsXAI6pQeG0u7D3ThDYYxevNFT6EDjZhQ88eYzUvyTVxUgNHOeg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/clear"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/fed/protocol/openid-connect/token",
+      "headers": {
+        "Host": "localhost:8080",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImZpeGVkIn0.eyJqdGkiOiJqLTAtIiwiaXNzIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZSIsImF1ZCI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvZmVkIiwiaWF0IjoxMDAwMDAwMDAwLCJleHAiOjEwMDAwMDAzMDAsInN1YiI6ImV4dC1jbGllbnQifQ.sjhAY5Jo72B8kw3YZYm3_W_MpuEUdhGFMgtXsXAI6pQeG0u7D3ThDYYxevNFT6EDjZhQ88eYzUvyTVxUgNHOeg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fed/identity-provider/instances/ext",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/contains/c770::idp::{{iid}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/cache/keys/size"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/fed",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

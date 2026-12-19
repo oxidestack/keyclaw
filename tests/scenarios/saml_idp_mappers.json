@@ -1,0 +1,190 @@
+{
+  "description": "the SAML IdP's protocol mappers. One IdP-initiated login per client, each carrying one mapper family: NameID (user attribute NameID mapper whose format matches, does not match, or is the unspecified default), hardcoded attribute, user session note, group membership (single full-path attribute, one attribute per group), role list (single and multiple attributes) with hardcoded role and role name mappers, and the audience, audience resolve mappers. The SAMLResponse is decoded and compared as XML; masks as in saml_idp_login_response.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+    "(?<masked>[0-9]{10,13})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"samlmap\",\"enabled\":true,\"eventsEnabled\":true,\"roles\":{\"realm\":[{\"name\":\"r-a\"}],\"client\":{\"apiclient\":[{\"name\":\"c-role\"}]}},\"scopeMappings\":[{\"client\":\"roles-single\",\"roles\":[\"r-a\"]}],\"groups\":[{\"name\":\"top\",\"subGroups\":[{\"name\":\"sub\"}]}],\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000000988\",\"username\":\"map-user\",\"enabled\":true,\"email\":\"map@localhost\",\"firstName\":\"Map\",\"lastName\":\"User\",\"attributes\":{\"nid\":[\"nid-value\"]},\"realmRoles\":[\"r-a\"],\"clientRoles\":{\"apiclient\":[\"c-role\"]},\"groups\":[\"/top/sub\"],\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"id\":\"c0988-1\",\"clientId\":\"nid-email\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"nidemail\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\",\"saml_name_id_format\":\"email\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-nameid-mapper\",\"config\":{\"mapper.nameid.format\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"user.attribute\":\"nid\"}}]},{\"id\":\"c0988-2\",\"clientId\":\"nid-nomatch\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"nidnomatch\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\",\"saml_name_id_format\":\"username\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-nameid-mapper\",\"config\":{\"mapper.nameid.format\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"user.attribute\":\"nid\"}}]},{\"id\":\"c0988-3\",\"clientId\":\"nid-unspec\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"nidunspec\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-nameid-mapper\",\"config\":{\"mapper.nameid.format\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\",\"user.attribute\":\"nid\"}}]},{\"id\":\"c0988-4\",\"clientId\":\"attrs\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"attrs\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-attribute-mapper\",\"config\":{\"attribute.name\":\"hard\",\"attribute.nameformat\":\"URI Reference\",\"friendly.name\":\"Hard\",\"attribute.value\":\"hv\"}},{\"name\":\"m1\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-session-note-mapper\",\"config\":{\"attribute.name\":\"auth-time\",\"attribute.nameformat\":\"Basic\",\"note\":\"AUTH_TIME\"}},{\"name\":\"m2\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-session-note-mapper\",\"config\":{\"attribute.name\":\"absent\",\"attribute.nameformat\":\"Basic\",\"note\":\"no.such.note\"}},{\"name\":\"m3\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-session-note-mapper\",\"config\":{\"attribute.name\":\"completed\",\"attribute.nameformat\":\"Basic\",\"note\":\"authenticators-completed\"}}]},{\"id\":\"c0988-5\",\"clientId\":\"groups\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"groups\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-group-membership-mapper\",\"config\":{\"attribute.name\":\"member\",\"attribute.nameformat\":\"Basic\",\"friendly.name\":\"Groups\",\"single\":\"true\",\"full.path\":\"true\"}},{\"name\":\"m1\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-group-membership-mapper\",\"config\":{\"attribute.name\":\"short\",\"attribute.nameformat\":\"Unspecified\",\"single\":\"false\",\"full.path\":\"false\"}}]},{\"id\":\"c0988-6\",\"clientId\":\"roles-single\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"rolessingle\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-role-list-mapper\",\"config\":{\"attribute.name\":\"Role\",\"attribute.nameformat\":\"Basic\",\"single\":\"true\"}},{\"name\":\"m1\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-role-mapper\",\"config\":{\"role\":\"hard-role\"}},{\"name\":\"m2\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-role-name-mapper\",\"config\":{\"role\":\"r-a\",\"new.role.name\":\"renamed-a\"}}],\"defaultClientScopes\":[],\"fullScopeAllowed\":false},{\"id\":\"c0988-7\",\"clientId\":\"roles-multi\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"rolesmulti\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-role-list-mapper\",\"config\":{\"attribute.name\":\"Role\",\"attribute.nameformat\":\"Basic\",\"single\":\"false\"}},{\"name\":\"m1\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-hardcode-role-mapper\",\"config\":{\"role\":\"hard-role\"}},{\"name\":\"m2\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-role-name-mapper\",\"config\":{\"role\":\"r-a\",\"new.role.name\":\"renamed-a\"}},{\"name\":\"m3\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-role-name-mapper\",\"config\":{\"role\":\"apiclient.c-role\",\"new.role.name\":\"renamed-c\"}},{\"name\":\"m4\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-role-name-mapper\",\"config\":{\"role\":\"c-role\",\"new.role.name\":\"wrong-scope\"}}]},{\"id\":\"c0988-8\",\"clientId\":\"aud-client\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"audclient\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-audience-mapper\",\"config\":{\"included.client.audience\":\"apiclient\"}}]},{\"id\":\"c0988-9\",\"clientId\":\"aud-custom\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"audcustom\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-audience-mapper\",\"config\":{\"included.custom.audience\":\"urn:custom\"}}]},{\"id\":\"c0988-10\",\"clientId\":\"aud-resolve\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"audresolve\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-audience-resolve-mapper\",\"config\":{}}]},{\"id\":\"c0988-11\",\"clientId\":\"aud-empty\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"audempty\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-audience-mapper\",\"config\":{}}]},{\"id\":\"c0988-api\",\"clientId\":\"apiclient\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\"}}]}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/nidemail",
+      "capture": {
+        "code1": "session_code=([A-Za-z0-9_-]+)",
+        "exec1": "execution=([0-9a-f-]+)",
+        "tab1": "tab_id=([A-Za-z0-9_-]+)",
+        "data1": "client_data=([A-Za-z0-9_-]+)",
+        "sess1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/samlmap/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=nid-email&tab_id={{tab1}}&client_data={{data1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sess1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+      },
+      "body": "username=map-user&password=password&credentialId=",
+      "capture": {
+        "id1": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kc1": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/nidnomatch",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/nidunspec",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/attrs",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/groups",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/rolessingle",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/rolesmulti",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/audclient",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/audcustom",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/audresolve",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlmap/protocol/saml/clients/audempty",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    }
+  ]
+}

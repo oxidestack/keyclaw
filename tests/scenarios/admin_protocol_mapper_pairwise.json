@@ -1,0 +1,579 @@
+{
+  "note": "ProtocolMappersResource.validateModel for the pairwise subject mapper: AbstractPairwiseSubMapper.validateConfig runs PairwiseSubMapperValidator over the owning client's root URL and redirect URIs (one host without a sector identifier URI; a sector identifier URI must parse with a scheme and host and be fetchable) on POST models, add-models and PUT models/{id} (400 with error and the admin-bundle error_description), not on a client scope; SHA256PairwiseSubMapper.validateAdditionalConfig generates the salt when it is absent or blank, on clients and client scopes. UUIDs and times are masked, and so are the admin events' address and content length (it varies with the client address).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^1[0-9]{3}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"pw\", \"enabled\": true, \"adminEventsEnabled\": true, \"adminEventsDetailsEnabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"two-hosts\", \"redirectUris\": [\"https://a.example/cb\", \"https://b.example/cb\"]}",
+      "capture": {
+        "c1": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"\", \"pairwiseSubAlgorithmSalt\": \"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c1}}/protocol-mappers/add-models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"name\": \"ok\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-full-name-mapper\", \"config\": {}}, {\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"no-uris\", \"redirectUris\": []}",
+      "capture": {
+        "c0": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c0}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"relative\", \"redirectUris\": [\"/cb\"]}",
+      "capture": {
+        "cr": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{cr}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"relative-root\", \"rootUrl\": \"https://root.example\", \"redirectUris\": [\"/cb\", \"https://root.example/x\"]}",
+      "capture": {
+        "crr": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{crr}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}",
+      "capture": {
+        "mrr": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{crr}}/protocol-mappers/models/{{mrr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"one-host\", \"redirectUris\": [\"https://a.example/cb\", \"https://a.example/other\"]}",
+      "capture": {
+        "c2": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"not a uri\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"relative/sector.json\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"mailto:a@b.example\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"http://localhost:1/sector.json\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"\", \"pairwiseSubAlgorithmSalt\": \"\"}}",
+      "capture": {
+        "m1": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-salted\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"given\"}}",
+      "capture": {
+        "m2": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-blank\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"  \"}}",
+      "capture": {
+        "m3": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m3}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-null\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\"}",
+      "capture": {
+        "m4": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m4}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-salted\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"http://localhost:1/sector.json\"}, \"id\": \"{{m2}}\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-salted\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"\"}, \"id\": \"{{m2}}\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/add-models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"name\": \"pw-a\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}, {\"name\": \"pw-b\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"b\"}}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/add-models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"name\": \"pw-c\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}, {\"name\": \"pw-d\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"not a uri\"}}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"bulk\", \"redirectUris\": [\"https://a.example/cb\"]}",
+      "capture": {
+        "c3": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/clients/{{c3}}/protocol-mappers/add-models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"name\": \"pw-a\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/clients/{{c3}}/protocol-mappers/protocol/openid-connect",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/pw/clients/{{c2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"one-host\", \"redirectUris\": [\"https://a.example/cb\", \"https://b.example/cb\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/pw/clients/{{c2}}/protocol-mappers/models/{{m2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-salted\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"pairwiseSubAlgorithmSalt\": \"again\"}, \"id\": \"{{m2}}\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-scope\", \"protocol\": \"openid-connect\"}",
+      "capture": {
+        "s1": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/client-scopes/{{s1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {\"sectorIdentifierUri\": \"not a uri\"}}",
+      "capture": {
+        "sm1": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/client-scopes/{{s1}}/protocol-mappers/models/{{sm1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/pw/client-scopes/{{s1}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw-null\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\"}",
+      "capture": {
+        "sm2": {
+          "header": "Location",
+          "regex": "/([0-9a-f-]{36})$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/client-scopes/{{s1}}/protocol-mappers/models/{{sm2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/pw/client-scopes/{{s1}}/protocol-mappers/models/{{sm1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"pw\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-sha256-pairwise-sub-mapper\", \"config\": {}, \"id\": \"{{sm1}}\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/client-scopes/{{s1}}/protocol-mappers/models/{{sm1}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/pw/admin-events?operationTypes=CREATE&resourceTypes=PROTOCOL_MAPPER&max=3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

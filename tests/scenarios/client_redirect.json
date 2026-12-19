@@ -1,0 +1,192 @@
+{
+  "note": "RealmsResource.getRedirect (RealmsResource.java:136): a 303 to the client's base URL resolved against its root URL (ResolveRelative), a null answer (204) for an unknown client or one with neither URL; an unknown realm's 404; HEAD, OPTIONS, POST, trailing slash, HTML Accept.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"redir\", \"enabled\": true, \"clients\": [{\"clientId\": \"root-only\", \"rootUrl\": \"https://app.example.org\"}, {\"clientId\": \"root-empty-base\", \"rootUrl\": \"https://app.example.org/r\", \"baseUrl\": \"\"}, {\"clientId\": \"root-rel-base\", \"rootUrl\": \"https://app.example.org/\", \"baseUrl\": \"/home?x=1#frag\"}, {\"clientId\": \"abs-base\", \"rootUrl\": \"https://root.example.org\", \"baseUrl\": \"https://abs.example.org/landing\"}, {\"clientId\": \"rel-base\", \"baseUrl\": \"/rel/path\"}, {\"clientId\": \"auth-base\", \"rootUrl\": \"${authBaseUrl}\", \"baseUrl\": \"/realms/redir/account/\"}, {\"clientId\": \"auth-admin\", \"rootUrl\": \"${authAdminUrl}\", \"baseUrl\": \"/x\"}, {\"clientId\": \"auth-base-only\", \"rootUrl\": \"${authBaseUrl}\"}, {\"clientId\": \"placeholder\", \"baseUrl\": \"https://h.example.org/${no.such.property:fallback}/p\"}, {\"clientId\": \"none\"}, {\"clientId\": \"a b\", \"rootUrl\": \"https://space.example.org\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/account/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/admin-cli/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/security-admin-console/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/nope/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/root-only/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/root-empty-base/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/root-rel-base/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/abs-base/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/rel-base/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/auth-base/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/auth-admin/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/auth-base-only/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/placeholder/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/none/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/a%20b/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/redir/clients/unknown/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/clients/account/redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/account/redirect/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/account/redirect?x=1"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/clients/account/redirect"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/clients/nope/redirect"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/clients/account/redirect"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/clients/account/redirect",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nope/clients/account/redirect",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/account/redirect",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/nope/redirect",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/clients/account/redirect",
+      "headers": {
+        "Accept": "text/html"
+      }
+    }
+  ]
+}

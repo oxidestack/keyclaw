@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Fails when a port's java-compat-rs.rev names another java-compat-rs revision than the one keycloak-rs builds it
+# with. A port built standalone (its own CI) clones java-compat-rs at the commit in its
+# `java-compat-rs.rev`; inside keycloak-rs it builds against crates/java-compat-rs. When the two differ, the port's own
+# pipeline tests other code than keycloak-rs ships (freemarker-rs's pin once drifted silently). Every
+# crates/*/java-compat-rs.rev is checked against `git -C crates/java-compat-rs rev-parse HEAD`.
+#
+# usage: bin/check-java-compat-rev [repo dir]  (or `make java-compat-rev-check`; runs in CI's `test` job)
+# Exit 0: every pin matches. Exit 1: a mismatch, one line each. Exit 2: nothing could be compared (crates/java-compat-rs
+# not checked out, or no crates/*/java-compat-rs.rev) -- that is not a pass.
+set -uo pipefail
+REPO=${1:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
+if ! want=$(git -C "$REPO/crates/java-compat-rs" rev-parse --verify -q HEAD 2>/dev/null) \
+    || [ "$(git -C "$REPO/crates/java-compat-rs" rev-parse --show-toplevel 2>/dev/null)" != "$(cd "$REPO/crates/java-compat-rs" 2>/dev/null && pwd -P)" ]; then
+  echo "check-java-compat-rev: crates/java-compat-rs is not checked out (git submodule update)" >&2
+  exit 2
+fi
+shopt -s nullglob
+pins=("$REPO"/crates/*/java-compat-rs.rev)
+if [ ${#pins[@]} -eq 0 ]; then
+  echo "check-java-compat-rev: no crates/*/java-compat-rs.rev found (is crates/freemarker-rs checked out?)" >&2
+  exit 2
+fi
+status=0
+for pin in "${pins[@]}"; do
+  rel=${pin#"$REPO"/}
+  got=$(tr -d '[:space:]' < "$pin")
+  if [ "$got" = "$want" ]; then
+    echo "ok: $rel = $want"
+  else
+    echo "MISMATCH: $rel says ${got:-<empty>}, crates/java-compat-rs is at $want; pin the port to $want (commit and push it there), then bump the submodule here"
+    status=1
+  fi
+done
+exit $status

@@ -1,0 +1,542 @@
+{
+  "note": "Realm import LDAP migrations: `keycloakVersion` 1.2.0 runs MigrateTo1_3_0 (searchScope, userDnSuffix -> usersDn, rdn/uuid attributes per vendor, default mappers through LDAPStorageProviderFactory.onCreate for a provider without mappers), 1_4_0 (is.mandatory.in.ldap on the username/username-cn/first name/last name mappers) and 1_8_0 (MSAD account controls for an AD provider without one) on LDAP components and a legacy userFederationProviders AD provider; 1.7.0 (imported first, the smallest) and 1.3.0 run only the later steps. Components are read back one by one (by name; a name the migration must not create answers []), since a component list's order is a hash set's. Warm-up first (serverinfo, 15 s pause), as realm_import_migrations_groups.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 15000
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"mldap17\",\"enabled\":true,\"keycloakVersion\":\"1.7.0\",\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-g\",\"name\":\"g\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"ad\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"cn\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"first name\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"firstName\"],\"ldap.attribute\":[\"givenName\"]}}]}},{\"id\":\"ldap-h\",\"name\":\"h\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"ad\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"cn\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"MSAD account controls\",\"providerId\":\"msad-user-account-control-mapper\",\"config\":{\"always.read.enabled.value.from.ldap\":[\"false\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap17/components?type=org.keycloak.storage.UserStorageProvider&name=g",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap17/components?type=org.keycloak.storage.UserStorageProvider&name=h",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap17/components?parent=ldap-g&name=first%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap17/components?parent=ldap-g&name=MSAD%20account%20controls",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap17/components?parent=ldap-h",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap17/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"mldap13\",\"enabled\":true,\"keycloakVersion\":\"1.3.0\",\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-e\",\"name\":\"e\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"other\"],\"editMode\":[\"READ_ONLY\"],\"userDnSuffix\":[\"ou=people,dc=example\"]}},{\"id\":\"ldap-f\",\"name\":\"f\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"ad\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"cn\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"cn\"]}}]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/components?type=org.keycloak.storage.UserStorageProvider&name=e",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/components?type=org.keycloak.storage.UserStorageProvider&name=f",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/components?parent=ldap-e",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/components?parent=ldap-f&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/components?parent=ldap-f&name=MSAD%20account%20controls",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/components?parent=ldap-f&name=first%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap13/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"mldap\",\"enabled\":true,\"keycloakVersion\":\"1.2.0\",\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-a\",\"name\":\"a\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"other\"],\"editMode\":[\"READ_ONLY\"],\"usernameLDAPAttribute\":[\"uid\"],\"userDnSuffix\":[\"ou=people,dc=example\"]}},{\"id\":\"ldap-b\",\"name\":\"b\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"ad\"],\"editMode\":[\"WRITABLE\"],\"usernameLDAPAttribute\":[\"sAMAccountName\"],\"usersDn\":[\"ou=users,dc=example\"],\"userDnSuffix\":[\"ou=old,dc=example\"],\"searchScope\":[\"1\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"first name\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"firstName\"],\"ldap.attribute\":[\"givenName\"]}},{\"name\":\"other\",\"providerId\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":[\"street\"],\"ldap.attribute\":[\"street\"],\"is.mandatory.in.ldap\":[\"false\"]}}]}},{\"id\":\"ldap-c\",\"name\":\"c\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"rhds\"],\"editMode\":[\"WRITABLE\"],\"allowKerberosAuthentication\":[\"false\"]},\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"name\":\"hc\",\"providerId\":\"hardcoded-ldap-attribute-mapper\",\"config\":{\"ldap.attribute.name\":[\"x\"],\"ldap.attribute.value\":[\"y\"]}}]}},{\"id\":\"ldap-d\",\"name\":\"d\",\"providerId\":\"ldap\",\"config\":{\"connectionUrl\":[\"ldap://ldap.example:389\"],\"authType\":[\"none\"],\"userObjectClasses\":[\"inetOrgPerson\"],\"vendor\":[\"edirectory\"],\"editMode\":[\"UNSYNCED\"],\"usernameLDAPAttribute\":[\"cn\"]}}]},\"userFederationProviders\":[{\"id\":\"fed-ad\",\"displayName\":\"legacy-ad\",\"providerName\":\"ldap\",\"priority\":2,\"config\":{\"vendor\":\"ad\",\"editMode\":\"READ_ONLY\",\"usernameLDAPAttribute\":\"cn\",\"userDnSuffix\":\"ou=legacy,dc=example\",\"connectionUrl\":\"ldap://ldap.example:389\",\"authType\":\"none\",\"userObjectClasses\":\"person\"}}],\"userFederationMappers\":[{\"name\":\"last name\",\"federationProviderDisplayName\":\"legacy-ad\",\"federationMapperType\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":\"lastName\",\"ldap.attribute\":\"sn\"}},{\"name\":\"username-cn\",\"federationProviderDisplayName\":\"legacy-ad\",\"federationMapperType\":\"user-attribute-ldap-mapper\",\"config\":{\"user.model.attribute\":\"username\",\"ldap.attribute\":\"cn\",\"is.mandatory.in.ldap\":\"false\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?type=org.keycloak.storage.UserStorageProvider&name=a",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?type=org.keycloak.storage.UserStorageProvider&name=b",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?type=org.keycloak.storage.UserStorageProvider&name=c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?type=org.keycloak.storage.UserStorageProvider&name=d",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?type=org.keycloak.storage.UserStorageProvider&name=legacy-ad",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=first%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=last%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=Kerberos%20principal%20attribute%20mapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=full%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-a&name=MSAD%20account%20controls",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-b&name=first%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-b&name=other",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-b&name=MSAD%20account%20controls",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-b&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-c",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=first%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=last%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=email",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=Kerberos%20principal%20attribute%20mapper",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=ldap-d&name=full%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=fed-ad&name=last%20name",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=fed-ad&name=username-cn",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=fed-ad&name=MSAD%20account%20controls",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/components?parent=fed-ad&name=username",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/mldap/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

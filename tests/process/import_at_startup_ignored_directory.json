@@ -1,0 +1,25 @@
+{
+  "note": "ImportAtStartupDistTest#testImportAndIgnoreDirectory. ExportImportManager.getStartupImportProviders (ExportImportManager.java:130-138) logs a debug record for a directory under data/import and goes on; realm.json beside it is imported by its singleFile provider. The harness writes only files, so the directory holds one (sub-dir/readme.txt); the test's empty directory is skipped by the same check.",
+  "files": {
+    "data/import/realm.json": "{\"realm\":\"quickstart-realm\",\"enabled\":true}\n",
+    "data/import/sub-dir/readme.txt": "not imported\n"
+  },
+  "invocations": [
+    {
+      "args": ["start-dev", "--import-realm", "--log-level=org.keycloak.exportimport.ExportImportManager:debug"],
+      "server": true,
+      "asserts": [
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/ImportAtStartupDistTest.java:70",
+          "in": "stdout",
+          "contains": "Realm 'quickstart-realm' imported"
+        },
+        {
+          "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/ImportAtStartupDistTest.java:71",
+          "in": "stdout",
+          "contains": "Ignoring import file because it is not a valid file"
+        }
+      ]
+    }
+  ]
+}

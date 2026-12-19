@@ -1,0 +1,495 @@
+{
+  "note": "the broker endpoints' saves of the root authentication session (BrokerService callback errors, retryLogin, the login of a link-only provider) against the root session's timestamp. Each case: login page at offset 0, broker login, the request under test at offset 200, the login page's URL requested again at offset 400 (accessCodeLifespanLogin 300, ClientSessionCode.isActionActive); case a is the control without a request at offset 200.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\""
+  ],
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"broker-app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"identityProviders\":[{\"alias\":\"kc-oidc-idp\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/token\",\"issuer\":\"http://127.0.0.1:8500/realms/provider\",\"jwksUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/certs\",\"useJwksUrl\":\"true\",\"validateSignature\":\"true\",\"syncMode\":\"IMPORT\",\"prompt\":\"login\",\"loginHint\":\"true\",\"defaultScope\":\"email profile\"}},{\"alias\":\"oidc-pkce\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/token\",\"issuer\":\"http://127.0.0.1:8500/realms/provider\",\"jwksUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/certs\",\"useJwksUrl\":\"true\",\"validateSignature\":\"true\",\"syncMode\":\"IMPORT\",\"pkceEnabled\":\"true\",\"pkceMethod\":\"S256\",\"disableNonce\":\"true\"}},{\"alias\":\"link-only\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/token\",\"issuer\":\"http://127.0.0.1:8500/realms/provider\",\"jwksUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/certs\",\"useJwksUrl\":\"true\",\"validateSignature\":\"true\",\"syncMode\":\"IMPORT\"},\"linkOnly\":true},{\"alias\":\"off\",\"providerId\":\"oidc\",\"enabled\":false,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/token\",\"issuer\":\"http://127.0.0.1:8500/realms/provider\",\"jwksUrl\":\"http://127.0.0.1:9/realms/provider/protocol/openid-connect/certs\",\"useJwksUrl\":\"true\",\"validateSignature\":\"true\",\"syncMode\":\"IMPORT\"}}],\"accessCodeLifespanLogin\":300,\"accessCodeLifespanUserAction\":300,\"accessCodeLifespan\":60}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=broker-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "taba": "tab_id=([A-Za-z0-9_-]+)",
+        "cda": "client_data=([A-Za-z0-9_-]+)",
+        "sca": "session_code=([A-Za-z0-9_-]+)",
+        "exea": "execution=([0-9a-f-]+)",
+        "autha": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "case a, offset 0: the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/login?client_id=broker-app&tab_id={{taba}}&client_data={{cda}}&session_code={{sca}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{autha}}"
+      },
+      "capture": {
+        "statea": {
+          "header": "Location",
+          "regex": "[?&]state=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?execution={{exea}}&client_id=broker-app&tab_id={{taba}}&client_data={{cda}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{autha}}"
+      },
+      "note": "offset 400: the login page's URL without a session code is served only if the request at offset 200 moved the timestamp (lifespan 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=broker-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabb": "tab_id=([A-Za-z0-9_-]+)",
+        "cdb": "client_data=([A-Za-z0-9_-]+)",
+        "scb": "session_code=([A-Za-z0-9_-]+)",
+        "exeb": "execution=([0-9a-f-]+)",
+        "authb": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "case b, offset 0: the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/login?client_id=broker-app&tab_id={{tabb}}&client_data={{cdb}}&session_code={{scb}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authb}}"
+      },
+      "capture": {
+        "stateb": {
+          "header": "Location",
+          "regex": "[?&]state=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/endpoint?state={{stateb}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authb}}"
+      },
+      "note": "callback without code or error (identityProviderMissingCodeOrErrorMessage)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?execution={{exeb}}&client_id=broker-app&tab_id={{tabb}}&client_data={{cdb}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authb}}"
+      },
+      "note": "offset 400: the login page's URL without a session code is served only if the request at offset 200 moved the timestamp (lifespan 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=broker-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabc": "tab_id=([A-Za-z0-9_-]+)",
+        "cdc": "client_data=([A-Za-z0-9_-]+)",
+        "scc": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "authc": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "case c, offset 0: the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/login?client_id=broker-app&tab_id={{tabc}}&client_data={{cdc}}&session_code={{scc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authc}}"
+      },
+      "capture": {
+        "statec": {
+          "header": "Location",
+          "regex": "[?&]state=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/endpoint?state={{statec}}&code=c1",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authc}}"
+      },
+      "note": "callback with a code whose token request fails (identityProviderUnexpectedErrorMessage)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?execution={{exec}}&client_id=broker-app&tab_id={{tabc}}&client_data={{cdc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authc}}"
+      },
+      "note": "offset 400: the login page's URL without a session code is served only if the request at offset 200 moved the timestamp (lifespan 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=broker-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabd": "tab_id=([A-Za-z0-9_-]+)",
+        "cdd": "client_data=([A-Za-z0-9_-]+)",
+        "scd": "session_code=([A-Za-z0-9_-]+)",
+        "exed": "execution=([0-9a-f-]+)",
+        "authd": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "case d, offset 0: the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/login?client_id=broker-app&tab_id={{tabd}}&client_data={{cdd}}&session_code={{scd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authd}}"
+      },
+      "capture": {
+        "stated": {
+          "header": "Location",
+          "regex": "[?&]state=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/endpoint?state={{stated}}&error=access_denied",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authd}}"
+      },
+      "note": "callback access_denied: the login page again with a message"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?execution={{exed}}&client_id=broker-app&tab_id={{tabd}}&client_data={{cdd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authd}}"
+      },
+      "note": "offset 400: the login page's URL without a session code is served only if the request at offset 200 moved the timestamp (lifespan 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=broker-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabe": "tab_id=([A-Za-z0-9_-]+)",
+        "cde": "client_data=([A-Za-z0-9_-]+)",
+        "sce": "session_code=([A-Za-z0-9_-]+)",
+        "exee": "execution=([0-9a-f-]+)",
+        "authe": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "case e, offset 0: the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/login?client_id=broker-app&tab_id={{tabe}}&client_data={{cde}}&session_code={{sce}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authe}}"
+      },
+      "capture": {
+        "statee": {
+          "header": "Location",
+          "regex": "[?&]state=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc-oidc-idp/endpoint?state={{statee}}&error=temporarily_unavailable&error_description=authentication_expired",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authe}}"
+      },
+      "note": "callback temporarily_unavailable/authentication_expired: retryLogin to the provider"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?execution={{exee}}&client_id=broker-app&tab_id={{tabe}}&client_data={{cde}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authe}}"
+      },
+      "note": "offset 400: the login page's URL without a session code is served only if the request at offset 200 moved the timestamp (lifespan 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=broker-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "tabf": "tab_id=([A-Za-z0-9_-]+)",
+        "cdf": "client_data=([A-Za-z0-9_-]+)",
+        "scf": "session_code=([A-Za-z0-9_-]+)",
+        "exef": "execution=([0-9a-f-]+)",
+        "authf": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "case f, offset 0: the login page"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/link-only/login?client_id=broker-app&tab_id={{tabf}}&client_data={{cdf}}&session_code={{scf}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authf}}"
+      },
+      "note": "broker login of a link-only provider: an error page after the action set"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?execution={{exef}}&client_id=broker-app&tab_id={{tabf}}&client_data={{cdf}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{authf}}"
+      },
+      "note": "offset 400: the login page's URL without a session code is served only if the request at offset 200 moved the timestamp (lifespan 300)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/consumer/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    }
+  ]
+}

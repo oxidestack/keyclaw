@@ -1,0 +1,303 @@
+{
+  "note": "custom direct grant flows. Realm flow dg-otp (auth-otp-form REQUIRED, user without OTP: Account is not fully set up); clients with authenticationFlowBindingOverrides.direct_grant: deny-access-authenticator (JSON error for Accept application/json, HTML page otherwise, configured message), the testsuite JAR's set-client-note-authenticator with note-USER_SESSION_PERSISTENT_STATE=TRANSIENT (refresh, introspection), testsuite-username alone, the override cleared with \"\", user-session-limits Deny new session with Accept application/json; the realm's events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dg\", \"enabled\": true, \"eventsEnabled\": true, \"directGrantFlow\": \"dg-otp\", \"authenticatorConfig\": [{\"alias\": \"deny-msg\", \"config\": {\"denyErrorMessage\": \"Go away\"}}, {\"alias\": \"limits\", \"config\": {\"behavior\": \"Deny new session\", \"userRealmLimit\": \"1\", \"userClientLimit\": \"0\", \"errorMessage\": \"This account has too many sessions\"}}], \"authenticationFlows\": [{\"alias\": \"dg-otp\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-otp-form\", \"requirement\": \"REQUIRED\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"dg-deny\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"deny-access-authenticator\", \"requirement\": \"REQUIRED\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"dg-deny-msg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"deny-access-authenticator\", \"requirement\": \"REQUIRED\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"deny-msg\"}]}, {\"alias\": \"dg-note\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"set-client-note-authenticator\", \"requirement\": \"REQUIRED\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"dg-user\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"dg-limits\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"user-session-limits\", \"requirement\": \"REQUIRED\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"limits\"}]}], \"users\": [{\"username\": \"u1\", \"enabled\": true, \"email\": \"u1@localhost\", \"firstName\": \"U\", \"lastName\": \"One\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}], \"clients\": [{\"clientId\": \"app\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=app&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dg/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "dg_deny": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"dg-deny\"",
+        "dg_deny_msg": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"dg-deny-msg\"",
+        "dg_note": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"dg-note\"",
+        "dg_user": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"dg-user\"",
+        "dg_limits": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"dg-limits\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dg/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-deny\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{dg_deny}}\"}}",
+      "capture": {
+        "c_deny": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dg/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-deny-msg\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{dg_deny_msg}}\"}}",
+      "capture": {
+        "c_deny_msg": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dg/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-note\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{dg_note}}\"}}",
+      "capture": {
+        "c_note": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dg/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-user\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{dg_user}}\"}}",
+      "capture": {
+        "c_user": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dg/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-limits\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{dg_limits}}\"}}",
+      "capture": {
+        "c_limits": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-deny&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-deny&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-deny-msg&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-note&client_secret=secret&grant_type=password&username=u1&password=pw&note-USER_SESSION_PERSISTENT_STATE=TRANSIENT",
+      "capture": {
+        "at": "\"access_token\":\"([^\"]+)\"",
+        "rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-note&client_secret=secret&grant_type=refresh_token&refresh_token={{rt}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-note&client_secret=secret&token={{at}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-user&client_secret=secret&grant_type=password&username=u1"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dg/clients/{{c_user}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{c_user}}\", \"clientId\": \"c-user\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dg/clients/{{c_user}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ov": "\"authenticationFlowBindingOverrides\":(\\{[^}]*\\})"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-user&client_secret=secret&grant_type=password&username=u1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-limits&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-limits&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dg/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "text/html, application/json;q=0.9"
+      },
+      "body": "client_id=c-limits&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dg/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

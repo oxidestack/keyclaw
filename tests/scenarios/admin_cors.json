@@ -1,0 +1,442 @@
+{
+  "note": "Admin REST CORS on actual requests: AdminRoot.getRealmsAdmin and getServerInfo add Cors.builder().allowedOrigins(token).allowedMethods(...)[.exposedHeaders(\"Location\")].auth().add() once the bearer token authenticates. Tokens from public clients with listed, '+' (redirect URI origins) and '*' web origins, and from admin-cli (none); reads, creates, updates, deletes and errors (401, 403, 404, 400, 409, 405) with admitted, foreign and absent Origin. The serverinfo body and the preflight's header order are masked (other scenarios check them).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_scopes": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^Origin, .*, Authorization$",
+    "(?s)^\\{.*\"profileInfo\".*\\}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Origin": "http://allowed.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cors-listed\",\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":true,\"webOrigins\":[\"http://allowed.example\"],\"redirectUris\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cors-plus\",\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":true,\"webOrigins\":[\"+\"],\"redirectUris\":[\"http://plus.example:8000/cb/*\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"cors-star\",\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":true,\"webOrigins\":[\"*\"],\"redirectUris\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"plain\",\"enabled\":true,\"email\":\"plain@example.com\",\"emailVerified\":true,\"firstName\":\"Plain\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"plain\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=cors-listed&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://foreign.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?briefRepresentation=true&username=plain&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://foreign.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cors1\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://foreign.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cors2\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cors1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"c1\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/cors1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"displayName\":\"CORS\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cors2",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{bogus}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/00000000-0000-0000-0000-000000000000",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cors1\"}"
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PATCH",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=cors-listed&username=plain&password=plain",
+      "capture": {
+        "plain": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cors1",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{plain}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=cors-plus&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cors1/clients?clientId=c1&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://plus.example:8000"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cors1/clients?clientId=c1&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://allowed.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cors1/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://plus.example:8000",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"u1\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=cors-star&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cors1/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://foreign.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "http://foreign.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cors1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Origin": "null"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Origin": "http://foreign.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    }
+  ]
+}

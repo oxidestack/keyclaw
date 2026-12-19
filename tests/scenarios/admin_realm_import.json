@@ -1,0 +1,205 @@
+{
+  "note": "Realm import with sub-collections in the shapes upstream's test framework sends (clients, preview identity providers, client policies, roles, groups, users with credentials and federated identities, settings lists), the imported realm's representation, the realm's admin events listed, filtered and cleared (DELETE admin-events is what the framework's AdminEvents cleanup calls), and import failures (duplicate role, unknown identity provider type, unknown flow alias, password policy, unknown group path, unknown client). UUIDs, times, addresses and tokens are masked. The admin event lists' content-length is masked (^47[0-9]$): the event's ipAddress is the caller's address, the container gateway for the oracle and loopback for keycloak-rs.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=spiffe,kubernetes-service-accounts,jwt-authorization-grant,client-auth-federated"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^47[0-9]$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"imp\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true,\"clients\":[{\"clientId\":\"test-public\",\"enabled\":true,\"publicClient\":true},{\"clientId\":\"authorization-grant-disabled-client\",\"enabled\":true,\"publicClient\":false,\"secret\":\"test-secret\"},{\"clientId\":\"internal-client\",\"enabled\":true,\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"federated-jwt\",\"attributes\":{\"jwt.credential.issuer\":\"spiffe-idp\",\"jwt.credential.sub\":\"spiffe://mytrust-domain/myclient\"}}],\"identityProviders\":[{\"alias\":\"spiffe-idp\",\"providerId\":\"spiffe\",\"enabled\":true,\"config\":{\"trustDomain\":\"spiffe://mytrust-domain\",\"bundleEndpoint\":\"http://127.0.0.1:8500/idp/jwks\"}},{\"alias\":\"k8s\",\"providerId\":\"kubernetes\",\"enabled\":true,\"config\":{\"issuer\":\"https://kubernetes.default.svc.cluster.local\"}},{\"alias\":\"jag\",\"providerId\":\"jwt-authorization-grant\",\"enabled\":true,\"config\":{\"issuer\":\"http://127.0.0.1:8500\",\"useJwksUrl\":\"true\",\"jwksUrl\":\"http://127.0.0.1:8500/idp/jwks\"}},{\"alias\":\"oidc-idp\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"issuer\":\"http://127.0.0.1:8500\",\"useJwksUrl\":\"true\",\"jwksUrl\":\"http://127.0.0.1:8500/idp/jwks\",\"validateSignature\":\"true\",\"supportsClientAssertions\":\"true\"}}],\"clientProfiles\":{\"profiles\":[{\"name\":\"executor\",\"description\":\"executor description\",\"executors\":[{\"executor\":\"downscope-assertion-grant-enforcer\",\"configuration\":{}}]}]},\"clientPolicies\":{\"policies\":[{\"name\":\"policy\",\"description\":\"description of policy\",\"enabled\":true,\"conditions\":[{\"condition\":\"grant-type\",\"configuration\":{\"is-negative-logic\":false,\"grant_types\":[\"urn:ietf:params:oauth:grant-type:jwt-bearer\"]}}],\"profiles\":[\"executor\"]}]},\"roles\":{\"realm\":[{\"name\":\"r1\",\"description\":\"d\"}]},\"groups\":[{\"name\":\"g1\",\"realmRoles\":[\"r1\"],\"subGroups\":[{\"name\":\"g1a\"}]}],\"defaultGroups\":[\"/g1/g1a\"],\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"federatedIdentities\":[{\"identityProvider\":\"oidc-idp\",\"userId\":\"basic-user-id\",\"userName\":\"basic-user\"}],\"realmRoles\":[\"r1\"],\"groups\":[\"/g1\"]}],\"eventsListeners\":[\"jboss-logging\"],\"enabledEventTypes\":[\"LOGIN\"],\"supportedLocales\":[\"en\"],\"internationalizationEnabled\":true,\"defaultLocale\":\"en\",\"smtpServer\":{\"host\":\"localhost\",\"port\":\"3025\",\"from\":\"admin@localhost\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/imp/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"user-two\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/admin-events?direction=asc",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/admin-events?operationTypes=CREATE&resourcePath=users*&max=5&first=0",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/admin-events?dateFrom=nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/admin-events?direction=sideways",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/imp/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/admin-events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/imp/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/imp",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"dup-role\",\"roles\":{\"realm\":[{\"name\":\"a\"},{\"name\":\"a\"}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bad-idp\",\"identityProviders\":[{\"alias\":\"x\",\"providerId\":\"nope\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bad-flow\",\"identityProviders\":[{\"alias\":\"x\",\"providerId\":\"oidc\",\"firstBrokerLoginFlowAlias\":\"nope\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bad-policy\",\"passwordPolicy\":\"length(10)\",\"users\":[{\"username\":\"short\",\"credentials\":[{\"type\":\"password\",\"value\":\"short\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bad-group\",\"users\":[{\"username\":\"u\",\"groups\":[\"/nope\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"bad-client-role\",\"users\":[{\"username\":\"u\",\"clientRoles\":{\"nope\":[\"x\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

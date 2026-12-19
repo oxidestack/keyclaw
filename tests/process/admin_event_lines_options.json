@@ -1,0 +1,131 @@
+{
+  "note": "the jboss-logging listener's options (JBossLoggingEventListenerProviderFactory.init): quotes (one character, or none), sanitize (StringUtil.sanitizeSpacesAndQuotes: line breaks become spaces, the quote character is escaped) and include-representation (the representation is added when the event realm also keeps it, adminEventsDetailsEnabled). A realm role named with a tab shows the whitespace rule in the resource path. The realm is created in master (details off: no representation); its client in the new realm (details on). Ids, IP addresses, tokens and the LOGIN user event line are masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "type=.*",
+    "ipAddress=[^,]*",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"secret\":\"[^\"]*\"",
+    "\"(default|optional)ClientScopes\":\\[[^\\]]*\\]"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log-level=org.keycloak.events:debug",
+        "--spi-events-listener--jboss-logging--quotes='",
+        "--spi-events-listener--jboss-logging--include-representation=true"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\":\"quoted\",\"enabled\":true,\"adminEventsDetailsEnabled\":true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/quoted/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"it's\",\"description\":\"two\\nlines \\\"quoted\\\"\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/quoted/roles",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"tab\\there\"}"
+        }
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-level=org.keycloak.events:debug",
+        "--spi-events-listener--jboss-logging--quotes=none",
+        "--spi-events-listener--jboss-logging--sanitize=false",
+        "--spi-events-listener--jboss-logging--include-representation=true"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\":\"raw\",\"enabled\":true,\"adminEventsDetailsEnabled\":true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/raw/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"it's\",\"description\":\"two\\nlines \\\"quoted\\\"\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/raw/roles",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"name\":\"tab\\there\"}"
+        }
+      ]
+    }
+  ]
+}

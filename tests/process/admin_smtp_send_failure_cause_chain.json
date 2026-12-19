@@ -1,0 +1,140 @@
+{
+  "note": "testSMTPConnection send failures log the EmailException cause chain as Jakarta Mail / Angus Mail print it (level and text): KC-SERVICES0029 `Failed to send email: <authenticator's EmailException>` with its `Caused by:` lines, then RealmAdminResource's `Failed to send email \\n <cause>: <EmailException>` with the chain. Cases: connection refused at 127.0.0.1:1 without authentication, with a custom connectionTimeout, with basic authentication, basic authentication without a password and without a user (no connection attempted), an unresolvable host, and an unknown authType (`AuthenticatorType.valueOf`'s IllegalArgumentException inside the sender's try), and a missing `from` (an EmailException without a cause, thrown before the try: `null: <EmailException>`). Java stack frames are dropped from the comparison. The admin's `userProfileMetadata` is masked (its validators print in HashMap order).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"userProfileMetadata\":.*,\"enabled\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "admin": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\",\"from\":\"auto@keycloak.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\",\"from\":\"auto@keycloak.org\",\"connectionTimeout\":\"2500\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"p\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"password\":\"p\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"nosuch.invalid\",\"port\":\"25\",\"from\":\"auto@keycloak.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"authType\":\"bogus\",\"user\":\"u\",\"password\":\"p\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"127.0.0.1\",\"port\":\"1\"}"
+        }
+      ]
+    }
+  ]
+}

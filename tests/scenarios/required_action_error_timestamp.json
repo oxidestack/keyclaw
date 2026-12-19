@@ -1,0 +1,349 @@
+{
+  "note": "the required-action error page (DeleteCredentialAction failure, createErrorPage: no code generated) against the root session's timestamp. Case a is the control (no request at offset 200); case b POSTs the failing removal at offset 200; the tab's URL without session code is requested at offset 400 (accessCodeLifespanLogin 300).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(createdDate)\":(?<masked>[0-9]+)"
+  ],
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"dc\",\"enabled\":true,\"eventsEnabled\":true,\"otpPolicyType\":\"hotp\",\"otpPolicyLookAheadWindow\":1,\"users\":[{\"username\":\"cora\",\"enabled\":true,\"firstName\":\"Cora\",\"lastName\":\"Dc\",\"email\":\"cora@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"},{\"type\":\"otp\",\"userLabel\":\"Phone\",\"secretData\":\"{\\\"value\\\":\\\"12345678901234567890\\\"}\",\"credentialData\":\"{\\\"subType\\\":\\\"hotp\\\",\\\"digits\\\":6,\\\"counter\\\":0,\\\"period\\\":30,\\\"algorithm\\\":\\\"HmacSHA1\\\"}\"}],\"clientRoles\":{\"account\":[\"manage-account\"]}}],\"clients\":[{\"clientId\":\"test-app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/*\"]},{\"clientId\":\"narrow-app\",\"publicClient\":true,\"fullScopeAllowed\":false,\"redirectUris\":[\"http://127.0.0.1:8500/*\"]}],\"accessCodeLifespanLogin\":300,\"accessCodeLifespanUserAction\":300,\"accessCodeLifespan\":60}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/users?username=cora&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cora": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/users/{{cora}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pw": "\"id\":\"([^\"]+)\",\"type\":\"password\"",
+        "otp": "\"id\":\"([^\"]+)\",\"type\":\"otp\""
+      },
+      "note": "the password and the HOTP credential"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dc/authentication/required-actions/delete_credential/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"config\":{\"max_auth_age\":\"86400\"}}",
+      "note": "max_auth_age far off: a slow host must not turn the SSO steps into re-authentications"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dc/authentication/required-actions/idp_link/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"config\":{\"max_auth_age\":\"86400\"}}",
+      "note": "max_auth_age far off: a slow host must not turn the SSO steps into re-authentications"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-a&kc_action=delete_credential:{{otp}}",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=cora&password=password&credentialId=",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)"
+      },
+      "compare_body": false,
+      "note": "the OTP form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "selectedCredentialId=&otp=287082",
+      "note": "HOTP counter 1: logged in, to the kc_action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/login-actions/required-action?execution=delete_credential&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "delete-credential.ftl with the credential's label (Phone) and the cancel button"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/login-actions/required-action?session_code={{code_a}}&execution=delete_credential&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "cancel-aia=",
+      "capture": {
+        "identity_p": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_p": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "cancel-aia: kc_action_status=cancelled, CUSTOM_REQUIRED_ACTION_ERROR rejected_by_user, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-a&kc_action=delete_credential:{{pw}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "SSO, a federated placeholder id",
+      "capture": {
+        "tab_a": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_a": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/login-actions/required-action?execution=delete_credential&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "case a, offset 0: delete-credential.ftl"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/dc/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/dc/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/login-actions/required-action?execution=delete_credential&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "offset 400: the tab's URL without a session code"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/dc/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-b&kc_action=delete_credential:{{pw}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "SSO, a federated placeholder id",
+      "capture": {
+        "tab_b": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_b": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/login-actions/required-action?execution=delete_credential&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "case b, offset 0: delete-credential.ftl"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/dc/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 200}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/login-actions/required-action?session_code={{code_b}}&execution=delete_credential&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "body": "accept=",
+      "note": "failing removal: the 400 error page"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/dc/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 400}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dc/login-actions/required-action?execution=delete_credential&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "offset 400: the tab's URL without a session code"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/dc/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\": 0}"
+    }
+  ]
+}

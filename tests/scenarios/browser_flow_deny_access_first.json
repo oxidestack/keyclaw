@@ -1,0 +1,133 @@
+{
+  "note": "a client browser-flow override whose first execution is deny-access-authenticator answers its 401 page (FreeMarkerLoginFormsProvider.createErrorPage, {\"error\":...} for a JSON Accept) already at the authorization endpoint. Client `deny`: deny-access then the username/password form, Accept application/json, application/*, text/html and none; client `denycfg`: deny-access alone with denyErrorMessage, Accept application/json and none; then the events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"time\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]+)\"",
+    "\"code_id\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"jx\", \"enabled\": true, \"eventsEnabled\": true, \"authenticationFlows\": [{\"alias\": \"deny-first\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"deny-access-authenticator\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"deny-first-cfg\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"deny-access-authenticator\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"denycfg\"}]}], \"authenticatorConfig\": [{\"alias\": \"denycfg\", \"config\": {\"denyErrorMessage\": \"Go away\"}}], \"users\": [{\"username\": \"u1\", \"enabled\": true, \"email\": \"u1@localhost\", \"firstName\": \"U\", \"lastName\": \"One\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jx/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "deny": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"deny-first\"",
+        "denycfg": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"deny-first-cfg\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"deny\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{deny}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"denycfg\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{denycfg}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny",
+      "headers": {
+        "Accept": "application/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=deny"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=denycfg",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jx/protocol/openid-connect/auth?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=s1&client_id=denycfg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

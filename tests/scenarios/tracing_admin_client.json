@@ -1,0 +1,92 @@
+{
+  "note": "The admin API's `ClientsResource.setClient` writes to the request trace: `createClient` sets the new client as the context's (`ClientsResource.java:240`, `kc.clientId` on the `createClient` span), and the `{client-uuid}` locator `getClient` sets the client it found (`ClientsResource.java:272`, on the locator's span), for the client's own representation and a sub-resource alike; an unknown id throws before the write. `AdminRoot`'s locator keeps the bearer token's client (`admin-cli`). Setup (an admin token) is drained unseen (a sleep past the batch exporter's delay, then a `spans: 0` step with no scope). Server and customizer scopes only.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"value\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"tracing-target\",\"secret\":\"secret\",\"publicClient\":false}",
+      "capture": {
+        "cid": {
+          "header": "Location",
+          "regex": "/clients/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "compare_body": false
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}/client-secret",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/clients/ffffffff-ffff-4fff-bfff-ffffffffffff",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 30,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "kc.sessionId"
+      ]
+    }
+  ]
+}

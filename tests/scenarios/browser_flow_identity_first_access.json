@@ -1,0 +1,270 @@
+{
+ "note": "an identity-first browser flow with conditional sub-flows (AllowDenyAuthenticatorTest, ConditionalUserAttributeAuthenticatorTest): auth-username-form, a CONDITIONAL sub-flow conditional-user-attribute (dept matches regex sa.*) + deny-access-authenticator, a CONDITIONAL sub-flow conditional-user-attribute (dept = eng) + allow-access-authenticator, then auth-password-form. Realm ad1's deny has a denyErrorMessage, ad2's none. sam (sales) is denied after the username (401 error page); otto (eng) and nod (no dept) go on to the password page and log in. Unmanaged attributes are enabled after import so users keep dept.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "%3A(?<masked>[0-9]+)%2Frealms"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"ad1\", \"enabled\": true, \"sslRequired\": \"none\", \"eventsEnabled\": true, \"browserFlow\": \"ad1-browser\", \"authenticationFlows\": [{\"alias\": \"ad1-browser\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"ad1-forms\", \"userSetupAllowed\": false}]}, {\"alias\": \"ad1-forms\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"ad1-deny\", \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 30, \"autheticatorFlow\": true, \"flowAlias\": \"ad1-allow\", \"userSetupAllowed\": false}, {\"authenticator\": \"auth-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 40, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"ad1-deny\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-attribute\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"ad1-sales\"}, {\"authenticator\": \"deny-access-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"ad1-deny-cfg\"}]}, {\"alias\": \"ad1-allow\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-attribute\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"ad1-eng\"}, {\"authenticator\": \"allow-access-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"otto\", \"enabled\": true, \"email\": \"otto@example.org\", \"emailVerified\": true, \"firstName\": \"otto\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}], \"attributes\": {\"dept\": [\"eng\"]}}, {\"username\": \"nopass\", \"enabled\": true, \"email\": \"nopass@example.org\", \"emailVerified\": true, \"firstName\": \"no\", \"lastName\": \"Pass\"}, {\"username\": \"off\", \"enabled\": false, \"email\": \"off@example.org\", \"emailVerified\": true, \"firstName\": \"off\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}, {\"username\": \"sam\", \"enabled\": true, \"email\": \"sam@example.org\", \"emailVerified\": true, \"firstName\": \"sam\", \"lastName\": \"S\", \"attributes\": {\"dept\": [\"sales\"]}, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}, {\"username\": \"nod\", \"enabled\": true, \"email\": \"nod@example.org\", \"emailVerified\": true, \"firstName\": \"no\", \"lastName\": \"Dept\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}], \"clients\": [{\"clientId\": \"myclient\", \"enabled\": true, \"publicClient\": true, \"redirectUris\": [\"http://myclient.com/*\"]}], \"authenticatorConfig\": [{\"alias\": \"ad1-sales\", \"config\": {\"attribute_name\": \"dept\", \"attribute_expected_value\": \"sa.*\", \"regex\": \"true\", \"not\": \"false\"}}, {\"alias\": \"ad1-eng\", \"config\": {\"attribute_name\": \"dept\", \"attribute_expected_value\": \"eng\", \"not\": \"false\"}}, {\"alias\": \"ad1-deny-cfg\", \"config\": {\"denyErrorMessage\": \"Sales may not sign in here\"}}], \"attributes\": {\"userProfileEnabled\": \"false\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ad1/users/profile",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": [{\"name\": \"username\"}, {\"name\": \"email\"}, {\"name\": \"firstName\"}, {\"name\": \"lastName\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/ad1/protocol/openid-connect/auth?response_type=code&client_id=myclient&redirect_uri=http%3A%2F%2Fmyclient.com%2Fcb&scope=openid&state=st1",
+   "capture": {
+    "code": "login-actions/authenticate\\?session_code=([A-Za-z0-9_-]+)",
+    "execution": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+    "tab": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=([A-Za-z0-9_-]+)",
+    "data": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ad1/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=myclient&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=sam"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/ad1/protocol/openid-connect/auth?response_type=code&client_id=myclient&redirect_uri=http%3A%2F%2Fmyclient.com%2Fcb&scope=openid&state=st1",
+   "capture": {
+    "code": "login-actions/authenticate\\?session_code=([A-Za-z0-9_-]+)",
+    "execution": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+    "tab": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=([A-Za-z0-9_-]+)",
+    "data": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ad1/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=myclient&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=otto",
+   "capture": {
+    "code": "login-actions/authenticate\\?session_code=([A-Za-z0-9_-]+)",
+    "execution": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+    "tab": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=([A-Za-z0-9_-]+)",
+    "data": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ad1/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=myclient&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password=secret"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/ad1/protocol/openid-connect/auth?response_type=code&client_id=myclient&redirect_uri=http%3A%2F%2Fmyclient.com%2Fcb&scope=openid&state=st1",
+   "capture": {
+    "code": "login-actions/authenticate\\?session_code=([A-Za-z0-9_-]+)",
+    "execution": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+    "tab": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=([A-Za-z0-9_-]+)",
+    "data": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ad1/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=myclient&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=nod",
+   "capture": {
+    "code": "login-actions/authenticate\\?session_code=([A-Za-z0-9_-]+)",
+    "execution": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+    "tab": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=([A-Za-z0-9_-]+)",
+    "data": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ad1/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=myclient&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "password=secret"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"ad2\", \"enabled\": true, \"sslRequired\": \"none\", \"eventsEnabled\": true, \"browserFlow\": \"ad2-browser\", \"authenticationFlows\": [{\"alias\": \"ad2-browser\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"ad2-forms\", \"userSetupAllowed\": false}]}, {\"alias\": \"ad2-forms\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"ad2-deny\", \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 30, \"autheticatorFlow\": true, \"flowAlias\": \"ad2-allow\", \"userSetupAllowed\": false}, {\"authenticator\": \"auth-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 40, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"ad2-deny\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-attribute\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"ad2-sales\"}, {\"authenticator\": \"deny-access-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"ad2-allow\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-attribute\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"ad2-eng\"}, {\"authenticator\": \"allow-access-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"otto\", \"enabled\": true, \"email\": \"otto@example.org\", \"emailVerified\": true, \"firstName\": \"otto\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}], \"attributes\": {\"dept\": [\"eng\"]}}, {\"username\": \"nopass\", \"enabled\": true, \"email\": \"nopass@example.org\", \"emailVerified\": true, \"firstName\": \"no\", \"lastName\": \"Pass\"}, {\"username\": \"off\", \"enabled\": false, \"email\": \"off@example.org\", \"emailVerified\": true, \"firstName\": \"off\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}, {\"username\": \"sam\", \"enabled\": true, \"email\": \"sam@example.org\", \"emailVerified\": true, \"firstName\": \"sam\", \"lastName\": \"S\", \"attributes\": {\"dept\": [\"sales\"]}, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}, {\"username\": \"nod\", \"enabled\": true, \"email\": \"nod@example.org\", \"emailVerified\": true, \"firstName\": \"no\", \"lastName\": \"Dept\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}], \"clients\": [{\"clientId\": \"myclient\", \"enabled\": true, \"publicClient\": true, \"redirectUris\": [\"http://myclient.com/*\"]}], \"authenticatorConfig\": [{\"alias\": \"ad2-sales\", \"config\": {\"attribute_name\": \"dept\", \"attribute_expected_value\": \"sa.*\", \"regex\": \"true\", \"not\": \"false\"}}, {\"alias\": \"ad2-eng\", \"config\": {\"attribute_name\": \"dept\", \"attribute_expected_value\": \"eng\", \"not\": \"false\"}}], \"attributes\": {\"userProfileEnabled\": \"false\"}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ad2/users/profile",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": [{\"name\": \"username\"}, {\"name\": \"email\"}, {\"name\": \"firstName\"}, {\"name\": \"lastName\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/ad2/protocol/openid-connect/auth?response_type=code&client_id=myclient&redirect_uri=http%3A%2F%2Fmyclient.com%2Fcb&scope=openid&state=st1",
+   "capture": {
+    "code": "login-actions/authenticate\\?session_code=([A-Za-z0-9_-]+)",
+    "execution": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=([0-9a-f-]+)",
+    "tab": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=([A-Za-z0-9_-]+)",
+    "data": "login-actions/authenticate\\?session_code=[A-Za-z0-9_-]+&amp;execution=[0-9a-f-]+&amp;client_id=myclient&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ad2/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=myclient&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=sam"
+  }
+ ]
+}

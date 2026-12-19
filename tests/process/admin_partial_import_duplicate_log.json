@@ -1,0 +1,88 @@
+{
+  "note": "AbstractPartialImport.doImport logs KC-SERVICES0037 with the ModelDuplicateException of a create that hits a unique key only at the flush (a client, user or identity provider created twice in one body) and its `Caused by:` line, the H2 driver's JdbcBatchUpdateException with the index, columns, values and the batched insert. The engine's row key (`/* key:N */`) is masked; frames are dropped from the comparison. Two identity provider mappers of one name in one body are no duplicate (200 on the oracle, no record).",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "/\\* key:[0-9]+ \\*/"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"p\", \"enabled\": true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"clients\": [{\"clientId\": \"d1\"}, {\"clientId\": \"d1\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"username\": \"dupe\"}, {\"username\": \"Dupe\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"identityProviders\": [{\"alias\": \"i\", \"providerId\": \"oidc\"}, {\"alias\": \"i\", \"providerId\": \"oidc\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/p/partialImport",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"ifResourceExists\": \"FAIL\", \"users\": [{\"username\": \"e1\", \"email\": \"a@b.c\"}, {\"username\": \"e2\", \"email\": \"a@b.c\"}]}"
+        }
+      ]
+    }
+  ]
+}

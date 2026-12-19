@@ -1,0 +1,389 @@
+{
+  "note": "POST /admin/realms/{realm}/testSMTPConnection against the scenario's SMTP sink (common::smtp): the answers, and the SMTP commands and raw message bytes the server sends for plain config, non-ASCII and ASCII-ish fromDisplayName, replyTo with and without replyTo display name, envelopeFrom (set and blank), basic auth on and off, invalid/missing from, an unreachable server, an IDN from domain, the legacy form variant, an IDN recipient domain without and with allowutf8, a non-ASCII local part without and with allowutf8. Masks: EHLO's argument is the host's canonical name (SMTPTransport.getLocalHost); Date's value is the send time (MailDateFormat \"EEE, d MMM yyyy HH:mm:ss Z (z)\", zone compared); Message-ID's <hash>.<counter>.<millis> and the boundary's <counter>_<hash>.<millis> come from jakarta.mail.internet.UniqueValue (identity hash, JVM-wide counter, clock).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=admin&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "admin": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/users/{{admin}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"fromDisplayName\":\"Ключ Клоак\",\"replyTo\":\"reply@example.org\",\"replyToDisplayName\":\"Ответ\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"fromDisplayName\":\"Keycloak Tëst\",\"replyTo\":\"reply@example.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"fromDisplayName\":\"Plain Name\",\"replyToDisplayName\":\"ignored without replyTo\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"envelopeFrom\":\"bounce@example.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"envelopeFrom\":\"   \"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"smtp-user\",\"password\":\"smtp-secret\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"false\",\"user\":\"smtp-user\",\"password\":\"smtp-secret\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"fromDisplayName\":\"Keycloak Server Administration Notifications for the Example Organisation\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"fromDisplayName\":\"Уведомления сервера Keycloak для очень длинного названия организации\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"fromDisplayName\":\"Keycloak Inc.\",\"replyTo\":\"reply@example.org\",\"replyToDisplayName\":\"Ops, \\\"Team\\\"\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"starttls\":\"true\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"allowutf8\":\"true\",\"fromDisplayName\":\"Ключ\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"not-an-address\"}"
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\"}"
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-closed-port}}\",\"from\":\"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@kéycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "config={%22host%22%3A%22{{smtp-host}}%22%2C%22port%22%3A%22{{smtp-port}}%22%2C%22from%22%3A%22auto%40keycloak.org%22}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/users/{{admin}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"admin\",\"email\":\"admin@bücher.example\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"allowutf8\":\"true\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/users/{{admin}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"admin\",\"email\":\"ädmin@example.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\"}"
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/testSMTPConnection",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"äuto@keycloak.org\",\"allowutf8\":\"true\"}"
+    },
+    {
+      "mail": 1
+    }
+  ]
+}

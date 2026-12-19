@@ -1,0 +1,65 @@
+{
+  "note": "POST /admin/realms with a representation RepresentationToModel refuses with a RuntimeException (a user's unknown group path) or an IllegalArgumentException (an identity provider's unknown providerId): nothing in RealmsAdminResource.importRealm catches it, so KeycloakErrorHandler logs ERROR `Uncaught server error: <exception>` and answers 500; the realm is not created. Exception texts are the oracle's; Java stack frames are dropped from the comparison.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"ug\", \"enabled\": true, \"users\": [{\"username\": \"u1\", \"groups\": [\"/nosuch\"]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"ip\", \"enabled\": true, \"identityProviders\": [{\"alias\": \"i1\", \"providerId\": \"nosuch\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/ug",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          }
+        }
+      ]
+    }
+  ]
+}

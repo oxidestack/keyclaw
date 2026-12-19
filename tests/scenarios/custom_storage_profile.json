@@ -1,0 +1,217 @@
+{
+  "note": "consolidate-108 note: a `user-password-map-arq` user without import (`AbstractUserAdapterFederatedStorage`) completes VERIFY_PROFILE (no profile) and a stored UPDATE_PROFILE after a browser login; the profile and the removed required action go through the provider's federated storage (`fed_user_attribute`, `fed_user_required_action`), as the admin reads show.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(jti|session_state)\" ?: ?\"(?<masked>[^\"]+)\"",
+    "\"(nbf|expires_in|refresh_expires_in)\":(?<masked>[0-9]+)",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cp\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000021\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}]}, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost:8180/*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cp/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"vera\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cp/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"uma\", \"email\": \"uma@x.com\", \"firstName\": \"Uma\", \"lastName\": \"Old\", \"enabled\": true, \"requiredActions\": [\"UPDATE_PROFILE\"], \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cp/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&scope=openid&state=s_a",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "execution_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/login-actions/authenticate?session_code={{code_a}}&execution={{execution_a}}&client_id=app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=vera&password=secret&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cp/login-actions/required-action?execution=VERIFY_PROFILE&client_id=app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/login-actions/required-action?session_code={{code_a}}&execution=VERIFY_PROFILE&client_id=app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "email=vera%40x.com&firstName=Vera&lastName=Fed",
+      "capture": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/users/f:aaaaaaaa-0000-0000-0000-000000000021:vera",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cp/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2Flocalhost%3A8180%2Fcb&scope=openid&state=s_b",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "execution_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/login-actions/authenticate?session_code={{code_b}}&execution={{execution_b}}&client_id=app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=uma&password=secret&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cp/login-actions/required-action?execution=UPDATE_PROFILE&client_id=app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cp/login-actions/required-action?session_code={{code_b}}&execution=UPDATE_PROFILE&client_id=app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "email=uma%40x.com&firstName=Uma&lastName=New",
+      "capture": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/users/f:aaaaaaaa-0000-0000-0000-000000000021:uma",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cp/users?briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

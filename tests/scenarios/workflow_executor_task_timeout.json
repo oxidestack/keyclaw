@@ -1,0 +1,172 @@
+{
+  "note": "the blocking workflow executor waits for a task at most spi-workflow--default--executor-task-timeout (DefaultWorkflowProviderFactory, 1000 ms by default; WorkflowExecutor.submit's orTimeout(...).join()). A notify-user step whose realm SMTP server is a black hole (192.0.2.1, TEST-NET-1, connectionTimeout 2000 ms) outlives the default: the ad-hoc activation answers 500 unknown_error (the CompletionException(TimeoutException) out of the commit) while the task carries on, so alice is still enabled right after the 500 and disabled by the next step once the connect has failed, about 2 s later (three more 1 s timeouts in between). Relies on SYNs to 192.0.2.1 being dropped, not refused.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"wftimeout\", \"enabled\": true, \"smtpServer\": {\"host\": \"192.0.2.1\", \"port\": \"25\", \"from\": \"auto@keycloak.org\", \"connectionTimeout\": \"2000\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\"}",
+      "capture": {
+        "alice": {
+          "header": "Location",
+          "regex": "/users/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\"}",
+      "capture": {
+        "bob": {
+          "header": "Location",
+          "regex": "/users/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"carol\", \"enabled\": true, \"email\": \"carol@example.org\"}",
+      "capture": {
+        "carol": {
+          "header": "Location",
+          "regex": "/users/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"dave\", \"enabled\": true, \"email\": \"dave@example.org\"}",
+      "capture": {
+        "dave": {
+          "header": "Location",
+          "regex": "/users/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"slow\", \"steps\": [{\"uses\": \"notify-user\"}, {\"uses\": \"disable-user\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/workflows/{{wf}}/activate/USERS/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wftimeout/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/workflows/{{wf}}/activate/USERS/{{bob}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/workflows/{{wf}}/activate/USERS/{{carol}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wftimeout/workflows/{{wf}}/activate/USERS/{{dave}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/wftimeout/users/{{alice}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

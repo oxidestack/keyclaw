@@ -1,0 +1,833 @@
+{
+ "note": "Role lists and role/scope mappings read by key: a client's roles paged and searched; role mappings of groups and a user granted by name and id (a client role named like a realm role, another client's role of the same name, another realm's role, a missing id), listed directly, through a parent group and through composites (brief and full); scope mappings of a client without full scope whose own role reaches a realm role, a realm-level add by a client role's id, removal by name; the admin console's effective and available client roles. Every unordered list holds at most one role (the oracle serves them from hash sets).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(createdTimestamp|time)\":[0-9]+"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"rmk\",\"enabled\":true}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"rmk2\",\"enabled\":true}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk2/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"x\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk2/roles/x",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "x": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"app\",\"fullScopeAllowed\":false}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"other\",\"fullScopeAllowed\":false}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients?clientId=app",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "app": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients?clientId=other",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "other": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"c1\",\"description\":\"client one\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"c2\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"r1\",\"description\":\"app role named like a realm role\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"r3\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"r1\",\"description\":\"first\",\"attributes\":{\"a\":[\"1\"]},\"composite\":true,\"composites\":{\"client\":{\"app\":[\"c1\"]}}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{other}}/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"c1\",\"composite\":true,\"composites\":{\"realm\":[\"r3\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/roles/r1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "r1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles/c1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "c1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles/c2",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "c2": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles/r1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "ar1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/roles/c1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "oc1": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles?first=0&max=2",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles?first=2&max=5",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles?search=CLIENT",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{app}}/roles?search=r&briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/roles",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/roles?briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"g\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups?search=g&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "g": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{g}}/children",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"k\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{g}}/children",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "k": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\":\"h\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups?search=h&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "h": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{ar1}}\",\"name\":\"r1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{x}}\",\"name\":\"x\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"name\":\"r1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{r1}}\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{r1}}\",\"name\":\"r1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{r1}}\",\"name\":\"r1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{oc1}}\",\"name\":\"c1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{other}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{c1}}\",\"name\":\"c1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{c2}}\",\"name\":\"c2\"}]"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/realm/composite?briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/clients/{{app}}/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/clients/{{app}}/composite?briefRepresentation=false",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/clients/{{other}}/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/clients/{{other}}/available",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{other}}/available",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/rmk/groups/{{g}}/role-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{ar1}}\",\"name\":\"r1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{h}}/role-mappings",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/groups/{{k}}/role-mappings/clients/{{app}}/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"user1\",\"enabled\":true}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/users?username=user1&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "u": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{c1}}\",\"name\":\"c1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{c1}}\",\"name\":\"c1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{other}}/available",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{c1}}\",\"name\":\"c1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/users/{{u}}/role-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/realm/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/clients/{{app}}/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{x}}\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"id\":\"{{c2}}\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"name\":\"nope\"}]"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"name\":\"r1\",\"id\":\"{{r1}}\"}]"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[{\"name\":\"r1\"}]"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/clients/{{app}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/clients/{{app}}/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/realm",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/scope-mappings/realm/composite",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/clients/{{other}}/evaluate-scopes/scope-mappings/{{app}}/granted",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/ui-ext/effective-roles/groups/{{k}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/ui-ext/available-roles/groups/{{k}}?search=app&first=0&max=1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/ui-ext/available-roles/groups/{{k}}?search=app&first=1&max=1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rmk/ui-ext/available-roles/groups/{{h}}?search=other",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   }
+  }
+ ]
+}

@@ -1,0 +1,397 @@
+{
+  "note": "without FGAP, a manage-clients admin changes fullScopeAllowed; a manage-users admin maps realm-management roles, AdminRoles.ALL_ROLES (impersonation included) going through RolePermissions.checkAdminRoles (IllegalAdminUpgradeTest).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(session_state|ipAddress|sessionId)\":\"[^\"]*\"",
+    "\"id\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(createdTimestamp|createdDate|time|start|lastAccess|notBefore)\":[0-9]+",
+    "KEYCLOAK_SESSION=(?P<masked>[A-Za-z0-9_-]{43});",
+    "\"(exp|iat)\":(?P<masked>[0-9]+)",
+    "\"(sid|state_checker)\":\"(?P<masked>[^\"]*)\"",
+    "\"jti\":\"(?P<masked>[^\"]*)\"",
+    "\"kid\" ?: ?\"(?P<masked>[^\"]*)\"",
+    "\"value\":\"(?P<masked>[^\"]*)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "compare_body": false,
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"offu\",\"enabled\":true,\"clients\":[{\"clientId\":\"app2\",\"publicClient\":false,\"secret\":\"s2\",\"fullScopeAllowed\":false}],\"users\":[{\"username\":\"cadmin\",\"enabled\":true,\"firstName\":\"cadmin\",\"lastName\":\"x\",\"email\":\"cadmin@example.com\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"query-clients\"]}},{\"username\":\"uadmin\",\"enabled\":true,\"firstName\":\"uadmin\",\"lastName\":\"x\",\"email\":\"uadmin@example.com\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"realm-management\":[\"manage-users\"]}},{\"username\":\"target\",\"enabled\":true,\"firstName\":\"t\",\"lastName\":\"x\",\"email\":\"target@example.com\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/users?username=cadmin&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cadmin": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/users?username=uadmin&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uadmin": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/users?username=target&exact=true&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "target": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients?clientId=app2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients?clientId=realm-management",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "rm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "impersonation": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/manage-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "manage_users": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/view-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "view_users": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/view-clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "view_clients": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/manage-realm",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "manage_realm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/query-users",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "query_users": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/realm-admin",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "realm_admin": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{rm}}/roles/manage-clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "manage_clients": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{cadmin}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{manage_clients}}\",\"name\":\"manage-clients\"}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/offu/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=cadmin&password=password",
+      "compare_body": false,
+      "capture": {
+        "ct": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/offu/clients/{{app2}}",
+      "headers": {
+        "Authorization": "Bearer {{ct}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"app2\",\"fullScopeAllowed\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/clients/{{app2}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/offu/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=uadmin&password=password",
+      "compare_body": false,
+      "capture": {
+        "ut": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{impersonation}}\",\"name\":\"impersonation\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{impersonation}}\",\"name\":\"impersonation\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{manage_users}}\",\"name\":\"manage-users\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{manage_users}}\",\"name\":\"manage-users\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{view_users}}\",\"name\":\"view-users\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{view_users}}\",\"name\":\"view-users\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{view_clients}}\",\"name\":\"view-clients\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{view_clients}}\",\"name\":\"view-clients\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{manage_realm}}\",\"name\":\"manage-realm\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{manage_realm}}\",\"name\":\"manage-realm\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{query_users}}\",\"name\":\"query-users\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{query_users}}\",\"name\":\"query-users\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{realm_admin}}\",\"name\":\"realm-admin\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{ut}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{realm_admin}}\",\"name\":\"realm-admin\",\"clientRole\":true}]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/offu/users/{{target}}/role-mappings/clients/{{rm}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

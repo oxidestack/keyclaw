@@ -1,0 +1,51 @@
+{
+  "note": "KeycloakApplication.bootstrap runs the new install's master realm, the startup import and createTemporaryAdmin in one transaction (KeycloakApplication.java:149-150), so when createTemporaryAdmin aborts the startup on the dev-file store nothing it wrote survives: the next start is a new install again. The imported master holds `admin` and the client `temp-admin`: the first start aborts on the user, the second creates `boss` and aborts on the service account, the third (no import) is a new install whose own temporary admins are created and whose master holds one user, its own `admin`, and no `boss`. Ids, tokens and timestamps are masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "files": {
+    "data/import/master-realm.json": "{\"realm\":\"master\",\"enabled\":true,\"users\":[{\"username\":\"admin\",\"enabled\":true}],\"clients\":[{\"clientId\":\"temp-admin\",\"enabled\":true}]}\n"
+  },
+  "invocations": [
+    {
+      "args": ["start-dev", "--import-realm"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "pw" }
+    },
+    {
+      "args": ["start-dev", "--import-realm"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "boss", "KC_BOOTSTRAP_ADMIN_PASSWORD": "pw", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret" }
+    },
+    {
+      "args": ["start-dev"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "pw", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=client_credentials&client_id=temp-admin&client_secret=s3cret",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users/count",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=boss&exact=true&briefRepresentation=true",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        }
+      ]
+    }
+  ]
+}

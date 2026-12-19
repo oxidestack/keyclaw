@@ -1,0 +1,310 @@
+{
+  "note": "Realm import of organizations (importOrganizations: JpaOrganizationProvider.create, toModel's attributes and domains, identity providers by alias, MANAGED and UNMANAGED members by username), read back through the organization API (an identity provider linked to a disabled organization is stored disabled); then each failure (blank name, duplicate alias or name, invalid redirect URL, unknown identity provider or member, a member or identity provider given twice, invalid or duplicate domain, a name with a space and no alias, organizations of a realm without organizationsEnabled) and what each left behind. UUIDs, tokens and times are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"io\",\"enabled\":true,\"organizationsEnabled\":true,\"identityProviders\":[{\"alias\":\"idp1\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"kc.org.domain\":\"a.example\"}},{\"alias\":\"idp2\",\"providerId\":\"oidc\",\"enabled\":true,\"config\":{\"clientId\":\"x\",\"clientSecret\":\"y\",\"authorizationUrl\":\"https://idp.example/auth\",\"tokenUrl\":\"https://idp.example/token\",\"kc.org.domain\":\"a.example\"}}],\"users\":[{\"username\":\"alice\",\"enabled\":true},{\"username\":\"bob\",\"enabled\":true}],\"organizations\":[{\"name\":\"Org A\",\"alias\":\"orga\",\"description\":\"d\",\"redirectUrl\":\"https://a.example/x\",\"enabled\":false,\"attributes\":{\"k\":[\"v1\",\"v2\"],\"e\":[]},\"domains\":[{\"name\":\"a.example\",\"verified\":true},null,{\"name\":\" \"},{\"name\":\"a.example\"}],\"identityProviders\":[{\"alias\":\"idp1\"}],\"members\":[{\"username\":\"alice\",\"membershipType\":\"MANAGED\"},{\"username\":\"Bob\"}]},{\"name\":\"orgb\",\"redirectUrl\":\"\",\"domains\":[{\"name\":\"B.example\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/io/organizations?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "orga": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/io/organizations/{{orga}}/members",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/io/organizations/{{orga}}/identity-providers",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/io/identity-provider/instances/idp1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/io/identity-provider/instances/idp2",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/io/groups?briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof1\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\" \"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof2\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\"},{\"name\":\"y\",\"alias\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof3\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\"},{\"name\":\"x\",\"alias\":\"z\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof4\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\",\"redirectUrl\":\"ftp://nope\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof5\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\",\"identityProviders\":[{\"alias\":\"nope\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof6\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\",\"members\":[{\"username\":\"nobody\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof7\",\"organizationsEnabled\":true,\"users\":[{\"username\":\"u\"}],\"organizations\":[{\"name\":\"x\",\"members\":[{\"username\":\"u\"},{\"username\":\"u\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof8\",\"organizationsEnabled\":true,\"identityProviders\":[{\"alias\":\"i\",\"providerId\":\"oidc\",\"config\":{\"clientId\":\"x\"}}],\"organizations\":[{\"name\":\"x\",\"identityProviders\":[{\"alias\":\"i\"}]},{\"name\":\"y\",\"identityProviders\":[{\"alias\":\"i\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof9\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\",\"domains\":[{\"name\":\"not a domain\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof10\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"x\",\"domains\":[{\"name\":\"d.example\"}]},{\"name\":\"y\",\"domains\":[{\"name\":\"d.example\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof11\",\"organizationsEnabled\":true,\"organizations\":[{\"name\":\"with space\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"iof12\",\"organizationsEnabled\":false,\"organizations\":[{\"name\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof1/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof2/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof3/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof4/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof5/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof6/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof7/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof8/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof9/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof10/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof11/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/iof12/organizations",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

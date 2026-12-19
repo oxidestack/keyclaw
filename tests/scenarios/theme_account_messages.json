@@ -1,0 +1,72 @@
+{
+  "note": "the keycloak.v3 account theme of org.keycloak.keycloak-account-ui-26.5.3.jar under start-dev. ThemeResource.getLocalizationTexts for the default account theme (keycloak.v3, parent base) in de and en, plain and with source=true, and with ?theme=keycloak.v3 named: the theme's own bundles over base's. The lists' order is a Hashtable's and a HashSet's (not contract): they are compared as sets of whole entries (the `key`/`source`/`value` set rule in tests/common/canonical.rs). Then resources of the JAR through ThemeResource.getResource: content.json, the Vite manifest, a JAR directory (empty) and a missing path; and an HTML resource of the themes JAR (DefaultSecurityHeadersProvider picks the REST header set for JSON, the HTML set for text/html). The resource tag is the random MIGRATION_MODEL id, taken from the authorization endpoint's error page for a request without client_id.",
+  "options": {
+    "args": [
+      "start-dev"
+    ]
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth",
+      "capture": {
+        "tag": "/resources/([0-9a-z]{5})/"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/account/de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/account/en"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/account/de?source=true"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/account/en?theme=keycloak.v3"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/master/account/pt-BR?theme=keycloak.v3"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/keycloak.v3/content.json"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/keycloak.v3/.vite/manifest.json"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/keycloak.v3/assets"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/keycloak.v3/nosuchfile.js"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/common/keycloak/vendor/patternfly-v4/assets/fonts/overpass-webfont/example.html"
+    }
+  ]
+}

@@ -1,0 +1,1360 @@
+{
+  "note": "identity-provider mappers of a SAML broker (realm `provider` is the SAML IdP of realm `consumer`): attribute importer (by name, by friendly name, list, missing, firstName/lastName), hardcoded attribute and role, saml-role-idp-mapper (name, friendly name, list value, no match, no value), XPath attribute importer (element, namespace prefix, function, empty, bad expression), advanced role (plain, regex, mismatch, repeated name), advanced group (plain, mismatch, regex). Mapper-level sync mode against the provider's (IMPORT/FORCE, FORCE/IMPORT, LEGACY/FORCE, IMPORT/LEGACY, FORCE with no mapper sync mode = LEGACY).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[^\":]+)::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId)\":\"(?<masked>[^\"]+)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"clients\":[{\"clientId\":\"consumer-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml.server.signature\":\"false\",\"saml.assertion.signature\":\"false\",\"saml_force_post_binding\":\"false\",\"saml.authnstatement\":\"true\"},\"protocolMappers\":[{\"name\":\"dept\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"dept\",\"attribute.name\":\"dept\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"teams\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"teams\",\"attribute.name\":\"teams\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"true\"}},{\"name\":\"tier\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"tier\",\"attribute.name\":\"tier\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"city\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"city\",\"attribute.name\":\"urn:city\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\",\"friendly.name\":\"cityfriendly\"}},{\"name\":\"nick\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"nick\",\"attribute.name\":\"nick\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"fam\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"fam\",\"attribute.name\":\"fam\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"card\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"card\",\"attribute.name\":\"card\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"cardf\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"card\",\"attribute.name\":\"urn:card\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\",\"friendly.name\":\"cardfriendly\"}}]}],\"users\":[{\"username\":\"usr0\",\"enabled\":true,\"email\":\"usr0@example.com\",\"emailVerified\":true,\"firstName\":\"Usr0\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"usr0-nick\"],\"fam\":[\"User\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"usr1\",\"enabled\":true,\"email\":\"usr1@example.com\",\"emailVerified\":true,\"firstName\":\"Usr1\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"usr1-nick\"],\"fam\":[\"User\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"usr2\",\"enabled\":true,\"email\":\"usr2@example.com\",\"emailVerified\":true,\"firstName\":\"Usr2\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"usr2-nick\"],\"fam\":[\"User\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"usr3\",\"enabled\":true,\"email\":\"usr3@example.com\",\"emailVerified\":true,\"firstName\":\"Usr3\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"usr3-nick\"],\"fam\":[\"User\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"usr4\",\"enabled\":true,\"email\":\"usr4@example.com\",\"emailVerified\":true,\"firstName\":\"Usr4\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"usr4-nick\"],\"fam\":[\"User\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}],\"roles\":{\"realm\":[{\"name\":\"r-hard\"},{\"name\":\"r-claim\"},{\"name\":\"r-team\"},{\"name\":\"r-no\"},{\"name\":\"r-empty\"},{\"name\":\"r-adv\"},{\"name\":\"r-regex\"},{\"name\":\"r-advno\"},{\"name\":\"r-multi\"}],\"client\":{\"app\":[{\"name\":\"c-friendly\"}]}},\"groups\":[{\"name\":\"staff\"},{\"name\":\"eng\"},{\"name\":\"sales\"}],\"identityProviders\":[{\"alias\":\"imp-f\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\"}},{\"alias\":\"frc-i\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"FORCE\",\"principalType\":\"SUBJECT\"}},{\"alias\":\"leg-f\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"LEGACY\",\"principalType\":\"SUBJECT\"}},{\"alias\":\"imp-l\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\"}},{\"alias\":\"frc-u\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"FORCE\",\"principalType\":\"SUBJECT\"}}],\"identityProviderMappers\":[{\"name\":\"attr-dept\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"user.attribute\":\"dept\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-teams\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"teams\",\"user.attribute\":\"teams\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-city\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cityfriendly\",\"user.attribute\":\"city\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-city2\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"cityfriendly\",\"user.attribute\":\"city2\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-missing\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nothing\",\"user.attribute\":\"ghost\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-first\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nick\",\"user.attribute\":\"firstName\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-last\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"fam\",\"user.attribute\":\"lastName\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-plain\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"card\",\"attribute.xpath\":\"/root/*[local-name()='P']/*[local-name()='N']\",\"user.attribute\":\"xp1\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-ns\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cardfriendly\",\"attribute.xpath\":\"string(/root/p:P/p:Z)\",\"user.attribute\":\"xp2\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-fn\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"concat(/root, '-x')\",\"user.attribute\":\"xp3\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-empty\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"/root/none\",\"user.attribute\":\"xp4\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-bad\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"//[\",\"user.attribute\":\"xp5\",\"syncMode\":\"FORCE\"}},{\"name\":\"hard-attr\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"src\",\"attribute.value\":\"saml\",\"syncMode\":\"FORCE\"}},{\"name\":\"hard-role\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"role\":\"r-hard\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-tier\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-claim\",\"attribute.name\":\"tier\",\"attribute.value\":\"gold\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-team\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-team\",\"attribute.name\":\"teams\",\"attribute.value\":\"b\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-friendly\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"app.c-friendly\",\"attribute.friendly.name\":\"cityfriendly\",\"attribute.value\":\"Oslo\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-no\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-no\",\"attribute.name\":\"tier\",\"attribute.value\":\"silver\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-empty\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-empty\",\"attribute.name\":\"ghost-attr\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-adv\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"gold\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role-regex\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-regex\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"e.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role-no\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-advno\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"silver\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role-multi\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-multi\",\"attributes\":\"[{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"a\\\"},{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"b\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-group\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/eng\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-group-no\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/sales\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"sales\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-group-regex\",\"identityProviderAlias\":\"imp-f\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/staff\",\"attributes\":\"[{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"g.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-dept\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"user.attribute\":\"dept\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-teams\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"teams\",\"user.attribute\":\"teams\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-city\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cityfriendly\",\"user.attribute\":\"city\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-city2\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"cityfriendly\",\"user.attribute\":\"city2\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-missing\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nothing\",\"user.attribute\":\"ghost\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-first\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nick\",\"user.attribute\":\"firstName\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-last\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"fam\",\"user.attribute\":\"lastName\",\"syncMode\":\"IMPORT\"}},{\"name\":\"xp-plain\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"card\",\"attribute.xpath\":\"/root/*[local-name()='P']/*[local-name()='N']\",\"user.attribute\":\"xp1\",\"syncMode\":\"IMPORT\"}},{\"name\":\"xp-ns\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cardfriendly\",\"attribute.xpath\":\"string(/root/p:P/p:Z)\",\"user.attribute\":\"xp2\",\"syncMode\":\"IMPORT\"}},{\"name\":\"xp-fn\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"concat(/root, '-x')\",\"user.attribute\":\"xp3\",\"syncMode\":\"IMPORT\"}},{\"name\":\"xp-empty\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"/root/none\",\"user.attribute\":\"xp4\",\"syncMode\":\"IMPORT\"}},{\"name\":\"xp-bad\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"//[\",\"user.attribute\":\"xp5\",\"syncMode\":\"IMPORT\"}},{\"name\":\"hard-attr\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"src\",\"attribute.value\":\"saml\",\"syncMode\":\"IMPORT\"}},{\"name\":\"hard-role\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"role\":\"r-hard\",\"syncMode\":\"IMPORT\"}},{\"name\":\"role-tier\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-claim\",\"attribute.name\":\"tier\",\"attribute.value\":\"gold\",\"syncMode\":\"IMPORT\"}},{\"name\":\"role-team\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-team\",\"attribute.name\":\"teams\",\"attribute.value\":\"b\",\"syncMode\":\"IMPORT\"}},{\"name\":\"role-friendly\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"app.c-friendly\",\"attribute.friendly.name\":\"cityfriendly\",\"attribute.value\":\"Oslo\",\"syncMode\":\"IMPORT\"}},{\"name\":\"role-no\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-no\",\"attribute.name\":\"tier\",\"attribute.value\":\"silver\",\"syncMode\":\"IMPORT\"}},{\"name\":\"role-empty\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-empty\",\"attribute.name\":\"ghost-attr\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-role\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-adv\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"gold\\\"}]\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-role-regex\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-regex\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"e.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-role-no\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-advno\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"silver\\\"}]\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-role-multi\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-multi\",\"attributes\":\"[{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"a\\\"},{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"b\\\"}]\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-group\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/eng\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"}]\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-group-no\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/sales\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"sales\\\"}]\",\"syncMode\":\"IMPORT\"}},{\"name\":\"adv-group-regex\",\"identityProviderAlias\":\"frc-i\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/staff\",\"attributes\":\"[{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"g.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"IMPORT\"}},{\"name\":\"attr-dept\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"user.attribute\":\"dept\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-teams\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"teams\",\"user.attribute\":\"teams\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-city\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cityfriendly\",\"user.attribute\":\"city\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-city2\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"cityfriendly\",\"user.attribute\":\"city2\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-missing\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nothing\",\"user.attribute\":\"ghost\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-first\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nick\",\"user.attribute\":\"firstName\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-last\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"fam\",\"user.attribute\":\"lastName\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-plain\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"card\",\"attribute.xpath\":\"/root/*[local-name()='P']/*[local-name()='N']\",\"user.attribute\":\"xp1\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-ns\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cardfriendly\",\"attribute.xpath\":\"string(/root/p:P/p:Z)\",\"user.attribute\":\"xp2\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-fn\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"concat(/root, '-x')\",\"user.attribute\":\"xp3\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-empty\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"/root/none\",\"user.attribute\":\"xp4\",\"syncMode\":\"FORCE\"}},{\"name\":\"xp-bad\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"//[\",\"user.attribute\":\"xp5\",\"syncMode\":\"FORCE\"}},{\"name\":\"hard-attr\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"src\",\"attribute.value\":\"saml\",\"syncMode\":\"FORCE\"}},{\"name\":\"hard-role\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"role\":\"r-hard\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-tier\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-claim\",\"attribute.name\":\"tier\",\"attribute.value\":\"gold\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-team\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-team\",\"attribute.name\":\"teams\",\"attribute.value\":\"b\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-friendly\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"app.c-friendly\",\"attribute.friendly.name\":\"cityfriendly\",\"attribute.value\":\"Oslo\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-no\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-no\",\"attribute.name\":\"tier\",\"attribute.value\":\"silver\",\"syncMode\":\"FORCE\"}},{\"name\":\"role-empty\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-empty\",\"attribute.name\":\"ghost-attr\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-adv\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"gold\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role-regex\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-regex\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"e.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role-no\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-advno\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"silver\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-role-multi\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-multi\",\"attributes\":\"[{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"a\\\"},{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"b\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-group\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/eng\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-group-no\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/sales\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"sales\\\"}]\",\"syncMode\":\"FORCE\"}},{\"name\":\"adv-group-regex\",\"identityProviderAlias\":\"leg-f\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/staff\",\"attributes\":\"[{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"g.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"FORCE\"}},{\"name\":\"attr-dept\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"user.attribute\":\"dept\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-teams\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"teams\",\"user.attribute\":\"teams\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-city\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cityfriendly\",\"user.attribute\":\"city\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-city2\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"cityfriendly\",\"user.attribute\":\"city2\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-missing\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nothing\",\"user.attribute\":\"ghost\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-first\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nick\",\"user.attribute\":\"firstName\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-last\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"fam\",\"user.attribute\":\"lastName\",\"syncMode\":\"LEGACY\"}},{\"name\":\"xp-plain\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"card\",\"attribute.xpath\":\"/root/*[local-name()='P']/*[local-name()='N']\",\"user.attribute\":\"xp1\",\"syncMode\":\"LEGACY\"}},{\"name\":\"xp-ns\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cardfriendly\",\"attribute.xpath\":\"string(/root/p:P/p:Z)\",\"user.attribute\":\"xp2\",\"syncMode\":\"LEGACY\"}},{\"name\":\"xp-fn\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"concat(/root, '-x')\",\"user.attribute\":\"xp3\",\"syncMode\":\"LEGACY\"}},{\"name\":\"xp-empty\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"/root/none\",\"user.attribute\":\"xp4\",\"syncMode\":\"LEGACY\"}},{\"name\":\"xp-bad\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"//[\",\"user.attribute\":\"xp5\",\"syncMode\":\"LEGACY\"}},{\"name\":\"hard-attr\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"src\",\"attribute.value\":\"saml\",\"syncMode\":\"LEGACY\"}},{\"name\":\"hard-role\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"role\":\"r-hard\",\"syncMode\":\"LEGACY\"}},{\"name\":\"role-tier\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-claim\",\"attribute.name\":\"tier\",\"attribute.value\":\"gold\",\"syncMode\":\"LEGACY\"}},{\"name\":\"role-team\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-team\",\"attribute.name\":\"teams\",\"attribute.value\":\"b\",\"syncMode\":\"LEGACY\"}},{\"name\":\"role-friendly\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"app.c-friendly\",\"attribute.friendly.name\":\"cityfriendly\",\"attribute.value\":\"Oslo\",\"syncMode\":\"LEGACY\"}},{\"name\":\"role-no\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-no\",\"attribute.name\":\"tier\",\"attribute.value\":\"silver\",\"syncMode\":\"LEGACY\"}},{\"name\":\"role-empty\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-empty\",\"attribute.name\":\"ghost-attr\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-role\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-adv\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"gold\\\"}]\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-role-regex\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-regex\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"e.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-role-no\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-advno\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"silver\\\"}]\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-role-multi\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-multi\",\"attributes\":\"[{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"a\\\"},{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"b\\\"}]\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-group\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/eng\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"}]\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-group-no\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/sales\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"sales\\\"}]\",\"syncMode\":\"LEGACY\"}},{\"name\":\"adv-group-regex\",\"identityProviderAlias\":\"imp-l\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/staff\",\"attributes\":\"[{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"g.*\\\"}]\",\"are.attribute.values.regex\":\"true\",\"syncMode\":\"LEGACY\"}},{\"name\":\"attr-dept\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"user.attribute\":\"dept\"}},{\"name\":\"attr-teams\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"teams\",\"user.attribute\":\"teams\"}},{\"name\":\"attr-city\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cityfriendly\",\"user.attribute\":\"city\"}},{\"name\":\"attr-city2\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"cityfriendly\",\"user.attribute\":\"city2\"}},{\"name\":\"attr-missing\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nothing\",\"user.attribute\":\"ghost\"}},{\"name\":\"attr-first\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"nick\",\"user.attribute\":\"firstName\"}},{\"name\":\"attr-last\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-user-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"fam\",\"user.attribute\":\"lastName\"}},{\"name\":\"xp-plain\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"card\",\"attribute.xpath\":\"/root/*[local-name()='P']/*[local-name()='N']\",\"user.attribute\":\"xp1\"}},{\"name\":\"xp-ns\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.friendly.name\":\"cardfriendly\",\"attribute.xpath\":\"string(/root/p:P/p:Z)\",\"user.attribute\":\"xp2\"}},{\"name\":\"xp-fn\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"concat(/root, '-x')\",\"user.attribute\":\"xp3\"}},{\"name\":\"xp-empty\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"/root/none\",\"user.attribute\":\"xp4\"}},{\"name\":\"xp-bad\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-xpath-attribute-idp-mapper\",\"config\":{\"attribute.name\":\"dept\",\"attribute.xpath\":\"//[\",\"user.attribute\":\"xp5\"}},{\"name\":\"hard-attr\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"src\",\"attribute.value\":\"saml\"}},{\"name\":\"hard-role\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"role\":\"r-hard\"}},{\"name\":\"role-tier\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-claim\",\"attribute.name\":\"tier\",\"attribute.value\":\"gold\"}},{\"name\":\"role-team\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-team\",\"attribute.name\":\"teams\",\"attribute.value\":\"b\"}},{\"name\":\"role-friendly\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"app.c-friendly\",\"attribute.friendly.name\":\"cityfriendly\",\"attribute.value\":\"Oslo\"}},{\"name\":\"role-no\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-no\",\"attribute.name\":\"tier\",\"attribute.value\":\"silver\"}},{\"name\":\"role-empty\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-role-idp-mapper\",\"config\":{\"role\":\"r-empty\",\"attribute.name\":\"ghost-attr\"}},{\"name\":\"adv-role\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-adv\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"gold\\\"}]\"}},{\"name\":\"adv-role-regex\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-regex\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"e.*\\\"}]\",\"are.attribute.values.regex\":\"true\"}},{\"name\":\"adv-role-no\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-advno\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"},{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"silver\\\"}]\"}},{\"name\":\"adv-role-multi\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-role-idp-mapper\",\"config\":{\"role\":\"r-multi\",\"attributes\":\"[{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"a\\\"},{\\\"key\\\":\\\"teams\\\",\\\"value\\\":\\\"b\\\"}]\"}},{\"name\":\"adv-group\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/eng\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"eng\\\"}]\"}},{\"name\":\"adv-group-no\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/sales\",\"attributes\":\"[{\\\"key\\\":\\\"dept\\\",\\\"value\\\":\\\"sales\\\"}]\"}},{\"name\":\"adv-group-regex\",\"identityProviderAlias\":\"frc-u\",\"identityProviderMapper\":\"saml-advanced-group-idp-mapper\",\"config\":{\"group\":\"/staff\",\"attributes\":\"[{\\\"key\\\":\\\"tier\\\",\\\"value\\\":\\\"g.*\\\"}]\",\"are.attribute.values.regex\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-f/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr0&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-f/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr0%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ua0": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua0}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua0}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua0}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-i/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr1&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-i/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr1%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ua1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua1}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/leg-f/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr2&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/leg-f/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr2%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ua2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua2}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua2}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua2}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-l/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr3&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-l/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr3%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ua3": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua3}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua3}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua3}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-u/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr4&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-u/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr4%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ua4": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua4}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua4}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ua4}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=usr0&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pidp0": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/{{pidp0}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr0\",\"enabled\":true,\"email\":\"usr0@example.com\",\"emailVerified\":true,\"firstName\":\"Usr0\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"sales\"],\"teams\":[\"c\"],\"tier\":[\"silver\"],\"city\":[\"Bergen\"],\"nick\":[\"usr0-newnick\"],\"fam\":[\"Renamed\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=usr1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pidp1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/{{pidp1}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr1\",\"enabled\":true,\"email\":\"usr1@example.com\",\"emailVerified\":true,\"firstName\":\"Usr1\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"sales\"],\"teams\":[\"c\"],\"tier\":[\"silver\"],\"city\":[\"Bergen\"],\"nick\":[\"usr1-newnick\"],\"fam\":[\"Renamed\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=usr2&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pidp2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/{{pidp2}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr2\",\"enabled\":true,\"email\":\"usr2@example.com\",\"emailVerified\":true,\"firstName\":\"Usr2\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"sales\"],\"teams\":[\"c\"],\"tier\":[\"silver\"],\"city\":[\"Bergen\"],\"nick\":[\"usr2-newnick\"],\"fam\":[\"Renamed\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=usr3&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pidp3": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/{{pidp3}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr3\",\"enabled\":true,\"email\":\"usr3@example.com\",\"emailVerified\":true,\"firstName\":\"Usr3\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"sales\"],\"teams\":[\"c\"],\"tier\":[\"silver\"],\"city\":[\"Bergen\"],\"nick\":[\"usr3-newnick\"],\"fam\":[\"Renamed\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=usr4&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pidp4": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/{{pidp4}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"usr4\",\"enabled\":true,\"email\":\"usr4@example.com\",\"emailVerified\":true,\"firstName\":\"Usr4\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"sales\"],\"teams\":[\"c\"],\"tier\":[\"silver\"],\"city\":[\"Bergen\"],\"nick\":[\"usr4-newnick\"],\"fam\":[\"Renamed\"],\"card\":[\"<p:P xmlns:p=\\\"urn:x\\\"><p:N>John</p:N><p:Z>9</p:Z></p:P>\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-f/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr0&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-f/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr0%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ub0": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub0}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub0}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub0}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-i/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr1&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-i/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr1%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ub1": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub1}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub1}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/leg-f/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr2&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/leg-f/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr2%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ub2": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub2}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub2}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub2}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-l/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr3&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/imp-l/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr3%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ub3": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub3}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub3}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub3}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-u/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=usr4&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/frc-u/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=usr4%40example.com&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ub4": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub4}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub4}}/groups",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{ub4}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

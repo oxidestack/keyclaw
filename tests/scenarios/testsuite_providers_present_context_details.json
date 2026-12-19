@@ -1,0 +1,347 @@
+{
+  "note": "The old suite's testing providers JAR in providers/ (fixture): its `event-queue-context-details` event listener (`TestEventsListenerContextDetailsProviderFactory`), which `EventStoreProviderTest` lists: accepted by realm import and `PUT events/config`, it queues each event with the session context's realm name and client id as details `context.realmName` / `context.clientId` (the client only once the request resolved an enabled client: none for an unknown or disabled one), and admin events unchanged; a realm listing it and `event-queue` queues every event twice, the context-details copy first whatever the listing order (the realm's listener set's order); a misspelt id is refused and `jboss-logging` alone stops the queueing. Steps from a by-hand oracle check. ipAddress differs in length between the oracle (container gateway) and keycloak-rs (loopback), so numeric header values (content-length) are masked.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":(?P<masked>[0-9]+)",
+    "\"ipAddress\":\"(?P<masked>[^\"]*)\"",
+    "\"sessionId\":\"(?P<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "sort_scopes": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"r214\",\"enabled\":true,\"adminEventsEnabled\":true,\"eventsListeners\":[\"event-queue-context-details\"],\"users\":[{\"username\":\"u214\",\"enabled\":true,\"email\":\"u214@example.org\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"Two\",\"credentials\":[{\"type\":\"password\",\"value\":\"p214\"}]}],\"clients\":[{\"clientId\":\"c214\",\"directAccessGrantsEnabled\":true,\"publicClient\":true,\"redirectUris\":[\"http://localhost/cb\"]},{\"clientId\":\"dis214\",\"enabled\":false,\"directAccessGrantsEnabled\":true,\"publicClient\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\":[\"event-queue-context-details\"],\"adminEventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r214/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c214&username=u214&password=p214",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r214/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c214&username=u214&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r214/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=nope214&username=u214&password=p214"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r214/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=dis214&username=u214&password=p214"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/r214/protocol/openid-connect/auth?client_id=nope214&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcb",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/r214/protocol/openid-connect/auth?client_id=c214&response_type=code&redirect_uri=http%3A%2F%2Fother%2Fcb",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/r214/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"v214\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\":[\"event-queue\",\"event-queue-context-details\"],\"adminEventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r214/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c214&username=u214&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/r214/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"w214\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\":[\"event-queue-context-details\",\"event-queue\"],\"adminEventsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/r214/protocol/openid-connect/auth?client_id=nope214&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%2Fcb",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\":[\"event-queue-context-details\",\"event-queue-context-details-x\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/r214/events/config",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"eventsListeners\":[\"jboss-logging\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r214/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c214&username=u214&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    }
+  ]
+}

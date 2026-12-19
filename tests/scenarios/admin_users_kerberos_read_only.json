@@ -1,0 +1,357 @@
+{
+  "note": "users of a Kerberos provider with editMode READ_ONLY. KerberosFederationProvider.updateCredential throws ReadOnlyException for a password value only when the provider supports passwords (allowPasswordAuthentication): reset-password 400 'Can't reset password as account is read only', PUT users/{id} with a credential value 400 with the exception's message, a realm import with such a value 500. Other writes, hashed credentials and READ_ONLY without password authentication behave as UNSYNCED.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"createdDate\":[0-9]+",
+    "\"notBefore\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"kd\", \"enabled\": true, \"clients\": [{\"clientId\": \"c1\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"krb\", \"providerId\": \"kerberos\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"READ_ONLY\"], \"allowPasswordAuthentication\": [\"true\"], \"enabled\": [\"true\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000041\", \"username\": \"fed1\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"email\": \"fed1@ex.com\", \"firstName\": \"F\", \"lastName\": \"One\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"fed1@EX.COM\"]}}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000042\", \"username\": \"fed2\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"email\": \"fed2@ex.com\", \"firstName\": \"F\", \"lastName\": \"Two\", \"credentials\": [{\"type\": \"password\", \"secretData\": \"{\\\"value\\\":\\\"L6Kmd3ycQuXfUFqecg5p5xud0V5u//Tye6Q64nF2VqE=\\\",\\\"salt\\\":\\\"MDEyMzQ1Njc4OWFiY2RlZg==\\\",\\\"additionalParameters\\\":{}}\", \"credentialData\": \"{\\\"hashIterations\\\":1,\\\"algorithm\\\":\\\"pbkdf2-sha256\\\",\\\"additionalParameters\\\":{}}\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000043\", \"username\": \"fed3\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000001\"}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000044\", \"username\": \"local1\", \"enabled\": true, \"email\": \"local1@ex.com\", \"firstName\": \"L\", \"lastName\": \"One\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw1\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"ke\", \"enabled\": true, \"clients\": [{\"clientId\": \"c1\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"name\": \"krb\", \"providerId\": \"kerberos\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"READ_ONLY\"], \"allowPasswordAuthentication\": [\"true\"], \"enabled\": [\"true\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000051\", \"username\": \"fed1\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"email\": \"fed1@ex.com\", \"firstName\": \"F\", \"lastName\": \"One\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"fed1@EX.COM\"]}}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000052\", \"username\": \"fed2\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"email\": \"fed2@ex.com\", \"firstName\": \"F\", \"lastName\": \"Two\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw1\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000053\", \"username\": \"fed3\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000002\"}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000054\", \"username\": \"local1\", \"enabled\": true, \"email\": \"local1@ex.com\", \"firstName\": \"L\", \"lastName\": \"One\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw1\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"kf\", \"enabled\": true, \"clients\": [{\"clientId\": \"c1\", \"publicClient\": true, \"directAccessGrantsEnabled\": true}], \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000003\", \"name\": \"krb\", \"providerId\": \"kerberos\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"READ_ONLY\"], \"allowPasswordAuthentication\": [\"false\"], \"enabled\": [\"true\"]}}]}, \"users\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000061\", \"username\": \"fed1\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000003\", \"email\": \"fed1@ex.com\", \"firstName\": \"F\", \"lastName\": \"One\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"fed1@EX.COM\"]}}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000062\", \"username\": \"fed2\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000003\", \"email\": \"fed2@ex.com\", \"firstName\": \"F\", \"lastName\": \"Two\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw1\"}]}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000063\", \"username\": \"fed3\", \"enabled\": true, \"federationLink\": \"aaaaaaaa-0000-0000-0000-000000000003\"}, {\"id\": \"bbbbbbbb-0000-0000-0000-000000000064\", \"username\": \"local1\", \"enabled\": true, \"email\": \"local1@ex.com\", \"firstName\": \"L\", \"lastName\": \"One\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw1\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ke",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \"pw9\", \"temporary\": false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \"pw9\", \"temporary\": true}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000043/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \"pw9\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \" \"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000044/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \"pw9\", \"temporary\": false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"credentials\": [{\"type\": \"password\", \"value\": \"pw8\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Z\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw8\", \"temporary\": true}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"credentials\": [{\"type\": \"password\", \"secretData\": \"{\\\"value\\\":\\\"L6Kmd3ycQuXfUFqecg5p5xud0V5u//Tye6Q64nF2VqE=\\\",\\\"salt\\\":\\\"MDEyMzQ1Njc4OWFiY2RlZg==\\\",\\\"additionalParameters\\\":{}}\", \"credentialData\": \"{\\\"hashIterations\\\":1,\\\"algorithm\\\":\\\"pbkdf2-sha256\\\",\\\"additionalParameters\\\":{}}\", \"userLabel\": \"h\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Z\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"firstName\": \"Y\", \"enabled\": false, \"requiredActions\": [\"UPDATE_PROFILE\"]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000044",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"credentials\": [{\"type\": \"password\", \"value\": \"pw8\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000044/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/kd/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&username=fed2&password=pw1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/kd/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&username=fed2&password=bad"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/kd/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c1&username=local1&password=pw8"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/components/aaaaaaaa-0000-0000-0000-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"krb\", \"providerId\": \"kerberos\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"kd\", \"config\": {\"kerberosRealm\": [\"EX.COM\"], \"serverPrincipal\": [\"HTTP/h@EX.COM\"], \"keyTab\": [\"/tmp/k\"], \"editMode\": [\"READ_ONLY\"], \"allowPasswordAuthentication\": [\"false\"], \"enabled\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \"pw9\", \"temporary\": false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"credentials\": [{\"type\": \"password\", \"value\": \"pw8\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000041/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kd/users/bbbbbbbb-0000-0000-0000-000000000042/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kf/users/bbbbbbbb-0000-0000-0000-000000000061/reset-password",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"type\": \"password\", \"value\": \"pw9\", \"temporary\": false}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/kf/users/bbbbbbbb-0000-0000-0000-000000000062",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"credentials\": [{\"type\": \"password\", \"value\": \"pw8\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kf/users/bbbbbbbb-0000-0000-0000-000000000061/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/kf/users/bbbbbbbb-0000-0000-0000-000000000062/credentials",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

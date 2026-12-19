@@ -1,0 +1,400 @@
+{
+  "note": "The delete_account required action (DeleteAccount): disabled by default, the role check on the challenge and on processAction, the user removed with DELETE_ACCOUNT and the info page.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"del\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"dora\",\"enabled\":true,\"email\":\"dora@localhost\",\"emailVerified\":true,\"firstName\":\"Dora\",\"lastName\":\"Delete\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"delete_account\"],\"clientRoles\":{\"account\":[\"delete-account\"]}},{\"username\":\"dirk\",\"enabled\":true,\"email\":\"dirk@localhost\",\"emailVerified\":true,\"firstName\":\"Dirk\",\"lastName\":\"Delete\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"delete_account\"]},{\"username\":\"dan\",\"enabled\":true,\"email\":\"dan@localhost\",\"emailVerified\":true,\"firstName\":\"Dan\",\"lastName\":\"Delete\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"delete_account\"],\"clientRoles\":{\"account\":[\"delete-account\"]}}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/users?username=dora&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "dora": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/users?username=dirk&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "dirk": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/users?username=dan&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "dan": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/authentication/required-actions/delete_account",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "delete_account is disabled in a new realm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-a",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/del/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=dora&password=password&credentialId=",
+      "note": "delete_account disabled: the stored action is not applicable, the login ends"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/del/authentication/required-actions/delete_account",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"delete_account\",\"name\":\"Delete Account\",\"providerId\":\"delete_account\",\"enabled\":true,\"defaultAction\":false,\"priority\":60,\"config\":{}}",
+      "note": "delete_account enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-b",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/del/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=dirk&password=password&credentialId=",
+      "note": "dirk lacks account/delete-account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/login-actions/required-action?execution=delete_account&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "error.ftl through createForm: deletingAccountForbidden"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/users/{{dirk}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "still there, the action still stored"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "account": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/clients/{{account}}/roles/delete-account",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "role": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-d",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)",
+        "exec_d": "execution=([0-9a-f-]+)",
+        "tab_d": "tab_id=([A-Za-z0-9_-]+)",
+        "data_d": "client_data=([A-Za-z0-9_-]+)",
+        "session_d": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/del/login-actions/authenticate?session_code={{code_d}}&execution={{exec_d}}&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "username=dan&password=password&credentialId=",
+      "note": "dan holds account/delete-account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/login-actions/required-action?execution=delete_account&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "delete-account-confirm.ftl without the cancel button"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/del/users/{{dan}}/role-mappings/clients/{{account}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[{\"id\":\"{{role}}\",\"name\":\"delete-account\"}]",
+      "note": "the role taken away before the confirmation"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/del/login-actions/required-action?session_code={{code_d}}&execution=delete_account&client_id=test-app&tab_id={{tab_d}}&client_data={{data_d}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_d}}; KC_AUTH_SESSION_HASH={{hash_d}}; KC_RESTART={{restart_d}}"
+      },
+      "body": "",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "confirmed without the role: DELETE_ACCOUNT_ERROR, the confirm page with the error"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/users/{{dan}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "still there"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st-c",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/del/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=dora&password=password&credentialId=",
+      "note": "dora holds account/delete-account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/del/login-actions/required-action?execution=delete_account&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "delete-account-confirm.ftl without the cancel button"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/del/login-actions/required-action?session_code={{code_c}}&execution=delete_account&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "confirmed: the user removed, DELETE_ACCOUNT, info.ftl userDeletedSuccessfully"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/users/{{dora}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "gone"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/events?user={{dora}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of dora"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/events?user={{dirk}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of dirk"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/del/events?user={{dan}}&max=50",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "events of dan"
+    }
+  ]
+}

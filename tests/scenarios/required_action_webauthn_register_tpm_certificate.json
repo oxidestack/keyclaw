@@ -1,0 +1,690 @@
+{
+  "note": "the AIK certificate requirements of a `tpm` statement (a subject, no or the wrong subject alternative name, no or the wrong extended key usage, a CA certificate, an AAGUID extension that differs, an expired certificate); then a registration whose AAGUID equals the first 16 bytes of the extension's DER encoding (how webauthn4j reads it). Masked as required_action_webauthn_register. The realm's truststore holds tests/fixtures/webauthn/ca-tpm.pem (--truststore-paths): the earlier fixture CAs and the one that issued the tpm-aik* certificates.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--truststore-paths=/opt/keycloak/conf/webauthn-ca.pem"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "challenge : \"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"waregister\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"3a3a3a3a-0333-4333-8333-000000000001\",\"username\":\"wendy\",\"enabled\":true,\"email\":\"wendy@localhost\",\"emailVerified\":true,\"firstName\":\"Wendy\",\"lastName\":\"Webauthn\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"webauthn-register\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"webAuthnPolicyRpEntityName\":\"Example RP\",\"webAuthnPolicySignatureAlgorithms\":[\"ES256\",\"RS256\",\"Ed25519\"],\"webAuthnPolicyCreateTimeout\":60,\"webAuthnPolicyAvoidSameAuthenticatorRegister\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waregister/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=wendy&password=password&credentialId=",
+      "note": "the password is right: a redirect to the webauthn-register required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waregister/login-actions/required-action?execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "webauthn-register.ftl: the challenge and the realm's policy"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "error=NotAllowedError%3A+The+operation+either+timed+out+or+was+not+allowed.",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the browser API's error: webauthn-error.ftl with webauthn-error-register-verification"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "authenticationExecution=webauthn-register&isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again: the challenge page with a new challenge and isSetRetry"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-subject.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmsubject",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a subject"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmsubject-client-data}}&attestationObject={{tpmsubject-attestation}}&publicKeyCredentialId={{tpmsubject-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a subject"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-no-san.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmnosan",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no subject alternative name"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmnosan-client-data}}&attestationObject={{tpmnosan-attestation}}&publicKeyCredentialId={{tpmnosan-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no subject alternative name"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-dns-san.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmdnssan",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a dNSName subject alternative name"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmdnssan-client-data}}&attestationObject={{tpmdnssan-attestation}}&publicKeyCredentialId={{tpmdnssan-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a dNSName subject alternative name"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-no-eku.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmnoeku",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no extended key usage"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmnoeku-client-data}}&attestationObject={{tpmnoeku-attestation}}&publicKeyCredentialId={{tpmnoeku-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no extended key usage"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-other-eku.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmothereku",
+        "challenge": "{{challenge}}"
+      },
+      "note": "another extended key usage"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmothereku-client-data}}&attestationObject={{tpmothereku-attestation}}&publicKeyCredentialId={{tpmothereku-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "another extended key usage"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-ca.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmca",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a CA certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmca-client-data}}&attestationObject={{tpmca-attestation}}&publicKeyCredentialId={{tpmca-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a CA certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-aaguid.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmaaguid",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an AAGUID extension, the authenticator data's AAGUID is zero"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmaaguid-client-data}}&attestationObject={{tpmaaguid-attestation}}&publicKeyCredentialId={{tpmaaguid-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an AAGUID extension, the authenticator data's AAGUID is zero"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-aaguid-raw.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmaaguidraw",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an AAGUID extension holding the 16 bytes without an inner OCTET STRING, the authenticator data's AAGUID is zero"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmaaguidraw-client-data}}&attestationObject={{tpmaaguidraw-attestation}}&publicKeyCredentialId={{tpmaaguidraw-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an AAGUID extension holding the 16 bytes without an inner OCTET STRING, the authenticator data's AAGUID is zero"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-aaguid-short.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "aaguid": "11111111-2222-3333-4444-555555555555",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmaaguidshort",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an AAGUID extension of 4 bytes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmaaguidshort-client-data}}&attestationObject={{tpmaaguidshort-attestation}}&publicKeyCredentialId={{tpmaaguidshort-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an AAGUID extension of 4 bytes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-aaguid.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "aaguid": "11111111-2222-3333-4444-555555555555",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmaaguidnested",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an AAGUID extension with the inner OCTET STRING, equal AAGUID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmaaguidnested-client-data}}&attestationObject={{tpmaaguidnested-attestation}}&publicKeyCredentialId={{tpmaaguidnested-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an AAGUID extension with the inner OCTET STRING, equal AAGUID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-expired.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmexpired",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an expired certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmexpired-client-data}}&attestationObject={{tpmexpired-attestation}}&publicKeyCredentialId={{tpmexpired-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an expired certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "tpm",
+        "att_certs": [
+          "webauthn/tpm-aik-aaguid-raw.der"
+        ],
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "aaguid": "04101111-1111-2222-3333-444455555555",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "tpmaaguidok",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an AAGUID extension (raw 16 bytes) whose first 16 bytes of the DER value (04 10 + 14 bytes) equal the authenticator data's AAGUID"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{tpmaaguidok-client-data}}&attestationObject={{tpmaaguidok-attestation}}&publicKeyCredentialId={{tpmaaguidok-id}}&authenticatorLabel=My+Key&transports=usb",
+      "note": "an AAGUID extension (raw 16 bytes) whose first 16 bytes of the DER value (04 10 + 14 bytes) equal the authenticator data's AAGUID"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/users/3a3a3a3a-0333-4333-8333-000000000001/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the stored credential"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/users/3a3a3a3a-0333-4333-8333-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the user without the action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=UPDATE_CREDENTIAL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the UPDATE_CREDENTIAL events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=CUSTOM_REQUIRED_ACTION",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the CUSTOM_REQUIRED_ACTION events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=UPDATE_CREDENTIAL_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the UPDATE_CREDENTIAL_ERROR events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=CUSTOM_REQUIRED_ACTION_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the CUSTOM_REQUIRED_ACTION_ERROR events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    }
+  ],
+  "files": {
+    "conf/webauthn-ca.pem": {
+      "fixture": "webauthn/ca-tpm.pem"
+    }
+  }
+}

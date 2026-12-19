@@ -1,0 +1,245 @@
+{
+  "note": "The transactions the request's session enlists beyond the route's, as their commit spans: the password grant (`LOGIN`: `UserCacheSession$1`, `DefaultInfinispanTransactionProvider` with the persistent-session writer's nested `DefaultKeycloakTransactionManager.commit` and `kc.realmName`, one `SessionEventsSenderTransaction` each for the authentication and user session providers), its failure (`LOGIN_ERROR`: the authentication sessions only, and the error event's immediate send as a nested commit under `TokenEndpoint.processGrantRequest`), the admin API (the token's realm, its user session and user; `getRealmAdmin`'s `AdminEventBuilder` enlists the realm's listeners) and the account REST API with the grant's bearer token, and login actions without an authentication session (the error event's nested commit, no session provider). JDBC spans and the other Keycloak tracers (`PasswordCredentialProvider`, `Argon2PasswordHashProvider`) are not selected; a dropped span's children nest under its nearest kept ancestor. Masks as in `tracing_context_events`.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans (the schema migration's JDBC and transaction spans, which this scenario does not compare): no server span comes before the first request, so the step waits its 30 s and answers with none."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "spans": 17,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+    },
+    {
+      "spans": 17,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 10,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 12,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/realms/master/account/",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "spans": 12,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/realms/master/login-actions/authenticate"
+    },
+    {
+      "spans": 13,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope"
+      ]
+    }
+  ]
+}

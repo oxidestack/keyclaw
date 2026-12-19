@@ -1,0 +1,44 @@
+{
+  "note": "the file handler's log-file-json-format=ecs (each JSON line of data/log/keycloak.log parses with the ECS keys), and LoggingPropertyMappers.addTracingAndMdcInfo on the file's default format (TracingConfigurationTest.assertLogFormat, file): the trace fields with tracing on and log-file-include-trace, none with it false, the MDC map with log-mdc-enabled and log-file-include-mdc. Substrings only.",
+  "invocations": [
+    {
+      "test": "fileEcs",
+      "args": ["start-dev", "--log=console,file", "--log-file-output=json", "--log-file-json-format=ecs"],
+      "server": true,
+      "read_files": ["data/log/keycloak.log"],
+      "asserts": [
+        { "test": "quarkus/tests/integration/src/test/java/org/keycloak/it/cli/dist/LoggingDistTest.java:259", "in": "data/log/keycloak.log", "json_keys": ["@timestamp", "log.level", "message", "ecs.version"] }
+      ]
+    },
+    {
+      "test": "fileTrace",
+      "args": ["start-dev", "--log=console,file", "--tracing-enabled=true", "--tracing-sampler-type=always_off"],
+      "server": true,
+      "read_files": ["data/log/keycloak.log"],
+      "asserts": [
+        { "test": "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/configuration/TracingConfigurationTest.java:166", "in": "data/log/keycloak.log", "contains": "traceId=, parentId=, spanId=, sampled= INFO  [" }
+      ]
+    },
+    {
+      "test": "fileTraceOff",
+      "args": ["start-dev", "--log=console,file", "--tracing-enabled=true", "--tracing-sampler-type=always_off", "--log-file-include-trace=false"],
+      "server": true,
+      "read_files": ["data/log/keycloak.log"],
+      "asserts": [
+        { "test": "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/configuration/TracingConfigurationTest.java:176", "in": "data/log/keycloak.log", "absent": "traceId=" },
+        { "test": "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/configuration/TracingConfigurationTest.java:151", "contains": "traceId=, parentId=, spanId=, sampled=" }
+      ]
+    },
+    {
+      "test": "fileMdc",
+      "args": ["start-dev", "--log=console,file", "--log-mdc-enabled=true"],
+      "env": { "KC_LOG_CONSOLE_INCLUDE_MDC": "false" },
+      "server": true,
+      "read_files": ["data/log/keycloak.log"],
+      "asserts": [
+        { "test": "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/configuration/TracingConfigurationTest.java:171", "in": "data/log/keycloak.log", "contains": " {} INFO  [" },
+        { "test": "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/configuration/TracingConfigurationTest.java:161", "absent": " {} INFO  [" }
+      ]
+    }
+  ]
+}

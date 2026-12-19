@@ -1,0 +1,1508 @@
+{
+  "note": "the webauthn-register required action with `android-safetynet` attestation: statements refused for missing members, a malformed JWS, an unknown algorithm, missing response members, a wrong nonce, certificate name, profile or timestamp, a tampered signature; then the verified registration. Masked as required_action_webauthn_register. The realm's truststore holds tests/fixtures/webauthn/ca-android.pem (--truststore-paths): the earlier fixture CAs and the Android root that issued the certificates.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--truststore-paths=/opt/keycloak/conf/webauthn-ca.pem"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "challenge : \"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"waregister\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"3a3a3a3a-0333-4333-8333-000000000001\",\"username\":\"wendy\",\"enabled\":true,\"email\":\"wendy@localhost\",\"emailVerified\":true,\"firstName\":\"Wendy\",\"lastName\":\"Webauthn\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"webauthn-register\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}],\"webAuthnPolicyRpEntityName\":\"Example RP\",\"webAuthnPolicySignatureAlgorithms\":[\"ES256\",\"RS256\",\"Ed25519\"],\"webAuthnPolicyCreateTimeout\":60,\"webAuthnPolicyAvoidSameAuthenticatorRegister\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waregister/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=wendy&password=password&credentialId=",
+      "note": "the password is right: a redirect to the webauthn-register required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/waregister/login-actions/required-action?execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "webauthn-register.ftl: the challenge and the realm's policy"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "error=NotAllowedError%3A+The+operation+either+timed+out+or+was+not+allowed.",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the browser API's error: webauthn-error.ftl with webauthn-error-register-verification"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "authenticationExecution=webauthn-register&isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again: the challenge page with a new challenge and isSetRetry"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_omit": "ver",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snver",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no ver"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snver-client-data}}&attestationObject={{snver-attestation}}&publicKeyCredentialId={{snver-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no ver"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_omit": "response",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snresponse",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no response"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snresponse-client-data}}&attestationObject={{snresponse-attestation}}&publicKeyCredentialId={{snresponse-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no response"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_jws": "parts",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snparts",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a JWS of two parts"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snparts-client-data}}&attestationObject={{snparts-attestation}}&publicKeyCredentialId={{snparts-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a JWS of two parts"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_jws": "json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snjson",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a JWS payload that is not JSON"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snjson-client-data}}&attestationObject={{snjson-attestation}}&publicKeyCredentialId={{snjson-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a JWS payload that is not JSON"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_ver": "abc",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snverbad",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a ver that is not a number"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snverbad-client-data}}&attestationObject={{snverbad-attestation}}&publicKeyCredentialId={{snverbad-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a ver that is not a number"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_ver": "-1",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snvernegative",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a negative ver"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snvernegative-client-data}}&attestationObject={{snvernegative-attestation}}&publicKeyCredentialId={{snvernegative-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a negative ver"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_alg": "none",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snalgnone",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an unknown JWS alg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snalgnone-client-data}}&attestationObject={{snalgnone-attestation}}&publicKeyCredentialId={{snalgnone-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an unknown JWS alg"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_alg": "RS256",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snalgrs",
+        "challenge": "{{challenge}}"
+      },
+      "note": "RS256 for an EC key"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snalgrs-client-data}}&attestationObject={{snalgrs-attestation}}&publicKeyCredentialId={{snalgrs-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "RS256 for an EC key"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_alg": "ES384",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snalg384",
+        "challenge": "{{challenge}}"
+      },
+      "note": "ES384 for a signature made with ES256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snalg384-client-data}}&attestationObject={{snalg384-attestation}}&publicKeyCredentialId={{snalg384-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ES384 for a signature made with ES256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_header_omit": "alg",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snheaderalg",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no alg in the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snheaderalg-client-data}}&attestationObject={{snheaderalg-attestation}}&publicKeyCredentialId={{snheaderalg-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no alg in the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_header_omit": "x5c",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snheaderx5c",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no x5c in the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snheaderx5c-client-data}}&attestationObject={{snheaderx5c-attestation}}&publicKeyCredentialId={{snheaderx5c-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no x5c in the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_certs": [],
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snx5cempty",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an empty x5c in the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snx5cempty-client-data}}&attestationObject={{snx5cempty-attestation}}&publicKeyCredentialId={{snx5cempty-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an empty x5c in the header"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_nonce": "bad",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snnonce",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a wrong nonce"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snnonce-client-data}}&attestationObject={{snnonce-attestation}}&publicKeyCredentialId={{snnonce-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a wrong nonce"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_nonce": "junk",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snnoncejunk",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a nonce that is not base64"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snnoncejunk-client-data}}&attestationObject={{snnoncejunk-attestation}}&publicKeyCredentialId={{snnoncejunk-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a nonce that is not base64"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_certs": [
+          "webauthn/safetynet-leaf-other-cn.der"
+        ],
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "sncn",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a certificate not issued to attest.android.com"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{sncn-client-data}}&attestationObject={{sncn-attestation}}&publicKeyCredentialId={{sncn-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a certificate not issued to attest.android.com"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_cts": "false",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "sncts",
+        "challenge": "{{challenge}}"
+      },
+      "note": "ctsProfileMatch false"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{sncts-client-data}}&attestationObject={{sncts-attestation}}&publicKeyCredentialId={{sncts-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ctsProfileMatch false"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_cts": "null",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "sncts2",
+        "challenge": "{{challenge}}"
+      },
+      "note": "ctsProfileMatch null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{sncts2-client-data}}&attestationObject={{sncts2-attestation}}&publicKeyCredentialId={{sncts2-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "ctsProfileMatch null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_ts": -120000,
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snold",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a timestamp two minutes old"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snold-client-data}}&attestationObject={{snold-attestation}}&publicKeyCredentialId={{snold-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a timestamp two minutes old"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_ts": 60000,
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snfuture",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a timestamp a minute ahead"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snfuture-client-data}}&attestationObject={{snfuture-attestation}}&publicKeyCredentialId={{snfuture-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a timestamp a minute ahead"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_tamper": true,
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "sntamper",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a tampered signature"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{sntamper-client-data}}&attestationObject={{sntamper-attestation}}&publicKeyCredentialId={{sntamper-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a tampered signature"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_certs": [
+          "webauthn/safetynet-leaf-expired.der"
+        ],
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snexpired",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an expired certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snexpired-client-data}}&attestationObject={{snexpired-attestation}}&publicKeyCredentialId={{snexpired-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an expired certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_certs": [
+          "webauthn/safetynet-leaf.der",
+          "webauthn/ca-android.pem"
+        ],
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snx5cpem",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a second x5c entry that is PEM text"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snx5cpem-client-data}}&attestationObject={{snx5cpem-attestation}}&publicKeyCredentialId={{snx5cpem-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a second x5c entry that is PEM text"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_certs": [
+          "webauthn/safetynet-leaf.der",
+          "dpop/key.jwk.json"
+        ],
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snx5cjunk",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a second x5c entry that is not a certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snx5cjunk-client-data}}&attestationObject={{snx5cjunk-attestation}}&publicKeyCredentialId={{snx5cjunk-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a second x5c entry that is not a certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "att_certs": [
+          "dpop/key.jwk.json"
+        ],
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snx5cjunkleaf",
+        "challenge": "{{challenge}}"
+      },
+      "note": "an x5c whose only entry is not a certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snx5cjunkleaf-client-data}}&attestationObject={{snx5cjunkleaf-attestation}}&publicKeyCredentialId={{snx5cjunkleaf-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "an x5c whose only entry is not a certificate"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "nonce",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitnonce",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no nonce"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitnonce-client-data}}&attestationObject={{snomitnonce-attestation}}&publicKeyCredentialId={{snomitnonce-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no nonce"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "timestampMs",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitts",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no timestampMs"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitts-client-data}}&attestationObject={{snomitts-attestation}}&publicKeyCredentialId={{snomitts-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no timestampMs"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "apkPackageName",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitpkg",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no apkPackageName"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitpkg-client-data}}&attestationObject={{snomitpkg-attestation}}&publicKeyCredentialId={{snomitpkg-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no apkPackageName"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "apkCertificateDigestSha256",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitcert",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no apkCertificateDigestSha256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitcert-client-data}}&attestationObject={{snomitcert-attestation}}&publicKeyCredentialId={{snomitcert-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no apkCertificateDigestSha256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "apkDigestSha256",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitdigest",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no apkDigestSha256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitdigest-client-data}}&attestationObject={{snomitdigest-attestation}}&publicKeyCredentialId={{snomitdigest-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no apkDigestSha256"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "ctsProfileMatch",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitcts",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no ctsProfileMatch"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitcts-client-data}}&attestationObject={{snomitcts-attestation}}&publicKeyCredentialId={{snomitcts-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no ctsProfileMatch"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "sn_omit": "basicIntegrity",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snomitbasic",
+        "challenge": "{{challenge}}"
+      },
+      "note": "no basicIntegrity"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snomitbasic-client-data}}&attestationObject={{snomitbasic-attestation}}&publicKeyCredentialId={{snomitbasic-id}}&authenticatorLabel=Key&transports=usb",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no basicIntegrity"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "isSetRetry=retry",
+      "capture": {
+        "next": "session_code=([A-Za-z0-9_-]+)",
+        "challenge": "challenge : \"([^\"]+)\""
+      },
+      "note": "try again"
+    },
+    {
+      "webauthn": {
+        "fmt": "android-safetynet",
+        "att_jwk": "webauthn/attestation-key.jwk.json",
+        "jwk": "dpop/key.jwk.json",
+        "origin": "http://localhost:{{http-port}}",
+        "into": "snok",
+        "challenge": "{{challenge}}"
+      },
+      "note": "a valid android-safetynet attestation"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/waregister/login-actions/required-action?session_code={{next}}&execution=webauthn-register&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "clientDataJSON={{snok-client-data}}&attestationObject={{snok-attestation}}&publicKeyCredentialId={{snok-id}}&authenticatorLabel=My+Key&transports=usb",
+      "note": "a valid android-safetynet attestation"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "a fresh admin token: the attempts above outlast the first one"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/users/3a3a3a3a-0333-4333-8333-000000000001/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the stored credential"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/users/3a3a3a3a-0333-4333-8333-000000000001",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the user without the action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=UPDATE_CREDENTIAL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the UPDATE_CREDENTIAL events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=CUSTOM_REQUIRED_ACTION",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the CUSTOM_REQUIRED_ACTION events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=UPDATE_CREDENTIAL_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the UPDATE_CREDENTIAL_ERROR events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/waregister/events?type=CUSTOM_REQUIRED_ACTION_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the CUSTOM_REQUIRED_ACTION_ERROR events (listed by type: the success pair shares a millisecond and the oracle lists it in either order)"
+    }
+  ],
+  "files": {
+    "conf/webauthn-ca.pem": {
+      "fixture": "webauthn/ca-android.pem"
+    }
+  }
+}

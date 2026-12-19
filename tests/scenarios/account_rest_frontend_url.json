@@ -1,0 +1,107 @@
+{
+  "note": "Account REST with a realm frontendUrl that does not build (the divergence row on account, auth and login-actions endpoints): JSON requests without a token, with a garbage one and with another realm's, unversioned and versioned, and the preflights (the realm is created with the URL: no token can be issued in it).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"fu\",\"enabled\":true,\"attributes\":{\"frontendUrl\":\"https://kc.example/a{b}\"},\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer abc"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/account/v1alpha1/supportedLocales"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/account/v1alpha1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer abc"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/fu/account/v1alpha1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/fu/account/x",
+      "headers": {
+        "Origin": "http://o.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/fu/account/v1alpha1/x",
+      "headers": {
+        "Origin": "http://o.example"
+      }
+    }
+  ]
+}

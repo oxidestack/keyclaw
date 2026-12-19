@@ -1,0 +1,1486 @@
+{
+  "note": "Application-initiated actions (kc_action): a fresh login and SSO, success, cancel-aia, enforced, unknown, disabled and not-supported actions, max_auth_age re-authentication, delete_account and UPDATE_EMAIL with the cancel button, kc_action_status on the redirect and the events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(createdDate)\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"aia\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"username\":\"pat\",\"enabled\":true,\"firstName\":\"Pat\",\"lastName\":\"Aia\",\"email\":\"pat@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"eve\",\"enabled\":true,\"firstName\":\"Eve\",\"lastName\":\"Aia\",\"email\":\"eve@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"UPDATE_PASSWORD\"]},{\"username\":\"dora\",\"enabled\":true,\"firstName\":\"Dora\",\"lastName\":\"Aia\",\"email\":\"dora@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"max\",\"enabled\":true,\"firstName\":\"Max\",\"lastName\":\"Aia\",\"email\":\"max@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"username\":\"del\",\"enabled\":true,\"firstName\":\"Del\",\"lastName\":\"Aia\",\"email\":\"del@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"clientRoles\":{\"account\":[\"delete-account\"]}}],\"clients\":[{\"clientId\":\"test-app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users?username=pat&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pat": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users?username=eve&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "eve": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users?username=dora&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "dora": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users?username=max&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "max": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users?username=del&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "del": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-a&kc_action=UPDATE_PASSWORD",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=pat&password=password&credentialId=",
+      "note": "kc_action=UPDATE_PASSWORD: after the login the action follows"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the page with the cancel button (isAppInitiatedAction), no warning message"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_a}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "password-new=pw2&password-confirm=pw2",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "identity_p": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_p": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "updated: kc_action=UPDATE_PASSWORD&kc_action_status=success on the redirect"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-b&kc_action=UPDATE_PROFILE",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "SSO with kc_action=UPDATE_PROFILE: to the required action",
+      "capture": {
+        "tab_b": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_b": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the profile page with the cancel button"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_b}}&execution=UPDATE_PROFILE&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "body": "cancel-aia=true",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cancel-aia: kc_action_status=cancelled, CUSTOM_REQUIRED_ACTION_ERROR rejected_by_user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-c&kc_action=nosuch",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "an unknown action: kc_action_status=error, no kc_action",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-d&kc_action=TERMS_AND_CONDITIONS",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "a disabled action: kc_action_status=error",
+      "capture": {
+        "code_d": "session_code=([A-Za-z0-9_-]+)",
+        "exec_d": "execution=([0-9a-f-]+)",
+        "tab_d": "tab_id=([A-Za-z0-9_-]+)",
+        "data_d": "client_data=([A-Za-z0-9_-]+)",
+        "session_d": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_d": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-e&kc_action=update_password",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "aliases are case-sensitive: error",
+      "capture": {
+        "code_e": "session_code=([A-Za-z0-9_-]+)",
+        "exec_e": "execution=([0-9a-f-]+)",
+        "tab_e": "tab_id=([A-Za-z0-9_-]+)",
+        "data_e": "client_data=([A-Za-z0-9_-]+)",
+        "session_e": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_e": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-f&kc_action=VERIFY_PROFILE",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "an action without initiatedActionSupport: to the required action first",
+      "capture": {
+        "tab_f": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_f": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_f": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_f": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_f": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=VERIFY_PROFILE&client_id=test-app&tab_id={{tab_f}}&client_data={{data_f}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_f}}; KC_AUTH_SESSION_HASH={{hash_f}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "capture": {
+        "code_f": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "NOT_SUPPORTED: kc_action_status=error"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-g&kc_action=UPDATE_PASSWORD",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "note": "SSO with kc_action=UPDATE_PASSWORD within max_auth_age (300 s): no re-authentication",
+      "capture": {
+        "tab_g": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_g": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_g": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_g": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_g": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_g}}&client_data={{data_g}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_g}}; KC_AUTH_SESSION_HASH={{hash_g}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "capture": {
+        "code_g": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the password page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_g}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_g}}&client_data={{data_g}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_g}}; KC_AUTH_SESSION_HASH={{hash_g}}; KEYCLOAK_IDENTITY={{identity_p}}; KEYCLOAK_SESSION={{kcsession_p}}"
+      },
+      "body": "password-new=pw3&password-confirm=pw3",
+      "capture": {
+        "code_g": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "success"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-h&kc_action=UPDATE_PASSWORD",
+      "capture": {
+        "code_h": "session_code=([A-Za-z0-9_-]+)",
+        "exec_h": "execution=([0-9a-f-]+)",
+        "tab_h": "tab_id=([A-Za-z0-9_-]+)",
+        "data_h": "client_data=([A-Za-z0-9_-]+)",
+        "session_h": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_h": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_h": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/authenticate?session_code={{code_h}}&execution={{exec_h}}&client_id=test-app&tab_id={{tab_h}}&client_data={{data_h}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_h}}; KC_AUTH_SESSION_HASH={{hash_h}}; KC_RESTART={{restart_h}}"
+      },
+      "body": "username=eve&password=password&credentialId=",
+      "note": "kc_action=UPDATE_PASSWORD while the user has it: enforced"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_h}}&client_data={{data_h}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_h}}; KC_AUTH_SESSION_HASH={{hash_h}}; KC_RESTART={{restart_h}}"
+      },
+      "capture": {
+        "code_h": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "no cancel button, the warning message"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_h}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_h}}&client_data={{data_h}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_h}}; KC_AUTH_SESSION_HASH={{hash_h}}; KC_RESTART={{restart_h}}"
+      },
+      "body": "cancel-aia=true",
+      "capture": {
+        "code_h": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cancel-aia ignored when enforced: processAction without a password"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_h}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_h}}&client_data={{data_h}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_h}}; KC_AUTH_SESSION_HASH={{hash_h}}; KC_RESTART={{restart_h}}"
+      },
+      "body": "password-new=pw2&password-confirm=pw2",
+      "capture": {
+        "code_h": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "success"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-i&kc_action=nosuch",
+      "capture": {
+        "code_i": "session_code=([A-Za-z0-9_-]+)",
+        "exec_i": "execution=([0-9a-f-]+)",
+        "tab_i": "tab_id=([A-Za-z0-9_-]+)",
+        "data_i": "client_data=([A-Za-z0-9_-]+)",
+        "session_i": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_i": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_i": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/authenticate?session_code={{code_i}}&execution={{exec_i}}&client_id=test-app&tab_id={{tab_i}}&client_data={{data_i}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_i}}; KC_AUTH_SESSION_HASH={{hash_i}}; KC_RESTART={{restart_i}}"
+      },
+      "body": "username=dora&password=password&credentialId=",
+      "note": "an unknown action after a form login: kc_action names the login form's execution"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-j",
+      "capture": {
+        "code_j": "session_code=([A-Za-z0-9_-]+)",
+        "exec_j": "execution=([0-9a-f-]+)",
+        "tab_j": "tab_id=([A-Za-z0-9_-]+)",
+        "data_j": "client_data=([A-Za-z0-9_-]+)",
+        "session_j": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_j": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_j": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/authenticate?session_code={{code_j}}&execution={{exec_j}}&client_id=test-app&tab_id={{tab_j}}&client_data={{data_j}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_j}}; KC_AUTH_SESSION_HASH={{hash_j}}; KC_RESTART={{restart_j}}"
+      },
+      "body": "username=max&password=password&credentialId=",
+      "note": "max logs in",
+      "capture": {
+        "identity_m": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_m": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/aia/authentication/required-actions/UPDATE_PASSWORD/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"config\":{\"max_auth_age\":\"0\"}}",
+      "note": "UPDATE_PASSWORD max_auth_age 0"
+    },
+    {
+      "sleep_ms": 1500
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-k&kc_action=UPDATE_PASSWORD",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "note": "max_auth_age passed: the login form with reauthenticate",
+      "capture": {
+        "code_k": "session_code=([A-Za-z0-9_-]+)",
+        "exec_k": "execution=([0-9a-f-]+)",
+        "tab_k": "tab_id=([A-Za-z0-9_-]+)",
+        "data_k": "client_data=([A-Za-z0-9_-]+)",
+        "session_k": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_k": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_k": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/authenticate?session_code={{code_k}}&execution={{exec_k}}&client_id=test-app&tab_id={{tab_k}}&client_data={{data_k}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_k}}; KC_AUTH_SESSION_HASH={{hash_k}}; KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "body": "username=max&password=password&credentialId=",
+      "note": "re-authenticated: to the required action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_k}}&client_data={{data_k}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_k}}; KC_AUTH_SESSION_HASH={{hash_k}}; KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "capture": {
+        "code_k": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the password page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_k}}&execution=UPDATE_PASSWORD&client_id=test-app&tab_id={{tab_k}}&client_data={{data_k}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_k}}; KC_AUTH_SESSION_HASH={{hash_k}}; KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "body": "password-new=pw2&password-confirm=pw2",
+      "capture": {
+        "code_k": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "success"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-l&kc_action=UPDATE_PROFILE",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "note": "UPDATE_PROFILE keeps the default max_auth_age",
+      "capture": {
+        "tab_l": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_l": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_l": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_l": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_l": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/aia/authentication/required-actions/UPDATE_PASSWORD/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "config removed"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/aia/authentication/required-actions/delete_account",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"delete_account\",\"name\":\"Delete Account\",\"providerId\":\"delete_account\",\"enabled\":true,\"defaultAction\":false,\"priority\":60,\"config\":{}}",
+      "note": "delete_account enabled"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/aia/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":70,\"config\":{}}",
+      "note": "UPDATE_EMAIL enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-n&kc_action=delete_account",
+      "capture": {
+        "code_n": "session_code=([A-Za-z0-9_-]+)",
+        "exec_n": "execution=([0-9a-f-]+)",
+        "tab_n": "tab_id=([A-Za-z0-9_-]+)",
+        "data_n": "client_data=([A-Za-z0-9_-]+)",
+        "session_n": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_n": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_n": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/authenticate?session_code={{code_n}}&execution={{exec_n}}&client_id=test-app&tab_id={{tab_n}}&client_data={{data_n}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_n}}; KC_AUTH_SESSION_HASH={{hash_n}}; KC_RESTART={{restart_n}}"
+      },
+      "body": "username=del&password=password&credentialId=",
+      "note": "kc_action=delete_account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=delete_account&client_id=test-app&tab_id={{tab_n}}&client_data={{data_n}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_n}}; KC_AUTH_SESSION_HASH={{hash_n}}; KC_RESTART={{restart_n}}"
+      },
+      "capture": {
+        "code_n": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "delete-account-confirm.ftl with triggered_from_aia: the cancel button"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_n}}&execution=delete_account&client_id=test-app&tab_id={{tab_n}}&client_data={{data_n}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_n}}; KC_AUTH_SESSION_HASH={{hash_n}}; KC_RESTART={{restart_n}}"
+      },
+      "body": "cancel-aia=true",
+      "capture": {
+        "code_n": "session_code=([A-Za-z0-9_-]+)",
+        "identity_d": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_d": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "note": "cancelled: the user stays"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-o&kc_action=UPDATE_EMAIL",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "note": "SSO with kc_action=UPDATE_EMAIL",
+      "capture": {
+        "tab_o": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_o": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_o": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_o": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_o": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_o}}&client_data={{data_o}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_o}}; KC_AUTH_SESSION_HASH={{hash_o}}; KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "capture": {
+        "code_o": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "update-email.ftl with the cancel button"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_o}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_o}}&client_data={{data_o}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_o}}; KC_AUTH_SESSION_HASH={{hash_o}}; KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "body": "cancel-aia=true",
+      "capture": {
+        "code_o": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "cancelled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-q&kc_action=UPDATE_EMAIL",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "note": "SSO with kc_action=UPDATE_EMAIL again",
+      "capture": {
+        "tab_q": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "data_q": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "session_q": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_q": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_q": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/login-actions/required-action?execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_q}}&client_data={{data_q}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_q}}; KC_AUTH_SESSION_HASH={{hash_q}}; KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "capture": {
+        "code_q": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "update-email.ftl"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/aia/login-actions/required-action?session_code={{code_q}}&execution=UPDATE_EMAIL&client_id=test-app&tab_id={{tab_q}}&client_data={{data_q}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_q}}; KC_AUTH_SESSION_HASH={{hash_q}}; KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "body": "email=del.new%40localhost",
+      "capture": {
+        "code_q": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "updated without verification: UPDATE_EMAIL, success"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/aia/authentication/required-actions/delete_account",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"delete_account\",\"name\":\"Delete Account\",\"providerId\":\"delete_account\",\"enabled\":false,\"defaultAction\":false,\"priority\":60,\"config\":{}}",
+      "note": "delete_account disabled again"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/aia/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":false,\"defaultAction\":false,\"priority\":70,\"config\":{}}",
+      "note": "UPDATE_EMAIL disabled again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/aia/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-r&kc_action=UPDATE_EMAIL",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_d}}; KEYCLOAK_SESSION={{kcsession_d}}"
+      },
+      "note": "a disabled action: error",
+      "capture": {
+        "code_r": "session_code=([A-Za-z0-9_-]+)",
+        "exec_r": "execution=([0-9a-f-]+)",
+        "tab_r": "tab_id=([A-Za-z0-9_-]+)",
+        "data_r": "client_data=([A-Za-z0-9_-]+)",
+        "session_r": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users/{{pat}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "pat"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=LOGIN&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=LOGIN_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN_ERROR events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=CUSTOM_REQUIRED_ACTION&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=CUSTOM_REQUIRED_ACTION_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION_ERROR events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=UPDATE_PASSWORD&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=UPDATE_CREDENTIAL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=UPDATE_PASSWORD_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD_ERROR events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=UPDATE_CREDENTIAL_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL_ERROR events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=UPDATE_EMAIL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=UPDATE_PROFILE&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PROFILE events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{pat}}&type=DELETE_ACCOUNT&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "DELETE_ACCOUNT events of pat (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users/{{eve}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "eve"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=LOGIN&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=LOGIN_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN_ERROR events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=CUSTOM_REQUIRED_ACTION&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=CUSTOM_REQUIRED_ACTION_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION_ERROR events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=UPDATE_PASSWORD&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=UPDATE_CREDENTIAL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=UPDATE_PASSWORD_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD_ERROR events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=UPDATE_CREDENTIAL_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL_ERROR events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=UPDATE_EMAIL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=UPDATE_PROFILE&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PROFILE events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{eve}}&type=DELETE_ACCOUNT&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "DELETE_ACCOUNT events of eve (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users/{{dora}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "dora"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=LOGIN&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=LOGIN_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN_ERROR events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=CUSTOM_REQUIRED_ACTION&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=CUSTOM_REQUIRED_ACTION_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION_ERROR events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=UPDATE_PASSWORD&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=UPDATE_CREDENTIAL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=UPDATE_PASSWORD_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD_ERROR events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=UPDATE_CREDENTIAL_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL_ERROR events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=UPDATE_EMAIL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=UPDATE_PROFILE&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PROFILE events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{dora}}&type=DELETE_ACCOUNT&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "DELETE_ACCOUNT events of dora (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users/{{max}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "max"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=LOGIN&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=LOGIN_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN_ERROR events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=CUSTOM_REQUIRED_ACTION&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=CUSTOM_REQUIRED_ACTION_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION_ERROR events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=UPDATE_PASSWORD&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=UPDATE_CREDENTIAL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=UPDATE_PASSWORD_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD_ERROR events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=UPDATE_CREDENTIAL_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL_ERROR events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=UPDATE_EMAIL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=UPDATE_PROFILE&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PROFILE events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{max}}&type=DELETE_ACCOUNT&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "DELETE_ACCOUNT events of max (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/users/{{del}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "del"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=LOGIN&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=LOGIN_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "LOGIN_ERROR events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=CUSTOM_REQUIRED_ACTION&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=CUSTOM_REQUIRED_ACTION_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CUSTOM_REQUIRED_ACTION_ERROR events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=UPDATE_PASSWORD&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=UPDATE_CREDENTIAL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=UPDATE_PASSWORD_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PASSWORD_ERROR events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=UPDATE_CREDENTIAL_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_CREDENTIAL_ERROR events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=UPDATE_EMAIL&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_EMAIL events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=UPDATE_PROFILE&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "UPDATE_PROFILE events of del (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/aia/events?user={{del}}&type=DELETE_ACCOUNT&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "DELETE_ACCOUNT events of del (one type per query: events of one request share a millisecond)"
+    }
+  ]
+}

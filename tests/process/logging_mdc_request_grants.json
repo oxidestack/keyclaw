@@ -1,0 +1,79 @@
+{
+  "note": "the client credentials grant (ClientCredentialsGrantType.java:99-100) creates a single-request authentication session whose root id becomes the user session id. With org.keycloak.events at DEBUG and every MDC key, the successful grant's CLIENT_LOGIN line carries the authentication session (root and tab id), the client and the realm; the grant never calls setUserSession (only AuthenticationProcessor.attachSession and the bearer/userinfo paths do), so kc.userId, kc.sessionId and kc.ipAddress stay off. A request with an invalid scope fails before the session exists and carries only the client and the realm. The first server (default log level, so no admin event lines) creates the service-account client through the admin API in the dev-file database; the second, with MDC and event logging, serves the grants. Event payloads, ids, tokens, content-lengths and the session, tab and IP values are masked. the MDC values on each line are envelope and no longer compared; what remains is which records each request logs, with their level and text, and the HTTP answers.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "kc\\.(authenticationSessionId|authenticationTabId|sessionId|ipAddress)=[^,}]+",
+    "type=\".*",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "^[0-9]+$",
+    "ipAddress=\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "admin": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/clients",
+          "headers": {
+            "Authorization": "Bearer {{admin}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"clientId\":\"cc\",\"secret\":\"secret\",\"publicClient\":false,\"serviceAccountsEnabled\":true}"
+        }
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log-mdc-enabled=true",
+        "--log-level=org.keycloak.events:debug",
+        "--log-mdc-keys=realmName,clientId,userId,ipAddress,org,sessionId,authenticationSessionId,authenticationTabId"
+      ],
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=client_credentials&client_id=cc&client_secret=secret"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=client_credentials&client_id=cc&client_secret=secret&scope=bogus"
+        }
+      ]
+    }
+  ]
+}

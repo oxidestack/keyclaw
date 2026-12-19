@@ -1,0 +1,195 @@
+{
+ "note": "Account REST profile POST with the realm's UPDATE_EMAIL required action enabled: a changed or blank email is refused (error-user-attribute-read-only, missingEmailMessage), the same email with other changes is written; the profile GET before and after enabling it.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"session_state\":\"[^\"]*\"",
+  "\"(createdTimestamp|createdDate)\":[0-9]+",
+  "^[0-9]+$",
+  "\"time\":(?<masked>[0-9]+)",
+  "\"(ipAddress)\":\"(?<masked>[^\"]*)\"",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "adm": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"aue\",\"enabled\":true,\"eventsEnabled\":true,\"enabledEventTypes\":[\"UPDATE_PROFILE\"],\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"*\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/aue/users",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"acc\",\"enabled\":true,\"firstName\":\"Acc\",\"lastName\":\"User\",\"email\":\"acc@localhost\",\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=acc&password=pw",
+   "capture": {
+    "t": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/aue/authentication/required-actions/UPDATE_EMAIL",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":70,\"config\":{}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=app&username=acc&password=pw",
+   "capture": {
+    "t": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"acc\",\"email\":\"changed@localhost\",\"firstName\":\"Acc\",\"lastName\":\"User\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"acc\",\"email\":\"\",\"firstName\":\"Acc\",\"lastName\":\"User\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"acc\",\"email\":\"acc@localhost\",\"firstName\":\"Accy\",\"lastName\":\"User\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"acc\",\"email\":\"ACC@localhost\",\"firstName\":\"Accz\",\"lastName\":\"User\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "{\"username\":\"acc\",\"firstName\":\"Acc\",\"lastName\":\"User\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/aue/account/",
+   "headers": {
+    "Authorization": "Bearer {{t}}",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/aue/events?type=UPDATE_PROFILE&max=50",
+   "headers": {
+    "Authorization": "Bearer {{adm}}",
+    "Content-Type": "application/json"
+   }
+  }
+ ]
+}

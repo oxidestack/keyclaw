@@ -1,0 +1,32 @@
+mysql_async 0.37.1 (MIT OR Apache-2.0), unmodified except:
+
+- the `webpki-roots` dependency and the built-in root store it fed are removed (`src/io/tls/rustls_io.rs`,
+  `Cargo.toml`): its data is CDLA-Permissive-2.0, which is not on the CNCF third-party licence allowlist (`deny.toml`).
+  Roots come from `SslOpts::with_root_certs` only (keyclaw passes the system's, `src/storage/mysql/connect.rs`).
+- `PathOrBuf` is exported (`src/lib.rs`), the type `SslOpts::with_root_certs` takes.
+- tests, benches and dev-dependencies are dropped.
+
+Wired in by `[patch.crates-io]` in the root `Cargo.toml`. Drop the patch when upstream makes the roots optional.
+- `build_tls_connector` builds the WebPKI verifier only when certificates are checked (an empty root store cannot
+  build one); signatures are verified with ring's algorithms directly.
+- `SslOpts::with_untrusted_leaf` / `UntrustedLeaf` (`src/opts/mod.rs`, `src/io/tls/rustls_io.rs`): the
+  server's end-entity certificate is left in the sink when its verification fails, and a chain that does not
+  validate is let through (an expired certificate and a host name that does not match a valid chain still fail);
+  the skip of the host name check (`with_danger_skip_domain_validation`) matches the rustls error, not its text
+  (rustls 0.23 no longer prints `NotValidForName`, so the skip never applied); `Conn::greeting_nonce` and `Conn::handshake_ok_info`
+  (`src/conn/mod.rs`) give the greeting's scramble and the info of the OK packet that ended the handshake. MariaDB
+  Connector/J accepts such a certificate by the fingerprint the server sends there; keyclaw's `connect.rs` checks it.
+- `SslOpts::with_leaf_sink` (every verified server's end-entity certificate goes to the sink, nothing is let
+  through; MySQL's refusal texts name its dates and names), `SslOpts::with_cert_policy` / `CertPolicy` / `Validity`
+  (`src/opts/mod.rs`, `src/io/tls/rustls_io.rs`): the caller's validity check, asked even when invalid certificates are
+  accepted (Connector/J's `REQUIRED`/`PREFERRED` still check the dates), and a host-name fallback asked when rustls says
+  the name does not match (a certificate without alternative names is matched by its common name). An expired
+  certificate is no longer excluded from the let-through of `with_untrusted_leaf` (MariaDB's PKIX wraps the expiry, so
+  the fingerprint decides). `continue_parsec_auth` (`src/conn/mod.rs`) refuses an ext-salt that is not `'P'` and at
+  most 3 iterations, read from the raw packet, as MariaDB Connector/J 3.5.6 does (`DriverError::InvalidParsecSalt`), and
+  returns `UnknownAuthPlugin` instead of panicking when the parsec client is not built in. The `client_ed25519` feature is
+  enabled by the root `Cargo.toml` (MariaDB `ed25519` logins).
+- `perform_auth_switch` (`src/conn/mod.rs`) gives the `ed25519` and `parsec` plugins the switch request's
+  data whole (`raw_plugin_data`). mysql_common's `AuthSwitchRequest::plugin_data` drops a trailing 0x00 (the
+  terminator of mysql_native_password's scramble), but MariaDB's nonce for those plugins is 32 random bytes with no
+  terminator: one login in 256 signed 31 bytes and the server answered `Access denied`.

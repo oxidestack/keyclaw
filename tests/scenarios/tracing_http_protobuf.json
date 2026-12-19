@@ -1,0 +1,38 @@
+{
+  "otlp": {
+    "protocol": "http/protobuf"
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-protocol=http/protobuf",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}/collector/",
+      "--tracing-compression=gzip",
+      "--tracing-header-x-tenant=acme"
+    ]
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "spans": 2,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ],
+      "requests": [
+        "content-type",
+        "content-encoding",
+        "x-tenant"
+      ],
+      "note": "OTLP/HTTP: the spans POSTed as gzip-compressed protobuf to the endpoint's path plus /v1/traces, with the tracing-header-* headers."
+    }
+  ]
+}

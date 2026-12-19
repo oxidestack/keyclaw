@@ -1,0 +1,263 @@
+{
+  "note": "AccountLoader, AccountConsole: the account console page \u2014 Accept text/html, no Accept, */*, JSON listed after HTML, deep paths, index.html redirect, HEAD and other methods, the scope and referrer query parameters (referrer client by clientId, referrer_uri verified against its redirect URIs, else its resolved root and base URL, its name or clientId), a realm with internationalization, organizations, edit-username and email-as-username on, an unknown realm, keycloak.json, the theme resources the page links to. The resource tag is the random MIGRATION_MODEL id, captured from the page.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account",
+      "headers": {
+        "Accept": "text/html"
+      },
+      "capture": {
+        "tag": "/resources/([0-9a-z]{5})/"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"acc\", \"enabled\": true, \"internationalizationEnabled\": true, \"supportedLocales\": [\"en\", \"de\", \"fr\"], \"defaultLocale\": \"de\", \"editUsernameAllowed\": true, \"registrationEmailAsUsername\": true, \"organizationsEnabled\": true, \"userManagedAccessAllowed\": true, \"attributes\": {\"darkMode\": \"false\"}, \"clients\": [{\"clientId\": \"refc\", \"name\": \"Referrer App\", \"enabled\": true, \"publicClient\": true, \"baseUrl\": \"http://ref.example/home\", \"redirectUris\": [\"http://ref.example/*\"]}, {\"clientId\": \"refn\", \"enabled\": true, \"publicClient\": true, \"rootUrl\": \"http://refn.example\", \"baseUrl\": \"/app\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/personal-info",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/a/b/c.html",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/account",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account",
+      "headers": {
+        "Accept": "*/*"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account",
+      "headers": {
+        "Accept": "application/json, text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/index.html",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/personal-info?scope=openid%20profile",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/?referrer=refc",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/?referrer=refc&referrer_uri=http%3A%2F%2Fref.example%2Fpage",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/?referrer=refc&referrer_uri=http%3A%2F%2Fevil.example%2Fpage",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/?referrer=refc",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/?referrer=refn",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/?referrer=nope",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Accept-Language": "fr"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_LOCALE=fr"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/account/",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/keycloak.json",
+      "headers": {
+        "Accept": "text/html"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/keycloak.v3/favicon.svg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/account/keycloak.v3/nope.js"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/common/keycloak/vendor/react/react.production.min.js"
+    }
+  ]
+}

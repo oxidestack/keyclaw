@@ -1,0 +1,448 @@
+{
+  "note": "prompt=login and max_age re-authentication through the organization authenticator (CookieAuthenticator sets the user and FORCED_REAUTHENTICATION, then OrganizationAuthenticator runs for that user): attempted (the password form) for a user with or without an organization scope, no organization selection for a member of two (not an SSO login), a completed re-authentication with organization:<alias>, and with requiresUserMembership the 403 notMemberOfOrganization page for a user outside the requested organization (prompt=login and max_age), the password form without an organization scope. Masked: signed cookie values, ids, session codes, tab ids, times, lengths and token ids.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId|sid|session_state|jti|at_hash|kid|sub)\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(Max-Age)\":(?<masked>[0-9]+)",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgre\", \"enabled\": true, \"eventsEnabled\": true, \"organizationsEnabled\": true, \"users\": [{\"username\": \"member@neworg.org\", \"email\": \"member@neworg.org\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"both@neworg.org\", \"email\": \"both@neworg.org\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"outsider@other.org\", \"email\": \"outsider@other.org\", \"enabled\": true, \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"organizations\": [{\"name\": \"New Org\", \"alias\": \"neworg\", \"domains\": [{\"name\": \"neworg.org\"}], \"members\": [{\"username\": \"member@neworg.org\"}, {\"username\": \"both@neworg.org\"}]}, {\"name\": \"Org B\", \"alias\": \"orgb\", \"domains\": [{\"name\": \"orgb.org\"}], \"members\": [{\"username\": \"both@neworg.org\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_m": "session_code=([A-Za-z0-9_-]+)",
+        "exec_m": "execution=([0-9a-f-]+)",
+        "tab_m": "tab_id=([A-Za-z0-9_-]+)",
+        "data_m": "client_data=([A-Za-z0-9_-]+)",
+        "session_m": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_m": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_m": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_m}}&execution={{exec_m}}&client_id=test-app&tab_id={{tab_m}}&client_data={{data_m}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_m}}; KC_AUTH_SESSION_HASH={{hash_m}}; KC_RESTART={{restart_m}}"
+      },
+      "body": "username=member%40neworg.org",
+      "capture": {
+        "code_mp": "session_code=([A-Za-z0-9_-]+)",
+        "exec_mp": "execution=([0-9a-f-]+)",
+        "tab_mp": "tab_id=([A-Za-z0-9_-]+)",
+        "data_mp": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_mp}}&execution={{exec_mp}}&client_id=test-app&tab_id={{tab_m}}&client_data={{data_m}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_m}}; KC_AUTH_SESSION_HASH={{hash_m}}; KC_RESTART={{restart_m}}"
+      },
+      "body": "password=password&credentialId=",
+      "capture": {
+        "authcode_m": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "identity_m": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_m": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=both%40neworg.org",
+      "capture": {
+        "code_bp": "session_code=([A-Za-z0-9_-]+)",
+        "exec_bp": "execution=([0-9a-f-]+)",
+        "tab_bp": "tab_id=([A-Za-z0-9_-]+)",
+        "data_bp": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_bp}}&execution={{exec_bp}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "password=password&credentialId=",
+      "capture": {
+        "authcode_b": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "identity_b": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_b": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code_o": "session_code=([A-Za-z0-9_-]+)",
+        "exec_o": "execution=([0-9a-f-]+)",
+        "tab_o": "tab_id=([A-Za-z0-9_-]+)",
+        "data_o": "client_data=([A-Za-z0-9_-]+)",
+        "session_o": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_o": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_o": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_o}}&execution={{exec_o}}&client_id=test-app&tab_id={{tab_o}}&client_data={{data_o}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_o}}; KC_AUTH_SESSION_HASH={{hash_o}}; KC_RESTART={{restart_o}}"
+      },
+      "body": "username=outsider%40other.org",
+      "capture": {
+        "code_op": "session_code=([A-Za-z0-9_-]+)",
+        "exec_op": "execution=([0-9a-f-]+)",
+        "tab_op": "tab_id=([A-Za-z0-9_-]+)",
+        "data_op": "client_data=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_op}}&execution={{exec_op}}&client_id=test-app&tab_id={{tab_o}}&client_data={{data_o}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_o}}; KC_AUTH_SESSION_HASH={{hash_o}}; KC_RESTART={{restart_o}}"
+      },
+      "body": "password=password&credentialId=",
+      "capture": {
+        "authcode_o": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "identity_o": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_o": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "capture": {
+        "code_m1": "session_code=([A-Za-z0-9_-]+)",
+        "exec_m1": "execution=([0-9a-f-]+)",
+        "tab_m1": "tab_id=([A-Za-z0-9_-]+)",
+        "data_m1": "client_data=([A-Za-z0-9_-]+)",
+        "session_m1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_m1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_m1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid%20organization&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "capture": {
+        "code_m2": "session_code=([A-Za-z0-9_-]+)",
+        "exec_m2": "execution=([0-9a-f-]+)",
+        "tab_m2": "tab_id=([A-Za-z0-9_-]+)",
+        "data_m2": "client_data=([A-Za-z0-9_-]+)",
+        "session_m2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_m2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_m2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid%20organization%3Aneworg&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "capture": {
+        "code_m3": "session_code=([A-Za-z0-9_-]+)",
+        "exec_m3": "execution=([0-9a-f-]+)",
+        "tab_m3": "tab_id=([A-Za-z0-9_-]+)",
+        "data_m3": "client_data=([A-Za-z0-9_-]+)",
+        "session_m3": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_m3": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_m3": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgre/login-actions/authenticate?session_code={{code_m3}}&execution={{exec_m3}}&client_id=test-app&tab_id={{tab_m3}}&client_data={{data_m3}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_m3}}; KC_AUTH_SESSION_HASH={{hash_m3}}; KC_RESTART={{restart_m3}}; KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "body": "password=password&credentialId=",
+      "capture": {
+        "authcode_m3": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid%20organization&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_b}}; KEYCLOAK_SESSION={{kcsession_b}}"
+      },
+      "capture": {
+        "code_b1": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b1": "execution=([0-9a-f-]+)",
+        "tab_b1": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b1": "client_data=([A-Za-z0-9_-]+)",
+        "session_b1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "sleep_ms": 2500
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid%20organization%3Aneworg&state=st1&max_age=1",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_m}}; KEYCLOAK_SESSION={{kcsession_m}}"
+      },
+      "capture": {
+        "code_m4": "session_code=([A-Za-z0-9_-]+)",
+        "exec_m4": "execution=([0-9a-f-]+)",
+        "tab_m4": "tab_id=([A-Za-z0-9_-]+)",
+        "data_m4": "client_data=([A-Za-z0-9_-]+)",
+        "session_m4": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_m4": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_m4": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgre/authentication/flows/browser/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "orgexec": "\"id\":\"([0-9a-f-]+)\"[^}]*\"providerId\":\"organization\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/orgre/authentication/executions/{{orgexec}}/config",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"org-membership\", \"config\": {\"requiresUserMembership\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid%20organization%3Aneworg&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_o}}; KEYCLOAK_SESSION={{kcsession_o}}"
+      },
+      "capture": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1&prompt=login",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_o}}; KEYCLOAK_SESSION={{kcsession_o}}"
+      },
+      "capture": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/orgre/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid%20organization%3Aneworg&state=st1&max_age=1",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_o}}; KEYCLOAK_SESSION={{kcsession_o}}"
+      },
+      "capture": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgre/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "note": "GET /admin/serverinfo under start-dev with --db-url-path and --db-url-properties: connectionsJpa's databaseUrl is the H2 JDBC metadata URL of the dev-file datasource, built as Database.java's H2 default URL plus db-url-properties and amendH2, with H2's settings (everything from the first ';') stripped, so the properties never show; db-url-database does not apply to dev-file. Only the installation directory before /custom in databaseUrl is masked; the other masks are admin_serverinfo's.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--db-url-path=/opt/keycloak/custom",
+      "--db-url-properties=;TRACE_LEVEL_FILE=0;AUTO_SERVER=FALSE",
+      "--db-url-database=other"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(serverTime|uptime|javaHome|osName|osArchitecture|osVersion|userName|userDir|userTimezone|userLocale)\":\"(?P<masked>[^\"]*)\"",
+    "\"(uptimeMillis|processorCount|total|used|free|freePercentage)\":(?P<masked>[0-9]+)",
+    "\"(totalFormated|usedFormated|freeFormated)\":\"(?P<masked>[^\"]*)\"",
+    "\"databaseUrl\":\"jdbc:h2:file:(?P<masked>[^\"]*)/custom/data/h2/"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

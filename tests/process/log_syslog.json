@@ -1,0 +1,106 @@
+{
+  "note": "The syslog log handler, captured by a listener on the host: TCP with RFC 5424 and octet counting, UDP with RFC 3164, a custom pattern without counting framing, JSON output, a level that sends nothing, octet counting over UDP, and an endpoint nothing listens on, and a startup failure logged at ERROR (to the file as well). the payload's layout is envelope and no longer compared; the header stays compared under the log-semantics rule's syslog exception (SysLog.parse), with the MSGID only when it is org.keycloak.events, and each payload's record by level and text.",
+  "mask": [
+    "\"timestamp\":\"[^\"]+\"",
+    "\"sequence\":\\d+",
+    "\"hostName\":\"[^\"]+\"",
+    "\"processId\":\\d+",
+    "\"threadName\":\"(main|Shutdown thread)\",\"threadId\":\\d+"
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--log=syslog",
+        "--log-syslog-endpoint={{syslog-endpoint}}"
+      ],
+      "server": true,
+      "ready": "http",
+      "syslog": "tcp"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log=syslog",
+        "--log-syslog-endpoint={{syslog-endpoint}}",
+        "--log-syslog-protocol=udp",
+        "--log-syslog-type=rfc3164",
+        "--log-syslog-app-name=kcapp"
+      ],
+      "server": true,
+      "ready": "http",
+      "syslog": "udp"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log=console,syslog",
+        "--log-syslog-endpoint={{syslog-endpoint}}",
+        "--log-syslog-counting-framing=false",
+        "--log-syslog-format=%-6p|%c|(%t) %s%n"
+      ],
+      "server": true,
+      "syslog": "tcp"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log=syslog",
+        "--log-syslog-endpoint={{syslog-endpoint}}",
+        "--log-syslog-output=json",
+        "--log-syslog-type=rfc3164"
+      ],
+      "server": true,
+      "ready": "http",
+      "syslog": "tcp"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log=syslog",
+        "--log-syslog-endpoint={{syslog-endpoint}}",
+        "--log-syslog-level=warn",
+        "--log-syslog-app-name=other"
+      ],
+      "server": true,
+      "ready": "http",
+      "syslog": "tcp"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log=syslog",
+        "--log-syslog-endpoint={{syslog-endpoint}}",
+        "--log-syslog-protocol=udp",
+        "--log-syslog-counting-framing=true"
+      ],
+      "server": true,
+      "ready": "http",
+      "syslog": "udp"
+    },
+    {
+      "args": [
+        "start-dev",
+        "--log=console,syslog",
+        "--log-syslog-endpoint=127.0.0.1:1"
+      ],
+      "server": true
+    },
+    {
+      "args": [
+        "start",
+        "--db=dev-file",
+        "--hostname-strict=false",
+        "--https-certificate-file=/opt/keycloak/conf/missing.crt",
+        "--https-certificate-key-file=/opt/keycloak/conf/missing.key",
+        "--log=syslog,file",
+        "--log-syslog-endpoint={{syslog-endpoint}}",
+        "--log-file=/opt/keycloak/data/failed.log"
+      ],
+      "syslog": "tcp",
+      "read_files": [
+        "data/failed.log"
+      ]
+    }
+  ]
+}

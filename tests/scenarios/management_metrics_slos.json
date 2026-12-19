@@ -1,0 +1,35 @@
+{
+  "note": "http-metrics-slos on top of metrics-enabled: the service level objective buckets of http_server_requests_seconds; masked as management_metrics.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_HTTP_METRICS_SLOS": "5,10,250"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^[a-zA-Z_:][a-zA-Z0-9_:]*(?:\\{[^\\n]*\\})? (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$"
+  ],
+  "steps": [
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "compare_body": false
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    }
+  ]
+}

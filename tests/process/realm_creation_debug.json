@@ -1,0 +1,58 @@
+{
+  "note": "RealmManager.importRealm prints the realm-creation DEBUG records for every realm it creates, not only master. createDefaultClientScopes runs when the representation has no clientScopes (RealmManager.java:642), printing OIDCLoginProtocolFactory's 'Client scope... created in the realm...' for acr, basic and service_account (OIDCLoginProtocolFactory.java:434, :458, :486); each generated key provider's validateConfiguration prints 'Generated keys|secret for <realm>', for an imported component and for DefaultKeyProviders.createProviders when the realm has no key provider after the import (DefaultExportImportManager.java:507). Invocation 0: start-dev with --import-realm (realm t), then POST /admin/realms of a minimal realm a and of a realm b with an empty clientScopes list and its own rsa-generated and ecdsa-generated providers (no defaults). Invocation 1: kc.sh import of realm t on a fresh dev-mem store (master first). Only the two categories are at DEBUG, so the rest of the output is the usual INFO. Ids, tokens and token lifetimes are masked.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "files": {
+    "data/import/t-realm.json": "{\"realm\":\"t\",\"enabled\":true}\n"
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--import-realm",
+        "--log-level=info,org.keycloak.protocol.oidc.OIDCLoginProtocolFactory:debug,org.keycloak.keys:debug"
+      ],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\":\"a\",\"enabled\":true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\":\"b\",\"enabled\":true,\"clientScopes\":[],\"components\":{\"org.keycloak.keys.KeyProvider\":[{\"name\":\"rsa-generated\",\"providerId\":\"rsa-generated\",\"config\":{\"priority\":[\"100\"]}},{\"name\":\"ecdsa-generated\",\"providerId\":\"ecdsa-generated\",\"config\":{\"priority\":[\"100\"]}}]}}"
+        }
+      ]
+    },
+    {
+      "args": [
+        "import",
+        "--db=dev-mem",
+        "--cache=local",
+        "--dir",
+        "/opt/keycloak/data/import",
+        "--log-level=info,org.keycloak.protocol.oidc.OIDCLoginProtocolFactory:debug,org.keycloak.keys:debug"
+      ]
+    }
+  ]
+}

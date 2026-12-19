@@ -1,0 +1,29 @@
+{
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "spans": 2,
+      "stop": true,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ],
+      "note": "The server is stopped right after the request, well inside the batch span processor's 5 s schedule: its spans still arrive, flushed on shutdown."
+    }
+  ]
+}

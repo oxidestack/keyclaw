@@ -1,0 +1,504 @@
+{
+  "note": "Account REST dispatch and authentication (AccountLoader): bearer token required (no, garbage, Basic, refresh and admin-realm tokens), the account audience after the introspection transform (a user without account roles), service accounts refused, account role checks (403), CORS from the token's allowed origins, JSON detection by Accept or Content-Type, the v1alpha1 version and unknown versions, unknown paths and methods, the CORS preflight service, unknown realms, the unnormalised //linked-accounts path, a logged-out session's token, and a disabled account client. Token answers differ in length between the oracle (container gateway address in service account claims) and keycloak-rs (loopback), so numeric header values (content-length) are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"acc\",\"enabled\":true,\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"webOrigins\":[\"http://good.example\"]},{\"clientId\":\"svc\",\"enabled\":true,\"publicClient\":false,\"secret\":\"svc-secret\",\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false}],\"users\":[{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.org\",\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"username\":\"bob\",\"enabled\":true,\"email\":\"bob@example.org\",\"firstName\":\"Bob\",\"lastName\":\"B\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}],\"clientRoles\":{\"account\":[\"view-applications\"]}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/acc/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"carol\",\"enabled\":true,\"email\":\"carol@example.org\",\"firstName\":\"Carol\",\"lastName\":\"C\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=carol&password=pw",
+      "capture": {
+        "c": "\"access_token\":\"([^\"]+)\"",
+        "crt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=carol&password=pw",
+      "capture": {
+        "c2": "\"access_token\":\"([^\"]+)\"",
+        "c2rt": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=bob&password=pw",
+      "capture": {
+        "b": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=alice&password=pw",
+      "capture": {
+        "a": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=svc&client_secret=svc-secret",
+      "capture": {
+        "s": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer abc"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Basic YWRtaW46YWRtaW4="
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{crt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{a}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{s}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{b}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{b}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{b}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/linked-accounts",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{b}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/groups",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{b}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}",
+        "Origin": "http://bad.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}",
+        "Accept": "text/html, application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/v1alpha1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/v1alpha1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}",
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/v1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/v2_x-y/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/v1alpha1/supportedLocales"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/V1alpha1/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/vx/supportedLocales",
+      "headers": {
+        "Authorization": "Bearer {{c}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/nothing-here",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/acc/account/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/acc/account/anything/here",
+      "headers": {
+        "Origin": "http://bad.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/acc/account"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/acc/account/v1alpha1/sessions",
+      "headers": {
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/acc/account/v9/sessions",
+      "headers": {
+        "Origin": "http://good.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/nosuch/account"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/account",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/account/v1alpha1/x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account//linked-accounts",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/acc/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=app&refresh_token={{c2rt}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c2}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/acc/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "acid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/acc/clients/{{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"account\",\"enabled\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/supportedLocales",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{c}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/acc/account/v1alpha1/supportedLocales"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/acc/account/x"
+    }
+  ]
+}

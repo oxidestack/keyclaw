@@ -1,0 +1,181 @@
+{
+  "note": "criterion 3: the account REST API with a token of the `hardcoded-client` storage client (`AccountRestService` resolves the token's `azp` and the session's clients through `ClientStorageManager`). The realm's `roles` client scope maps `manage-account` and `view-profile` (the storage client's own scope mappings are `offline_access` only, so only its default scopes can carry account roles). A map user's token of the storage client is served by `account/`, `account/sessions` and `account/sessions/devices`; a local client's token lists the storage client's session; `DELETE account/sessions` with the storage client's token ends the other session. `mask_content_length`: the session's masked `ipAddress` is the client's address as each target sees it (the oracle's container gateway, keyclaw's loopback), of different lengths.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|createdDate)\":[0-9]+",
+    "\"(id|sid)\":\"[A-Za-z0-9_-]{24}\"",
+    "\"(started|lastAccess)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"expires\":[0-9]+"
+  ],
+  "mask_content_length": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cs\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}], \"org.keycloak.storage.client.ClientStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"name\": \"hardcoded\", \"providerId\": \"hardcoded-client\", \"config\": {\"client_id\": [\"direct-client\"], \"redirect_uri\": [\"http://localhost:8180/*\"], \"consent\": [\"false\"]}}]}, \"clients\": [{\"clientId\": \"local\", \"name\": \"Local\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}], \"clientScopeMappings\": {\"account\": [{\"clientScope\": \"roles\", \"roles\": [\"manage-account\", \"view-profile\"]}]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"MapUser\", \"email\": \"m@x.com\", \"firstName\": \"M\", \"lastName\": \"U\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-client&client_secret=password&username=mapuser&password=secret&scope=openid",
+      "capture": {
+        "dc0": "\"access_token\":\"([^\"]+)\"",
+        "dc0r": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{dc0}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=direct-client&client_secret=password&refresh_token={{dc0r}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-client&client_secret=password&username=mapuser&password=secret&scope=openid",
+      "capture": {
+        "dc": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{dc}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{dc}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/sessions/devices",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{dc}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=local&username=mapuser&password=secret",
+      "capture": {
+        "lt": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{lt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/cs/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{dc}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{lt}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cs/account/sessions",
+      "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer {{dc}}"
+      }
+    }
+  ]
+}

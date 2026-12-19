@@ -1,0 +1,67 @@
+{
+  "note": "request timers under http-relative-path=/auth: templates leave the root path out (/realms/{realm}), the initial path keeps it (a 405 no resource method takes is tagged /auth/resources/...), paths outside it are NOT_FOUND, and the welcome resource's answers to / (the redirect to the root path), /auth (303) and /auth/ are all root. Masked as in management_metrics_main_plane.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--http-relative-path=/auth"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_bytes_|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$",
+    "\"public_key\":\"(?P<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/auth/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/auth/nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/auth"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/auth/"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/auth/resources/a/b/c/d"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/auth/metrics"
+    }
+  ]
+}

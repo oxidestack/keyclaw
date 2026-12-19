@@ -1,0 +1,29 @@
+{
+  "note": "keycloak_session_expiration_task_seconds records one run of the session expiration task (spi-user-sessions--infinispan--session-expiration-period=60, the minimum; the first run 60 s after start). The run's duration is masked; its count is not. Bodies are compared in sort_metrics order. Masked by design: the values of the JVM, Agroal, Infinispan, Netty, worker-pool, process and system families (the oracle's own values vary from run to run), the open connections' durations (http_server_connections_seconds), the jvm_gc_pause_seconds series, the Infinispan node name, the content lengths of 200 answers and the request timers' sums and maxima (the main-plane requests are recorded; their counts are compared).",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-user-sessions--infinispan--session-expiration-period=60"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$"
+  ],
+  "steps": [
+    {
+      "sleep_ms": 63000
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

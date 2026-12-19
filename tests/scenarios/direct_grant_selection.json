@@ -1,0 +1,293 @@
+{
+  "note": "the direct grant's AuthenticationSelectionResolver (processSingleFlowExecutionModel called from a flow runs the first option of createAuthenticationSelectionList: credential based executions in the user's credential order before the others) for password/OTP alternatives, an OTP alternative for a user without OTP, the password form beside OTP before and after moveToFirst; the test providers' testsuite-dummy-passthrough without and with its user test-user@localhost; the realm's events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "(client_data)=(?<masked>[^&\"']+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dgsel\", \"enabled\": true, \"eventsEnabled\": true, \"authenticationFlows\": [{\"alias\": \"f-sel\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"flowAlias\": \"f-sel-inner\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false}]}, {\"alias\": \"f-selotp\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"flowAlias\": \"f-selotp-inner\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false}]}, {\"alias\": \"f-order\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"flowAlias\": \"f-order-inner\", \"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false}]}, {\"alias\": \"f-pass\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-sel-inner\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-otp\", \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-selotp-inner\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-otp\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-order-inner\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-password-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-otp\", \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"u1\", \"enabled\": true, \"email\": \"u1@localhost\", \"firstName\": \"U\", \"lastName\": \"u1\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"username\": \"u2\", \"enabled\": true, \"email\": \"u2@localhost\", \"firstName\": \"U\", \"lastName\": \"u2\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"12345678901234567890\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}, {\"username\": \"u3\", \"enabled\": true, \"email\": \"u3@localhost\", \"firstName\": \"U\", \"lastName\": \"u3\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"12345678901234567890\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}, {\"username\": \"u4\", \"enabled\": true, \"email\": \"u4@localhost\", \"firstName\": \"U\", \"lastName\": \"u4\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"12345678901234567890\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgsel/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "f_sel": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-sel\"",
+        "f_selotp": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-selotp\"",
+        "f_order": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-order\"",
+        "f_pass": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-pass\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgsel/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-sel\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_sel}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgsel/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-selotp\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_selotp}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgsel/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-order\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_order}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgsel/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-pass\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_pass}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-sel&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-sel&client_secret=secret&grant_type=password&username=u2&password=pw"
+    },
+    {
+      "totp": {
+        "secret": "12345678901234567890",
+        "into": "code"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-sel&client_secret=secret&grant_type=password&username=u2&password=wrong&otp={{code}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-selotp&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-selotp&client_secret=secret&grant_type=password&username=u1&password=wrong"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-selotp&client_secret=secret&grant_type=password&username=u3&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-order&client_secret=secret&grant_type=password&username=u4&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgsel/users?username=u4&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u4": "\"id\":\"([0-9a-f-]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgsel/users/{{u4}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "u4otp": "\"id\":\"([0-9a-f-]+)\",\"type\":\"otp\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgsel/users/{{u4}}/credentials/{{u4otp}}/moveToFirst",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-order&client_secret=secret&grant_type=password&username=u4&password=pw"
+    },
+    {
+      "totp": {
+        "secret": "12345678901234567890",
+        "into": "code4"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-order&client_secret=secret&grant_type=password&username=u4&otp={{code4}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-pass&client_secret=secret&grant_type=password&username=u1&password=pw"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgsel/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"tuser\", \"enabled\": true, \"email\": \"test-user@localhost\", \"firstName\": \"T\", \"lastName\": \"U\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-pass&client_secret=secret&grant_type=password&username=u1&password=wrong"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dgsel/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "body": "client_id=c-pass&client_secret=secret&grant_type=password"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgsel/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

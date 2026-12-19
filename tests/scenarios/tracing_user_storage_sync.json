@@ -1,0 +1,94 @@
+{
+  "note": "The user storage sync timer's runs: `UserStorageEventListener` schedules `UserStorageSyncTask-<id>-CHANGED` with `BasicTimerProvider.scheduleTask`, whose `ScheduledTaskRunner` traces each run as a root span `<task>.run` (tracer `ScheduledTaskRunner`) around its job. A `dummy` provider (`keycloak-tests-custom-providers`' `DummyUserFederationProviderFactory`, an `ImportSynchronization` whose syncs count and answer empty; LDAP sync has its own scenario) with `changedSyncPeriod` 20 is added to a realm through the admin API; the setup's spans are drained, then one run is collected (the next comes 20 s later, past the step's 6 s lull).",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "ldap://(?<masked>[^\"/ ]+)"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"sync\", \"enabled\": true}"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/sync/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"aaaaaaaa-0000-4000-8000-000000000873\", \"name\": \"dummy\", \"providerId\": \"dummy\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"fullSyncPeriod\": [\"-1\"], \"changedSyncPeriod\": [\"20\"]}}"
+    },
+    {
+      "sleep_ms": 6000
+    },
+    {
+      "spans": 0,
+      "scopes": [],
+      "note": "Drains the setup's spans before the first run (20 s after the component)."
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "ScheduledTaskRunner",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "StoreFactoryCacheSession$1",
+        "StoreFactoryCacheSession$2"
+      ]
+    }
+  ],
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    },
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  }
+}

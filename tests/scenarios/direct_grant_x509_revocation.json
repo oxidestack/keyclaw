@@ -1,0 +1,608 @@
+{
+  "note": "ValidateX509CertificateUsername's revocation checks over HTTPS (--https-client-auth=request, listener trust tests/fixtures/x509/truststore.jks, truststore-paths the test root): CRL files under conf (revoked, good, no path, missing, a ## list, expired with and without abort, a signature that does not verify, garbage, a root CRL found in the truststore), a CRL over HTTP (and a 404), CRL distribution points (a conf-relative URI, none, a missing file; CRLDP alone checks nothing), OCSP without a responder (no AIA, an unreachable AIA responder, fail-open, a configured unreachable responder with and without the intermediate presented), CRL and OCSP together; the realm's events.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/x509/truststore.jks",
+      "--https-trust-store-password=password",
+      "--truststore-paths=/opt/keycloak/conf/x509/root.crt"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/x509/truststore.jks": {
+      "fixture": "x509/truststore.jks"
+    },
+    "conf/x509/root.crt": {
+      "fixture": "x509/root.crt"
+    },
+    "conf/x509/inter.crl": {
+      "fixture": "x509/inter.crl"
+    },
+    "conf/x509/empty.crl": {
+      "fixture": "x509/empty.crl"
+    },
+    "conf/x509/expired.crl": {
+      "fixture": "x509/expired.crl"
+    },
+    "conf/x509/badsig.crl": {
+      "fixture": "x509/badsig.crl"
+    },
+    "conf/x509/garbage.crl": {
+      "fixture": "x509/garbage.crl"
+    },
+    "conf/x509/root.crl": {
+      "fixture": "x509/root.crl"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>-?[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dgxr\", \"enabled\": true, \"eventsEnabled\": true, \"authenticationFlows\": [{\"alias\": \"f-crl\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crl\"}]}, {\"alias\": \"f-crlnopath\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlnopath\"}]}, {\"alias\": \"f-crlmissing\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlmissing\"}]}, {\"alias\": \"f-crllist\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crllist\"}]}, {\"alias\": \"f-crlexpired\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlexpired\"}]}, {\"alias\": \"f-crlexpiredabort\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlexpiredabort\"}]}, {\"alias\": \"f-crlbadsig\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlbadsig\"}]}, {\"alias\": \"f-crlgarbage\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlgarbage\"}]}, {\"alias\": \"f-crlroot\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlroot\"}]}, {\"alias\": \"f-crlhttp\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlhttp\"}]}, {\"alias\": \"f-crlhttp404\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crlhttp404\"}]}, {\"alias\": \"f-crldp\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crldp\"}]}, {\"alias\": \"f-crldponly\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-crldponly\"}]}, {\"alias\": \"f-ocsp\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-ocsp\"}]}, {\"alias\": \"f-ocspfailopen\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-ocspfailopen\"}]}, {\"alias\": \"f-ocspresponder\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-ocspresponder\"}]}, {\"alias\": \"f-ocspcrl\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-auth-x509-username\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-ocspcrl\"}]}], \"authenticatorConfig\": [{\"alias\": \"cfg-crl\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/inter.crl\"}}, {\"alias\": \"cfg-crlnopath\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\"}}, {\"alias\": \"cfg-crlmissing\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/none.crl\"}}, {\"alias\": \"cfg-crllist\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/empty.crl##x509/inter.crl\"}}, {\"alias\": \"cfg-crlexpired\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/expired.crl\"}}, {\"alias\": \"cfg-crlexpiredabort\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/expired.crl\", \"x509-cert-auth-crl-abort-if-non-updated\": \"true\"}}, {\"alias\": \"cfg-crlbadsig\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/badsig.crl\"}}, {\"alias\": \"cfg-crlgarbage\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/garbage.crl\"}}, {\"alias\": \"cfg-crlroot\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/root.crl\"}}, {\"alias\": \"cfg-crlhttp\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"{{files-url}}/inter.crl\"}}, {\"alias\": \"cfg-crlhttp404\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"{{files-url}}/none.crl\"}}, {\"alias\": \"cfg-crldp\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crldp-checking-enabled\": \"true\"}}, {\"alias\": \"cfg-crldponly\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.crldp-checking-enabled\": \"true\"}}, {\"alias\": \"cfg-ocsp\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\"}}, {\"alias\": \"cfg-ocspfailopen\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-fail-open\": \"true\"}}, {\"alias\": \"cfg-ocspresponder\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.ocsp-responder-uri\": \"http://127.0.0.1:1/ocsp\"}}, {\"alias\": \"cfg-ocspcrl\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.ocsp-checking-enabled\": \"true\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/inter.crl\"}}], \"users\": [{\"username\": \"good\", \"enabled\": true, \"email\": \"good@example.com\", \"firstName\": \"good\", \"lastName\": \"X\"}, {\"username\": \"revoked\", \"enabled\": true, \"email\": \"revoked@example.com\", \"firstName\": \"revoked\", \"lastName\": \"X\"}, {\"username\": \"nodp\", \"enabled\": true, \"email\": \"nodp@example.com\", \"firstName\": \"nodp\", \"lastName\": \"X\"}, {\"username\": \"aia\", \"enabled\": true, \"email\": \"aia@example.com\", \"firstName\": \"aia\", \"lastName\": \"X\"}, {\"username\": \"stranger\", \"enabled\": true, \"email\": \"stranger@example.com\", \"firstName\": \"stranger\", \"lastName\": \"X\"}, {\"username\": \"upn\", \"enabled\": true, \"email\": \"upn@example.com\", \"firstName\": \"upn\", \"lastName\": \"X\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgxr/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "f_crl": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crl\"",
+        "f_crlnopath": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlnopath\"",
+        "f_crlmissing": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlmissing\"",
+        "f_crllist": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crllist\"",
+        "f_crlexpired": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlexpired\"",
+        "f_crlexpiredabort": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlexpiredabort\"",
+        "f_crlbadsig": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlbadsig\"",
+        "f_crlgarbage": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlgarbage\"",
+        "f_crlroot": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlroot\"",
+        "f_crlhttp": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlhttp\"",
+        "f_crlhttp404": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crlhttp404\"",
+        "f_crldp": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crldp\"",
+        "f_crldponly": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-crldponly\"",
+        "f_ocsp": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-ocsp\"",
+        "f_ocspfailopen": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-ocspfailopen\"",
+        "f_ocspresponder": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-ocspresponder\"",
+        "f_ocspcrl": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-ocspcrl\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crl\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crl}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlnopath\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlnopath}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlmissing\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlmissing}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crllist\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crllist}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlexpired\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlexpired}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlexpiredabort\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlexpiredabort}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlbadsig\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlbadsig}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlgarbage\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlgarbage}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlroot\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlroot}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlhttp\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlhttp}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crlhttp404\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crlhttp404}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crldp\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crldp}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-crldponly\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_crldponly}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-ocsp\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_ocsp}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-ocspfailopen\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_ocspfailopen}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-ocspresponder\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_ocspresponder}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dgxr/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-ocspcrl\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"authenticationFlowBindingOverrides\": {\"direct_grant\": \"{{f_ocspcrl}}\"}}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/dgxr/.well-known/openid-configuration",
+      "compare_body": false
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crl&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crl&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlnopath&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlmissing&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crllist&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crllist&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlexpired&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlexpiredabort&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlbadsig&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlgarbage&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlroot&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlroot&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/stranger.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlhttp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlhttp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crlhttp404&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crldp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crldp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crldp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/nodp.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crldp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/aia.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-crldponly&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocsp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocsp&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/aia.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocspfailopen&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocspfailopen&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/aia.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocspresponder&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocspresponder&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/nodp-alone.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocspcrl&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/dgxr/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=c-ocspcrl&client_secret=secret&grant_type=password&username=&password=",
+      "client_certificate": "x509/aia.pem"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dgxr/events?max=200",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ],
+  "http_files": {
+    "/inter.crl": {
+      "content_type": "application/pkix-crl",
+      "body": "-----BEGIN X509 CRL-----\nMIIB5zCB0AIBATANBgkqhkiG9w0BAQsFADB1MQswCQYDVQQGEwJVUzELMAkGA1UE\nCAwCTUExETAPBgNVBAcMCFdlc3Rmb3JkMRQwEgYDVQQKDAtrZXljbG9hay1yczEM\nMAoGA1UECwwDRGV2MSIwIAYDVQQDDBl4NTA5IFRlc3QgSW50ZXJtZWRpYXRlIENB\nFw0yNjEyMDIxNDA0MDFaGA8yMTI2MTEwODE0MDQwMVowFTATAgID6hcNMjYxMTAx\nMDAwMDAwWqAOMAwwCgYDVR0UBAMCAQEwDQYJKoZIhvcNAQELBQADggEBADdHJ5T5\nGf1wNtSZYSmuFKm6LU/tw1JC5LZY6Xc21mayTQzJ5IqDO4hH89atJ4AZukL3u7vq\nWJF1ihRXRtTIPHB3xccAYVP6c+gZhk1NEm+LS4iERsA53jBMHXLhgPqndHUe4yGP\nKVFSWX18+BNu3UxSGqY0efYyxvxi5udSBWM0h67o8T8juvccey/ONpn3zurHUI/W\noI1RYwyxuGvetFX/mnmKaNbSsWrzd9sZlpEi/2Z1pQjqbIw5qaUPCMKoO5VOElYG\num9H0nln+IQRBgLOBOKdwytAEgH6kqhHuHmtB+BF9njUwI7Qvf9aKaMXOHDaHEwB\naaySZej1iQFGG9Y=\n-----END X509 CRL-----\n"
+    }
+  }
+}

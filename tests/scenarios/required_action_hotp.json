@@ -1,0 +1,429 @@
+{
+  "note": "item 015-7: an HOTP realm OTP policy. holly (an HOTP credential with the RFC 4226 secret at counter 0): the OTP form refuses a code beyond the look-around window, accepts counter 1 and stores counter 2; a second login refuses the used code and accepts counter 2 (stored 3). hank: CONFIGURE_TOTP under the HOTP policy: the manual mode with the counter, a wrong code, the QR mode, then the success path with a posted RFC 4226 secret and its code at counter 0: the stored credential (counter 1), the user without the required action, the UPDATE_CREDENTIAL and UPDATE_TOTP events. Masked as in required_action_configure_totp_paths.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(createdTimestamp|createdDate|time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|code_id|sessionId|credential_id)\":\"(?<masked>[^\"]+)\"",
+    "name=\"totpSecret\" value=\"(?<masked>[^\"]+)\"",
+    "kc-totp-secret-key\">(?<masked>[^<]+)<",
+    "base64, (?<masked>[^\"]+)\"",
+    "secret=(?<masked>[A-Z2-7]+)",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)",
+    "<li>(?<masked>FreeOTP|Google Authenticator|Microsoft Authenticator)</li>",
+    "\"scope\":\"(?<masked>(email|profile| )+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"hotp\",\"enabled\":true,\"eventsEnabled\":true,\"otpPolicyType\":\"hotp\",\"otpPolicyAlgorithm\":\"HmacSHA1\",\"otpPolicyDigits\":6,\"otpPolicyLookAheadWindow\":1,\"otpPolicyPeriod\":30,\"otpPolicyInitialCounter\":0,\"users\":[{\"username\":\"holly\",\"enabled\":true,\"email\":\"holly@localhost\",\"emailVerified\":true,\"firstName\":\"Holly\",\"lastName\":\"Hotp\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"},{\"type\":\"otp\",\"userLabel\":\"Token\",\"secretData\":\"{\\\"value\\\":\\\"12345678901234567890\\\"}\",\"credentialData\":\"{\\\"subType\\\":\\\"hotp\\\",\\\"digits\\\":6,\\\"counter\\\":0,\\\"period\\\":30,\\\"algorithm\\\":\\\"HmacSHA1\\\"}\"}]},{\"username\":\"hank\",\"enabled\":true,\"email\":\"hank@localhost\",\"emailVerified\":true,\"firstName\":\"Hank\",\"lastName\":\"Hotp\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"CONFIGURE_TOTP\"]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/users?username=holly&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "holly": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/users?username=hank&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "hank": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/hotp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=sta",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_a}}&execution={{exec_a}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=holly&password=password&credentialId=",
+      "capture": {
+        "code_a1": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a1": "execution=([0-9a-f-]+)"
+      },
+      "note": "the OTP form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_a1}}&execution={{exec_a1}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "selectedCredentialId=&otp=969429",
+      "capture": {
+        "code_a2": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a2": "execution=([0-9a-f-]+)"
+      },
+      "note": "counter 3, beyond the window (0 and 1): invalid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_a2}}&execution={{exec_a2}}&client_id=test-app&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "selectedCredentialId=&otp=287082",
+      "capture": {
+        "code_a3": "session_code=([A-Za-z0-9_-]+)",
+        "exec_a3": "execution=([0-9a-f-]+)"
+      },
+      "note": "counter 1, within the window: the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "a fresh admin token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/users/{{holly}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the stored counter moved to 2"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/hotp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stb",
+      "capture": {
+        "code_b": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b": "execution=([0-9a-f-]+)",
+        "tab_b": "tab_id=([A-Za-z0-9_-]+)",
+        "data_b": "client_data=([A-Za-z0-9_-]+)",
+        "session_b": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_b": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_b}}&execution={{exec_b}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "username=holly&password=password&credentialId=",
+      "capture": {
+        "code_b1": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b1": "execution=([0-9a-f-]+)"
+      },
+      "note": "the OTP form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_b1}}&execution={{exec_b1}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "selectedCredentialId=&otp=287082",
+      "capture": {
+        "code_b2": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b2": "execution=([0-9a-f-]+)"
+      },
+      "note": "counter 1 again: below the stored counter, invalid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_b2}}&execution={{exec_b2}}&client_id=test-app&tab_id={{tab_b}}&client_data={{data_b}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_b}}; KC_AUTH_SESSION_HASH={{hash_b}}; KC_RESTART={{restart_b}}"
+      },
+      "body": "selectedCredentialId=&otp=359152",
+      "capture": {
+        "code_b3": "session_code=([A-Za-z0-9_-]+)",
+        "exec_b3": "execution=([0-9a-f-]+)"
+      },
+      "note": "counter 2: the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "a fresh admin token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/users/{{holly}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the stored counter moved to 3"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/hotp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stc",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "exec_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/authenticate?session_code={{code_c}}&execution={{exec_c}}&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=hank&password=password&credentialId=",
+      "note": "CONFIGURE_TOTP under the HOTP policy"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/hotp/login-actions/required-action?execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}&mode=manual",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "code_c1": "session_code=([A-Za-z0-9_-]+)",
+        "secret_c": "name=\"totpSecret\" value=\"([^\"]+)\""
+      },
+      "note": "the manual mode: the HOTP policy, its counter"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/required-action?session_code={{code_c1}}&execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "totp=000000&totpSecret={{secret_c}}&mode=manual&userLabel=",
+      "capture": {
+        "code_c2": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a wrong code: invalidTotpMessage"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/hotp/login-actions/required-action?execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "note": "the QR mode: the HOTP key URI",
+      "capture": {
+        "code_c3": "session_code=([A-Za-z0-9_-]+)"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/hotp/login-actions/required-action?session_code={{code_c3}}&execution=CONFIGURE_TOTP&client_id=test-app&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "totp=755224&totpSecret=12345678901234567890&userLabel=",
+      "note": "the success path: a posted secret (Keycloak takes the totpSecret field as sent) and its RFC 4226 code at the initial counter 0; the login ends"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "a fresh admin token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/users/{{hank}}/credentials",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "hank's stored HOTP credential: counter 1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/users/{{hank}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CONFIGURE_TOTP is gone from hank's required actions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "a fresh admin token"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/events?type=LOGIN_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/events?type=LOGIN",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/events?type=UPDATE_CREDENTIAL",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/hotp/events?type=UPDATE_TOTP",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

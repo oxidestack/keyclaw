@@ -1,0 +1,303 @@
+{
+  "note": "AppAuthManager.authenticateIdentityCookie: the account console page with the identity cookie of a remember-me session: the refreshed KEYCLOAK_IDENTITY/KEYCLOAK_SESSION live as long as ssoSessionMaxLifespanRememberMe (the SSO lifespan when unset), KEYCLOAK_REMEMBER_ME is set again; a plain session in a rememberMe realm; a stale remember-me cookie next to a plain session.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"session_code\" value=\"(?<masked>[A-Za-z0-9_-]+)\"",
+    "session_code=(?<masked>[A-Za-z0-9_-]{43})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "kc_state_checker=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "\"ipAddress\":\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"accrm\", \"enabled\": true, \"rememberMe\": true, \"ssoSessionMaxLifespanRememberMe\": 72000, \"ssoSessionIdleTimeoutRememberMe\": 36000, \"users\": [{\"username\": \"rmuser\", \"enabled\": true, \"email\": \"rmuser@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"plainuser\", \"enabled\": true, \"email\": \"plainuser@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"accrm2\", \"enabled\": true, \"rememberMe\": true, \"users\": [{\"username\": \"rmuser\", \"enabled\": true, \"email\": \"rmuser@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"plainuser\", \"enabled\": true, \"email\": \"plainuser@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"accrm3\", \"enabled\": true, \"rememberMe\": false, \"users\": [{\"username\": \"rmuser\", \"enabled\": true, \"email\": \"rmuser@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"plainuser\", \"enabled\": true, \"email\": \"plainuser@localhost\", \"firstName\": \"F\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/protocol/openid-connect/auth?response_type=code&client_id=account-console&redirect_uri=http://localhost:8080/realms/accrm/account/&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+      "headers": {
+        "Host": "localhost:8080"
+      },
+      "capture": {
+        "acode": "session_code=([A-Za-z0-9_-]+)",
+        "aexe": "execution=([0-9a-f-]+)",
+        "atab": "tab_id=([A-Za-z0-9_-]+)",
+        "adata": "client_data=([A-Za-z0-9_-]+)",
+        "aas": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "aah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "aar": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/accrm/login-actions/authenticate?session_code={{acode}}&execution={{aexe}}&client_id=account-console&tab_id={{atab}}&client_data={{adata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{aas}}; KC_AUTH_SESSION_HASH={{aah}}; KC_RESTART={{aar}}"
+      },
+      "body": "username=rmuser&password=password&credentialId=&rememberMe=on",
+      "capture": {
+        "aid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "aks": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "arm": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_REMEMBER_ME=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{aid}}; KEYCLOAK_SESSION={{aks}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/account/personal-info",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{aid}}; KEYCLOAK_SESSION={{aks}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/protocol/openid-connect/auth?response_type=code&client_id=account-console&redirect_uri=http://localhost:8080/realms/accrm/account/&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+      "headers": {
+        "Host": "localhost:8080"
+      },
+      "capture": {
+        "bcode": "session_code=([A-Za-z0-9_-]+)",
+        "bexe": "execution=([0-9a-f-]+)",
+        "btab": "tab_id=([A-Za-z0-9_-]+)",
+        "bdata": "client_data=([A-Za-z0-9_-]+)",
+        "bas": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "bah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "bar": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/accrm/login-actions/authenticate?session_code={{bcode}}&execution={{bexe}}&client_id=account-console&tab_id={{btab}}&client_data={{bdata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{bas}}; KC_AUTH_SESSION_HASH={{bah}}; KC_RESTART={{bar}}"
+      },
+      "body": "username=plainuser&password=password&credentialId=",
+      "capture": {
+        "bid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "bks": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "brm": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_REMEMBER_ME=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{bid}}; KEYCLOAK_SESSION={{bks}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/account/personal-info",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{bid}}; KEYCLOAK_SESSION={{bks}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm2/protocol/openid-connect/auth?response_type=code&client_id=account-console&redirect_uri=http://localhost:8080/realms/accrm2/account/&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+      "headers": {
+        "Host": "localhost:8080"
+      },
+      "capture": {
+        "ccode": "session_code=([A-Za-z0-9_-]+)",
+        "cexe": "execution=([0-9a-f-]+)",
+        "ctab": "tab_id=([A-Za-z0-9_-]+)",
+        "cdata": "client_data=([A-Za-z0-9_-]+)",
+        "cas": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "cah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "car": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/accrm2/login-actions/authenticate?session_code={{ccode}}&execution={{cexe}}&client_id=account-console&tab_id={{ctab}}&client_data={{cdata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{cas}}; KC_AUTH_SESSION_HASH={{cah}}; KC_RESTART={{car}}"
+      },
+      "body": "username=rmuser&password=password&credentialId=&rememberMe=on",
+      "capture": {
+        "cid": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "cks": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "crm": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_REMEMBER_ME=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm2/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{cid}}; KEYCLOAK_SESSION={{cks}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm2/account/personal-info",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{cid}}; KEYCLOAK_SESSION={{cks}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{bid}}; KEYCLOAK_SESSION={{bks}}; KEYCLOAK_REMEMBER_ME=username%3Aplainuser"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/accrm/account/",
+      "headers": {
+        "Accept": "text/html",
+        "Cookie": "KEYCLOAK_IDENTITY={{aid}}; KEYCLOAK_SESSION={{aks}}; KEYCLOAK_REMEMBER_ME=username%3Armuser"
+      }
+    }
+  ]
+}

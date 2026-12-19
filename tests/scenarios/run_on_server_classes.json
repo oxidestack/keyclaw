@@ -1,0 +1,100 @@
+{
+  "note": "Run-on-server answers that need the test JVM's classes: the oracle loads them from a class-server sidecar on :8500 (`class_server`, JARs from Maven Central in `tests/fixtures/class-server/`, each with Central's `.sha1`); keycloak-rs recognises them natively. The server runs in `/opt/keycloak/bin` (`options.workdir`), as upstream's test framework starts the distribution there (`WelcomePageWithServiceAccountTest`'s lambdas read `testframework.config.Config`, whose initialiser fails with `user.dir` `/`). Steps 0-2: the `org.keycloak.tests.workflow` lambdas C, D and E of dispatch item 180 (`oracle-check/*.b64`): passes and a NullPointerException. Steps 3-6: `FetchOnServer` return shapes: `Boolean` (`WelcomePageWithServiceAccountTest.createAdminUser` $1/$2 with the admin present), a stored credential (`RunHelpers.fetchCredentials(\"admin\")`, its id, time, hash and salt masked) and the NullPointerException for an unknown user. Failing assertions are in `run_on_server_assertion`.",
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/keycloak-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-26.5.3.jar",
+    "class-server/keycloak-test-framework-remote-26.5.3.jar",
+    "class-server/keycloak-test-framework-core-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/opentest4j-1.3.0.jar",
+    "class-server/junit-jupiter-api-5.13.4.jar",
+    "class-server/junit-platform-commons-1.13.4.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "workdir": "/opt/keycloak/bin",
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"createdDate\":(?<masked>[0-9]+)",
+    "\\\\\"(value|salt)\\\\\":\\\\\"(?<masked>[^\\\\\"]+)\\\\\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQABWFkbWludnIARW9yZy5rZXljbG9hay50ZXN0cy53b3JrZmxvdy5hY3RpdmF0aW9uLlVzZXJBdXRoZW50aWNhdGlvbldvcmtmbG93VGVzdAAAAAAAAAAAAAAAeHB0AENvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQARW9yZy9rZXljbG9hay90ZXN0cy93b3JrZmxvdy9hY3RpdmF0aW9uL1VzZXJBdXRoZW50aWNhdGlvbldvcmtmbG93VGVzdHQAOmxhbWJkYSR0ZXN0QWN0aXZhdGVXb3JrZmxvd09uVXNlckF1dGhlbnRpY2F0aW9uJGE4Mjg4NGQ4JDF0ADooTGphdmEvbGFuZy9TdHJpbmc7TG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylWcQB+AAw="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyADhvcmcua2V5Y2xvYWsudGVzdHMud29ya2Zsb3cuYWN0aXZhdGlvbi5BZGhvY1dvcmtmbG93VGVzdAAAAAAAAAAAAAAAeHB0AENvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL1J1bk9uU2VydmVydAADcnVudAAoKExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnQAOG9yZy9rZXljbG9hay90ZXN0cy93b3JrZmxvdy9hY3RpdmF0aW9uL0FkaG9jV29ya2Zsb3dUZXN0dAArbGFtYmRhJHRlc3RSdW5BZEhvY1RpbWVkV29ya2Zsb3ckNDE3ZDFjNTgkMXQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZxAH4ACw=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAnQABWFkbWluc3IAEWphdmEubGFuZy5Cb29sZWFuzSBygNWc+u4CAAFaAAV2YWx1ZXhwAHZyAEVvcmcua2V5Y2xvYWsudGVzdHMud29ya2Zsb3cuY29uZGl0aW9uLkV4cHJlc3Npb25Db25kaXRpb25Xb3JrZmxvd1Rlc3QAAAAAAAAAAAAAAHhwdABDb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9SdW5PblNlcnZlcnQAA3J1bnQAKChMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KVZ0AEVvcmcva2V5Y2xvYWsvdGVzdHMvd29ya2Zsb3cvY29uZGl0aW9uL0V4cHJlc3Npb25Db25kaXRpb25Xb3JrZmxvd1Rlc3R0ACpsYW1iZGEkY2hlY2tXb3JrZmxvd1J1bnNGb3JVc2VyJDQxN2ZhMmM5JDF0ADsoTGphdmEvbGFuZy9TdHJpbmc7Wkxvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspVnEAfgAO"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAEBvcmcua2V5Y2xvYWsudGVzdHMud2VsY29tZXBhZ2UuV2VsY29tZVBhZ2VXaXRoU2VydmljZUFjY291bnRUZXN0AAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAQG9yZy9rZXljbG9hay90ZXN0cy93ZWxjb21lcGFnZS9XZWxjb21lUGFnZVdpdGhTZXJ2aWNlQWNjb3VudFRlc3R0ACFsYW1iZGEkY3JlYXRlQWRtaW5Vc2VyJDQwMTAxN2M5JDF0ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDtxAH4ACw=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAHZyAEBvcmcua2V5Y2xvYWsudGVzdHMud2VsY29tZXBhZ2UuV2VsY29tZVBhZ2VXaXRoU2VydmljZUFjY291bnRUZXN0AAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAQG9yZy9rZXljbG9hay90ZXN0cy93ZWxjb21lcGFnZS9XZWxjb21lUGFnZVdpdGhTZXJ2aWNlQWNjb3VudFRlc3R0ACFsYW1iZGEkY3JlYXRlQWRtaW5Vc2VyJDQwMTAxN2M5JDJ0ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDtxAH4ACw=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQABWFkbWludnIAMW9yZy5rZXljbG9hay50ZXN0cy51dGlscy5ydW5vbnNlcnZlci5SdW5IZWxwZXJzJDMAAAAAAAAAAAAAAHhwdABFb3JnL2tleWNsb2FrL3Rlc3RmcmFtZXdvcmsvcmVtb3RlL3Byb3ZpZGVycy9ydW5vbnNlcnZlci9GZXRjaE9uU2VydmVydAADcnVudAA5KExvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7dAAxb3JnL2tleWNsb2FrL3Rlc3RzL3V0aWxzL3J1bm9uc2VydmVyL1J1bkhlbHBlcnMkM3QAIGxhbWJkYSRnZXRSdW5PblNlcnZlciQ0YTMyNWViMiQxdABLKExqYXZhL2xhbmcvU3RyaW5nO0xvcmcva2V5Y2xvYWsvbW9kZWxzL0tleWNsb2FrU2Vzc2lvbjspTGphdmEvbGFuZy9PYmplY3Q7cQB+AAw="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQABm5vYm9keXZyADFvcmcua2V5Y2xvYWsudGVzdHMudXRpbHMucnVub25zZXJ2ZXIuUnVuSGVscGVycyQzAAAAAAAAAAAAAAB4cHQARW9yZy9rZXljbG9hay90ZXN0ZnJhbWV3b3JrL3JlbW90ZS9wcm92aWRlcnMvcnVub25zZXJ2ZXIvRmV0Y2hPblNlcnZlcnQAA3J1bnQAOShMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3QAMW9yZy9rZXljbG9hay90ZXN0cy91dGlscy9ydW5vbnNlcnZlci9SdW5IZWxwZXJzJDN0ACBsYW1iZGEkZ2V0UnVuT25TZXJ2ZXIkNGEzMjVlYjIkMXQASyhMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAM"
+    }
+  ]
+}

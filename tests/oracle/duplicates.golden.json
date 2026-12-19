@@ -1,0 +1,99 @@
+{
+  "creates": [
+    {
+      "path": "/admin/realms/master/clients",
+      "body": {
+        "clientId": "dup1"
+      },
+      "second": {
+        "status": 409,
+        "answer": {
+          "errorMessage": "Client dup1 already exists"
+        }
+      }
+    },
+    {
+      "path": "/admin/realms/master/groups",
+      "body": {
+        "name": "g1"
+      },
+      "second": {
+        "status": 409,
+        "answer": {
+          "errorMessage": "Top level group named 'g1' already exists."
+        }
+      }
+    },
+    {
+      "path": "/admin/realms/master/roles",
+      "body": {
+        "name": "r1"
+      },
+      "second": {
+        "status": 409,
+        "answer": {
+          "errorMessage": "Role with name r1 already exists"
+        }
+      }
+    }
+  ],
+  "realm": {
+    "status": 409,
+    "answer": {
+      "errorMessage": "Realm master already exists"
+    }
+  },
+  "partial_import": {
+    "status": 409,
+    "answer": {
+      "errorMessage": "Duplicate resource error"
+    },
+    "bodies": {
+      "client": {
+        "ifResourceExists": "FAIL",
+        "clients": [
+          {
+            "clientId": "dupc"
+          },
+          {
+            "clientId": "dupc"
+          }
+        ]
+      },
+      "identity_provider": {
+        "ifResourceExists": "FAIL",
+        "identityProviders": [
+          {
+            "alias": "dupi",
+            "providerId": "oidc"
+          },
+          {
+            "alias": "dupi",
+            "providerId": "oidc"
+          }
+        ]
+      },
+      "user": {
+        "ifResourceExists": "FAIL",
+        "users": [
+          {
+            "username": "DupUser"
+          },
+          {
+            "username": "dupuser"
+          }
+        ]
+      }
+    },
+    "caused_by": {
+      "client": "java.sql.BatchUpdateException: ORA-00001: unique constraint (<schema>.UK_B71CJLBENV945RB6GCON438AT) violated on table <schema>.CLIENT columns (REALM_ID, CLIENT_ID)",
+      "identity_provider": "java.sql.BatchUpdateException: ORA-00001: unique constraint (<schema>.UK_2DAELWNIBJI49AVXSRTUF6XJ33) violated on table <schema>.IDENTITY_PROVIDER columns (PROVIDER_ALIAS, REALM_ID)",
+      "user": "java.sql.BatchUpdateException: ORA-00001: unique constraint (<schema>.UK_RU8TT6T700S9V50BU18WS5HA6) violated on table <schema>.USER_ENTITY columns (REALM_ID, USERNAME)"
+    },
+    "detail": {
+      "client": "ORA-03301: (ORA-00001 details) row with column values (REALM_ID:'<realm>', CLIENT_ID:'dupc') already exists",
+      "identity_provider": "ORA-03301: (ORA-00001 details) row with column values (PROVIDER_ALIAS:'dupi', REALM_ID:'<realm>') already exists",
+      "user": "ORA-03301: (ORA-00001 details) row with column values (REALM_ID:'<realm>', USERNAME:'') already exists"
+    }
+  }
+}

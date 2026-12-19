@@ -1,0 +1,560 @@
+{
+  "note": "the old suite JAR's realm resource `app` (`TestApplicationResourceProvider`) beyond its pages: the adapter callbacks `admin/k_logout`, `admin/k_push_not_before`, `admin/k_test_available` (a JWS whose content is read as LogoutAction / PushNotBeforeAction / TestAvailabilityAction), `admin/backchannelLogout` (the form's logout_token), `admin/frontchannelLogout` (sid, iss), the `poll-*` readers that hand them to the test JVM (FIFO; an empty poll, which waits 10 s or 20 s, is outside the harness's step timeout), `clear-admin-actions` and `get-account-profile`; the methods, content types and failures around them. `oidc-client-endpoints` is not covered.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/clear-admin-actions",
+      "note": "clear-admin-actions: 204, no content type"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/clear-admin-actions",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "",
+      "note": "a form: the POST /{action} method's clear branch (HTML header set)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/clear-admin-actions",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/clear-admin-actions",
+      "note": "GET: the plain page"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/app/clear-admin-actions"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig",
+      "note": "adapter callback: LogoutAction queued"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "body": "eyJhbGciOiJub25lIn0.e30.sig",
+      "note": "no content type is accepted; an empty LogoutAction"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-admin-logout",
+      "note": "FIFO: the first action, re-serialized"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-admin-logout",
+      "note": "the empty one: primitives only"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJhZGFwdGVyU2Vzc2lvbklkcyI6W10sImtleWNsb2FrU2Vzc2lvbklkcyI6bnVsbCwiZXhwaXJhdGlvbiI6IjciLCJub3RCZWZvcmUiOjF9.sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-admin-logout",
+      "note": "null fields dropped, a numeric string coerced"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJ6enoiOjEsImFjdGlvbiI6IlgifQ.sig",
+      "note": "unknown property: Jackson's failure"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "garbage",
+      "note": "JWSInput: not a JWS"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.s",
+      "note": "JWSInput: a one-character signature is not base64"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "",
+      "note": "empty body"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig",
+      "note": "@Consumes text/plain"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/html"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/k_logout"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/admin/k_logout"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/master/app/admin/k_logout"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/admin/k_logout"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_push_not_before",
+      "headers": {
+        "Content-Type": "text/plain; charset=ISO-8859-1"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6InAxIiwiZXhwaXJhdGlvbiI6MTAsInJlc291cmNlIjoiYXBwIiwiYWN0aW9uIjoiUFVTSF9OT1RfQkVGT1JFIiwibm90QmVmb3JlIjo0Mn0.sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-admin-not-before"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_push_not_before",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJub3RCZWZvcmUiOjMsInJlc291cmNlIjoiciIsImlkIjoiaSIsIngiOjF9.sig",
+      "note": "unknown property"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_push_not_before",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_push_not_before",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6InAxIiwiZXhwaXJhdGlvbiI6MTAsInJlc291cmNlIjoiYXBwIiwiYWN0aW9uIjoiUFVTSF9OT1RfQkVGT1JFIiwibm90QmVmb3JlIjo0Mn0.sig"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_test_available",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6InQxIiwiZXhwaXJhdGlvbiI6MTAsInJlc291cmNlIjoiYXBwIiwiYWN0aW9uIjoiVEVTVF9BVkFJTEFCSUxJVFkifQ.sig"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_test_available",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.e30",
+      "note": "two parts: no signature is fine"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/clear-admin-actions",
+      "note": "clears the logout and not-before queues, not test-available"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImFmdGVyLWNsZWFyIn0.sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-admin-logout",
+      "note": "the action queued after the clear, not the one before it"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-test-available"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-test-available"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=eyJhbGciOiJub25lIn0.eyJqdGkiOiJqIiwiZXhwIjo1LCJuYmYiOjIsImlhdCI6NCwiaXNzIjoiaSIsImF1ZCI6ImEiLCJzdWIiOiJ1IiwidHlwIjoiTG9nb3V0IiwiYXpwIjoieiIsInNpZCI6InMiLCJldmVudHMiOnsiaHR0cDovL3NjaGVtYXMub3BlbmlkLm5ldC9ldmVudC9iYWNrY2hhbm5lbC1sb2dvdXQiOnt9LCJyZXZva2Vfb2ZmbGluZV9hY2Nlc3MiOnRydWV9LCJvdGhlciI6N30.sig&logout_token=second",
+      "note": "the first value is queued"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "LogoutToken re-serialized: JsonWebToken field order, other claims last"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=eyJhbGciOiJub25lIn0.eyJhdWQiOlsiYSIsImIiXX0.sig"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=eyJhbGciOiJub25lIn0.e30.sig"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=eyJhbGciOiJub25lIn0.eyJldmVudHMiOm51bGwsImV4cCI6MS41fQ.sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "typ and events defaults"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-logout",
+      "note": "explicit null events dropped, exp truncated"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-raw-logout",
+      "note": "the raw token, as application/json"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-backchannel-raw-logout",
+      "note": "an empty token"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=b",
+      "note": "no logout_token: null into the queue fails"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/backchannelLogout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/backchannelLogout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/frontchannelLogout?sid=s1&iss=http://x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/frontchannelLogout",
+      "note": "no parameters"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/admin/frontchannelLogout?sid=h"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/frontchannelLogout"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/app/admin/frontchannelLogout"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/admin/frontchannelLogout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-frontchannel-logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-frontchannel-logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/poll-frontchannel-logout",
+      "note": "queued by the HEAD"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/get-account-profile?token=t%27&account-uri=http://a/b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/get-account-profile",
+      "note": "no token: no Authorization line; the URI as null"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/get-account-profile",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/get-account-profile"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/get-account-profile",
+      "note": "POST: the page"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/get-account-profile"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/unknown"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/admin/unknown"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/app/admin/unknown"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/app/admin/unknown"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/admin/unknown"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin",
+      "note": "a single segment: the page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/app/admin/k_logout/x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/app/poll-admin-logout",
+      "note": "POST: the page"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/app/poll-admin-logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/app/poll-admin-logout",
+      "note": "no such realm"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nosuch/app/admin/k_logout",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "body": "eyJhbGciOiJub25lIn0.eyJpZCI6ImExIiwiZXhwaXJhdGlvbiI6MCwicmVzb3VyY2UiOiJhcHAiLCJhY3Rpb24iOiJMT0dPVVQiLCJhZGFwdGVyU2Vzc2lvbklkcyI6WyJ4Il0sIm5vdEJlZm9yZSI6NSwia2V5Y2xvYWtTZXNzaW9uSWRzIjpbImsiXX0.sig"
+    }
+  ]
+}

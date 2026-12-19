@@ -1,0 +1,208 @@
+{
+  "note": "a code-less GET of a CHALLENGED execution on a tab whose user is already set (OTP after the password) runs the flow from its top, as on the oracle.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\": true, \"internationalizationEnabled\": true, \"supportedLocales\": [\"de\", \"en\"], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"authenticatorConfig\": [{\"alias\": \"browser-conditional-credential\", \"config\": {\"credentials\": \"webauthn-passwordless\"}}, {\"alias\": \"create unique user config\", \"config\": {\"require.password.update.after.registration\": \"false\"}}, {\"alias\": \"first-broker-login-conditional-credential\", \"config\": {\"credentials\": \"webauthn-passwordless\"}}, {\"alias\": \"review profile config\", \"config\": {\"update.profile.on.first.login\": \"missing\"}}], \"browserFlow\": \"tw-browser\", \"realm\": \"tw\", \"authenticationFlows\": [{\"alias\": \"Account verification options\", \"description\": \"Method with which to verify the existing account\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"idp-email-verification\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"Verify Existing Account by Re-authentication\", \"userSetupAllowed\": false}]}, {\"alias\": \"Browser - Conditional 2FA\", \"description\": \"Flow to determine if any 2FA is required for the authentication\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorConfig\": \"browser-conditional-credential\", \"authenticator\": \"conditional-credential\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-otp-form\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"webauthn-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 40, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-recovery-authn-code-form\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 50, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"Browser - Conditional Organization\", \"description\": \"Flow to determine if the organization identity-first login is to be used\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"organization\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"Direct Grant - Conditional OTP\", \"description\": \"Flow to determine if the OTP is required for the authentication\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-otp\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"First Broker Login - Conditional Organization\", \"description\": \"Flow to determine if the authenticator that adds organization members is to be used\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"idp-add-organization-member\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"First broker login - Conditional 2FA\", \"description\": \"Flow to determine if any 2FA is required for the authentication\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorConfig\": \"first-broker-login-conditional-credential\", \"authenticator\": \"conditional-credential\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-otp-form\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"webauthn-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 40, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-recovery-authn-code-form\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 50, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"Handle Existing Account\", \"description\": \"Handle what to do if there is existing account with same email/username like authenticated identity provider\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"idp-confirm-link\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"Account verification options\", \"userSetupAllowed\": false}]}, {\"alias\": \"Organization\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 10, \"autheticatorFlow\": true, \"flowAlias\": \"Browser - Conditional Organization\", \"userSetupAllowed\": false}]}, {\"alias\": \"Reset - Conditional OTP\", \"description\": \"Flow to determine if the OTP should be reset or not. Set to REQUIRED to force.\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-otp\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"User creation or linking\", \"description\": \"Flow for the existing/non-existing user alternatives\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticatorConfig\": \"create unique user config\", \"authenticator\": \"idp-create-user-if-unique\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"Handle Existing Account\", \"userSetupAllowed\": false}]}, {\"alias\": \"Verify Existing Account by Re-authentication\", \"description\": \"Reauthentication of existing account\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"idp-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"First broker login - Conditional 2FA\", \"userSetupAllowed\": false}]}, {\"alias\": \"browser\", \"description\": \"Browser based authentication\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-spnego\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"identity-provider-redirector\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 25, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 26, \"autheticatorFlow\": true, \"flowAlias\": \"Organization\", \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"autheticatorFlow\": true, \"flowAlias\": \"forms\", \"userSetupAllowed\": false}]}, {\"alias\": \"tw-browser\", \"description\": \"Browser based authentication\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-cookie\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"auth-spnego\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"identity-provider-redirector\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 25, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 26, \"autheticatorFlow\": true, \"flowAlias\": \"tw-browser Organization\", \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"autheticatorFlow\": true, \"flowAlias\": \"tw-browser forms\", \"userSetupAllowed\": false}]}, {\"alias\": \"tw-browser Browser - Conditional Organization\", \"description\": \"Flow to determine if the organization identity-first login is to be used\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"conditional-user-configured\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"organization\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"tw-browser Organization\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 10, \"autheticatorFlow\": true, \"flowAlias\": \"tw-browser Browser - Conditional Organization\", \"userSetupAllowed\": false}]}, {\"alias\": \"tw-browser forms\", \"description\": \"Username, password, otp and other auth forms.\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"tw-browser 2fa\", \"userSetupAllowed\": false}]}, {\"alias\": \"clients\", \"description\": \"Base authentication for clients\", \"providerId\": \"client-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"client-secret\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"client-jwt\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"client-secret-jwt\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"client-x509\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 40, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"direct grant\", \"description\": \"OpenID Connect Resource Owner Grant\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"direct-grant-validate-username\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"direct-grant-validate-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 30, \"autheticatorFlow\": true, \"flowAlias\": \"Direct Grant - Conditional OTP\", \"userSetupAllowed\": false}]}, {\"alias\": \"docker auth\", \"description\": \"Used by Docker clients to authenticate against the IDP\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"docker-http-basic-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"first broker login\", \"description\": \"Actions taken after first broker login with identity provider account, which is not yet linked to any Keycloak account\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticatorConfig\": \"review profile config\", \"authenticator\": \"idp-review-profile\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"User creation or linking\", \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 60, \"autheticatorFlow\": true, \"flowAlias\": \"First Broker Login - Conditional Organization\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms\", \"description\": \"Username, password, otp and other auth forms.\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 20, \"autheticatorFlow\": true, \"flowAlias\": \"Browser - Conditional 2FA\", \"userSetupAllowed\": false}]}, {\"alias\": \"registration\", \"description\": \"Registration flow\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"registration-page-form\", \"authenticatorFlow\": true, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": true, \"flowAlias\": \"registration form\", \"userSetupAllowed\": false}]}, {\"alias\": \"registration form\", \"description\": \"Registration form\", \"providerId\": \"form-flow\", \"topLevel\": false, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"registration-user-creation\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"registration-password-action\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 50, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"registration-recaptcha-action\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 60, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"registration-terms-and-conditions\", \"authenticatorFlow\": false, \"requirement\": \"DISABLED\", \"priority\": 70, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"reset credentials\", \"description\": \"Reset credentials for a user if they forgot their password or something\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"reset-credentials-choose-user\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-credential-email\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"CONDITIONAL\", \"priority\": 40, \"autheticatorFlow\": true, \"flowAlias\": \"Reset - Conditional OTP\", \"userSetupAllowed\": false}]}, {\"alias\": \"saml ecp\", \"description\": \"SAML ECP Profile Authentication Flow\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": true, \"authenticationExecutions\": [{\"authenticator\": \"http-basic-authenticator\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"tw-browser 2fa\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-otp-form\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"autheticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"testsuite-dummy-click-through\", \"authenticatorFlow\": false, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"autheticatorFlow\": false, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"pat\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}, {\"type\": \"otp\", \"userLabel\": \"Phone\", \"secretData\": \"{\\\"value\\\": \\\"JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP\\\"}\", \"credentialData\": \"{\\\"subType\\\": \\\"totp\\\", \\\"digits\\\": 6, \\\"counter\\\": 0, \\\"period\\\": 30, \\\"algorithm\\\": \\\"HmacSHA1\\\"}\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/tw/authentication/flows/tw-browser%20forms/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pw": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"auth-username-password-form\"",
+        "sub": "\"id\":\"([^\"]+)\"[^}]*\"authenticationFlow\":true"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/tw/authentication/flows/tw-browser%202fa/executions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "otp": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"auth-otp-form\"",
+        "ct": "\"id\":\"([^\"]+)\"[^}]*\"providerId\":\"testsuite-dummy-click-through\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tw/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=s",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tw/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "the password: the OTP form (the user is set on the tab)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tw/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "tryAnotherWay=on",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "try another way from the OTP form: the select page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/tw/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "authenticationExecution={{ct}}",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "ct2": "execution=([0-9a-f-]+)"
+      },
+      "note": "the click-through alternative: terms page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tw/login-actions/authenticate?execution={{otp}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "a code-less GET of the OTP execution left through try another way, the user set: the flow from its top"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tw/login-actions/authenticate?execution={{ct}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "a code-less GET of the click-through execution (CHALLENGED, not the one displayed)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tw/login-actions/authenticate?execution={{sub}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)"
+      },
+      "note": "a code-less GET of the CHALLENGED 2fa sub-flow's parent (the forms sub-flow)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/tw/login-actions/authenticate?execution={{pw}}&client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "note": "the password execution (SUCCESS): page expired"
+    }
+  ]
+}

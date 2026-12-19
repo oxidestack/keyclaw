@@ -1,0 +1,165 @@
+{
+  "note": "the declarative user profile component created and updated through the components endpoints: `DeclarativeUserProfileProviderFactory.validateConfiguration` (`UPConfigUtils.validate`, the error list as `localizedErrorResponse` formats it with `MessageFormat`, which drops the single quotes); a blank or missing configuration is accepted. An unparsable configuration (Jackson's message) is not covered: keycloak-rs refuses it with a server error.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"upc\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/upc/components?type=org.keycloak.userprofile.UserProfileProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up1\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\": []}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up2\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\": [{\\\"name\\\": \\\"username\\\"}, {\\\"name\\\": \\\"email\\\"}, {\\\"name\\\": \\\"x\\\", \\\"group\\\": \\\"nope\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up3\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\": [{\\\"name\\\": \\\"username\\\"}, {\\\"name\\\": \\\"email\\\"}], \\\"groups\\\": [{\\\"displayHeader\\\": \\\"h\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up4\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\": [{\\\"name\\\": \\\"username\\\"}, {\\\"name\\\": \\\"email\\\"}, {\\\"name\\\": \\\"street\\\", \\\"displayName\\\": \\\"Street\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/upc/components?name=up4&type=org.keycloak.userprofile.UserProfileProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "u": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up5\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up6\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"   \"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/upc/components/{{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up4\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\": [{\\\"name\\\": \\\"email\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/upc/components/{{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up4\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\": [{\\\"name\\\": \\\"username\\\"}, {\\\"name\\\": \\\"email\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/upc/components/{{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/upc/components/{{u}}/sub-component-types?type=org.keycloak.userprofile.UserProfileProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/upc/components/{{u}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+{
+  "note": "AbstractVaultProviderFactory.init's start failure `Unable to initialize factory - all provided key resolvers are invalid` (VaultConfigurationException) when no configured resolver name is usable: an unknown name, several, FACTORY_PROVIDED alone (the factories provide none); for the file vault without `--vault-dir`; before the missing-directory check (super.init runs first). An empty value is no value (starts; not covered here: it needs a server). Then the records of AbstractVaultProvider.obtainSecret through testSMTPConnection passwords: KEY_ONLY on the file vault (`Cannot find secret` per miss, checkForLegacyKey's WARN when only the legacy key `<key with __ as _>` exists, the legacy read's own miss record otherwise, the two validation WARNs for a key with `/` naming the first resolver's resolved key), REALM_FILESEPARATOR_KEY's miss path, and KEY_ONLY,REALM_UNDERSCORE_KEY on the keystore vault (fixture vault/keystore.p12, see the oracle scenario vault_keystore).",
+  "files": {
+    "conf/vault/smtp__pw": "key-only-secret",
+    "conf/vault/legacy_pw": "legacy-secret",
+    "conf/vault/master/sep": "separator-secret",
+    "conf/vault.p12": {
+      "fixture": "vault/keystore.p12"
+    }
+  },
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=file",
+        "--vault-dir=/opt/keycloak/conf/vault",
+        "--spi-vault--file--key-resolvers=BOGUS"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      }
+    },
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=file",
+        "--spi-vault--file--key-resolvers=bogus,nope"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      }
+    },
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=file",
+        "--vault-dir=/opt/keycloak/conf/novault",
+        "--spi-vault--file--key-resolvers=x"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      }
+    },
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=keystore",
+        "--spi-vault--keystore--key-resolvers=FACTORY_PROVIDED"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      }
+    },
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=file",
+        "--vault-dir=/opt/keycloak/conf/vault",
+        "--spi-vault--file--key-resolvers=KEY_ONLY"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "smtp": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "admin": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.smtp_pw}\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.legacy_pw}\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.none_x}\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.a/b}\"}"
+        }
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=file",
+        "--vault-dir=/opt/keycloak/conf/vault",
+        "--spi-vault--file--key-resolvers=REALM_FILESEPARATOR_KEY,REALM_UNDERSCORE_KEY"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "smtp": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "admin": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.sep}\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.nope}\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.a/b}\"}"
+        }
+      ]
+    },
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem",
+        "--vault=keystore",
+        "--vault-file=/opt/keycloak/conf/vault.p12",
+        "--vault-pass=vaultpass",
+        "--spi-vault--keystore--key-resolvers=KEY_ONLY,REALM_UNDERSCORE_KEY"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "smtp": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/admin/realms/master/users?username=admin&exact=true",
+          "headers": {
+            "Authorization": "Bearer {{token}}"
+          },
+          "capture": {
+            "admin": "\"id\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "PUT",
+          "path": "/admin/realms/master/users/{{admin}}",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"username\":\"admin\",\"email\":\"admin@example.org\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.ks_pass}\"}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/testSMTPConnection",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"host\":\"{{smtp-host}}\",\"port\":\"{{smtp-port}}\",\"from\":\"auto@keycloak.org\",\"auth\":\"true\",\"user\":\"u\",\"password\":\"${vault.master_other}\"}"
+        }
+      ]
+    }
+  ],
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"userProfileMetadata\":.*,\"enabled\""
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "note": "Upstream's old-suite `testing` endpoints (event store, session, Infinispan time service, `export-import`) without their provider JAR: the stock image answers them as unknown realm extension paths. With `integration-arquillian-testsuite-providers` 26.5.3 in `providers/` they are served; that half is checked by hand against the oracle, since scenario `files` carry text only.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId=x&type=LOGIN"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/query-events"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?first=0&max=5"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/on-event",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\":\"x\",\"type\":\"LOGIN\",\"time\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/on-admin-event?includeRepresentation=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realmId\":\"x\",\"operationType\":\"CREATE\",\"authDetails\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-event-store-for-realm?realmId=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-admin-event-store-older-than?realmId=x&olderThan=1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/clear-expired-events"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/set-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/revert-testing-infinispan-time-service"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session=x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session=x&offline=true"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/remove-expired?realm=master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/get-dir"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/export-import/set-dir?dir=/tmp/x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/export-import/clear"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/testing/export-import/clear"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/export-import/run-export"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/testing/query-events"
+    }
+  ]
+}

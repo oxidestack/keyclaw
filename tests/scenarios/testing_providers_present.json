@@ -1,0 +1,207 @@
+{
+  "note": "Upstream's new-framework testing providers with their JAR deployed: `keycloak-test-framework-remote-providers-26.5.3.jar` in `providers/`, the bytes of Maven Central's `org.keycloak.testframework:keycloak-test-framework-remote-providers:26.5.3` (SHA-1 in the `.sha1` next to it). `testing-timeoffset` reads and sets the offset; `testing-run-on-server` gets the answers keycloak-rs can match without a JVM: malformed streams, a `null` and a `String` instead of a lambda, a missing `executionId`, and a lambda whose class the server cannot load (`RunHelpers.internalComponent` with its synthetic method renamed `...$9`, so keycloak-rs does not recognise it; the oracle has no test class server on :8500). `java_exceptions` compares the serialized exceptions without their stack traces.",
+  "files": {
+    "providers/keycloak-test-framework-remote-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-test-framework-remote-providers-26.5.3.jar"
+    }
+  },
+  "java_exceptions": true,
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing-timeoffset"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":10}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing-timeoffset"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "not json"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "{\"offset\":5}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":5}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing-timeoffset",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"offset\":0}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing-timeoffset"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/testing-timeoffset"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABQ=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "AAAAAAAA"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXQAAXg="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXA="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAB2FiYy0xMjN2cgAxb3JnLmtleWNsb2FrLnRlc3RzLnV0aWxzLnJ1bm9uc2VydmVyLlJ1bkhlbHBlcnMkMgAAAAAAAAAAAAAAeHB0AEVvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL0ZldGNoT25TZXJ2ZXJ0AANydW50ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDt0ADFvcmcva2V5Y2xvYWsvdGVzdHMvdXRpbHMvcnVub25zZXJ2ZXIvUnVuSGVscGVycyQydAAfbGFtYmRhJGdldFJ1bk9uU2VydmVyJDFkODIyMTgkOXQASyhMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAM"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=2",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAB2FiYy0xMjN2cgAxb3JnLmtleWNsb2FrLnRlc3RzLnV0aWxzLnJ1bm9uc2VydmVyLlJ1bkhlbHBlcnMkMgAAAAAAAAAAAAAAeHB0AEVvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL0ZldGNoT25TZXJ2ZXJ0AANydW50ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDt0ADFvcmcva2V5Y2xvYWsvdGVzdHMvdXRpbHMvcnVub25zZXJ2ZXIvUnVuSGVscGVycyQydAAfbGFtYmRhJGdldFJ1bk9uU2VydmVyJDFkODIyMTgkOXQASyhMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAM"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAB2FiYy0xMjN2cgAxb3JnLmtleWNsb2FrLnRlc3RzLnV0aWxzLnJ1bm9uc2VydmVyLlJ1bkhlbHBlcnMkMgAAAAAAAAAAAAAAeHB0AEVvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL0ZldGNoT25TZXJ2ZXJ0AANydW50ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDt0ADFvcmcva2V5Y2xvYWsvdGVzdHMvdXRpbHMvcnVub25zZXJ2ZXIvUnVuSGVscGVycyQydAAfbGFtYmRhJGdldFJ1bk9uU2VydmVyJDFkODIyMTgkOXQASyhMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAM"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABQ=="
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAB2FiYy0xMjN2cgAxb3JnLmtleWNsb2FrLnRlc3RzLnV0aWxzLnJ1bm9uc2VydmVyLlJ1bkhlbHBlcnMkMgAAAAAAAAAAAAAAeHB0AEVvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL0ZldGNoT25TZXJ2ZXJ0AANydW50ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDt0ADFvcmcva2V5Y2xvYWsvdGVzdHMvdXRpbHMvcnVub25zZXJ2ZXIvUnVuSGVscGVycyQydAAfbGFtYmRhJGdldFJ1bk9uU2VydmVyJDFkODIyMTgkOXQASyhMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAM"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing-run-on-server"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nope/testing-run-on-server?executionId=1",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      "body": "rO0ABXNyACFqYXZhLmxhbmcuaW52b2tlLlNlcmlhbGl6ZWRMYW1iZGFvYdCULCk2hQIACkkADmltcGxNZXRob2RLaW5kWwAMY2FwdHVyZWRBcmdzdAATW0xqYXZhL2xhbmcvT2JqZWN0O0wADmNhcHR1cmluZ0NsYXNzdAARTGphdmEvbGFuZy9DbGFzcztMABhmdW5jdGlvbmFsSW50ZXJmYWNlQ2xhc3N0ABJMamF2YS9sYW5nL1N0cmluZztMAB1mdW5jdGlvbmFsSW50ZXJmYWNlTWV0aG9kTmFtZXEAfgADTAAiZnVuY3Rpb25hbEludGVyZmFjZU1ldGhvZFNpZ25hdHVyZXEAfgADTAAJaW1wbENsYXNzcQB+AANMAA5pbXBsTWV0aG9kTmFtZXEAfgADTAATaW1wbE1ldGhvZFNpZ25hdHVyZXEAfgADTAAWaW5zdGFudGlhdGVkTWV0aG9kVHlwZXEAfgADeHAAAAAGdXIAE1tMamF2YS5sYW5nLk9iamVjdDuQzlifEHMpbAIAAHhwAAAAAXQAB2FiYy0xMjN2cgAxb3JnLmtleWNsb2FrLnRlc3RzLnV0aWxzLnJ1bm9uc2VydmVyLlJ1bkhlbHBlcnMkMgAAAAAAAAAAAAAAeHB0AEVvcmcva2V5Y2xvYWsvdGVzdGZyYW1ld29yay9yZW1vdGUvcHJvdmlkZXJzL3J1bm9uc2VydmVyL0ZldGNoT25TZXJ2ZXJ0AANydW50ADkoTG9yZy9rZXljbG9hay9tb2RlbHMvS2V5Y2xvYWtTZXNzaW9uOylMamF2YS9sYW5nL09iamVjdDt0ADFvcmcva2V5Y2xvYWsvdGVzdHMvdXRpbHMvcnVub25zZXJ2ZXIvUnVuSGVscGVycyQydAAfbGFtYmRhJGdldFJ1bk9uU2VydmVyJDFkODIyMTgkOXQASyhMamF2YS9sYW5nL1N0cmluZztMb3JnL2tleWNsb2FrL21vZGVscy9LZXljbG9ha1Nlc3Npb247KUxqYXZhL2xhbmcvT2JqZWN0O3EAfgAM"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "note": "Exemplars (MetricsDistTest#testMetricsEndpointWithCacheMetricsHistogramsAndExemplars): with metrics and tracing on, the OpenMetrics answer's sampled series carry simpleclient's exemplar `# {span_id=..,trace_id=..} <value> <epoch s.ms>` naming the request's server span; the 0.0.4 answer carries none. Ids, the exemplar timestamp and sample values are random and masked, the shape and which lines carry one are compared. Masks otherwise as management_metrics. The `vert.x-eventloop-thread-N` series of `netty_eventexecutor_tasks_pending` follow the host's processor count (the oracle's Docker VM, 2026-11-13: six) and are masked as one block.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--metrics-enabled=true",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)(?:^netty_eventexecutor_tasks_pending\\{name=\"vert\\.x-eventloop-thread-[0-9]+\",?\\} [^\\n]*\\n)+",
+    "span_id=\"(?P<masked>[0-9a-f]{16})\"",
+    "trace_id=\"(?P<masked>[0-9a-f]{32})\"",
+    "(?m)# \\{[^\\n]*\\} [^ \\n]+ (?P<masked>[0-9]+\\.[0-9]{3})$",
+    "(?m)^[a-zA-Z_:][a-zA-Z0-9_:]*_bucket\\{[^\\n]*# \\{[^\\n]*\\} (?P<masked>[-+]?[0-9][0-9.E+-]*) <masked>$",
+    "(?m)^[a-zA-Z_:][a-zA-Z0-9_:]*\\{[^\\n]*\\} (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf) # \\{",
+    "(?m)^[a-zA-Z_:][a-zA-Z0-9_:]*(?:\\{[^\\n]*\\})? (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=unknown&client_secret=unknown"
+    },
+    {
+      "method": "GET",
+      "path": "/nope"
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/openmetrics-text; version=1.0.0; charset=utf-8"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    }
+  ]
+}

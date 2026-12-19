@@ -1,0 +1,277 @@
+{
+ "note": "local-date validator: the locale of the request (Accept-Language, KEYCLOAK_LOCALE cookie) against the realm default and the user's locale attribute.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"(expires_in|refresh_expires_in)\":[0-9]+",
+  "\"session_state\":\"[^\"]*\"",
+  "\"(createdTimestamp|createdDate)\":[0-9]+"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"ld\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"de\",\"en\",\"ja\",\"ru\",\"ar\",\"hu\",\"fa\",\"lt\",\"th\",\"th-TH\",\"sk\",\"ko\",\"en-GB\",\"pt-BR\",\"zh-CN\",\"fr\",\"fi\",\"he\",\"bg\"],\"defaultLocale\":\"de\"}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ld/users/profile",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255}}},{\"name\":\"email\"},{\"name\":\"born\",\"validations\":{\"local-date\":{}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]}}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"xa0\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xa1\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xa2\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "ja"
+   },
+   "body": "{\"username\":\"xa3\",\"enabled\":true,\"attributes\":{\"born\":[\"2021/12/13\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "fr;q=0.1, en;q=0.9"
+   },
+   "body": "{\"username\":\"xa4\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "xx, en"
+   },
+   "body": "{\"username\":\"xa5\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "xx"
+   },
+   "body": "{\"username\":\"xa6\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Cookie": "KEYCLOAK_LOCALE=ja"
+   },
+   "body": "{\"username\":\"xa7\",\"enabled\":true,\"attributes\":{\"born\":[\"2021/12/13\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Cookie": "KEYCLOAK_LOCALE=en",
+    "Accept-Language": "de"
+   },
+   "body": "{\"username\":\"xa8\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Cookie": "KEYCLOAK_LOCALE=xx",
+    "Accept-Language": "de"
+   },
+   "body": "{\"username\":\"xa9\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Cookie": "KEYCLOAK_LOCALE=en",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xb0\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"],\"locale\":[\"de\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"xu1\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"],\"locale\":[\"de\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ld/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\":\"xu2\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ld/users?username=xu1&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "uid-xu1": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ld/users?username=xu2&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "uid-xu2": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ld/users/{{uid-xu1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xu1\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"],\"locale\":[\"de\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ld/users/{{uid-xu1}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xu1\",\"enabled\":true,\"attributes\":{\"born\":[\"13.12.21\"],\"locale\":[\"de\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ld/users/{{uid-xu2}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xu2\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ld/users/{{uid-xu2}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Cookie": "KEYCLOAK_LOCALE=ja",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xu2\",\"enabled\":true,\"attributes\":{\"born\":[\"2021/12/13\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ld/users/{{uid-xu2}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+    "Cookie": "KEYCLOAK_LOCALE=ja",
+    "Accept-Language": "en"
+   },
+   "body": "{\"username\":\"xu2\",\"enabled\":true,\"attributes\":{\"born\":[\"12/13/21\"]}}"
+  }
+ ]
+}

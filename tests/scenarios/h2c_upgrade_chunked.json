@@ -1,0 +1,52 @@
+{
+  "note": "an `Upgrade: h2c` request with a chunked body (`Transfer-Encoding: chunked`) is upgraded as one with a `Content-Length`: Vert.x's `Http1xUpgradeToH2CHandler` answers `101 Switching Protocols` on the request head, before any body byte arrives (the steps send the head alone), on both interfaces. The body's chunks then become stream 1's DATA frames; the harness reads HTTP/1.1 only, so stream 1's answer is checked by `tls::h2c`'s unit tests, measured on the oracle by hand. The server's SETTINGS frame follows the `101` at once on both, so the harness may read it with the head as the step's body: `mask` turns such a body, and the empty one, into `<masked>`.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--health-enabled=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "^(?:\\x00[\\s\\S]*)?$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Connection": "Upgrade, HTTP2-Settings",
+        "Upgrade": "h2c",
+        "HTTP2-Settings": "AAMAAABk",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Transfer-Encoding": "chunked"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master",
+      "headers": {
+        "Connection": "Upgrade, HTTP2-Settings",
+        "Upgrade": "h2c",
+        "HTTP2-Settings": "",
+        "Transfer-Encoding": "chunked"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health",
+      "headers": {
+        "Connection": "Upgrade, HTTP2-Settings",
+        "Upgrade": "h2c",
+        "HTTP2-Settings": "AAMAAABk",
+        "Transfer-Encoding": "chunked"
+      }
+    }
+  ]
+}

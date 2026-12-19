@@ -1,0 +1,160 @@
+{
+  "note": "Keycloak's LDAP spans: `LDAPContextManager.createLdapContext` around opening and binding a context, `LDAPOperationManager.execute` around each operation (attributes `java.naming.provider.url` and `operation`, the `LdapOperation`'s `toString()` as it reads before the operation runs, so a search's `resultSize` is 0), `LDAPOperationManager.authenticate` around the user's bind, and `LDAPStorageProvider.isValid` around a federated user's password check (`UserCredentialManager`). The ldap sidecar seeded with upstream's default tree, an `ldap` user storage imported with the realm, with a fixed id and its six attribute mappers with fixed ids (the default mappers' ids are random, and the query's returning attributes follow `LDAPMappersComparator.sortAsc`, the username mapper first, then by id); then jbrown's password grant (looked up and imported), a wrong password, and the imported jbrown's grant again. `LDAPContextManager` and `LDAPOperationManager` open theirs with `startSpan(Class,...)`, whose tracer is the class's full name (`LDAPStorageProvider`'s `trace(Class,...)` uses the simple name). Transaction and JDBC spans are not selected. The directory's address in `java.naming.provider.url` differs per target (the oracle's container reaches it through Docker's host gateway) and is masked; UUIDs as everywhere. `exception.stacktrace` is masked: past its first line (type and message, compared in `exception.type` and `exception.message`) it holds the JVM's frames.",
+  "otlp": true,
+  "ldap": "ldap/default-users.ldif",
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "ldap://(?<masked>[^\"/ ]+)"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans: no server span comes before the first request, so the step waits its 30 s and answers with none."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"ffffffff-ffff-4fff-bfff-ffffffffffff\",\"realm\":\"ldap\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-sidecar\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"ldap-mapper-5\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}},{\"id\":\"ldap-mapper-2\",\"name\":\"first name\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"firstName\"],\"ldap.attribute\":[\"cn\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}},{\"id\":\"ldap-mapper-4\",\"name\":\"last name\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"lastName\"],\"ldap.attribute\":[\"sn\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}},{\"id\":\"ldap-mapper-1\",\"name\":\"email\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"email\"],\"ldap.attribute\":[\"mail\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}},{\"id\":\"ldap-mapper-3\",\"name\":\"creation date\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"createTimestamp\"],\"ldap.attribute\":[\"createTimestamp\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}},{\"id\":\"ldap-mapper-6\",\"name\":\"modify date\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"modifyTimestamp\"],\"ldap.attribute\":[\"modifyTimestamp\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}}]},\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"READ_ONLY\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"],\"krbPrincipalAttribute\":[\"krb5PrincipalName\"]}}]}}"
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": [],
+      "note": "Drains the setup's spans."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ldap/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password"
+    },
+    {
+      "spans": 40,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPContextManager",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
+        "LDAPStorageProvider"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "exception.stacktrace"
+      ],
+      "note": "jbrown is not in the realm yet: looked up in the directory by username, imported, then bound."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ldap/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=wrong"
+    },
+    {
+      "spans": 40,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPContextManager",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
+        "LDAPStorageProvider"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "exception.stacktrace"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ldap/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password"
+    },
+    {
+      "spans": 40,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPContextManager",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
+        "LDAPStorageProvider"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "exception.stacktrace"
+      ]
+    }
+  ]
+}

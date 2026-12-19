@@ -1,0 +1,349 @@
+{
+  "note": "The old suite's testing providers JAR in providers/: TestingResourceProvider's feature endpoints (`list-disabled-features`, `enable-feature/{feature}`, `disable-feature/{feature}`, `reset-feature/{feature}`, TestingResourceProvider.java:845-920), which `@EnableFeature(skipRestart = true)` drives. The running profile changes (`Profile.init`), seen through the admin client-scope dynamic-scope validation (`ClientScopeResource.validateDynamicClientScope`); reset leaves it as it is. The disabled-feature arrays are `Profile.getDisabledFeatures()`, a HashSet of enums (identity hash order, different on every JVM), compared as sets by a declared rule in tests/common/canonical.rs.",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "client-scopes/(?P<masked>[0-9a-f-]{36})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/list-disabled-features"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-off-1\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-off-2\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"dyn-off-2:*\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/dynamic-scopes",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/list-disabled-features"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-on-1\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-on-2\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"dyn-on-2:*\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/reset-feature/dynamic-scopes",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-reset\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/list-disabled-features"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/dynamic-scopes",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-off-3\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/dynamic-scopes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/dynamic-scopes",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-on-406\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/dynamic-scopes",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn-off-406\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/dynamic-scopes",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/reset-feature/dynamic-scopes",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/DYNAMIC_SCOPES",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/no-such-feature",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/reset-feature/no-such-feature",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/login:vx",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/login:v9",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/reset-feature/login:v9",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/login:v1",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/login:v1",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/reset-feature/login:v1",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/login",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/login",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/login:v1",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/list-disabled-features"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/list-disabled-features"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/list-disabled-features",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/list-disabled-features",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/enable-feature/dynamic-scopes"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/reset-feature/dynamic-scopes",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/no-such-realm/testing/list-disabled-features"
+    }
+  ]
+}

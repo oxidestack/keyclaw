@@ -1,0 +1,240 @@
+{
+  "note": "The logout authentication session the admin user logout and impersonation set on the request's context. `UserResource.logout` runs `AuthenticationManager.backchannelLogout` per online session: the first `createOrJoinLogoutSession` sets the `LOGGING_OUT` authentication session (root = that user session's id, a new tab) and the admin token's client, so the resource method's span gets `kc.authenticationSessionId`, `kc.authenticationTabId` and `kc.clientId`; the second session joins it (no new writes); a user without sessions gets none. `UserResource.impersonate` within the caller's realm logs the caller's own session out the same way first. Setup (master's access-token lifespan raised to 600 s so the admin token outlives a slow run, a fresh admin token, user `alice` with two sessions) is drained unseen. Masks as in `tracing_session_updates`, plus the impersonation cookies. The impersonation step selects the full transaction scope list too: `impersonate`'s own `EventBuilder` creates the realm's listeners afresh, a second `EventListenerTransaction`.",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "/sessions/(?<masked>[A-Za-z0-9_-]+)",
+    "KEYCLOAK_(IDENTITY|SESSION)=[^;]*"
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/master",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"accessTokenLifespan\":600}"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"alice\",\"enabled\":true,\"email\":\"alice@example.org\",\"emailVerified\":true,\"firstName\":\"Alice\",\"lastName\":\"Liddell\",\"credentials\":[{\"type\":\"password\",\"value\":\"alice\",\"temporary\":false}]}",
+      "compare_body": false
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=alice&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=alice&password=alice",
+      "capture": {},
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=alice&password=alice",
+      "capture": {},
+      "compare_body": false
+    },
+    {
+      "sleep_ms": 8000
+    },
+    {
+      "spans": 0,
+      "scopes": []
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{uid}}/logout",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 17,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{uid}}/logout",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 14,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms/master/users/{{uid}}/impersonation",
+      "headers": {
+        "Authorization": "Bearer {{adm}}"
+      }
+    },
+    {
+      "spans": 7,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "EventListenerTransaction",
+        "UserCacheSession$1",
+        "DefaultInfinispanTransactionProvider",
+        "SessionEventsSenderTransaction",
+        "DefaultBlockingBruteForceProtector$2",
+        "DefaultBlockingBruteForceProtector$3"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port",
+        "ipAddress",
+        "kc.sessionId",
+        "kc.authenticationSessionId",
+        "kc.authenticationTabId",
+        "kc.token.sid",
+        "kc.token.id",
+        "kc.realmId",
+        "kc.userId",
+        "kc.eventId",
+        "kc.details.scope",
+        "kc.details.code_id",
+        "kc.details.refresh_token_id",
+        "kc.details.token_id",
+        "kc.details.updated_refresh_token_id",
+        "kc.details.access_token_expiration_time",
+        "kc.details.age_of_refresh_token"
+      ]
+    }
+  ]
+}

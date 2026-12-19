@@ -1,0 +1,734 @@
+{
+  "note": "ClientAttributeCertificateResource with keystoreFormat JSON Web Key Set: RSA, EC and OKP key sets through upload and upload-certificate (the first key with use sig of a supported type; the answer carries the uploaded text as jwks, an OIDC client keeps it in jwks.string, a SAML client gets the public key and kid), the refusals (no sig key, empty, null and malformed key sets, unsupported key types), and GET certificates/{attr} of use.jwks.string clients (from the stored jwks.string; none, malformed or without a sig key). The client's attributes are read back after each kind of write.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"(privateKey|jwt.credential.private.key)\":\"[^\"]*\"",
+    "\\\\\"(privateKey)\\\\\":\\\\\"[^\\\\\"]*\\\\\"",
+    "\"certificate\":\"(?P<masked>MII[A-Za-z0-9+/]{8}CBgG[^\"]*)\"",
+    "\\\\\"certificate\\\\\":\\\\\"MII[A-Za-z0-9+/]{8}CBgG[^\\\\\"]*\\\\\"",
+    "^[0-9]{3,4}$",
+    "Supported keystore formats: (?P<masked>\\[[A-Z0-9, ]*\\])",
+    "\"secret\":\"(?P<masked>[A-Za-z0-9]{32})\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"jwkscerts\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"app\",\"secret\":\"s\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "app": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"saml-app\",\"protocol\":\"saml\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=saml-app",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "saml": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\n  \"keys\": [\n    {\n      \"kty\": \"RSA\",\n      \"kid\": \"rsa-enc\",\n      \"use\": \"enc\",\n      \"alg\": \"RS256\",\n      \"n\": \"yBZ6B0bMx6MiFEzVrqBUq-YB3n3TjQRUih3gyZ8dFiY_wMmq8k_dypzZuUyvHyATnOuoHQP3NZVTmscv5DsZokR52IHUvyfQ6kjtnQnB5cT9epICWri15bBigjaajG-rgx3EPBSmuTykBnXDdBSiXtCjfDllon7NGwSkG8cQ5RIe5hmxC8ylT66fBfqYJ8jDWQYc8LpaP9Flc7EcgiHb1onSzJaO4E_a53MYTLJlCxVeEql3ID31TlL9tbTjCLzYIl0jIphqx-O0IwbgWfRbYzSUcP_a-GQv9gE8C_LuwVCJt1hSR0VpId-AHCcURyTw1A3TKMX-Rscd0yZUiHTN7Q\",\n      \"e\": \"AQAB\"\n    },\n    {\n      \"kty\": \"EC\",\n      \"kid\": \"ec-nouse\",\n      \"crv\": \"P-256\",\n      \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\",\n      \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\"\n    },\n    {\n      \"kty\": \"RSA\",\n      \"kid\": \"rsa-1\",\n      \"use\": \"sig\",\n      \"alg\": \"RS256\",\n      \"n\": \"yBZ6B0bMx6MiFEzVrqBUq-YB3n3TjQRUih3gyZ8dFiY_wMmq8k_dypzZuUyvHyATnOuoHQP3NZVTmscv5DsZokR52IHUvyfQ6kjtnQnB5cT9epICWri15bBigjaajG-rgx3EPBSmuTykBnXDdBSiXtCjfDllon7NGwSkG8cQ5RIe5hmxC8ylT66fBfqYJ8jDWQYc8LpaP9Flc7EcgiHb1onSzJaO4E_a53MYTLJlCxVeEql3ID31TlL9tbTjCLzYIl0jIphqx-O0IwbgWfRbYzSUcP_a-GQv9gE8C_LuwVCJt1hSR0VpId-AHCcURyTw1A3TKMX-Rscd0yZUiHTN7Q\",\n      \"e\": \"AQAB\"\n    }\n  ]\n}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload-certificate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"ec-1\", \"use\": \"sig\", \"crv\": \"P-256\", \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\", \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"use\": \"sig\", \"crv\": \"P-384\", \"x\": \"IPAeweu3muO_JFe954aVKO1mCnCbjQYRk3vWBQIoa1_mx7JP2oKaszYTex3n2zz4\", \"y\": \"26I3B2iPXN-pdINv-6z9Sl4UwG1jVALRn93kIUJDIQUnafXx-K_7kjaokd6Q5miX\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"OKP\", \"kid\": \"okp-1\", \"use\": \"sig\", \"crv\": \"Ed25519\", \"x\": \"LMTdGscLnprSVuAMy1S0nRzqIrEAmi6YIos19kZV9x8\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"RSA\", \"kid\": \"rsa-enc\", \"use\": \"enc\", \"alg\": \"RS256\", \"n\": \"yBZ6B0bMx6MiFEzVrqBUq-YB3n3TjQRUih3gyZ8dFiY_wMmq8k_dypzZuUyvHyATnOuoHQP3NZVTmscv5DsZokR52IHUvyfQ6kjtnQnB5cT9epICWri15bBigjaajG-rgx3EPBSmuTykBnXDdBSiXtCjfDllon7NGwSkG8cQ5RIe5hmxC8ylT66fBfqYJ8jDWQYc8LpaP9Flc7EcgiHb1onSzJaO4E_a53MYTLJlCxVeEql3ID31TlL9tbTjCLzYIl0jIphqx-O0IwbgWfRbYzSUcP_a-GQv9gE8C_LuwVCJt1hSR0VpId-AHCcURyTw1A3TKMX-Rscd0yZUiHTN7Q\", \"e\": \"AQAB\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":[]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\nnull\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":[ not json\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":[{\"kty\":\"oct\",\"use\":\"sig\",\"k\":\"c2VjcmV0\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"ec-nouse\", \"crv\": \"P-256\", \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\", \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":\"x\"}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":[null]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":[1]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n[]\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"RSA\", \"use\": \"sig\", \"e\": \"AQAB\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"ec-1\", \"use\": \"sig\", \"crv\": \"P-999\", \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\", \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"off-curve\", \"use\": \"sig\", \"crv\": \"P-256\", \"x\": \"AQ\", \"y\": \"Ag\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"OKP\", \"kid\": \"okp-1\", \"use\": \"sig\", \"crv\": \"Ed25519\", \"x\": \"LMTdGscLnprSVuAMy1S0nRzqIrEAmi6YIos19kZV9\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": {\"a\": 1}, \"use\": \"sig\", \"crv\": \"P-256\", \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\", \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"ec-1\", \"use\": \"sig\", \"crv\": \"P-256\", \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\", \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\", \"x5c\": \"abc\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"ec-1\", \"use\": \"SIG\", \"crv\": \"P-256\", \"x\": \"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\", \"y\": \"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"EC\", \"kid\": \"ec-521\", \"use\": \"sig\", \"crv\": \"P-521\", \"x\": \"ANP8dvTrbQXNOZsEipL0fcRa5_cGHvlhH1p1vHUPd7xmnnk99qona2dGiIKjTJ4WNSBL8patrZjQ_B4c4qKJ5j2u\", \"y\": \"AH0paLs9xbsjTiBpOP894eh4z0hyoIJDvIlV5qBE90_ccPPU95A6dIQdlavyl-y5CE3uKSo7WnUEvmWgAscKHlUA\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"OKP\", \"kid\": \"ed448-1\", \"use\": \"sig\", \"crv\": \"Ed448\", \"x\": \"M945rItRcOMrBStMxwKLP8HGIC4CSRDdiQRMuJt46vf8lDqCPFjvyEYE8BH27aZFFXEmIons1keA\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"RSA\", \"kid\": 5, \"use\": \"sig\", \"alg\": \"RS256\", \"n\": \"yBZ6B0bMx6MiFEzVrqBUq-YB3n3TjQRUih3gyZ8dFiY_wMmq8k_dypzZuUyvHyATnOuoHQP3NZVTmscv5DsZokR52IHUvyfQ6kjtnQnB5cT9epICWri15bBigjaajG-rgx3EPBSmuTykBnXDdBSiXtCjfDllon7NGwSkG8cQ5RIe5hmxC8ylT66fBfqYJ8jDWQYc8LpaP9Flc7EcgiHb1onSzJaO4E_a53MYTLJlCxVeEql3ID31TlL9tbTjCLzYIl0jIphqx-O0IwbgWfRbYzSUcP_a-GQv9gE8C_LuwVCJt1hSR0VpId-AHCcURyTw1A3TKMX-Rscd0yZUiHTN7Q\", \"e\": \"AQAB\"}]} trailing\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload-certificate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\":[{\"kty\":\"OKP\",\"use\":\"sig\",\"crv\":\"Ed25519\",\"x\":\"LMTdGscLnprSVuAMy1S0nRzqIrEAmi6YIos19kZV9x8\",\"kid\":\"okp-2\"}],\"extra\":1}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/saml.signing",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{saml}}/certificates/saml.signing/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nJSON Web Key Set\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\n{\"keys\": [{\"kty\": \"RSA\", \"kid\": \"rsa-1\", \"use\": \"sig\", \"alg\": \"RS256\", \"n\": \"yBZ6B0bMx6MiFEzVrqBUq-YB3n3TjQRUih3gyZ8dFiY_wMmq8k_dypzZuUyvHyATnOuoHQP3NZVTmscv5DsZokR52IHUvyfQ6kjtnQnB5cT9epICWri15bBigjaajG-rgx3EPBSmuTykBnXDdBSiXtCjfDllon7NGwSkG8cQ5RIe5hmxC8ylT66fBfqYJ8jDWQYc8LpaP9Flc7EcgiHb1onSzJaO4E_a53MYTLJlCxVeEql3ID31TlL9tbTjCLzYIl0jIphqx-O0IwbgWfRbYzSUcP_a-GQv9gE8C_LuwVCJt1hSR0VpId-AHCcURyTw1A3TKMX-Rscd0yZUiHTN7Q\", \"e\": \"AQAB\"}]}\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{saml}}/certificates/saml.signing",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{saml}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"nojwks\",\"attributes\":{\"use.jwks.string\":\"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=nojwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "nojwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{nojwks}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"badjwks\",\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"not json\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=badjwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "badjwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{badjwks}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"encjwks\",\"attributes\":{\"use.jwks.string\":\"TRUE\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"RSA\\\", \\\"kid\\\": \\\"rsa-enc\\\", \\\"use\\\": \\\"enc\\\", \\\"alg\\\": \\\"RS256\\\", \\\"n\\\": \\\"yBZ6B0bMx6MiFEzVrqBUq-YB3n3TjQRUih3gyZ8dFiY_wMmq8k_dypzZuUyvHyATnOuoHQP3NZVTmscv5DsZokR52IHUvyfQ6kjtnQnB5cT9epICWri15bBigjaajG-rgx3EPBSmuTykBnXDdBSiXtCjfDllon7NGwSkG8cQ5RIe5hmxC8ylT66fBfqYJ8jDWQYc8LpaP9Flc7EcgiHb1onSzJaO4E_a53MYTLJlCxVeEql3ID31TlL9tbTjCLzYIl0jIphqx-O0IwbgWfRbYzSUcP_a-GQv9gE8C_LuwVCJt1hSR0VpId-AHCcURyTw1A3TKMX-Rscd0yZUiHTN7Q\\\", \\\"e\\\": \\\"AQAB\\\"}]}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=encjwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "encjwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{encjwks}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"goodjwks\",\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\": [{\\\"kty\\\": \\\"EC\\\", \\\"kid\\\": \\\"ec-1\\\", \\\"use\\\": \\\"sig\\\", \\\"crv\\\": \\\"P-256\\\", \\\"x\\\": \\\"ybzJvZzWR_W8Lxxgh1k7iWkjHhggC_5ZAhmubuy-htk\\\", \\\"y\\\": \\\"sFQiTHyNYyxcXXm2tqS6AhQJD7-9PuipSIpHlvBxKJE\\\"}]}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=goodjwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "goodjwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{goodjwks}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"mapjwks\",\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":\\\"x\\\"}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=mapjwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mapjwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{mapjwks}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"nulljwks\",\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"null\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=nulljwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "nulljwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{nulljwks}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"nullkey\",\"attributes\":{\"use.jwks.string\":\"true\",\"jwks.string\":\"{\\\"keys\\\":[null]}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=nullkey",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "nullkey": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{nullkey}}/certificates/jwt.credential",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"samljwks\",\"protocol\":\"saml\",\"attributes\":{\"use.jwks.string\":\"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients?clientId=samljwks",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "samljwks": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{samljwks}}/certificates/saml.signing",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}/certificates/jwt.credential/upload",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "multipart/form-data; boundary=kcrsboundary7MA4YWxk"
+      },
+      "body": "--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"keystoreFormat\"\r\nContent-Type: text/plain\r\n\r\nCertificate PEM\r\n--kcrsboundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: application/octet-stream\r\n\r\nMIICnTCCAYUCBgFPPQDGxTANBgkqhkiG9w0BAQsFADASMRAwDgYDVQQDDAdjbGllbnQxMB4XDTE1MDgxNzE4NTAwNVoXDTI1MDgxNzE4NTE0NVowEjEQMA4GA1UEAwwHY2xpZW50MTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAMMw3PaBffWxgS2PYSDDBp6As+cNvv9kt2C4f/RDAGmvSIHPFev9kuQiKs3Oaws3ZsV4JG3qHEuYgnh9W4vfe3DwNwtD1bjL5FYBhPBFTw0lAQECYxaBHnkjHwUKp957FqdSPPICm3LjmTcEdlH+9dpp9xHCMbbiNiWDzWI1xSxC8Fs2d0hwz1sd+Q4QeTBPIBWcPM+ICZtNG5MN+ORfayu4X+Me5d0tXG2fQO//rAevk1i5IFjKZuOjTwyKB5SJIY4b8QTeg0g/50IU7Ht00Pxw6CK02dHS+FvXHasZlD3ckomqCDjStTBWdhJo5dST0CbOqalkkpLlCCbGA1yEQRsCAwEAATANBgkqhkiG9w0BAQsFAAOCAQEAUIMeJ+EAo8eNpCG/nXImacjrKakbFnZYBGD/gqeTGaZynkX+jgBSructTHR83zSH+yELEhsAy+3BfK4EEihp+PEcRnK2fASVkHste8AQ7rlzC+HGGirlwrVhWCdizNUCGK80DE537IZ7nmZw6LFG9P5/Q2MvCsOCYjRUvMkukq6TdXBXR9tETwZ+0gpSfsOxjj0ZF7ftTRUSzx4rFfcbM9fRNdVizdOuKGc8HJPA5lLOxV6CyaYIvi3y5RlQI1OHeS34lE4w9CNPRFa/vdxXvN7ClyzA0HMFNWxBN7pC/Ht/FbhSvaAagJBHg+vCrcY5C26Oli7lAglf/zZrwUPs0w==\r\n--kcrsboundary7MA4YWxk--\r\n"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/clients/{{app}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/jwkscerts/admin-events?operationTypes=ACTION&max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

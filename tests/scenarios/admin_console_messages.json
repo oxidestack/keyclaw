@@ -1,0 +1,132 @@
+{
+  "note": "Admin console messages.json: AdminConsole.getMessages -> AdminRoot.getMessages(session, realm, lang, \"admin-messages\"). No theme JAR ships an admin-messages bundle, so the answer is ExtendingTheme.addlocaleTranslations' locale_<l> labels for the admin theme's `locales`, named in Locale.forLanguageTag(lang) (English without lang, or with an empty one; root, i.e. English, names for an unknown or ill-formed tag). No authentication. A Properties object: member order is not compared (tests/common/canonical.rs).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"messages-on\",\"enabled\":true,\"internationalizationEnabled\":true,\"supportedLocales\":[\"de\",\"fr\"],\"defaultLocale\":\"de\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=pt-BR"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=zh-TW"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=de-AT"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=EN"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=xx"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=%21%21"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json?lang=fr&lang=de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/messages.json/"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/admin/master/console/messages.json"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/master/console/messages.json"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/admin/master/console/messages.json"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/no-such-realm/console/messages.json"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/no-such-realm/console/messages.json?lang=de"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/messages-on/console/messages.json"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/messages-on/console/messages.json?lang=xx"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/messages-on/console/messages.json?lang=fr"
+    }
+  ]
+}

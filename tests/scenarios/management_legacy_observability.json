@@ -1,0 +1,132 @@
+{
+  "note": "legacy-observability-interface=true puts SmallRye Health and the Micrometer endpoint on the main interface (8080) and starts no management interface: the health checks with and without a trailing slash, HEAD and POST, the main router's answers around them (RESTEasy's 404, the path filter's 400), /metrics and its 406, and the request timers of all of it in the final scrape. Bodies are compared in sort_metrics order; masked as in management_metrics_main_plane.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--legacy-observability-interface=true"
+    ],
+    "env": {
+      "KC_HEALTH_ENABLED": "true",
+      "KC_METRICS_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_bytes_|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$",
+    "\"public_key\":\"(?P<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health/ready"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health/live"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health/started"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health/ready/"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/health"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/health",
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/health/x"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "//health"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/q/health"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "text/plain"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/metrics/x",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/metrics"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/metricsx"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

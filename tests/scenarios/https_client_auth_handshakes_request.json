@@ -1,0 +1,60 @@
+{
+  "note": "TLS handshakes under https-client-auth=request with a JKS trust store holding CN=myclient, on the oracle: no certificate, a trusted certificate (https/client.pem) and an untrusted one (https/untrusted.pem). The management interface inherits the client-auth mode and trusts the default trust store only (the JDK's cacerts on the oracle).",
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/truststore.jks": {
+      "fixture": "https/truststore.jks"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/truststore.jks",
+      "--https-trust-store-password=password",
+      "--health-enabled=true"
+    ],
+    "env": {}
+  },
+  "mask": [
+    "\"public_key\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/master"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/master",
+      "client_certificate": "https/client.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/master",
+      "client_certificate": "https/untrusted.pem"
+    },
+    {
+      "port": "management",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/health/live"
+    },
+    {
+      "port": "management",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/health/live",
+      "client_certificate": "https/client.pem"
+    }
+  ]
+}

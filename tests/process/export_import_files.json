@@ -1,0 +1,27 @@
+{
+  "note": "kc.sh export and import on dev-mem with a local cache (no JGroups certificate reload racing the shutdown): each invocation starts from a fresh master realm with the bootstrap admin user and the bootstrap service account, so the exports have two users. The dir and singleFile exporters with --realm, --users and --users-per-file; imports of given files (realm file with users files; a single file) with and without --override; and the import failures that stop before the database is touched.",
+  "files": {
+    "data/given/imp.json": "{\"realm\":\"imp\",\"enabled\":true,\"users\":[{\"username\":\"u1\",\"enabled\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}]}\n",
+    "data/given/bad.json": "not json\n",
+    "data/givendir/dimp-realm.json": "{\"realm\":\"dimp\",\"enabled\":true}\n",
+    "data/givendir/dimp-users-0.json": "{\"realm\":\"dimp\",\"users\":[{\"username\":\"x1\",\"enabled\":true}]}\n",
+    "data/givendir/notes.txt": "not imported\n"
+  },
+  "invocations": [
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp"], "env": {"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret"}},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp2", "--realm", "master", "--users-per-file", "1"], "env": {"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret"}},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp3", "--users", "skip"], "env": {"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"}},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp4", "--users", "realm_file"], "env": {"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"}},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp5", "--users", "same_file"], "env": {"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET": "s3cret"}},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--file", "/opt/keycloak/data/all.json"], "env": {"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"}},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--file", "/opt/keycloak/data/master.json", "--realm", "master", "--users", "same_file"]},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp6", "--users-per-file", "0"]},
+    {"args": ["export", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/exp7", "--realm", "nosuch"]},
+    {"args": ["import", "--db=dev-mem", "--cache=local", "--file", "/opt/keycloak/data/given/imp.json"]},
+    {"args": ["import", "--db=dev-mem", "--cache=local", "--file", "/opt/keycloak/data/given/imp.json", "--override", "false"]},
+    {"args": ["import", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/givendir"]},
+    {"args": ["import", "--db=dev-mem", "--cache=local", "--file", "/opt/keycloak/data/given/nosuch.json"]},
+    {"args": ["import", "--db=dev-mem", "--cache=local", "--file", "/opt/keycloak/data/given/bad.json"]},
+    {"args": ["import", "--db=dev-mem", "--cache=local", "--dir", "/opt/keycloak/data/nosuchdir"]}
+  ]
+}

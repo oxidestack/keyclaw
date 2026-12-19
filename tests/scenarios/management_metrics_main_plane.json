@@ -1,0 +1,144 @@
+{
+  "note": "requests on the main interface in http_server_requests_seconds, tagged with Quarkus REST's UrlPathTemplate as Micrometer's Vert.x binder tags it: a password grant (200 and 401), the realm metadata read (with a trailing slash, HEAD, a missing realm, a 405), the realm's discovery document and keys (a 405 there keeps the locator's template), a locator that finds no method or no realm, a CORS preflight (/cors-preflight), the admin API's 401 from its realms locator, NOT_FOUND for paths no resource matches, root for /. Bodies are compared in sort_metrics order. Masked by design: the values of the JVM, Agroal, Infinispan, Netty, worker-pool, process and system families, the connection and byte summaries, the request timers' sums and maxima (counts are compared), the jvm_gc_pause_seconds series, the Infinispan node name, the realm's generated public key and the content lengths of 200 answers.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_METRICS_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "sort_metrics": true,
+  "mask": [
+    "(?m)(?:^jvm_gc_pause_seconds_(?:count|sum|max)\\{[^\\n]*\\n)+",
+    "(?m)^(?:jvm_|base_|vendor_|agroal_|cache_|netty_|worker_pool_|process_|system_|http_server_connections_seconds|http_server_bytes_|http_server_requests_seconds_(?:sum|max)|keycloak_session_expiration_task_seconds_(?:bucket|sum|max))[^\\n]* (?P<masked>[-+]?[0-9][0-9.E+-]*|NaN|[+-]Inf)$",
+    "node=\"(?P<masked>[^\"]*)\"",
+    "^[1-9][0-9]{3,}$",
+    "\"public_key\":\"(?P<masked>[^\"]*)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=wrong"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/certs",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/certs",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/nope"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nope/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Origin": "http://localhost:3000",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/nothing"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/nothing/"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "sleep_ms": 500
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}

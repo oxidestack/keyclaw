@@ -1,0 +1,81 @@
+{
+  "note": "The LDAP sync timer's run spans: `UserStorageSyncTask-<id>-CHANGED.run` over the `ldap` provider (changedSyncPeriod 20, changed sync since the epoch), its LDAP and import-job spans. The setup's spans are drained, then one run is collected.",
+  "otlp": true,
+  "ldap": "ldap/default-users.ldif",
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^[0-9]+$",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "ldap://(?<masked>[^\"/ ]+)",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]"
+  ],
+  "steps": [
+    {
+      "spans": 100000,
+      "scopes": [
+        "io.quarkus.opentelemetry"
+      ],
+      "note": "Consumes startup's spans."
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"ffffffff-ffff-4fff-bfff-ffffffffffff\",\"realm\":\"ldapsync\",\"enabled\":true,\"components\":{\"org.keycloak.storage.UserStorageProvider\":[{\"id\":\"ldap-sidecar\",\"name\":\"ldap\",\"providerId\":\"ldap\",\"subComponents\":{\"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\":[{\"id\":\"ldap-mapper-5\",\"name\":\"username\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"username\"],\"ldap.attribute\":[\"uid\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}},{\"id\":\"ldap-mapper-2\",\"name\":\"first name\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"firstName\"],\"ldap.attribute\":[\"cn\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}},{\"id\":\"ldap-mapper-4\",\"name\":\"last name\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"lastName\"],\"ldap.attribute\":[\"sn\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"true\"]}},{\"id\":\"ldap-mapper-1\",\"name\":\"email\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"email\"],\"ldap.attribute\":[\"mail\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}},{\"id\":\"ldap-mapper-3\",\"name\":\"creation date\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"createTimestamp\"],\"ldap.attribute\":[\"createTimestamp\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}},{\"id\":\"ldap-mapper-6\",\"name\":\"modify date\",\"providerId\":\"user-attribute-ldap-mapper\",\"subComponents\":{},\"config\":{\"user.model.attribute\":[\"modifyTimestamp\"],\"ldap.attribute\":[\"modifyTimestamp\"],\"read.only\":[\"true\"],\"always.read.value.from.ldap\":[\"false\"],\"is.mandatory.in.ldap\":[\"false\"]}}]},\"config\":{\"enabled\":[\"true\"],\"priority\":[\"0\"],\"vendor\":[\"other\"],\"connectionUrl\":[\"ldap://{{ldap-host}}:{{ldap-port}}\"],\"usersDn\":[\"ou=People,dc=keycloak,dc=org\"],\"authType\":[\"simple\"],\"bindDn\":[\"uid=admin,ou=system\"],\"bindCredential\":[\"secret\"],\"usernameLDAPAttribute\":[\"uid\"],\"rdnLDAPAttribute\":[\"uid\"],\"uuidLDAPAttribute\":[\"entryUUID\"],\"userObjectClasses\":[\"inetOrgPerson, organizationalPerson\"],\"searchScope\":[\"1\"],\"editMode\":[\"READ_ONLY\"],\"importEnabled\":[\"true\"],\"syncRegistrations\":[\"false\"],\"pagination\":[\"true\"],\"krbPrincipalAttribute\":[\"krb5PrincipalName\"],\"fullSyncPeriod\":[\"-1\"],\"changedSyncPeriod\":[\"20\"]}}]}}"
+    },
+    {
+      "sleep_ms": 6000
+    },
+    {
+      "spans": 0,
+      "scopes": [],
+      "note": "Drains the setup's spans before the first run (20 s after the component)."
+    },
+    {
+      "spans": 24,
+      "scopes": [
+        "ScheduledTaskRunner",
+        "DefaultKeycloakTransactionManager",
+        "JtaTransactionWrapper",
+        "RealmCacheSession$1",
+        "RealmCacheSession$2",
+        "UserCacheSession$1",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPContextManager",
+        "org.keycloak.storage.ldap.idm.store.ldap.LDAPOperationManager",
+        "LDAPStorageProvider"
+      ],
+      "mask_attributes": [
+        "exception.stacktrace"
+      ]
+    }
+  ]
+}

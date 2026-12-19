@@ -1,0 +1,166 @@
+{
+  "note": "260-3: the blocking workflow executor's 1000 ms executor-task-timeout on the browser endpoints: a workflow on 'user-created or USER_AUTHENTICATED' whose notify-user step hangs on a black-hole SMTP server (192.0.2.1, connectionTimeout 2000 ms) outlives it, so the login form POST (LOGIN event) and the registration form POST (REGISTER event) answer KeycloakErrorHandler's 500: the login theme's error page for an HTML request (Accept text/html), the JSON unknown_error otherwise. Relies on SYNs to 192.0.2.1 being dropped, not refused.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "^[0-9]+$",
+    "(KEYCLOAK_IDENTITY)=(?<masked>[^;]+);"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"wfbrowser\", \"enabled\": true, \"registrationAllowed\": true, \"smtpServer\": {\"host\": \"192.0.2.1\", \"port\": \"25\", \"from\": \"auto@keycloak.org\", \"connectionTimeout\": \"2000\"}, \"users\": [{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\", \"firstName\": \"A\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"firstName\": \"A\", \"lastName\": \"L\", \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfbrowser/workflows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"slow\", \"on\": \"user-created or USER_AUTHENTICATED\", \"steps\": [{\"uses\": \"notify-user\"}, {\"uses\": \"disable-user\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/wfbrowser/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "acode": "session_code=([A-Za-z0-9_-]+)",
+        "aexecution": "execution=([0-9a-f-]+)",
+        "atab": "tab_id=([A-Za-z0-9_-]+)",
+        "adata": "client_data=([A-Za-z0-9_-]+)",
+        "asession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ahash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "arestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wfbrowser/login-actions/authenticate?session_code={{acode}}&execution={{aexecution}}&client_id=test-app&tab_id={{atab}}&client_data={{adata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{asession}}; KC_AUTH_SESSION_HASH={{ahash}}; KC_RESTART={{arestart}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      },
+      "body": "username=alice&password=secret&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/wfbrowser/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "bcode": "session_code=([A-Za-z0-9_-]+)",
+        "bexecution": "execution=([0-9a-f-]+)",
+        "btab": "tab_id=([A-Za-z0-9_-]+)",
+        "bdata": "client_data=([A-Za-z0-9_-]+)",
+        "bsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "bhash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "brestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wfbrowser/login-actions/authenticate?session_code={{bcode}}&execution={{bexecution}}&client_id=test-app&tab_id={{btab}}&client_data={{bdata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KC_RESTART={{brestart}}"
+      },
+      "body": "username=bob&password=secret&credentialId="
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/wfbrowser/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "ccode": "session_code=([A-Za-z0-9_-]+)",
+        "cexecution": "execution=([0-9a-f-]+)",
+        "ctab": "tab_id=([A-Za-z0-9_-]+)",
+        "cdata": "client_data=([A-Za-z0-9_-]+)",
+        "csession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "chash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "crestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/wfbrowser/login-actions/registration?session_code={{ccode}}&execution={{cexecution}}&client_id=test-app&tab_id={{ctab}}&client_data={{cdata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{csession}}; KC_AUTH_SESSION_HASH={{chash}}; KC_RESTART={{crestart}}",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      },
+      "body": "username=carol&email=carol%40example.org&firstName=C&lastName=L&password=longer123&password-confirm=longer123"
+    }
+  ]
+}

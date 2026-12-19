@@ -1,0 +1,781 @@
+{
+  "note": "a `declarative-user-profile` component whose `kc.user.profile.config` Jackson 2.19 cannot read into `UPConfig` (`UPConfigUtils.parseConfig`, bytes through `UTF8StreamJsonParser`): 400 with Jackson's message (the location as Jackson reports it per failure, the reference chain its deserializers build) after `localizedErrorResponse`'s `MessageFormat` (single quotes dropped; a nested open brace truncates; an unmatched one is a server error). A `null` configuration or attribute entry binds and fails in `UPConfigUtils.validate` (500). Created and updated alike.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"upj\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{  \"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\"\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\" 1}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\\"}],}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\\"},]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\\"}]]\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":tru}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\\\x\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\nb\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"\\\\u12\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attr\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{'a':1}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"/x\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"-\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":01}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":-}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":1.}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":1e\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":+1}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":NaN}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":falsey}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":{\\\"a\\\":[1}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\r\\n\\\"attributes\\\":\\r\\n[x]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\u20ac\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"foo\\\": 1}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"a'b\\\":1}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"a{b\\\":1}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\\",\\\"zz\\\":1.25e3}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"required\\\":{\\\"x\\\":1}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"selector\\\":{\\\"x\\\":1}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"permissions\\\":{\\\"x\\\":1}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":\\\"a\\\"}],\\\"groups\\\":[{\\\"x\\\":1}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"required\\\":{\\\"always\\\":\\\"x\\\\q\\\"}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"[]\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"5\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"1.5\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"\\\"s\\\"\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"\\\"  \\\"\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":5}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[5]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[123456789012]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[12345678901234567890123]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[1e2]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[false]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[[]]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"groups\\\":{}}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":{}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"multivalued\\\":\\\"x'y\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"multivalued\\\":1.5}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"required\\\":{\\\"roles\\\":\\\"a\\\"}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"required\\\":{\\\"roles\\\":\\\"  \\\"}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"required\\\":{\\\"roles\\\":5}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"required\\\":{\\\"roles\\\":[\\\"a\\\",\\\"a\\\",{}]}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"selector\\\":\\\"\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"selector\\\":[]}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"annotations\\\":\\\"x\\\"}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"validations\\\":{\\\"a\\\":5}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"validations\\\":{\\\"a\\\":{\\\"b\\\":tx}}}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"unmanagedAttributePolicy\\\":\\\"enabled\\\"}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"unmanagedAttributePolicy\\\":\\\"x{y\\\"}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"unmanagedAttributePolicy\\\":5}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"unmanagedAttributePolicy\\\":\\\"\\\"}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"unmanagedAttributePolicy\\\":true}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"null\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[null]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/upj/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up-ok\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/upj/components?name=up-ok",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "up": "\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/upj/components/{{up}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"up-ok\", \"providerId\": \"declarative-user-profile\", \"providerType\": \"org.keycloak.userprofile.UserProfileProvider\", \"config\": {\"kc.user.profile.config\": [\"{\\\"attributes\\\":[{\\\"name\\\":1 \\\"x\\\":2}]}\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/upj/components?type=org.keycloak.userprofile.UserProfileProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

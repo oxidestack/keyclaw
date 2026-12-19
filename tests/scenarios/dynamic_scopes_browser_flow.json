@@ -1,0 +1,493 @@
+{
+  "note": "dynamic scopes (--features=dynamic-scopes) beyond the token grants. Optional dynamic scopes `dyn` (`dyn:*`, shown on consent) and `hid` (`hid:*`, hidden), static optional `extra`. The authorization endpoint's checkValidScope (parameter, bare name, case, unknown), browser login and code grant (the token scope string from the scope note), SSO with another parameter, PAR (validation, then the request_uri authorization), V1 token exchange to the requesting client (`split(\":\")[0]` filtering), and consent for a client whose requested dynamic scope is hidden from the consent screen.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=dynamic-scopes,token-exchange,admin-fine-grained-authz:v1"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "\"(exp|iat|auth_time|nbf)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|jti)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"(?:refresh_)?expires_in\":(?<masked>[0-9]+)",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A(?<masked>[^&\"]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dyns\", \"enabled\": true, \"users\": [{\"id\": \"5f0e0e7a-1111-4a2b-9c3d-000000000786\", \"username\": \"u\", \"enabled\": true, \"email\": \"u@localhost\", \"firstName\": \"U\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"web\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/cb\"]}, {\"clientId\": \"cons\", \"name\": \"Consenting\", \"secret\": \"secret\", \"publicClient\": false, \"consentRequired\": true, \"redirectUris\": [\"http://127.0.0.1:8500/cb\"], \"defaultClientScopes\": [], \"optionalClientScopes\": []}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyns/clients?clientId=web",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "web": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyns/clients?clientId=cons",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "cons": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyns/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dyn\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"dyn:*\", \"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"Dynamic access\", \"include.in.token.scope\": \"true\", \"gui.order\": \"2\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyns/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"hid\", \"protocol\": \"openid-connect\", \"attributes\": {\"is.dynamic.scope\": \"true\", \"dynamic.scope.regexp\": \"hid:*\", \"display.on.consent.screen\": \"false\", \"include.in.token.scope\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dyns/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"extra\", \"protocol\": \"openid-connect\", \"attributes\": {\"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"Extra access\", \"include.in.token.scope\": \"true\", \"gui.order\": \"1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyns/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "compare_body": false,
+      "capture": {
+        "dyn": "\"id\":\"([^\"]+)\",\"name\":\"dyn\"",
+        "hid": "\"id\":\"([^\"]+)\",\"name\":\"hid\"",
+        "extra": "\"id\":\"([^\"]+)\",\"name\":\"extra\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyns/clients/{{web}}/optional-client-scopes/{{dyn}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyns/clients/{{web}}/optional-client-scopes/{{hid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyns/clients/{{web}}/optional-client-scopes/{{extra}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyns/clients/{{cons}}/optional-client-scopes/{{dyn}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyns/clients/{{cons}}/optional-client-scopes/{{hid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/dyns/clients/{{cons}}/optional-client-scopes/{{extra}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20dyn%3A7%20hid%3Ax%20extra",
+      "capture": {
+        "code_a": "session_code=([A-Za-z0-9_-]+)",
+        "execution_a": "execution=([0-9a-f-]+)",
+        "tab_a": "tab_id=([A-Za-z0-9_-]+)",
+        "data_a": "client_data=([A-Za-z0-9_-]+)",
+        "session_a": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_a": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20dyn"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20DYN%3A7"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20nope%3A1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20dyn%3A7%20dyn%3A8"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/login-actions/authenticate?session_code={{code_a}}&execution={{execution_a}}&client_id=web&tab_id={{tab_a}}&client_data={{data_a}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_a}}; KC_AUTH_SESSION_HASH={{hash_a}}; KC_RESTART={{restart_a}}"
+      },
+      "body": "username=u&password=password&credentialId=",
+      "capture": {
+        "authcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "identity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=web&client_secret=secret&code={{authcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20dyn%3A9",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      },
+      "capture": {
+        "authcode2": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=web&client_secret=secret&code={{authcode2}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb",
+      "capture": {
+        "subject": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid%20dyn",
+      "capture": {
+        "request_uri": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid%20nope%3A1",
+      "capture": {
+        "request_uri": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/ext/par/request",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=web&client_secret=secret&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid%20dyn%3A3%20extra",
+      "capture": {
+        "request_uri": "\"request_uri\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?client_id=web&request_uri={{request_uri}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity}}; KEYCLOAK_SESSION={{kcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=web&client_secret=secret&subject_token={{subject}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=web&client_secret=secret&subject_token={{subject}}&scope=dyn%3A11"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=web&client_secret=secret&subject_token={{subject}}&scope=openid%20dyn%3A11%20extra"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=web&client_secret=secret&subject_token={{subject}}&scope=hid%3A1"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=web&client_secret=secret&subject_token={{subject}}&scope=nope%3A1"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=cons&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20hid%3A1%20extra",
+      "capture": {
+        "code_c": "session_code=([A-Za-z0-9_-]+)",
+        "execution_c": "execution=([0-9a-f-]+)",
+        "tab_c": "tab_id=([A-Za-z0-9_-]+)",
+        "data_c": "client_data=([A-Za-z0-9_-]+)",
+        "session_c": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart_c": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/login-actions/authenticate?session_code={{code_c}}&execution={{execution_c}}&client_id=cons&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "username=u&password=password&credentialId=",
+      "capture": {
+        "ra_c": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/dyns/login-actions/required-action\\?.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{ra_c}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "capture": {
+        "grant_c": "name=\"code\" value=\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/login-actions/consent?client_id=cons&tab_id={{tab_c}}&client_data={{data_c}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session_c}}; KC_AUTH_SESSION_HASH={{hash_c}}; KC_RESTART={{restart_c}}"
+      },
+      "body": "code={{grant_c}}&accept=",
+      "capture": {
+        "authcode_c": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "identity_c": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kcsession_c": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=cons&client_secret=secret&code={{authcode_c}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dyns/users/5f0e0e7a-1111-4a2b-9c3d-000000000786/consents",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dyns/protocol/openid-connect/auth?response_type=code&client_id=cons&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&state=st&scope=openid%20hid%3A2%20extra",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{identity_c}}; KEYCLOAK_SESSION={{kcsession_c}}"
+      },
+      "capture": {
+        "authcode_d": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dyns/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=cons&client_secret=secret&code={{authcode_d}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+    }
+  ]
+}

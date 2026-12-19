@@ -1,0 +1,331 @@
+{
+  "note": "LDAPAccountRestApiTest through the account REST API of an imported LDAP user (WRITABLE, import on): profile, password credential metadata, email update, read-only LDAP_ID / LDAP_ENTRY_DN attributes with managed and unmanaged attribute policy. UUIDs, timestamps and tokens are masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/default-users.ldif",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldap\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldap/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-writable\", \"name\": \"ldap-writable\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password",
+      "capture": {
+        "jt": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "note": "login imports jbrown"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json"
+      },
+      "note": "profile"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldap/account/credentials",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json"
+      },
+      "note": "credentials of an LDAP user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"James\", \"lastName\": \"Brown\", \"email\": \"jbrown-alias@keycloak.org\"}",
+      "note": "email update"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json"
+      },
+      "note": "email kept"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldap/users?search=jbrown",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "admin view with LDAP_ID",
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown-alias@keycloak.org\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"foo\"]}}",
+      "note": "new unknown attribute is ignored"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\", \"realm\": \"ldapro\", \"enabled\": true}",
+      "note": "a second realm reads the directory"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ldapro/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-readonly\", \"name\": \"ldap-readonly\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"READ_ONLY\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"false\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldapro/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password",
+      "capture": {
+        "rt": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldapro/account",
+      "headers": {
+        "Authorization": "Bearer {{rt}}",
+        "Accept": "application/json"
+      },
+      "note": "the directory holds the account update"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown-alias@keycloak.org\", \"attributes\": {\"LDAP_ID\": [\"123\"]}}",
+      "note": "LDAP_ID rejected"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown-alias@keycloak.org\", \"attributes\": {\"LDAP_ENTRY_DN\": [\"ou=foo,dc=bar\"]}}",
+      "note": "LDAP_ENTRY_DN rejected"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"James\", \"lastName\": \"Brown\", \"email\": \"jbrown@keycloak.org\"}",
+      "note": "revert"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldap/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "admin view"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ldap/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+      "note": "enable unmanaged attributes"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown@keycloak.org\", \"attributes\": {\"KERBEROS_PRINCIPAL\": [\"foo\"]}}",
+      "note": "unmanaged: KERBEROS_PRINCIPAL rejected"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown@keycloak.org\", \"attributes\": {\"KERberos_principal\": [\"foo\"]}}",
+      "note": "case-insensitive"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown@keycloak.org\", \"attributes\": {\"LDAP_ID\": [\"123\"]}}",
+      "note": "LDAP_ID update"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"JamesUpdated\", \"lastName\": \"BrownUpdated\", \"email\": \"jbrown@keycloak.org\", \"attributes\": {\"LDAP_ID\": null}}",
+      "note": "LDAP_ID null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"jbrown\", \"firstName\": \"James\", \"lastName\": \"Brown\", \"email\": \"jbrown@keycloak.org\"}",
+      "note": "unmanaged: no attributes ok"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ldap/account",
+      "headers": {
+        "Authorization": "Bearer {{jt}}",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ldap/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "admin view after"
+    }
+  ]
+}

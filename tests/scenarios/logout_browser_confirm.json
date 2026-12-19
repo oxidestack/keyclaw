@@ -1,0 +1,691 @@
+{
+  "note": "RP-initiated browser logout that needs the confirmation page (LogoutEndpoint.logout's displayLogoutConfirmationScreen, logout-confirm.ftl): no hint with a browser session, client_id with a redirect and state, an unknown client_id, a hint of another session; the logout-confirm GET (locale change) and POST (LogoutSessionCodeChecks: the right code, a wrong code, a replay, no parameters); a client with logout.confirmation.enabled (the info page with pageRedirectUri).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KC_STATE_CHECKER)=(?<masked>[^;]+);",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"session_code\" value=\"(?<masked>[A-Za-z0-9_-]+)\"",
+    "session_code=(?<masked>[A-Za-z0-9_-]{43})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "kc_state_checker=(?<masked>[A-Za-z0-9_-]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"demo\",\"enabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"baseUrl\":\"http://127.0.0.1:8500/app\",\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"attributes\":{\"post.logout.redirect.uris\":\"http://127.0.0.1:8500/after\"},\"directAccessGrantsEnabled\":true},{\"clientId\":\"confirm-app\",\"secret\":\"secret\",\"publicClient\":false,\"baseUrl\":\"http://127.0.0.1:8500/confirm\",\"redirectUris\":[\"http://127.0.0.1:8500/*\"],\"attributes\":{\"logout.confirmation.enabled\":\"true\"},\"directAccessGrantsEnabled\":true}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=sta",
+      "capture": {
+        "acode": "session_code=([A-Za-z0-9_-]+)",
+        "aexecution": "execution=([0-9a-f-]+)",
+        "atab": "tab_id=([A-Za-z0-9_-]+)",
+        "adata": "client_data=([A-Za-z0-9_-]+)",
+        "asession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ahash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "arestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{acode}}&execution={{aexecution}}&client_id=test-app&tab_id={{atab}}&client_data={{adata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{asession}}; KC_AUTH_SESSION_HASH={{ahash}}; KC_RESTART={{arestart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "aauthcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "aidentity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "akcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{aauthcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "ait": "\"id_token\":\"([^\"]+)\"",
+        "aat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{asession}}; KC_AUTH_SESSION_HASH={{ahash}}; KEYCLOAK_IDENTITY={{aidentity}}; KEYCLOAK_SESSION={{akcsession}}"
+      },
+      "capture": {
+        "alcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "altab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "alcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "alsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{alcid}}&tab_id={{altab}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{asession}}; KC_AUTH_SESSION_HASH={{ahash}}; KEYCLOAK_IDENTITY={{aidentity}}; KEYCLOAK_SESSION={{akcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{alcid}}&tab_id={{altab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{asession}}; KC_AUTH_SESSION_HASH={{ahash}}; KEYCLOAK_IDENTITY={{aidentity}}; KEYCLOAK_SESSION={{akcsession}}"
+      },
+      "body": "session_code={{alcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{aat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{alcid}}&tab_id={{altab}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{asession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=stb",
+      "capture": {
+        "bcode": "session_code=([A-Za-z0-9_-]+)",
+        "bexecution": "execution=([0-9a-f-]+)",
+        "btab": "tab_id=([A-Za-z0-9_-]+)",
+        "bdata": "client_data=([A-Za-z0-9_-]+)",
+        "bsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "bhash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "brestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{bcode}}&execution={{bexecution}}&client_id=test-app&tab_id={{btab}}&client_data={{bdata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KC_RESTART={{brestart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "bauthcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "bidentity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "bkcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{bauthcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "bit": "\"id_token\":\"([^\"]+)\"",
+        "bat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout?client_id=test-app&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fafter&state=sb",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KEYCLOAK_IDENTITY={{bidentity}}; KEYCLOAK_SESSION={{bkcsession}}"
+      },
+      "capture": {
+        "blcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "bltab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "blcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "blsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{blcid}}&tab_id={{bltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KEYCLOAK_IDENTITY={{bidentity}}; KEYCLOAK_SESSION={{bkcsession}}"
+      },
+      "body": "session_code=wrong&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{blcid}}&tab_id={{bltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KEYCLOAK_IDENTITY={{bidentity}}; KEYCLOAK_SESSION={{bkcsession}}"
+      },
+      "body": "session_code={{blcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{blcid}}&tab_id={{bltab}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KEYCLOAK_IDENTITY={{bidentity}}; KEYCLOAK_SESSION={{bkcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{bat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout?client_id=test-app&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fafter&state=sb2",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{bsession}}; KC_AUTH_SESSION_HASH={{bhash}}; KEYCLOAK_IDENTITY={{bidentity}}; KEYCLOAK_SESSION={{bkcsession}}"
+      },
+      "capture": {
+        "b2lcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "b2ltab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "b2lcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "b2lsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{b2lcid}}&tab_id={{b2ltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{blsession}}; KEYCLOAK_IDENTITY={{bidentity}}; KEYCLOAK_SESSION={{bkcsession}}"
+      },
+      "body": "session_code={{b2lcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{bat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout?client_id=nope",
+      "capture": {
+        "clcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "cltab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "clcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "clsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{clcid}}&tab_id={{cltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{clsession}}"
+      },
+      "body": "session_code={{clcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{clcid}}&tab_id={{cltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "session_code={{clcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=std",
+      "capture": {
+        "dcode": "session_code=([A-Za-z0-9_-]+)",
+        "dexecution": "execution=([0-9a-f-]+)",
+        "dtab": "tab_id=([A-Za-z0-9_-]+)",
+        "ddata": "client_data=([A-Za-z0-9_-]+)",
+        "dsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "dhash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "drestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/login-actions/authenticate?session_code={{dcode}}&execution={{dexecution}}&client_id=test-app&tab_id={{dtab}}&client_data={{ddata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{dsession}}; KC_AUTH_SESSION_HASH={{dhash}}; KC_RESTART={{drestart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "dauthcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "didentity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "dkcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{dauthcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "dit": "\"id_token\":\"([^\"]+)\"",
+        "dat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=test-app&client_secret=secret&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "eit": "\"id_token\":\"([^\"]+)\"",
+        "eat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{dsession}}; KC_AUTH_SESSION_HASH={{dhash}}; KEYCLOAK_IDENTITY={{didentity}}; KEYCLOAK_SESSION={{dkcsession}}"
+      },
+      "body": "id_token_hint={{eit}}&ui_locales=de",
+      "capture": {
+        "dlcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "dltab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "dlcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "dlsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm?client_id={{dlcid}}&tab_id={{dltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{dsession}}; KC_AUTH_SESSION_HASH={{dhash}}; KEYCLOAK_IDENTITY={{didentity}}; KEYCLOAK_SESSION={{dkcsession}}"
+      },
+      "body": "session_code={{dlcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{dat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{eat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=confirm-app&client_secret=secret&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "fit": "\"id_token\":\"([^\"]+)\"",
+        "fat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout?id_token_hint={{fit}}&post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fafter&state=sf"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{fat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=confirm-app&client_secret=secret&username=basic-user&password=password&scope=openid",
+      "capture": {
+        "git": "\"id_token\":\"([^\"]+)\"",
+        "gat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout?id_token_hint={{git}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"intl\",\"enabled\":true,\"users\":[{\"username\":\"basic-user\",\"enabled\":true,\"email\":\"basic@localhost\",\"firstName\":\"First\",\"lastName\":\"Last\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"baseUrl\":\"http://127.0.0.1:8500/app\",\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"],\"attributes\":{\"post.logout.redirect.uris\":\"http://127.0.0.1:8500/after\"},\"directAccessGrantsEnabled\":true},{\"clientId\":\"confirm-app\",\"secret\":\"secret\",\"publicClient\":false,\"baseUrl\":\"http://127.0.0.1:8500/confirm\",\"redirectUris\":[\"http://127.0.0.1:8500/*\"],\"attributes\":{\"logout.confirmation.enabled\":\"true\"},\"directAccessGrantsEnabled\":true}],\"internationalizationEnabled\":true,\"supportedLocales\":[\"en\",\"de\"],\"defaultLocale\":\"en\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/intl/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=sti",
+      "capture": {
+        "icode": "session_code=([A-Za-z0-9_-]+)",
+        "iexecution": "execution=([0-9a-f-]+)",
+        "itab": "tab_id=([A-Za-z0-9_-]+)",
+        "idata": "client_data=([A-Za-z0-9_-]+)",
+        "isession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ihash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "irestart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/intl/login-actions/authenticate?session_code={{icode}}&execution={{iexecution}}&client_id=test-app&tab_id={{itab}}&client_data={{idata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{isession}}; KC_AUTH_SESSION_HASH={{ihash}}; KC_RESTART={{irestart}}"
+      },
+      "body": "username=basic-user&password=password&credentialId=",
+      "capture": {
+        "iauthcode": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        },
+        "iidentity": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ikcsession": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/intl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=test-app&client_secret=secret&code={{iauthcode}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth",
+      "capture": {
+        "iit": "\"id_token\":\"([^\"]+)\"",
+        "iat": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/intl/protocol/openid-connect/logout?client_id=test-app",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{isession}}; KC_AUTH_SESSION_HASH={{ihash}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}"
+      },
+      "capture": {
+        "ilcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "iltab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "ilcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "ilsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/intl/protocol/openid-connect/logout/logout-confirm?client_id={{ilcid}}&tab_id={{iltab}}&kc_locale=de",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ilsession}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}"
+      },
+      "capture": {
+        "ilcode2": "name=\"session_code\" value=\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/intl/protocol/openid-connect/logout/logout-confirm?client_id={{ilcid}}&tab_id={{iltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{ilsession}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}; KEYCLOAK_LOCALE=de"
+      },
+      "body": "confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/intl/protocol/openid-connect/logout/logout-confirm?client_id={{ilcid}}&tab_id={{iltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{ilsession}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}; KEYCLOAK_LOCALE=de"
+      },
+      "body": "session_code={{ilcode2}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/intl/protocol/openid-connect/logout?client_id=test-app",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ilsession}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}"
+      },
+      "capture": {
+        "jlcode": "name=\"session_code\" value=\"([^\"]+)\"",
+        "jltab": "logout-confirm\\?[^\"]*tab_id=([A-Za-z0-9_-]+)",
+        "jlcid": "logout-confirm\\?[^\"]*client_id=([^&\"]+)",
+        "jlsession": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/intl/protocol/openid-connect/logout/logout-confirm?client_id={{jlcid}}&tab_id={{jltab}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{ilsession}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/intl/protocol/openid-connect/logout/logout-confirm?client_id={{jlcid}}&tab_id={{jltab}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{ilsession}}; KEYCLOAK_IDENTITY={{iidentity}}; KEYCLOAK_SESSION={{ikcsession}}"
+      },
+      "body": "session_code={{jlcode}}&confirmLogout=Logout"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/intl/protocol/openid-connect/logout/logout-confirm?client_id={{jlcid}}&tab_id={{jltab}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/demo/protocol/openid-connect/logout/logout-confirm"
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "note": "the user session and admin call sites of the MDC. With org.keycloak.events at DEBUG, a password grant's LOGIN carries the authentication session (its root id is the user session id), the client and the user session (userId, sessionId, ipAddress); the refresh (TokenManager.refreshAccessToken, TokenManager.java:323) and the userinfo request (UserInfoEndpoint.java:231, UserSessionUtil.validSession) carry the client and the user session, without an authentication session; an unknown client's token request afterwards carries only the realm. An authorization request whose essential acr value is unknown fails after the authentication session is created (AuthorizationEndpoint.checkClient's setClient, AuthorizationEndpointBase.createAuthenticationSession's setAuthenticationSession): its LOGIN_ERROR carries the client and the authentication session, without a user session. The second server's admin requests carry the admin token's client and user session (AuthenticationManager.verifyIdentityToken) and the realm the request is about (RealmsAdminResource.getRealmAdmin): master, then other. Event payloads (HashMap details), the userinfo claims (key order) and the session, tab and IP values are masked; Java stack frames are dropped from the comparison. the MDC values on each line are envelope and no longer compared; what remains is which records each request logs, with their level and text, and the HTTP answers.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "kc\\.(authenticationSessionId|authenticationTabId|sessionId|ipAddress)=[^,}]+",
+    "type=\".*",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\\{\"[a-z_]+\":[^{}]*\"preferred_username\"[^{}]*\\}",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH)=(?<masked>[^;]+);",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\""
+  ],
+  "invocations": [
+    {
+      "args": ["start-dev", "--db=dev-mem", "--log-mdc-enabled=true", "--log-level=org.keycloak.events:debug",
+        "--log-mdc-keys=realmName,clientId,userId,ipAddress,org,sessionId,authenticationSessionId,authenticationTabId"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin&scope=openid",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\"",
+            "refresh": "\"refresh_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=refresh_token&client_id=admin-cli&refresh_token={{refresh}}"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/master/protocol/openid-connect/userinfo",
+          "headers": { "Authorization": "Bearer {{token}}" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=nope&username=admin&password=admin"
+        },
+        {
+          "port": "http",
+          "method": "GET",
+          "path": "/realms/master/protocol/openid-connect/auth?client_id=security-admin-console&redirect_uri=http%3A%2F%2Flocalhost%2Fadmin%2Fmaster%2Fconsole%2F&response_type=code&scope=openid&code_challenge=E9Melhoe2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&claims=%7B%22id_token%22%3A%7B%22acr%22%3A%7B%22essential%22%3Atrue%2C%22values%22%3A%5B%22gold%22%5D%7D%7D%7D",
+          "headers": { "Host": "localhost" }
+        }
+      ]
+    },
+    {
+      "args": ["start-dev", "--db=dev-mem", "--log-mdc-enabled=true",
+        "--log-mdc-keys=realmName,clientId,userId,ipAddress,org,sessionId,authenticationSessionId,authenticationTabId"],
+      "env": { "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin" },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": { "token": "\"access_token\":\"([^\"]+)\"" }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/master/users",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"username\": \"noiter\", \"credentials\": [{\"type\": \"password\", \"hashedSaltedValue\": \"x\", \"salt\": \"eQ==\", \"algorithm\": \"pbkdf2\"}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"realm\": \"other\", \"enabled\": true}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms/other/users",
+          "headers": { "Authorization": "Bearer {{token}}", "Content-Type": "application/json" },
+          "body": "{\"username\": \"noiter\", \"credentials\": [{\"type\": \"password\", \"hashedSaltedValue\": \"x\", \"salt\": \"eQ==\", \"algorithm\": \"pbkdf2\"}]}"
+        }
+      ]
+    }
+  ]
+}

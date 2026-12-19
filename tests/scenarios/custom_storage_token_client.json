@@ -1,0 +1,115 @@
+{
+  "note": "the `hardcoded-client` storage client (`consent: false`, secret `password`) on the token endpoint: a password grant of a `user-password-map-arq` user with `scope=offline_access` answers tokens and the user's consents list the offline grant to the storage client; revoking it through the storage id.",
+  "files": {
+    "providers/keycloak-tests-custom-providers-26.5.3.jar": {
+      "fixture": "providers/keycloak-tests-custom-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cs\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000001\", \"name\": \"memory\", \"providerId\": \"user-password-map-arq\", \"config\": {\"priority\": [\"0\"], \"importEnabled\": [\"false\"]}}], \"org.keycloak.storage.client.ClientStorageProvider\": [{\"id\": \"aaaaaaaa-0000-0000-0000-000000000002\", \"name\": \"hardcoded\", \"providerId\": \"hardcoded-client\", \"config\": {\"client_id\": [\"direct-client\"], \"redirect_uri\": [\"http://localhost:8180/*\"], \"consent\": [\"false\"]}}]}, \"clients\": [{\"clientId\": \"local\", \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}], \"groups\": [{\"id\": \"bbbbbbbb-0000-0000-0000-000000000001\", \"name\": \"g1\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/cs/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"MapUser\", \"email\": \"m@x.com\", \"firstName\": \"M\", \"lastName\": \"U\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-client&client_secret=wrong&username=mapuser&password=secret"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cs/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-client&client_secret=password&username=mapuser&password=secret&scope=offline_access"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/offline-session-count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/clients/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client/session-count",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser/consents/f:aaaaaaaa-0000-0000-0000-000000000002:direct-client",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cs/users/f:aaaaaaaa-0000-0000-0000-000000000001:mapuser/consents",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

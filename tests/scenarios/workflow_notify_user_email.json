@@ -1,0 +1,207 @@
+{
+  "note": "the workflow notify-user step (NotifyUserStepProvider) mails workflow-notification.ftl through the realm's SMTP server: the next step's subject and message keys (disable-user, delete-user, none), daysRemaining from its `after`, `reason`, a custom `message` expanded over user.*, realm.* and workflow.daysUntilNextStep with a custom `subject`, and no mail for a user without an email address. The notify step runs at once on USER_CREATED (blocking executor), so the mail is in the sink when the user creation answers. The executor's task timeout is raised from its 1 s default (DefaultWorkflowProviderFactory) because the oracle's first template render can exceed it, which makes the request answer 500 while the mail still goes out. Masks: as admin_smtp_test_connection (EHLO argument, Date, Message-ID, boundary) and the workflow ids.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=workflows",
+      "--spi-workflow--default--executor-blocking=true",
+      "--spi-workflow--default--executor-task-timeout=60000"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"wfmail\", \"enabled\": true, \"displayName\": \"Mail <Realm> & Co\", \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"disable\", \"on\": \"USER_CREATED\", \"steps\": [{\"uses\": \"notify-user\", \"with\": {\"reason\": \"inactivity\"}}, {\"uses\": \"disable-user\", \"after\": \"3d\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"alice\", \"enabled\": true, \"email\": \"alice@example.org\", \"firstName\": \"Alice\", \"lastName\": \"Liddell\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/wfmail/workflows/{{wf}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"delete\", \"on\": \"USER_CREATED\", \"steps\": [{\"uses\": \"notify-user\", \"with\": {\"reason\": \"policy\"}}, {\"uses\": \"delete-user\", \"after\": \"15d\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"firstName\": \"Bob\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/wfmail/workflows/{{wf}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"custom\", \"on\": \"USER_CREATED\", \"steps\": [{\"uses\": \"notify-user\", \"with\": {\"message\": \"<p>Dear ${user.firstName} ${user.lastName}, </p>\\n<p>Welcome to ${realm.name} (${realm.displayName})!</p>\\n<p>Next step in ${workflow.daysUntilNextStep} days; dept ${user.dept}, ${user.missing:none}, ${unknown}.</p>\", \"subject\": \"customComplianceSubject\"}}, {\"uses\": \"disable-user\", \"after\": \"7d\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"carol\", \"enabled\": true, \"email\": \"carol@example.org\", \"firstName\": \"Carol\", \"lastName\": \"Doe\", \"attributes\": {\"dept\": [\"sales\"]}}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/wfmail/workflows/{{wf}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/workflows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"last\", \"on\": \"USER_CREATED\", \"steps\": [{\"uses\": \"set-user-attribute\", \"with\": {\"seen\": \"yes\"}}, {\"uses\": \"notify-user\"}]}",
+      "capture": {
+        "wf": {
+          "header": "Location",
+          "regex": "/workflows/([0-9a-f-]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"noemail\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/wfmail/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"dave\", \"enabled\": true, \"email\": \"dave@example.org\"}"
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/wfmail/workflows/{{wf}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

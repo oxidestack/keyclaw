@@ -1,0 +1,295 @@
+{
+  "note": "The old suite's testing providers JAR in providers/ (fixture): an Accept that admits no type the method produces on each served entity-returning `@Produces` method of TestingResourceProvider (time-offset GET/HEAD/PUT, poll-event-queue and poll-admin-event-queue empty and non-empty with a read-back poll, query-events, query-admin-events, get-last-session-refresh, get-client-sessions-count, get-provider-implementation-class, and the TEXT_PLAIN_UTF_8 run-on-server / run-model-test-on-server under `Accept: application/json`), controls where the method throws (unknown session, unknown provider class), `q=0` ranges, and TestLDAPResource's create-ldap-provider under `application/json;q=0` and `text/plain` followed by the realm's user storage components (whether the 406'd create ran).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"time\":(?P<masked>[0-9]+)",
+    "\"currentTime\":\"(?P<masked>[0-9]+)",
+    "^[0-9]{9,}$",
+    "^[A-Za-z0-9_-]{22}$",
+    "\"id\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "mask_content_length": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\"",
+        "s": "\"session_state\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"r735\",\"enabled\":true,\"adminEventsEnabled\":true,\"eventsListeners\":[\"event-queue\"],\"users\":[{\"username\":\"u735\",\"enabled\":true,\"email\":\"u735@example.org\",\"emailVerified\":true,\"firstName\":\"U\",\"lastName\":\"Seven\",\"credentials\":[{\"type\":\"password\",\"value\":\"p735\"}]}],\"clients\":[{\"clientId\":\"c735\",\"directAccessGrantsEnabled\":true,\"publicClient\":true,\"redirectUris\":[\"http://localhost/cb\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/clear-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/r735/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c735&username=u735&password=p735",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/r735/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"g735\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-event-queue",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/poll-admin-event-queue",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/poll-event-queue",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain"
+      },
+      "body": "{\"offset\":\"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json;q=0"
+      },
+      "body": "{\"offset\":\"0\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/time-offset",
+      "headers": {
+        "Accept": "text/plain, application/json;q=0.1"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-events?realmId=master",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/realms/master/testing/query-events?realmId=master",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/query-admin-events?realmId=master",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session={{s}}",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-last-session-refresh?realm=master&session=nope",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session={{s}}",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-client-sessions-count?realm=master&session=nope",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-provider-implementation-class?providerClass=org.keycloak.authentication.Authenticator&providerId=direct-grant-validate-username",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/get-provider-implementation-class?providerClass=nope",
+      "headers": {
+        "Accept": "text/plain"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-on-server",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8",
+        "Accept": "application/json"
+      },
+      "body": "garbage"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/run-model-test-on-server?testClassName=nope.Nope&testMethodName=x",
+      "headers": {
+        "Content-Type": "text/plain;charset=utf-8",
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/r735/create-ldap-provider",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json;q=0"
+      },
+      "body": "{\"connectionUrl\":\"ldap://localhost:10389\",\"baseDn\":\"dc=keycloak,dc=org\",\"usersDn\":\"ou=People,dc=keycloak,dc=org\",\"bindDn\":\"uid=admin,ou=system\",\"bindCredential\":\"secret\",\"vendor\":\"other\",\"editMode\":\"READ_ONLY\",\"authType\":\"simple\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/r735/create-ldap-provider",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain"
+      },
+      "body": "{\"connectionUrl\":\"ldap://localhost:10389\",\"baseDn\":\"dc=keycloak,dc=org\",\"usersDn\":\"ou=People,dc=keycloak,dc=org\",\"bindDn\":\"uid=admin,ou=system\",\"bindCredential\":\"secret\",\"vendor\":\"other\",\"editMode\":\"READ_ONLY\",\"authType\":\"simple\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/r735/components?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

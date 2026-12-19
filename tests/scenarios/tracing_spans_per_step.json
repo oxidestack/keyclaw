@@ -1,0 +1,111 @@
+{
+  "note": "One `spans` step per request: each request's spans compared on their own, so a span exported twice or in the wrong request's batch shows. The oracle's exporter closes its gRPC connection after 10 s without reading (the export timeout) and re-sends an export that raced the close; the sink keeps each re-sent span once (same trace id, span id and content), which is what lets this scenario exist. The server and customizer scopes only (JDBC and transaction spans are not ported).",
+  "otlp": true,
+  "options": {
+    "args": [
+      "start-dev",
+      "--tracing-enabled=true",
+      "--tracing-endpoint=http://{{otlp-host}}:{{otlp-port}}"
+    ]
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration"
+    },
+    {
+      "spans": 2,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms"
+    },
+    {
+      "spans": 2,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/realms/master/account/",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "spans": 3,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/admin/realms",
+      "headers": {
+        "Origin": "http://example.org",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization"
+      }
+    },
+    {
+      "spans": 3,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/resources/zzzzz/login/keycloak.v2/css/styles.css"
+    },
+    {
+      "spans": 2,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/no/such/resource"
+    },
+    {
+      "spans": 1,
+      "scopes": [
+        "io.quarkus.opentelemetry",
+        "org.keycloak.quarkus.runtime.integration.resteasy.KeycloakTracingCustomizer$StartHandler"
+      ],
+      "mask_attributes": [
+        "client.address",
+        "server.port"
+      ]
+    }
+  ]
+}
