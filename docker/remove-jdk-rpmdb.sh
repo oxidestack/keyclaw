@@ -5,7 +5,11 @@
 set -eu
 db=$1
 tables=$(sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type = 'table'")
-{
+# The statements are collected before the writing sqlite3 opens the database: run in the same pipeline, the readers
+# that probe each table raced its first open (a WAL database copied without its -shm is recovered under an exclusive
+# lock), and the build failed with "database is locked" now and then.
+script=$(
+    echo ".timeout 30000"
     echo "CREATE TEMP TABLE gone AS SELECT hnum FROM Name WHERE key IN \
 ('java-21-openjdk-headless', 'javapackages-filesystem', 'tzdata-java');"
     for t in $tables; do
@@ -14,7 +18,8 @@ tables=$(sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type = 'table'")
         fi
     done
     echo "VACUUM;"
-} | sqlite3 "$db"
+)
+printf '%s\n' "$script" | sqlite3 -bail "$db"
 left=$(sqlite3 "$db" "SELECT count(*) FROM Name WHERE key IN \
 ('java-21-openjdk-headless', 'javapackages-filesystem', 'tzdata-java') OR key LIKE '%openjdk%'")
 [ "$left" = 0 ] || { echo "remove-jdk-rpmdb.sh: $left JDK package rows are left" >&2; exit 1; }
