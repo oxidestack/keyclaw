@@ -858,15 +858,15 @@ jobs:
   fresh-clone:
     # What a stranger does: an anonymous https clone of the public repository at this run's commit (no checkout action,
     # no token, no credential helper, no private forge), `git submodule update --init` for the four crates and upstream/keycloak,
-    # and `cargo check --locked`. It proves the .gitmodules URLs are anonymous https and every pin is public. A pull
-    # request is fetched as refs/pull/<n>/head, which also exists for a fork's pull request.
+    # and `cargo check --locked`. It proves the .gitmodules URLs are anonymous https and every pin is public. The commit is
+    # fetched by github.sha (a pull request's merge commit), never by the head ref: CodeQL flags a head-ref checkout.
     if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
     runs-on: ubuntu-24.04
     permissions: {}
     container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
     timeout-minutes: 45
     env:
-      FETCH_REF: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
+      FETCH_REF: ${{ github.sha }}
       REPO_URL: https://github.com/${{ github.repository }}.git
     steps:
       - run: |
