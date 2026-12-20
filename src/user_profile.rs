@@ -2256,6 +2256,9 @@ impl<'a> Profile<'a> {
 
     /// `Attributes.isReadOnly`.
     pub fn is_read_only(&self, name: &str) -> bool {
+        if self.readable_or_writable_during_registration(name) {
+            return false;
+        }
         if let Some(m) = self.meta(name)
             && !self.can_edit(m)
         {
@@ -2268,6 +2271,19 @@ impl<'a> Profile<'a> {
             return !self.allow_edit_unmanaged();
         }
         self.meta(name).is_none()
+    }
+
+    /// `isReadableOrWritableDuringRegistration`: in REGISTRATION a required `username`, or a required `email` when the
+    /// email is the username, is neither unreadable nor read-only (registration is not possible otherwise).
+    fn readable_or_writable_during_registration(&self, name: &str) -> bool {
+        if self.context != Context::Registration || !self.is_required(name) {
+            return false;
+        }
+        match name {
+            EMAIL => self.email_as_username(),
+            USERNAME => true,
+            _ => false,
+        }
     }
 
     /// `Attributes.isRequired`.
@@ -2396,7 +2412,11 @@ impl<'a> Profile<'a> {
     pub fn readable(&self) -> Vec<(String, Vec<String>)> {
         hash_copy(self.attributes.clone())
             .into_iter()
-            .filter(|(name, _)| self.metadata_of(name).is_some_and(|m| self.can_view(&m)))
+            .filter(|(name, _)| {
+                self.metadata_of(name).is_some_and(|m| {
+                    self.readable_or_writable_during_registration(name) || self.can_view(&m)
+                })
+            })
             .collect()
     }
 
