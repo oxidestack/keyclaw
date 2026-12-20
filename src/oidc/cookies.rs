@@ -122,7 +122,12 @@ impl<'r> Cookies<'r> {
         max_age: Option<i64>,
         scope: Scope,
     ) {
-        let path = format!("Path={};", self.request.path());
+        // `getRequestUri().getRawPath()`: the request path under `http-relative-path`.
+        let path = format!(
+            "Path={}{};",
+            crate::hostname::root_path(),
+            self.request.path()
+        );
         self.set_with_path(name, value, max_age, scope, path);
     }
 

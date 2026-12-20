@@ -116,7 +116,7 @@ pub(super) fn run(
             .iter()
             .try_for_each(|t| assert_null(cookies.get(t.0).as_deref())),
         "lambda$testCustomCookie$8250a8d2$1" => {
-            let path = request.path().to_owned();
+            let path = format!("{}{}", crate::hostname::root_path(), request.path());
             cookies.set_plain("mycookie", "myvalue", &path, 1232);
             Ok(())
         }
