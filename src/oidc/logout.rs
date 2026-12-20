@@ -201,6 +201,10 @@ pub enum LogoutBody {
     LogoutToken(String),
     /// The signed `LogoutAction`, the whole `text/plain` body.
     AdminAction(String),
+    /// A SAML client's `LogoutRequest` in a SOAP envelope (`SamlProtocol.backchannelLogout`, SOAP binding).
+    SamlSoap(String),
+    /// A SAML client's base64 `LogoutRequest` as the form `SAMLRequest` (the legacy POST path).
+    SamlPost(String),
 }
 
 impl BackchannelLogoutRequest {
@@ -220,6 +224,39 @@ impl BackchannelLogoutRequest {
             LogoutBody::AdminAction(token) => {
                 crate::outgoing::blocking(|| crate::outgoing::post_text(&self.url, token))
             }
+            LogoutBody::SamlSoap(envelope) => crate::outgoing::blocking(|| {
+                crate::outgoing::post_soap(
+                    &self.url,
+                    "http://www.oasis-open.org/committees/security",
+                    envelope,
+                )
+            })
+            .map(|a| a.status),
+            LogoutBody::SamlPost(request) => crate::outgoing::blocking(|| {
+                // `SamlProtocol.backchannelLogout`: a 302 to the URL with a trailing slash is followed once.
+                let mut url = self.url.clone();
+                let mut answer = None;
+                for _ in 0..2 {
+                    let form = [
+                        ("SAMLRequest", request.as_str()),
+                        ("BACK_CHANNEL_LOGOUT", "BACK_CHANNEL_LOGOUT"),
+                    ];
+                    let a = crate::outgoing::post_form(&url, &form)?;
+                    let status = a.status;
+                    let location = a.header("Location").map(str::to_owned);
+                    answer = Some(status);
+                    let with_slash = format!("{url}/");
+                    if status == 302
+                        && !url.ends_with('/')
+                        && location.as_deref() == Some(&with_slash)
+                    {
+                        url = with_slash;
+                        continue;
+                    }
+                    break;
+                }
+                Ok(answer.unwrap_or(0))
+            }),
         };
         match answer {
             Ok(status) => Some(status),
@@ -288,10 +325,11 @@ pub async fn backchannel_logout_requests(
         let Some(client) = realm.any_client_by_id(&client_session.client_id) else {
             continue;
         };
+        let saml = client.protocol.as_deref() == Some("saml");
         if client
             .protocol
             .as_deref()
-            .is_some_and(|p| p != "openid-connect")
+            .is_some_and(|p| p != "openid-connect" && p != "saml")
         {
             continue;
         }
@@ -306,6 +344,19 @@ pub async fn backchannel_logout_requests(
             || client_session.action.as_deref() == Some("LOGGED_OUT")
             || !client.enabled
         {
+            continue;
+        }
+        if saml {
+            requests.extend(
+                crate::saml::backchannel::request_for(
+                    request,
+                    realm,
+                    client,
+                    &stored.id,
+                    client_session,
+                )
+                .await?,
+            );
             continue;
         }
         // `OIDCLoginProtocol.backchannelLogout`: the backchannel logout URL when the client has one, else the

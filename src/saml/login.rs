@@ -99,7 +99,7 @@ fn saml_mappers<'a>(ctx: &crate::oidc::tokens::Context<'a>) -> Vec<&'a ProtocolM
 
 /// The client session notes `authenticated` adds to the tab's: the name ID and its format (`getSAMLNameId`: the first
 /// name ID mapper of the format, else `getNameId`, which stores a generated persistent name ID on the user). `None`
-/// when the user has no name ID in the format (`samlErrorMessage` with `InvalidNameIDPolicy`, not ported).
+/// when the user has no name ID in the format (the caller answers `InvalidNameIDPolicy`).
 pub async fn client_session_notes(
     realm: &Realm,
     client: &Client,
