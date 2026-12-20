@@ -1,5 +1,5 @@
 {
-  "note": "the SAML broker endpoint's artifact binding (SAMLEndpoint.handleSamlArt): the ArtifactResolve POSTed to the provider's artifactResolutionServiceUrl (a canned ArtifactResponse with a login response without and with an assertion, another message, 404, a dead port, no URL configured) and the login response embedded in it handled as a POST binding one.",
+  "note": "the SAML broker endpoint's artifact binding (SAMLEndpoint.handleSamlArt): the ArtifactResolve POSTed to the provider's artifactResolutionServiceUrl (a canned ArtifactResponse with a login response without and with an assertion, another message, 404, a dead port, no URL configured) and the login response embedded in it handled as a POST binding one. art-java mimics what the upstream test receiver (SAML2LoginResponseBuilder) sends: an empty NameID, no destination, an audience, far-off validity.",
   "options": {
     "args": [
       "start-dev"
@@ -21,6 +21,10 @@
     "/ars-other": {
       "content_type": "text/xml",
       "body": "<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><samlp:ArtifactResponse xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_ar1\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://idp.example</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><samlp:LogoutRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_l1\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>http://idp.example</saml:Issuer></samlp:LogoutRequest></samlp:ArtifactResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>"
+    },
+    "/ars-java": {
+      "content_type": "text/xml",
+      "body": "<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><samlp:ArtifactResponse xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_ar2\" InResponseTo=\"ID_req\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>consumer-idp</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"ID_r2\" Version=\"2.0\" InResponseTo=\"ID_req\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>consumer-idp</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status><saml:Assertion ID=\"ID_a2\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\"><saml:Issuer>consumer-idp</saml:Issuer><saml:Subject><saml:NameID/><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"ID_req\" NotOnOrAfter=\"2126-01-01T00:00:00Z\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2026-01-01T00:00:00Z\" NotOnOrAfter=\"2126-01-01T00:00:00Z\"><saml:AudienceRestriction><saml:Audience>consumer-sp</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\" SessionIndex=\"ID_a2\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response></samlp:ArtifactResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>"
     }
   },
   "decode_saml": {
@@ -73,7 +77,7 @@
         "Authorization": "Bearer {{cli}}",
         "Content-Type": "application/json"
       },
-      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}],\"identityProviders\":[{\"alias\":\"art-empty\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-empty\"}},{\"alias\":\"art-assertion\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-assertion\"}},{\"alias\":\"art-other\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-other\"}},{\"alias\":\"art-404\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/gone\"}},{\"alias\":\"art-dead\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"http://127.0.0.1:1/ars\"}},{\"alias\":\"art-nourl\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\"}}]}"
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}],\"identityProviders\":[{\"alias\":\"art-empty\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-empty\"}},{\"alias\":\"art-assertion\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-assertion\"}},{\"alias\":\"art-other\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-other\"}},{\"alias\":\"art-404\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/gone\"}},{\"alias\":\"art-dead\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"http://127.0.0.1:1/ars\"}},{\"alias\":\"art-nourl\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\"}},{\"alias\":\"art-java\",\"providerId\":\"saml\",\"enabled\":true,\"config\":{\"singleSignOnServiceUrl\":\"http://localhost:{{http-port}}/realms/provider/protocol/saml\",\"entityId\":\"consumer-sp\",\"nameIDPolicyFormat\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\",\"syncMode\":\"IMPORT\",\"principalType\":\"SUBJECT\",\"artifactBindingResponse\":\"true\",\"artifactResolutionServiceUrl\":\"{{files-url}}/ars-java\"}}]}"
     },
     {
       "port": "http",
@@ -320,6 +324,62 @@
         "Cookie": "AUTH_SESSION_ID={{auth}}"
       },
       "note": "art-nourl"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art-java/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "rs": {
+          "header": "Location",
+          "regex": "[?&]RelayState=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art-java/endpoint?SAMLart=AAQAAFNTU1NTU1NTU1NTU1NTU1NTU1NTSEhISEhISEhISEhISEhISEhISEg%3D&RelayState={{rs}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "note": "art-java",
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "note": "art-java first broker login"
     },
     {
       "port": "http",
