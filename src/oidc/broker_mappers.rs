@@ -1084,6 +1084,82 @@ async fn mapped_group(realm: &Realm, m: &IdpMapper) -> Result<Option<String>, St
     Ok(found)
 }
 
+/// `AbstractIdentityProvider.updateEmail` (`updateBrokeredUser` of every provider): for a user the first login just
+/// registered, or a provider in `FORCE` sync mode, the provider's email replaces the user's, and its verification
+/// follows `setEmailVerified`. `email_changed` is the tab's `UPDATE_PROFILE_EMAIL_CHANGED` note: an email the user
+/// edited on the review page is unverified and kept.
+fn update_email(
+    edit: &mut Edit<'_>,
+    idp: &IdentityProvider,
+    context: &Value,
+    is_new_user: bool,
+    email_changed: bool,
+) {
+    let Some(email) = context
+        .get("email")
+        .and_then(Value::as_str)
+        .filter(|e| !e.is_empty())
+    else {
+        return;
+    };
+    if !(is_new_user || idp.config("syncMode") == Some("FORCE")) {
+        return;
+    }
+    if email_changed {
+        set_email_verified_column(edit, false);
+        return;
+    }
+    // `OIDCIdentityProvider.setEmailVerified`: a trusted provider's `email_verified` claim of the ID token (else the
+    // access token) is the user's, when it has one.
+    let claim = (crate::realm::idps::is_oidc_broker(&idp.provider_id)
+        && idp.trust_email == Some(true))
+    .then(|| {
+        let data = context.get("contextData")?;
+        let token = data
+            .get(VALIDATED_ID_TOKEN)
+            .filter(|t| t.is_object())
+            .or_else(|| data.get(VALIDATED_ACCESS_TOKEN).filter(|t| t.is_object()))?;
+        match token.get("email_verified")? {
+            Value::Null => None,
+            Value::Bool(b) => Some(*b),
+            other => Some(java_string(other).eq_ignore_ascii_case("true")),
+        }
+    })
+    .flatten();
+    match claim {
+        Some(verified) => set_email_verified_column(edit, verified),
+        None => {
+            // `AbstractIdentityProvider.setEmailVerified`.
+            let local = edit.user.email.as_deref();
+            if is_new_user || !email.eq_ignore_ascii_case(local.unwrap_or_default()) {
+                set_email_verified_column(edit, idp.trust_email == Some(true));
+            }
+        }
+    }
+    if edit.user.email.as_deref() != Some(crate::user_profile::java_lower(email).as_str()) {
+        edit.set_email(email);
+    }
+}
+
+fn set_email_verified_column(edit: &mut Edit<'_>, verified: bool) {
+    if edit.user.email_verified != verified {
+        edit.set_column("email_verified", json!(verified));
+    }
+}
+
+/// [`update_email`] of the user a first broker login registered: its writes.
+pub(crate) fn new_user_email_writes(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    context: &Value,
+    user: &User,
+    email_changed: bool,
+) -> Vec<Write> {
+    let mut edit = Edit::new(realm, user);
+    update_email(&mut edit, idp, context, true, email_changed);
+    edit.writes()
+}
+
 /// `IdentityBrokerService.updateFederatedIdentity` for the user a login found or linked: FORCE brings the names and the
 /// link's username up to date; each mapper then runs its `updateBrokeredUser` by its effective sync mode. The writes.
 pub(crate) async fn update_brokered_user(
@@ -1122,6 +1198,7 @@ pub(crate) async fn update_brokered_user(
             });
         }
     }
+    update_email(&mut edit, idp, context, false, false);
     for m in mappers(realm, &alias) {
         let sync = effective_sync(idp, m);
         if sync == Sync::Import {

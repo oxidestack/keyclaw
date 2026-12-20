@@ -133,7 +133,7 @@ fn permanent_lockout(realm: &Realm) -> bool {
     realm.attribute("permanentLockout") == Some("true")
 }
 
-fn brute_force_protected(realm: &Realm) -> bool {
+pub(crate) fn brute_force_protected(realm: &Realm) -> bool {
     realm.attribute("bruteForceProtected") == Some("true")
 }
 

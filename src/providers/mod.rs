@@ -398,6 +398,12 @@ pub fn idp_factory_enabled(id: &str) -> bool {
     }
 }
 
+/// Whether the JAR that ships the validator `id` is deployed (`dummyOptions` is the testsuite providers'
+/// `DummyOptionsValidator`, which validates nothing and takes no configuration).
+pub fn validator_enabled(id: &str) -> bool {
+    id == "dummyOptions" && enabled(Known::TestsuiteProviders)
+}
+
 /// The answer of a recognised JAR's realm resource (`/realms/{realm}/{provider id}`), or `None`.
 pub async fn handle(request: &Request) -> Option<Response> {
     let rest = request.path().strip_prefix("/realms/")?;

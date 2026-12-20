@@ -2409,7 +2409,10 @@ async fn after_with(
             ("realm_id", json!(realm.id)),
             ("federated_user_id", json!(context.text("id"))),
             ("federated_username", json!(broker_username)),
-            ("token", Value::Null),
+            (
+                "token",
+                context.text("token").map_or(Value::Null, Value::String),
+            ),
             ("user_id", json!(user.id)),
         ],
     });
@@ -2445,7 +2448,19 @@ async fn after_with(
             ))
             .await
             {
-                Ok(writes) => writes,
+                // `idp.updateBrokeredUser` after the mappers' `importNewUser`: the email and its verification.
+                Ok(mut writes) => {
+                    if let Some(idp) = provider(realm, &alias) {
+                        writes.extend(super::broker_mappers::new_user_email_writes(
+                            realm,
+                            &idp,
+                            &context.json,
+                            &user,
+                            state.note("UPDATE_PROFILE_EMAIL_CHANGED") == Some("true"),
+                        ));
+                    }
+                    writes
+                }
                 Err(super::broker_mappers::Failure::Store(e)) => return Err(e),
                 // A mapper threw: the user and the link stay (committed before), the login ends in the error page.
                 Err(super::broker_mappers::Failure::Mapper(e)) => {

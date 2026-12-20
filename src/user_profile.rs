@@ -749,7 +749,7 @@ impl Config {
                             errors.push(format!(
                                 "Validation without validator id is defined for attribute '{shown}'"
                             ));
-                        } else if !VALIDATORS.contains(&id.as_str()) {
+                        } else if !validator_exists(id) {
                             errors.push(format!(
                                 "Validator '{id}' defined for attribute '{shown}' doesn't exist"
                             ));
@@ -870,7 +870,7 @@ fn default_value_invalid(
     id: &str,
     config: &ValidatorConfig,
 ) -> bool {
-    if id.trim().is_empty() || !VALIDATORS.contains(&id) {
+    if id.trim().is_empty() || !validator_exists(id) {
         return false;
     }
     let probe = Profile::from_metadata(
@@ -938,6 +938,11 @@ const VALIDATORS: &[&str] = &[
     "up-registration-username-exists",
     "up-organization-member",
 ];
+
+/// `Validators.validator(session, id) != null`: the built-in ids, and the ones a deployed JAR registers.
+fn validator_exists(id: &str) -> bool {
+    VALIDATORS.contains(&id) || crate::providers::validator_enabled(id)
+}
 
 /// A validator configuration value as `ValidatorConfig` reads it: what its `getInt`, `getLong`, `getDouble` and
 /// `getBoolean` see. `List` and `Other` carry the value's `String.valueOf`.
