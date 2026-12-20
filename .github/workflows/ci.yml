@@ -798,10 +798,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: target/consumer-m2
-          key: consumer-m2-testcontainers-keycloak-4.1.1
+          key: consumer-m2-testcontainers-keycloak-4.1.1-${{ github.run_id }}
+          restore-keys: consumer-m2-testcontainers-keycloak-4.1.1
       # The builds and the containers' images outgrow the runner's free disk: drop the toolchains preinstalled for
       # other languages, none of which the job uses.
       - run: |
@@ -814,6 +815,11 @@ jobs:
           # The runner's JAVA_HOME names its own preinstalled JDK 17, which mvn would take.
           echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
       - run: bash consumer-tests/testcontainers-keycloak/ci.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/consumer-m2
+          key: consumer-m2-testcontainers-keycloak-4.1.1-${{ github.run_id }}
       - if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
