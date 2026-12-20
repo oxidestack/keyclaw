@@ -208,6 +208,106 @@
       },
       "body": "grant_type=password&client_id=admin-cli&username=billb&password=password",
       "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/components/FailableStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"FailableStorage01\", \"name\": \"failure\", \"providerId\": \"failable-hardcoded-storage\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"fail\": [\"true\"]}}",
+      "note": "fail on again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{billb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "billb read while the provider fails: the credential types ask the provider"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/components/FailableStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"FailableStorage01\", \"name\": \"failure\", \"providerId\": \"failable-hardcoded-storage\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"], \"fail\": [\"false\"], \"enabled\": [\"true\"]}}",
+      "note": "fail off"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/users/{{billb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"billb\", \"email\": \"changed@nowhere.com\", \"firstName\": \"Changed\", \"lastName\": \"Name\"}",
+      "note": "a write through the provider's user wrapper"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/users/{{billb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "billb cannot be deleted through the provider (it is no registration provider)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users/{{billb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "billb after the write"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/components/FailableStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "component removed with its imported users"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"FailableStorage01\", \"name\": \"failure\", \"providerId\": \"failable-hardcoded-storage\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"0\"]}}",
+      "note": "component again"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "compare_body": false,
+      "body": "grant_type=password&client_id=admin-cli&username=billb&password=password",
+      "note": "imported again"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?username=billb&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the re-imported billb carries the statics the write left"
     }
   ]
 }
