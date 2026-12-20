@@ -408,6 +408,13 @@ pub(crate) async fn ldap_validated(
     mut user: User,
 ) -> Result<Option<User>, String> {
     use crate::ldap::Validation;
+    if let Some(link) = user.federation_link.as_deref()
+        && !crate::providers::custom_storage::failable_validate(realm, link)
+    {
+        // `importValidation` of a disabled provider: `ReadOnlyUserModelDelegate` with `isEnabled() == false`.
+        user.enabled = false;
+        return Ok(Some(user));
+    }
     match Box::pin(crate::ldap::validate(realm, &mut user)).await {
         None | Some(Validation::Valid { dn: None }) => Ok(Some(user)),
         Some(Validation::Valid { dn: Some(dn) }) => {
@@ -548,7 +555,7 @@ pub(crate) async fn stored_in(realm_id: &str, id: &str) -> Result<Option<User>, 
 
 /// `UserStoragePrivateUtil.userLocalStorage(session).getUserById`: the stored user without the storage manager's
 /// validation.
-async fn local_by_id(id: &str) -> Result<Option<User>, String> {
+pub(crate) async fn local_by_id(id: &str) -> Result<Option<User>, String> {
     let rows = Box::pin(select("user_entity", &[("id", json!(id))])).await?;
     if rows.is_empty() {
         return Ok(None);

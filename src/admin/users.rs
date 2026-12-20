@@ -3424,11 +3424,23 @@ pub(crate) async fn import_writes(
     username: &str,
     link: &str,
 ) -> Result<Vec<Write>, String> {
+    import_profile_writes(target, id, username, link, [None, None, None]).await
+}
+
+/// [`import_writes`] for a provider that also sets the new user's `[first name, last name, email]` before the link
+/// (`FailableHardcodedStorageProvider.getUserByUsername`).
+pub(crate) async fn import_profile_writes(
+    target: &Realm,
+    id: &str,
+    username: &str,
+    link: &str,
+    [first_name, last_name, email]: [Option<String>; 3],
+) -> Result<Vec<Write>, String> {
     let mut state = State {
         username: up::java_lower(username),
-        email: None,
-        first_name: None,
-        last_name: None,
+        email,
+        first_name,
+        last_name,
         enabled: true,
         email_verified: false,
         created_timestamp: Some(crate::clock::current_time_millis()),
