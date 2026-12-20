@@ -10,7 +10,8 @@ and how to write the commits of a pull request.
 - **An idea** you would like to talk through before it becomes a request: open a feature request issue.
 - **A vulnerability**: never in a public issue. [`SECURITY.md`](SECURITY.md) says how to report it privately.
 
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Who maintains the project and how decisions
+are made is in [GOVERNANCE.md](GOVERNANCE.md) and [MAINTAINERS.md](MAINTAINERS.md).
 
 ## What the project promises
 

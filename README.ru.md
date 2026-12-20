@@ -5,8 +5,9 @@
 <!-- languages:end -->
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+[![CI](https://github.com/oxidestack/keyclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/oxidestack/keyclaw/actions/workflows/ci.yml)
 
-Реализация [Keycloak](https://www.keycloak.org) 26.5.3 на Rust. Цель — замена без изменений в окружении (drop-in):
+Реализация [Keycloak](https://www.keycloak.org)™ 26.5.3 на Rust. Цель — замена без изменений в окружении (drop-in):
 то же поведение по HTTP, та же схема PostgreSQL и форматы хранимых данных, та же раскладка контейнерного образа,
 командная строка и конфигурация, чтобы клиенты, существующие базы и развёртывания работали с keyclaw без правок, а
 вместо JVM был один нативный исполняемый файл.
@@ -53,6 +54,8 @@ cd keyclaw
 ```
 
 Если клон сделан без `--recursive`, один раз выполните `git submodule update --init`.
+
+Нужны: актуальный стабильный набор инструментов Rust (CI использует 1.98) и `git`.
 
 ```sh
 cargo build --release     # сервер; редакция Rust — 2024

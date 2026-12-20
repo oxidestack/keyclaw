@@ -5,8 +5,9 @@
 <!-- languages:end -->
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+[![CI](https://github.com/oxidestack/keyclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/oxidestack/keyclaw/actions/workflows/ci.yml)
 
-用 Rust 重新实现的 [Keycloak](https://www.keycloak.org) 26.5.3。目标是可直接替换（drop-in）：相同的 HTTP 行为、
+用 Rust 重新实现的 [Keycloak](https://www.keycloak.org)™ 26.5.3。目标是可直接替换（drop-in）：相同的 HTTP 行为、
 相同的 PostgreSQL 表结构和存储格式、相同的容器镜像布局、命令行和配置，使客户端、现有数据库和部署无需修改即可
 使用 keyclaw，并以一个原生可执行文件取代 JVM。
 
@@ -50,6 +51,8 @@ cd keyclaw
 ```
 
 如果克隆时没有加 `--recursive`，请执行一次 `git submodule update --init`。
+
+需要: 当前稳定版 Rust 工具链（CI 使用 1.98）和 `git`.
 
 ```sh
 cargo build --release     # 服务器；Rust 版本为 2024 edition

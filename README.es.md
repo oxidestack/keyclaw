@@ -5,8 +5,9 @@
 <!-- languages:end -->
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+[![CI](https://github.com/oxidestack/keyclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/oxidestack/keyclaw/actions/workflows/ci.yml)
 
-Una reimplementación de [Keycloak](https://www.keycloak.org) 26.5.3 en Rust. El objetivo es un reemplazo directo
+Una reimplementación de [Keycloak](https://www.keycloak.org)™ 26.5.3 en Rust. El objetivo es un reemplazo directo
 (drop-in): el mismo comportamiento HTTP, el mismo esquema de PostgreSQL y los mismos formatos almacenados, la misma
 estructura de la imagen de contenedor, la misma línea de comandos y configuración, de modo que los clientes, las bases
 de datos existentes y los despliegues funcionen con keyclaw sin cambios, con un binario nativo en lugar de una JVM.
@@ -55,6 +56,8 @@ cd keyclaw
 ```
 
 En un clon hecho sin `--recursive`, ejecute una vez `git submodule update --init`.
+
+Necesita: una cadena de herramientas estable y actual de Rust (la CI usa 1.98) y `git`.
 
 ```sh
 cargo build --release     # el servidor; la edición de Rust es 2024
