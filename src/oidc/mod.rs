@@ -10,6 +10,7 @@ pub mod auth_session;
 pub mod authorize;
 pub mod broker;
 pub(crate) mod broker_mappers;
+pub mod broker_token;
 pub mod browser;
 pub mod ciba;
 pub mod client_auth;

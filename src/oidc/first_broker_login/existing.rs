@@ -627,6 +627,22 @@ async fn login_page(
     // `setupForm` asks about the existing user; a failed post's `challenge(context, error, field)` asks only the
     // latter.
     let passkeys = conditional_ui(run, if error.is_none() { None } else { existing }).await?;
+    // `setupForm`: a nested first broker login's provider and user are told as an error, once.
+    let nested = run
+        .state
+        .note(crate::oidc::broker::NESTED_FIRST_BROKER_CONTEXT)
+        .and_then(|c| serde_json::from_str::<serde_json::Value>(c).ok())
+        .map(|c| {
+            let text = |k: &str| {
+                c.get(k)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            (text("identityProviderId"), text("brokerUsername"))
+        });
+    run.state
+        .remove_note(crate::oidc::broker::NESTED_FIRST_BROKER_CONTEXT);
     let username = existing.map(|u| u.username.clone());
     Ok(super::form_page(run, execution, Page::Login, |forms| {
         if let Some(u) = username {
@@ -651,14 +667,24 @@ async fn login_page(
                 }];
                 forms.message_type = MessageType::Error;
             }
-            None => {
-                forms.messages = vec![FormMessage {
-                    field: None,
-                    message: "federatedIdentityConfirmReauthenticateMessage".into(),
-                    parameters: vec![display],
-                }];
-                forms.message_type = MessageType::Info;
-            }
+            None => match nested {
+                Some((alias, username)) => {
+                    forms.messages = vec![FormMessage {
+                        field: None,
+                        message: "nestedFirstBrokerFlowMessage".into(),
+                        parameters: vec![alias, username],
+                    }];
+                    forms.message_type = MessageType::Error;
+                }
+                None => {
+                    forms.messages = vec![FormMessage {
+                        field: None,
+                        message: "federatedIdentityConfirmReauthenticateMessage".into(),
+                        parameters: vec![display],
+                    }];
+                    forms.message_type = MessageType::Info;
+                }
+            },
         }
     })
     .await)

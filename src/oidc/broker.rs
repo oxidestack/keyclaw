@@ -102,6 +102,20 @@ pub async fn handle(request: &Request) -> Option<Response> {
             event.flush().await;
             Some(answer)
         }
+        ("token", "OPTIONS") => Some(super::reply::preflight(
+            request,
+            Some(&realm),
+            "GET, HEAD, OPTIONS",
+        )),
+        ("token", "GET") => Some(
+            match boxed(|| super::broker_token::retrieve_token(request, &realm, &alias)).await {
+                Ok(r) => r,
+                Err(e) => {
+                    super::log_uncaught(&e);
+                    crate::theme::resources::server_error(&realm, "unknown_error")
+                }
+            },
+        ),
         ("endpoint/descriptor", "GET") if realm.identity_provider(&alias).is_none() => {
             // `getEndpoint` before `SAMLEndpoint.getSPDescriptor`.
             Some(provider_not_found(&realm, &alias))
@@ -227,7 +241,7 @@ fn code_endpoint_provider(realm: &Realm, alias: &str) -> Option<IdentityProvider
     })
 }
 
-fn config_true(idp: &IdentityProvider, key: &str) -> bool {
+pub(super) fn config_true(idp: &IdentityProvider, key: &str) -> bool {
     idp.config(key)
         .is_some_and(|v| v.eq_ignore_ascii_case("true"))
 }
@@ -250,7 +264,7 @@ fn cache_control(mut r: Response, value: Option<&str>) -> Response {
 
 /// `redirectToErrorPage(authSession, status, message)`: the error event, then `ErrorPageException` (the context's
 /// client on the page).
-fn error_page(
+pub(super) fn error_page(
     request: &Request,
     realm: &Realm,
     client: Option<&Client>,
@@ -270,7 +284,7 @@ fn error_page(
 }
 
 /// The reason phrase of a `502` (`Bad Gateway`), which the shared status table lacks.
-fn with_reason(r: Response) -> Response {
+pub(super) fn with_reason(r: Response) -> Response {
     if r.status == 502 {
         r.reason("Bad Gateway")
     } else {
@@ -933,7 +947,7 @@ fn passive_error(
 }
 
 /// Why the code exchange or the identity failed.
-enum Failure {
+pub(super) enum Failure {
     /// An exception: `identityProviderUnexpectedErrorMessage`, logged.
     Exception(String),
     /// An `IdentityBrokerException` with a message code.
@@ -970,6 +984,9 @@ pub struct Identity {
     /// An `oauth2` provider's access token (`AbstractOAuth2IdentityProvider.FEDERATED_ACCESS_TOKEN` in the context's
     /// data): the one thing its `authenticationFinished` puts in the user session.
     pub oauth2_access_token: Option<String>,
+    /// `BrokeredIdentityContext.getToken`: the token response the provider's `storeToken` keeps on the federated
+    /// identity ([`super::broker_token`]).
+    pub token: Option<String>,
 }
 
 impl Identity {
@@ -1058,8 +1075,13 @@ fn federated_identity(
         ));
         return Err(Failure::Message("identityProviderUnexpectedErrorMessage"));
     }
+    let now = crate::clock::seconds(crate::clock::current_time_millis());
     if idp.provider_id == OAUTH2 {
-        return oauth2_identity(idp, &body);
+        let mut identity = oauth2_identity(idp, &body)?;
+        if idp.store_token == Some(true) {
+            identity.token = super::broker_token::oauth2_login_token(&body, now);
+        }
+        return Ok(identity);
     }
     let token_response: Value = serde_json::from_str(&body)
         .map_err(|_| exception("Could not decode access token response."))?;
@@ -1100,6 +1122,9 @@ fn federated_identity(
         }
     }
     identity.token_response = token_response;
+    if idp.store_token == Some(true) {
+        identity.token = Some(super::broker_token::oidc_login_token(&body, now));
+    }
     if idp.provider_id == crate::realm::idps::TEST_KEYCLOAK_OIDC {
         test_keycloak_oidc_identity(idp, &mut identity);
     }
@@ -1129,7 +1154,7 @@ fn federated_identity(
 /// Basic` header (`client_secret_basic` with `BasicAuthHelper.RFC6749`'s URL-encoded credentials,
 /// `client_secret_basic_unencoded` with `SimpleHttp.authBasic`'s raw ones) or the `client_id` and `client_secret`
 /// form parameters (`client_secret_post`, and any other value).
-fn authenticate_token_request(
+pub(super) fn authenticate_token_request(
     realm: &Realm,
     idp: &IdentityProvider,
     token_url: &str,
@@ -1464,6 +1489,7 @@ fn extract_identity(
         username,
         id,
         token_response: Value::Null,
+        token: None,
         id_token: id_token.clone(),
         saml: None,
         model_username: None,
@@ -1673,13 +1699,30 @@ async fn authenticated(
             identity.broker_session_id.as_deref(),
         );
     let Some(user) = user_by_federated_identity(realm, &alias, &identity.id).await? else {
+        // Another provider's first broker login is in progress: this one is nested in it (`ctx0 != null`).
+        let state = required_actions::state(&root.id, &tab.tab_id);
+        if state.note(BROKERED_CONTEXT_NOTE).is_some() {
+            return Ok(nested_first_broker_login(
+                request, realm, &mut root, tab, state, &identity, idp, cookies,
+            ));
+        }
         return Ok(first_broker_login(
             request, realm, &mut root, tab, &identity, idp, cookies,
         ));
     };
     tab.attempted_username = Some(user.username.clone());
-    if !user.enabled {
-        event.error("user_disabled");
+    // `validateUser`: a disabled user, or one the brute force protector disabled temporarily.
+    let disabled = if !user.enabled {
+        Some("user_disabled")
+    } else if crate::admin::attack_detection::brute_force_protected(realm)
+        && crate::admin::attack_detection::temporarily_disabled(realm, &user.id)
+    {
+        Some("user_temporarily_disabled")
+    } else {
+        None
+    };
+    if let Some(error) = disabled {
+        event.error(error);
         // `ErrorPage.error` generates no code, so the root session's timestamp stays (scenario
         // `broker_user_disabled_timestamp`).
         save_untouched(&mut root, tab.clone());
@@ -1726,7 +1769,11 @@ async fn authenticated(
             )
             .await?;
         let federated = current.first().and_then(|r| r.opt("federated_username"));
-        let writes = super::broker_mappers::update_brokered_user(
+        let stored_token = current
+            .first()
+            .and_then(|r| r.opt("token"))
+            .map(str::to_owned);
+        let mut writes = super::broker_mappers::update_brokered_user(
             realm,
             idp,
             &context,
@@ -1738,6 +1785,24 @@ async fn authenticated(
             super::broker_mappers::Failure::Store(e)
             | super::broker_mappers::Failure::Mapper(e) => e,
         })?;
+        // `updateToken`: a new token replaces the stored one, which only lends its refresh token to a new one that
+        // has none.
+        if idp.store_token == Some(true) && identity.token != stored_token {
+            let token = match (&stored_token, &identity.token) {
+                (Some(previous), Some(new)) => {
+                    Some(super::broker_token::merge_on_login(previous, new))
+                }
+                (_, new) => new.clone(),
+            };
+            writes.push(crate::store::Write::Update {
+                table: "federated_identity",
+                key: vec![
+                    ("identity_provider", json!(alias)),
+                    ("user_id", json!(user.id)),
+                ],
+                set: vec![("token", token.map_or(Value::Null, Value::String))],
+            });
+        }
         if writes.is_empty() {
             user
         } else {
@@ -1820,6 +1885,56 @@ async fn authenticated(
     .await
 }
 
+/// `AbstractIdpAuthenticator.NESTED_FIRST_BROKER_CONTEXT`: the identity of a provider that was logged in with while
+/// another provider's first broker login was waiting for the user to link an account.
+pub(super) const NESTED_FIRST_BROKER_CONTEXT: &str = "NESTED_FIRST_BROKER_CONTEXT";
+
+/// `IdentityBrokerService.authenticated` with a first broker login in progress and no user linked to this identity:
+/// the identity is kept as the nested context and the flow resumes at its last execution, whose login form says this
+/// identity is not linked to any known user.
+#[allow(clippy::too_many_arguments)]
+fn nested_first_broker_login(
+    request: &Request,
+    realm: &Realm,
+    root: &mut RootSession,
+    mut tab: AuthSession,
+    mut state: required_actions::TabState,
+    identity: &Identity,
+    idp: &IdentityProvider,
+    cookies: Option<super::cookies::Cookies<'_>>,
+) -> Response {
+    tab.attempted_username = Some(identity.username.clone());
+    let first = state
+        .note(BROKERED_CONTEXT_NOTE)
+        .and_then(|c| serde_json::from_str::<Value>(c).ok())
+        .and_then(|c| {
+            c.get("identityProviderId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+    state.set_note(
+        NESTED_FIRST_BROKER_CONTEXT,
+        &brokered_context(realm, identity, idp).to_string(),
+    );
+    warn(
+        "org.keycloak.services.resources.IdentityBrokerService",
+        &format!(
+            "Nested first broker flow detected: {} -> {}",
+            first.as_deref().unwrap_or("null"),
+            idp.alias.as_deref().unwrap_or("null")
+        ),
+    );
+    let path = session_checks::flow_path(&state, &tab);
+    let location = session_checks::flow_url(request, realm, &tab, &path, tab.execution.as_deref());
+    required_actions::put_state(&root.id, &tab.tab_id, state);
+    save(root, tab);
+    let mut headers = Headers::default();
+    if let Some(cookies) = cookies {
+        headers.cookies(cookies);
+    }
+    headers.redirect(realm, &location, false)
+}
+
 /// The first broker login redirect of `authenticated`: the flow reset to `first-broker-login`, the brokered identity
 /// saved with the tab, and a `302` to `login-actions/first-broker-login`.
 fn first_broker_login(
@@ -1882,6 +1997,7 @@ fn brokered_context(realm: &Realm, identity: &Identity, idp: &IdentityProvider) 
         "brokerSessionId": identity.broker_session_id,
         "brokerUserId": identity.broker_user_id,
         "identityProviderId": idp.alias,
+        "token": identity.token,
         // `SerializedBrokeredIdentityContext.contextData`: what `authenticationFinished` reads after the flow.
         "contextData": identity.context()["contextData"],
     });

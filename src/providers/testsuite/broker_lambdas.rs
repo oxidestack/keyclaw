@@ -11,6 +11,9 @@
 //! - `broker.AccountLinkTest::checkEmptyFederatedIdentities`: the user `child` has no federated identity left.
 //! - `broker.KcOidcPostBrokerLoginTest.configurePostBrokerLoginWithClientScopeConditionAndOTP`.
 //! - `broker.KcOidcBrokerLdapReadOnlyTest.addLdapUser`: every LDAP user removed, one added with a password.
+//! - `broker.KcOidcFirstBrokerLoginTest`: the token a federated identity stores (`testRefreshTokenSentOnlyOnFirstLogin`:
+//!   `brucewayne`'s first one in the context's realm; `testRefreshTokenFetchExternalIdpTokenSuccess`: a named
+//!   realm, user and provider).
 //!
 //! A body that throws a test class's exception (`FlowUtil.FlowUtilException`) or a Keycloak one answers 500 here (no
 //! serialized form is kept for them), where Keycloak serializes the exception.
@@ -31,6 +34,7 @@ const DEFAULT_IDP_TEST: &str = "org.keycloak.testsuite.broker.AbstractDefaultIdp
 const OIDC_BROKER_TEST: &str = "org.keycloak.testsuite.broker.KcOidcBrokerTest";
 const ACCOUNT_LINK_TEST: &str = "org.keycloak.testsuite.broker.AccountLinkTest";
 const POST_BROKER_TEST: &str = "org.keycloak.testsuite.broker.KcOidcPostBrokerLoginTest";
+const KC_OIDC_FIRST_LOGIN_TEST: &str = "org.keycloak.testsuite.broker.KcOidcFirstBrokerLoginTest";
 const LDAP_READ_ONLY_TEST: &str = "org.keycloak.testsuite.broker.KcOidcBrokerLdapReadOnlyTest";
 
 /// `DefaultAuthenticationFlows.FIRST_BROKER_LOGIN_FLOW`.
@@ -82,6 +86,13 @@ enum Lambda {
         scope: String,
         negate: bool,
         idp: String,
+    },
+    /// The token a user's federated identity stores: `realm` the named realm (the context's when `None`), `alias` the
+    /// provider (the first identity when `None`).
+    FederatedToken {
+        realm: Option<String>,
+        username: String,
+        alias: Option<String>,
     },
     /// `KcOidcBrokerLdapReadOnlyTest.addLdapUser` (`realmName`, `username`, `email`).
     AddLdapUser {
@@ -188,6 +199,26 @@ fn recognise(capturing: &str, method: &str, args: &[Value]) -> Option<Lambda> {
             scope: s(0)?,
             negate: boolean(&args[1])?,
             idp: s(2)?,
+        },
+        (
+            KC_OIDC_FIRST_LOGIN_TEST,
+            "lambda$testRefreshTokenSentOnlyOnFirstLogin$8809bd7b$1"
+            | "lambda$testRefreshTokenSentOnlyOnFirstLogin$31756be2$1",
+            0,
+        ) => Lambda::FederatedToken {
+            realm: None,
+            username: "brucewayne".to_owned(),
+            alias: None,
+        },
+        (
+            KC_OIDC_FIRST_LOGIN_TEST,
+            "lambda$testRefreshTokenFetchExternalIdpTokenSuccess$7294318$1"
+            | "lambda$testRefreshTokenFetchExternalIdpTokenSuccess$93b5097f$1",
+            3,
+        ) => Lambda::FederatedToken {
+            realm: Some(s(0)?),
+            username: s(1)?,
+            alias: Some(s(2)?),
         },
         (LDAP_READ_ONLY_TEST, "lambda$addLdapUser$abe65f7c$1", 3) => Lambda::AddLdapUser {
             realm: s(0)?,
@@ -556,6 +587,42 @@ async fn body(realm: &Realm, lambda: Lambda) -> Result<Answer, Stop> {
             }
             Ok(Answer::Nothing)
         }
+        Lambda::FederatedToken {
+            realm: named,
+            username,
+            alias,
+        } => {
+            // `getRealmByName(realmName)` or the context's realm, then `getUserByUsername`: a missing user is the
+            // `NullPointerException` of the next call.
+            let named_realm;
+            let target: &Realm = match named {
+                Some(name) => {
+                    named_realm =
+                        crate::realm::realm(&name).ok_or(Stop::Thrown(Thrown::NullPointer))?;
+                    &named_realm
+                }
+                None => realm,
+            };
+            let user = crate::users::by_username(&target.id, &username)
+                .await?
+                .ok_or(Stop::Thrown(Thrown::NullPointer))?;
+            let mut key = vec![("user_id", json!(user.id))];
+            if let Some(alias) = &alias {
+                key.push(("identity_provider", json!(alias)));
+            }
+            let rows = store::backend().select("federated_identity", &key).await?;
+            let row = rows.first();
+            // A missing identity is null for `findFirst().orElse(null)`, a `NullPointerException` for the named one.
+            if row.is_none() && alias.is_some() {
+                return Err(Stop::Thrown(Thrown::NullPointer));
+            }
+            Ok(match row.and_then(|r| r.opt("token")) {
+                Some(token) => {
+                    Answer::Json(serde_json::Value::String(token.to_owned()).to_string())
+                }
+                None => Answer::Nothing,
+            })
+        }
         Lambda::EmptyFederatedIdentities => {
             let user = crate::users::by_username(&realm.id, "child")
                 .await?
@@ -692,6 +759,34 @@ mod tests {
                 &[s("u")]
             ),
             None
+        );
+    }
+
+    #[test]
+    fn the_stored_token_lambdas_are_recognised() {
+        assert_eq!(
+            recognise(
+                KC_OIDC_FIRST_LOGIN_TEST,
+                "lambda$testRefreshTokenSentOnlyOnFirstLogin$31756be2$1",
+                &[]
+            ),
+            Some(Lambda::FederatedToken {
+                realm: None,
+                username: "brucewayne".into(),
+                alias: None
+            })
+        );
+        assert_eq!(
+            recognise(
+                KC_OIDC_FIRST_LOGIN_TEST,
+                "lambda$testRefreshTokenFetchExternalIdpTokenSuccess$7294318$1",
+                &[s("consumer"), s("brucewayne"), s("idp")]
+            ),
+            Some(Lambda::FederatedToken {
+                realm: Some("consumer".into()),
+                username: "brucewayne".into(),
+                alias: Some("idp".into())
+            })
         );
     }
 
