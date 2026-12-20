@@ -118,6 +118,10 @@ async fn process<'a>(
         }
         return fail(event, "invalid_code", "Code not valid");
     };
+    // `OAuth2CodeParser.parseCode`: "Code ... is bound to a different session".
+    if data.user_session_id != *sid {
+        return fail(event, "invalid_code", "Code not valid");
+    }
     let now_ms = now_millis();
     let now = crate::clock::seconds(now_ms);
     if data.expiration < now {
