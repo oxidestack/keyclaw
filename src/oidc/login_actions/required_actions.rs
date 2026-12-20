@@ -2516,6 +2516,22 @@ async fn update_profile_page(
     let scopes =
         up::form::requested_scope_names(phase.realm, phase.client, phase.tab.note("scope"));
     forms.profile = Some(update_profile_view(phase.realm, &phase.user, scopes, form));
+    forms.update_profile_user = Some(crate::theme::login_forms::UpdateProfileUser {
+        username: phase.user.username.clone(),
+        first_name: phase.user.first_name.clone(),
+        last_name: phase.user.last_name.clone(),
+        email: phase.user.email.clone(),
+        attributes: phase.user.attributes.clone(),
+        edit_username_allowed: phase.realm.column_bool("edit_username_allowed"),
+        edit_email_allowed: !up::update_email_enabled(phase.realm),
+        form: form.map(|f| {
+            let mut first = std::collections::BTreeMap::new();
+            for (k, v) in &f.0 {
+                first.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+            first
+        }),
+    });
     let history = replace_history.then(|| {
         required_action_url(
             phase.request,
