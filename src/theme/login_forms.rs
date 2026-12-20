@@ -523,6 +523,71 @@ pub struct WebAuthnAuthenticatorView {
     pub icon_class: String,
 }
 
+/// What `ProfileBean` reads of the user and the posted form on the `UPDATE_PROFILE` page.
+#[derive(Clone, Debug, Default)]
+pub struct UpdateProfileUser {
+    pub username: String,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    pub email: Option<String>,
+    /// `UserModel.getAttributes()` as (name, value) in stored order: the first value of each name is the bean's.
+    pub attributes: Vec<(String, String)>,
+    /// `realm.isEditUsernameAllowed()`, `!UpdateEmail.isEnabled(realm)`.
+    pub edit_username_allowed: bool,
+    pub edit_email_allowed: bool,
+    /// The posted form (`formData`), when the page shows one: its values replace the user's.
+    pub form: Option<BTreeMap<String, String>>,
+}
+
+impl UpdateProfileUser {
+    /// `ProfileBean`.
+    fn model(&self) -> Model {
+        let attributes = SimpleHash::new();
+        let mut seen = std::collections::HashSet::new();
+        for (k, v) in [
+            ("username", Some(&self.username)),
+            ("firstName", self.first_name.as_ref()),
+            ("lastName", self.last_name.as_ref()),
+            ("email", self.email.as_ref()),
+        ] {
+            if let Some(v) = v
+                && seen.insert(k.to_owned())
+            {
+                attributes.put(k, SimpleScalar::model(v.clone()));
+            }
+        }
+        for (k, v) in &self.attributes {
+            if seen.insert(k.clone()) {
+                attributes.put(k, SimpleScalar::model(v.clone()));
+            }
+        }
+        if let Some(form) = &self.form {
+            for (k, v) in form {
+                if let Some(name) = k.strip_prefix("user.attributes.") {
+                    attributes.put(name, SimpleScalar::model(v.clone()));
+                }
+            }
+        }
+        let posted = |name: &str, own: Option<&str>| match &self.form {
+            Some(f) => f.get(name).cloned(),
+            None => own.map(str::to_owned),
+        };
+        let username = posted("username", Some(&self.username));
+        let first_name = posted("firstName", self.first_name.as_deref());
+        let last_name = posted("lastName", self.last_name.as_deref());
+        let email = posted("email", self.email.as_deref());
+        Bean::new("org.keycloak.forms.login.freemarker.model.ProfileBean")
+            .boolean("editUsernameAllowed", self.edit_username_allowed)
+            .boolean("editEmailAllowed", self.edit_email_allowed)
+            .string("username", username.as_deref())
+            .string("firstName", first_name.as_deref())
+            .string("lastName", last_name.as_deref())
+            .string("email", email.as_deref())
+            .put("attributes", Some(Rc::new(attributes)))
+            .model()
+    }
+}
+
 /// A user profile attribute group as `AbstractUserProfileBean.AttributeGroup` reads its metadata.
 #[derive(Clone, Debug, Default)]
 pub struct ProfileGroupView {
@@ -968,6 +1033,8 @@ pub struct LoginForms {
     pub attributes: Vec<(String, AttributeValue)>,
     /// The user profile form (`RegisterBean`) of the registration page.
     pub profile: Option<ProfileView>,
+    /// The `user` (`ProfileBean`) of the `UPDATE_PROFILE` page.
+    pub update_profile_user: Option<UpdateProfileUser>,
     /// What the locale selector reads of the request, the authentication session and the user.
     pub locale_inputs: LocaleInputs,
     /// `uriInfo.getPath()`: the request's path, for the language links of pages without their own.
@@ -1107,6 +1174,7 @@ impl LoginForms {
             status: None,
             attributes: Vec::new(),
             profile: None,
+            update_profile_user: None,
             locale_inputs: LocaleInputs::default(),
             request_path: None,
             action_token: None,
@@ -1315,8 +1383,11 @@ impl LoginForms {
         if page == Page::LoginUpdateProfile
             && let Some(profile) = &self.profile
         {
-            // `VerifyProfileBean` as `profile` (the `user` `ProfileBean` beside it is read by no template).
+            // `VerifyProfileBean` as `profile`, and the `user` `ProfileBean` beside it, which a custom theme reads.
             data.put("profile", profile.bean(true));
+            if let Some(user) = &self.update_profile_user {
+                data.put("user", user.model());
+            }
         }
         if page == Page::IdpReviewUserProfile
             && let Some(profile) = &self.profile
