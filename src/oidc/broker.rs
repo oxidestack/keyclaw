@@ -1634,6 +1634,10 @@ fn test_keycloak_oidc_identity(idp: &IdentityProvider, identity: &mut Identity) 
             .insert(identity.username.clone());
         if !first && let Some(response) = identity.token_response.as_object_mut() {
             response.remove("refresh_token");
+            identity.token = identity
+                .token
+                .as_deref()
+                .map(super::broker_token::without_refresh_token);
         }
     }
 }
@@ -1654,7 +1658,21 @@ async fn user_by_federated_identity(
             ],
         )
         .await?;
-    match rows.first() {
+    if let Some(row) = rows.first() {
+        return crate::users::by_id(row.str("user_id")).await;
+    }
+    // `UserStorageManager.getUserByFederatedIdentity` then asks the federated storage: `broker_link`.
+    let links = crate::store::backend()
+        .select(
+            "broker_link",
+            &[
+                ("realm_id", json!(realm.id)),
+                ("identity_provider", json!(alias)),
+                ("broker_user_id", json!(user_id)),
+            ],
+        )
+        .await?;
+    match links.first() {
         None => Ok(None),
         Some(row) => crate::users::by_id(row.str("user_id")).await,
     }

@@ -2085,11 +2085,28 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
     if let Some(walked) = existing::duplicate(run, e, &username).await? {
         return Ok(walked);
     }
-    if crate::ldap::registrar(realm, &username).await?.is_some() {
-        return Err("a first broker login registered by user storage is not supported".into());
-    }
+    // `UserStorageManager.addUser`: a `dummy` component, or a `user-password-map-arq` one with import, takes the user
+    // as a local user linked to it; a provider without import keeps it itself (not supported here).
+    let registering = match crate::ldap::registrar(realm, &username).await? {
+        None => None,
+        Some(crate::ldap::Registrar::Custom(c))
+            if c.provider_id == crate::providers::custom_storage::DUMMY || c.import_enabled() =>
+        {
+            Some(c)
+        }
+        Some(_) => {
+            return Err("a first broker login registered by user storage is not supported".into());
+        }
+    };
     let id = crate::crypto::uuid_v4();
-    let mut writes = user_writes(realm, &id, &up::java_lower(&username), run.context).await?;
+    let mut writes = user_writes(
+        realm,
+        &id,
+        &up::java_lower(&username),
+        run.context,
+        registering.as_ref().map(|c| c.id.as_str()),
+    )
+    .await?;
     // `REQUIRE_PASSWORD_UPDATE_AFTER_REGISTRATION` (`require.password.update.after.registration`): the new user must
     // update the password (`addRequiredAction`: a set, so not twice).
     if run
@@ -2111,6 +2128,14 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
         });
     }
     store::backend().execute(&writes).await?;
+    if let Some(c) = &registering {
+        let name = up::java_lower(&username);
+        if c.provider_id == crate::providers::custom_storage::USER_MAP {
+            crate::providers::custom_storage::map_add(&name);
+        } else {
+            crate::providers::custom_storage::dummy_put(&name, &realm.id, &id);
+        }
+    }
     run.state.user_id = Some(id);
     run.state.set_note(BROKER_REGISTERED_NEW_USER, "true");
     mark_completed(run.state, &e.id);
@@ -2140,6 +2165,7 @@ async fn user_writes(
     id: &str,
     username: &str,
     context: &Context,
+    federation_link: Option<&str>,
 ) -> Result<Vec<Write>, String> {
     let email = context.text("email").filter(|e| !e.is_empty());
     let email = email.map(|e| up::java_lower(&e));
@@ -2159,7 +2185,7 @@ async fn user_writes(
             ("email_constraint", json!(email_constraint)),
             ("email_verified", json!(false)),
             ("enabled", json!(true)),
-            ("federation_link", Value::Null),
+            ("federation_link", json!(federation_link)),
             ("first_name", opt(context.text("firstName"))),
             ("last_name", opt(context.text("lastName"))),
             ("realm_id", json!(realm.id)),
@@ -2379,43 +2405,88 @@ async fn after_with(
             .find(|r| r.client.as_deref() == Some(broker.id.as_str()) && r.name == "read-token")
             .map(|r| r.id.clone())
             .ok_or("java.lang.NullPointerException: the broker client has no read-token role")?;
-        let granted = crate::store::backend()
-            .select(
-                "user_role_mapping",
-                &[("user_id", json!(user.id)), ("role_id", json!(role))],
-            )
-            .await?;
-        if granted.is_empty() {
-            writes.push(Write::Insert {
+        // A user of a storage provider without import keeps its mappings in the federated storage
+        // (`fed_user_role_mapping`, after the `federated_user` index row).
+        let federated = crate::providers::custom_storage::storage_id(&user.id).is_some();
+        let granted = if federated {
+            user.role_ids.contains(&role)
+        } else {
+            !crate::store::backend()
+                .select(
+                    "user_role_mapping",
+                    &[("user_id", json!(user.id)), ("role_id", json!(role))],
+                )
+                .await?
+                .is_empty()
+        };
+        if !granted {
+            let grant = Write::Insert {
                 table: "user_role_mapping",
                 values: vec![("role_id", json!(role)), ("user_id", json!(user.id))],
-            });
+            };
+            if federated {
+                writes.extend(
+                    crate::providers::custom_storage::index_write(&realm.id, &user.id).await?,
+                );
+                writes.extend(crate::providers::custom_storage::federate(
+                    &realm.id,
+                    &user.id,
+                    vec![grant],
+                ));
+            } else {
+                writes.push(grant);
+            }
             granted_read_token = true;
         }
     }
+    // `UserStorageManager.addFederatedIdentity`: a user of a storage provider without import keeps its links in
+    // `broker_link` (after the `federated_user` index row).
+    let link_federated = crate::providers::custom_storage::storage_id(&user.id).is_some();
+    let link_table = if link_federated {
+        "broker_link"
+    } else {
+        "federated_identity"
+    };
     if previous.is_some() {
         writes.push(Write::Delete {
-            table: "federated_identity",
+            table: link_table,
             key: vec![
                 ("identity_provider", json!(alias)),
                 ("user_id", json!(user.id)),
             ],
         });
     }
-    writes.push(Write::Insert {
-        table: "federated_identity",
-        values: vec![
-            ("identity_provider", json!(alias)),
-            ("realm_id", json!(realm.id)),
-            ("federated_user_id", json!(context.text("id"))),
-            ("federated_username", json!(broker_username)),
-            (
-                "token",
-                context.text("token").map_or(Value::Null, Value::String),
-            ),
-            ("user_id", json!(user.id)),
-        ],
-    });
+    let token = context.text("token").map_or(Value::Null, Value::String);
+    if link_federated {
+        writes.extend(crate::providers::custom_storage::index_write(&realm.id, &user.id).await?);
+        writes.push(Write::Insert {
+            table: "broker_link",
+            values: vec![
+                ("identity_provider", json!(alias)),
+                ("realm_id", json!(realm.id)),
+                ("broker_user_id", json!(context.text("id"))),
+                ("broker_username", json!(broker_username)),
+                ("token", token),
+                ("user_id", json!(user.id)),
+                (
+                    "storage_provider_id",
+                    json!(crate::providers::custom_storage::storage_id(&user.id).map(|(p, _)| p)),
+                ),
+            ],
+        });
+    } else {
+        writes.push(Write::Insert {
+            table: "federated_identity",
+            values: vec![
+                ("identity_provider", json!(alias)),
+                ("realm_id", json!(realm.id)),
+                ("federated_user_id", json!(context.text("id"))),
+                ("federated_username", json!(broker_username)),
+                ("token", token),
+                ("user_id", json!(user.id)),
+            ],
+        });
+    }
     // `UserStorageManager.addFederatedIdentity` fires `FederatedIdentityCreatedEvent`, which the workflows' event
     // listener turns into a `USER_FEDERATED_IDENTITY_ADDED(alias)` resource event: prepared before and submitted after
     // the commit, as the admin API's link does.

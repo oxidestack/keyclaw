@@ -54,8 +54,20 @@ impl Link {
 
 /// `getFederatedIdentitiesStream` (stored order), keeping the links whose identity provider exists.
 pub(crate) async fn listed(target: &Realm, user_id: &str) -> Result<Vec<Link>, String> {
+    // A user of a storage provider without import keeps its links in `broker_link`
+    // (`JpaUserFederatedStorageProvider.addFederatedIdentity`).
+    let federated = crate::providers::custom_storage::storage_id(user_id).is_some();
+    let (table, id_column, name_column) = if federated {
+        ("broker_link", "broker_user_id", "broker_username")
+    } else {
+        (
+            "federated_identity",
+            "federated_user_id",
+            "federated_username",
+        )
+    };
     let rows = store::backend()
-        .select("federated_identity", &[("user_id", json!(user_id))])
+        .select(table, &[("user_id", json!(user_id))])
         .await?;
     let opt = |v: &Value| v.as_str().map(str::to_owned);
     let mut out: Vec<Link> = Vec::new();
@@ -68,8 +80,8 @@ pub(crate) async fn listed(target: &Realm, user_id: &str) -> Result<Vec<Link>, S
         }
         out.push(Link {
             identity_provider: alias,
-            user_id: opt(r.get("federated_user_id")),
-            user_name: opt(r.get("federated_username")),
+            user_id: opt(r.get(id_column)),
+            user_name: opt(r.get(name_column)),
         });
     }
     Ok(out)

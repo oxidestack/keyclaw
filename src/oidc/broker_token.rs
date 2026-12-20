@@ -118,6 +118,16 @@ pub fn oidc_login_token(response: &str, now: i64) -> String {
     response.to_owned()
 }
 
+/// A stored token read as `AccessTokenResponse`, its refresh token cleared and written again (the testsuite's
+/// `test-keycloak-oidc` provider after a username's first login).
+pub fn without_refresh_token(token: &str) -> String {
+    let Some(mut map) = parse(token) else {
+        return token.to_owned();
+    };
+    map.remove("refresh_token");
+    render(ACCESS_TOKEN_RESPONSE, &map)
+}
+
 /// `AbstractOAuth2IdentityProvider.getFederatedIdentity`: only a JSON response is stored; `None` when it is not one.
 pub fn oauth2_login_token(response: &str, now: i64) -> Option<String> {
     if !response.starts_with('{') {
@@ -495,6 +505,20 @@ mod tests {
             oidc_login_token(response, 1000),
             r#"{"access_token":"a","expires_in":60,"refresh_expires_in":1800,"refresh_token":"r","token_type":"Bearer","not-before-policy":0,"session_state":"s","scope":"email","accessTokenExpiration":1060}"#
         );
+    }
+
+    #[test]
+    fn a_single_refresh_token_login_keeps_the_first_refresh_token() {
+        let first = r#"{"access_token":"a","expires_in":60,"refresh_expires_in":1800,"refresh_token":"r","accessTokenExpiration":1060}"#;
+        let second = oidc_login_token(
+            r#"{"access_token":"b","expires_in":60,"refresh_expires_in":1800,"refresh_token":"r2"}"#,
+            2000,
+        );
+        let stripped = without_refresh_token(&second);
+        assert!(!stripped.contains("refresh_token"));
+        let merged = merge_on_login(first, &stripped);
+        assert!(merged.contains(r#""access_token":"b""#));
+        assert!(merged.contains(r#""refresh_token":"r""#));
     }
 
     #[test]
