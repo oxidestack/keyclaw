@@ -96,10 +96,19 @@ pub fn load(jar: &[u8]) -> Result<Vec<Script>, String> {
         ("mappers", Kind::Mapper),
         ("saml-mappers", Kind::SamlMapper),
     ] {
-        let Some(list) = descriptor.get(key).and_then(Value::as_array) else {
-            continue;
-        };
-        for metadata in list {
+        // `ScriptProviderDescriptor`'s Jackson mapping reads the lists at the top level (the setters; a JAR's own
+        // file) and under `providers` (the getter used as a setter for the map): the file the old suite's
+        // `ScriptProviderDescriptor` writes at run time (`JsonSerialization.writeValueAsPrettyString`) nests them there.
+        let lists = [
+            descriptor.get(key),
+            descriptor.get("providers").and_then(|p| p.get(key)),
+        ];
+        for metadata in lists
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+        {
             let text = |k: &str| metadata.get(k).and_then(Value::as_str).map(str::to_owned);
             let file_name = text("fileName").ok_or("You must provide the script file name")?;
             let code = super::member(jar, &file_name)
@@ -145,6 +154,12 @@ pub fn deployed(kind: Kind) -> impl Iterator<Item = &'static Script> {
 /// feature `scripts` (`isSupported`).
 pub fn mapper(id: &str) -> Option<&'static Script> {
     find(Kind::Mapper, id).filter(|_| crate::realm::features::enabled("scripts"))
+}
+
+/// The deployed SAML script mapper `id` (`DeployedScriptSAMLProtocolMapper`, a `ScriptBasedMapper`), a provider only
+/// with the preview feature `scripts` (`ScriptBasedMapper.isSupported`).
+pub fn saml_mapper(id: &str) -> Option<&'static Script> {
+    find(Kind::SamlMapper, id).filter(|_| crate::realm::features::enabled("scripts"))
 }
 
 /// The deployed policy type `id` (`DeployedScriptPolicyFactory`), if one is registered.

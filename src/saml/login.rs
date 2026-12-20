@@ -3,7 +3,7 @@
 //! (`SAML_NAME_ID`, `SAML_NAME_ID_FORMAT`).
 //!
 //! The artifact binding answers through `super::artifact`; assertion encryption (`saml.encrypt`) is
-//! `super::encrypt`. Not ported here: the script mappers (`saml-javascript-mapper`, deployed scripts).
+//! `super::encrypt`. Not ported here: the built-in script mapper `saml-javascript-mapper` (deployed SAML script mappers are).
 
 use super::response::{self, Attribute, LoginResponse};
 use super::xml;
@@ -176,6 +176,62 @@ fn attribute_type(mapper: &ProtocolMapper) -> Attribute {
     }
 }
 
+/// `ScriptBasedMapper.transformAttributeStatement` of the deployed script `id`: an array or list result is one
+/// attribute with all values (`single`) or one attribute per value; any other result is one value by `toString()`; a
+/// script that fails (or answers `null`) leaves an attribute without a value after the logged error.
+fn script_attributes(
+    id: &str,
+    m: &ProtocolMapper,
+    ctx: &crate::oidc::tokens::Context<'_>,
+    out: &mut Vec<Attribute>,
+) {
+    use crate::scripts::Value as Js;
+    let Some(script) = crate::providers::scripts::saml_mapper(id) else {
+        return;
+    };
+    let bindings = crate::scripts::oidc_bindings(ctx.user, ctx.realm);
+    let value = match crate::scripts::eval(&script.code, &bindings) {
+        Ok(Js::Null) => None,
+        Ok(value) => Some(value),
+        Err(e) => {
+            tracing::error!("Error during execution of ProtocolMapper script: {e}");
+            None
+        }
+    };
+    fn text(value: &Js) -> String {
+        match value {
+            Js::Null => "null".into(),
+            Js::Str(s) => s.clone(),
+            Js::Bool(b) => b.to_string(),
+            Js::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => format!("{}", *n as i64),
+            Js::Num(n) => n.to_string(),
+            Js::Object { class, .. } => format!("[object {class}]"),
+            Js::List(_) => String::new(),
+        }
+    }
+    let single = m
+        .config("single")
+        .is_some_and(|s| s.eq_ignore_ascii_case("true"));
+    match value {
+        None => out.push(Attribute {
+            null_value: true,
+            ..attribute_type(m)
+        }),
+        Some(Js::List(items)) if single => out.push(Attribute {
+            values: items.iter().map(text).collect(),
+            ..attribute_type(m)
+        }),
+        Some(Js::List(items)) => out.extend(items.iter().map(|v| Attribute {
+            values: vec![text(v)],
+            ..attribute_type(m)
+        })),
+        Some(other) => out.push(Attribute {
+            values: vec![text(&other)],
+            ..attribute_type(m)
+        }),
+    }
+}
+
 /// What the mappers make of the login: the attribute statement and the audiences `transformLoginResponse` adds.
 struct Mapped {
     attributes: Vec<Attribute>,
@@ -294,6 +350,9 @@ async fn attributes(
                     }
                 }
                 out.extend(one);
+            }
+            id if crate::providers::scripts::saml_mapper(id).is_some() => {
+                script_attributes(id, m, &ctx, &mut out);
             }
             _ => {}
         }
