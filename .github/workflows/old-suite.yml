@@ -57,6 +57,7 @@ jobs:
       INPUT_CLIENT_CLI: ${{ inputs.client_cli }}
       IMAGE: keycloak-rs-ci:old-suite-${{ github.run_id }}
       ORACLE_IMAGE: quay.io/keycloak/keycloak:26.5.3
+      M2_DIR: ${{ github.workspace }}/target/old-suite-m2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -68,6 +69,14 @@ jobs:
           df -h /
       - run: git submodule update --init --depth 1 -- crates
       - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      # Maven's repository, between runs (Central answers runners 429): restored here, saved after the run.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/old-suite-m2
+          key: old-suite-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream/keycloak/testsuite/**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            old-suite-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream/keycloak/testsuite/**/pom.xml') }}-
+            old-suite-m2-
       - run: |
           case "$INPUT_TRANCHE" in *[!A-Za-z0-9_-]*|'') echo "bad tranche name" >&2; exit 2;; esac
           [ -n "$INPUT_CLASSES" ] || [ -f "upstream-tests/old-suite/tranches/$INPUT_TRANCHE.txt" ] || { echo "no tranche $INPUT_TRANCHE" >&2; exit 2; }
@@ -93,6 +102,11 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/old-suite-m2
+          key: old-suite-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream/keycloak/testsuite/**/pom.xml') }}-${{ github.run_id }}
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
