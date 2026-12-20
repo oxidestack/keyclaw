@@ -480,23 +480,72 @@ async fn failable_listed(
 /// false, the provider not asked) or when its `validate` throws `FORCED FAILURE` (the same delegate, oracle-recorded in
 /// scenario `testsuite_providers_failable_storage`).
 pub fn failable_validate(realm: &Realm, link: &str) -> bool {
-    if !deployed() {
-        return true;
-    }
-    let Some(c) = realm.components.iter().find(|c| c.id == link) else {
+    let Some(c) = failable_component(realm, link) else {
         return true;
     };
-    if c.provider_type.as_deref() != Some(USER_STORAGE)
-        || c.provider_id.as_deref() != Some(FAILABLE)
-    {
-        return true;
-    }
-    let on = |key: &str, default: bool| {
-        crate::realm::keys::get(&c.config, key).map_or(default, |v| v.eq_ignore_ascii_case("true"))
-    };
-    on("enabled", true)
+    failable_flag(c, "enabled", true)
         && !FAILABLE_FAIL.load(std::sync::atomic::Ordering::SeqCst)
-        && !on("fail", false)
+        && !failable_flag(c, "fail", false)
+}
+
+/// The `failable-hardcoded-storage` component `link` names in `realm`, when the testing providers are deployed.
+fn failable_component<'a>(
+    realm: &'a Realm,
+    link: &str,
+) -> Option<&'a crate::realm::model::Component> {
+    if !deployed() {
+        return None;
+    }
+    realm.components.iter().find(|c| {
+        c.id == link
+            && c.provider_type.as_deref() == Some(USER_STORAGE)
+            && c.provider_id.as_deref() == Some(FAILABLE)
+    })
+}
+
+fn failable_flag(c: &crate::realm::model::Component, key: &str, default: bool) -> bool {
+    crate::realm::keys::get(&c.config, key).map_or(default, |v| v.eq_ignore_ascii_case("true"))
+}
+
+/// Whether `link` names a `failable-hardcoded-storage` component: a provider that is no
+/// `UserRegistrationProvider`, so `UserStorageManager.removeUser` answers false for its users (oracle-recorded in
+/// scenario `testsuite_providers_failable_storage`).
+pub fn is_failable(realm: &Realm, link: &str) -> bool {
+    failable_component(realm, link).is_some()
+}
+
+/// Whether a read of a user of `link` asks a failing provider: an enabled `failable-hardcoded-storage` component whose
+/// `fail` holds. The admin read asks the provider for the credential types, so `FORCED FAILURE` escapes as a 500
+/// (`validate` already fell back to the read-only delegate; oracle-recorded).
+pub fn failable_fails_on_read(realm: &Realm, link: &str) -> bool {
+    failable_component(realm, link).is_some_and(|c| {
+        failable_flag(c, "enabled", true)
+            && (FAILABLE_FAIL.load(std::sync::atomic::Ordering::SeqCst)
+                || failable_flag(c, "fail", false))
+    })
+}
+
+/// `FailableHardcodedStorageProvider.Delegate.setUsername/setFirstName/setLastName/setEmail`: a write through an
+/// enabled provider's user also lands in the provider's static fields, which the next import copies.
+pub fn failable_write_through(realm: &Realm, user: &User) {
+    let Some(link) = user.federation_link.as_deref() else {
+        return;
+    };
+    if !failable_component(realm, link).is_some_and(|c| failable_flag(c, "enabled", true)) {
+        return;
+    }
+    failable(|f| {
+        f.username.clone_from(&user.username);
+        if let Some(v) = &user.first_name {
+            f.first.clone_from(v);
+        }
+        if let Some(v) = &user.last_name {
+            f.last.clone_from(v);
+        }
+        if let Some(v) = &user.email {
+            f.email.clone_from(v);
+        }
+    });
 }
 
 /// `UserStorageFailureTest.toggleForceFail`'s counterpart for the static: `FailableHardcodedStorageProvider.fail`

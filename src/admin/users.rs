@@ -1691,6 +1691,12 @@ async fn get(request: &Request, auth: &AdminAuth, target: &Realm, user: &User) -
     if let Err(r) = p.require(p.can_view_user(user)) {
         return r;
     }
+    // The credential types of a user of a failing provider ask the provider: `FORCED FAILURE` escapes.
+    if let Some(link) = user.federation_link.as_deref()
+        && custom_storage::failable_fails_on_read(target, link)
+    {
+        return server_error(custom_storage::FORCED_FAILURE);
+    }
     // `@QueryParam boolean`: `Boolean.parseBoolean`.
     let metadata = bool_param(request, "userProfileMetadata").unwrap_or(false);
     // `realm.isIdentityFederationEnabled()`: the realm has an identity provider.
@@ -4066,6 +4072,15 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     if let Err(r) = commit(&writes).await {
         return r;
     }
+    // `FailableHardcodedStorageProvider.Delegate`: the setters also write the provider's static fields.
+    if user
+        .federation_link
+        .as_deref()
+        .is_some_and(|link| custom_storage::is_failable(target, link))
+        && let Ok(Some(written)) = crate::users::local_by_id(&user.id).await
+    {
+        custom_storage::failable_write_through(target, &written);
+    }
     // A `WRITABLE` `ldap` user's changed mapper attributes: `LDAPTransaction`, enlisted after completion, modifies
     // the entry once the update has committed.
     if let Err(e) = Box::pin(ldap_profile(target, user, &before, &state)).await {
@@ -4138,6 +4153,12 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         Ok(true) => return error_message_in(Some(target), 400, "User couldn't be deleted"),
         Ok(false) => {}
         Err(e) => return server_error(&e),
+    }
+    // A `failable-hardcoded-storage` user: its provider is no `UserRegistrationProvider`, the removal answers false.
+    if let Some(link) = user.federation_link.as_deref()
+        && custom_storage::is_failable(target, link)
+    {
+        return error_message_in(Some(target), 400, "User couldn't be deleted");
     }
     let federated = custom_storage::storage_id(&user.id).is_some();
     // `UserStorageManager.removeUser` asks a linked `dummy` component first: its `removeUser` drops the
