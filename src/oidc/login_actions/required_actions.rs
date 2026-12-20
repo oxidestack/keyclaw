@@ -2360,6 +2360,7 @@ async fn verify_email_page(
             return crate::theme::resources::server_error(phase.realm, "unknown_error");
         }
     };
+    forms.user_email = Some(phase.user.email.clone());
     forms.access_code = Some(code.clone());
     forms.execution = Some("VERIFY_EMAIL".into());
     forms.action_uri = Some(required_action_url(
@@ -2585,6 +2586,31 @@ async fn update_profile_action(
     }
     if !errors.is_empty() {
         return Ok(Err(errors.iter().map(up::form::form_message).collect()));
+    }
+    // `isForceEmailVerification`: a changed email while `UPDATE_EMAIL` verifies it adds `UPDATE_EMAIL` before the
+    // profile update, which then leaves the email to that action.
+    let new_email = posted.first("email");
+    let email_updated = new_email.is_some_and(|e| phase.user.email.as_deref().unwrap_or("") != e);
+    if email_updated
+        && update_email_verify_enabled(phase.realm).await?
+        && !phase
+            .user
+            .required_actions
+            .iter()
+            .any(|a| a == "UPDATE_EMAIL")
+    {
+        phase.user.required_actions.push("UPDATE_EMAIL".into());
+        let adds = through_storage(
+            &phase.user,
+            vec![Write::Insert {
+                table: "user_required_action",
+                values: vec![
+                    ("user_id", json!(phase.user.id)),
+                    ("required_action", json!("UPDATE_EMAIL")),
+                ],
+            }],
+        );
+        store::backend().execute(&adds).await?;
     }
     let writes = update_profile_writes(phase, &profile, event);
     if !writes.is_empty() {
@@ -2882,8 +2908,19 @@ async fn update_password_action(
         if let Some((key, params)) = policy_error() {
             return Ok(reject(event, &key, &params));
         }
-        let writes = password_writes(phase.realm, user, new);
-        store::backend().execute(&writes).await?;
+        // `UserMapStorage.updateCredential`: a map user's password goes to the map; nothing is stored. Another
+        // federated user's (no `CredentialInputUpdater`) goes to the federated storage, not `credential` (a foreign
+        // key on `user_entity`).
+        let to_map = match user.federation_link.as_deref() {
+            Some(link) => crate::providers::custom_storage::is_user_map(link).await?,
+            None => false,
+        };
+        if to_map {
+            crate::providers::custom_storage::map_set_password(&user.username, new);
+        } else {
+            let writes = through_storage(user, password_writes(phase.realm, user, new));
+            store::backend().execute(&writes).await?;
+        }
     }
     // The credentials as stored now: the next `actionRequired`'s triggers read the new password's created date.
     if let Some(stored) = crate::users::by_id(&phase.user.id).await? {
@@ -3522,6 +3559,8 @@ async fn update_email_challenge(
     headers: Headers,
     replace_history: bool,
 ) -> Result<Response, String> {
+    // `executeAction` makes the action the session's current execution, which the page's history URL names.
+    phase.tab.execution = Some("UPDATE_EMAIL".into());
     let posted =
         (!phase.request.method.eq_ignore_ascii_case("GET")).then(|| Params(form(phase.request)));
     if let Some(new_email) = posted.as_ref().and_then(|p| p.first("email")) {
@@ -3650,6 +3689,37 @@ async fn required_action_config(
         .iter()
         .next()
         .and_then(|c| c.opt("value").map(str::to_owned)))
+}
+
+/// `UpdateEmail.isVerifyEmailEnabled(realm)`: `UPDATE_EMAIL` enabled and configured (`getRequiredActionConfigByAlias`
+/// is null without a configuration), then [`update_email_verifies`].
+async fn update_email_verify_enabled(realm: &Realm) -> Result<bool, String> {
+    if !up::update_email_enabled(realm) {
+        return Ok(false);
+    }
+    let backend = store::backend();
+    let providers = backend
+        .select(
+            "required_action_provider",
+            &[
+                ("realm_id", json!(realm.id)),
+                ("alias", json!("UPDATE_EMAIL")),
+            ],
+        )
+        .await?;
+    let Some(p) = providers.iter().last() else {
+        return Ok(false);
+    };
+    let config = backend
+        .select(
+            "required_action_config",
+            &[("required_action_id", json!(p.str("id")))],
+        )
+        .await?;
+    if config.iter().next().is_none() {
+        return Ok(false);
+    }
+    update_email_verifies(realm).await
 }
 
 /// `UpdateEmail.isVerifyEmailEnabled(realm, config)`: the action's `verifyEmail` (`Boolean.parseBoolean`) or the

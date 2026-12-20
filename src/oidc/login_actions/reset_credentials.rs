@@ -224,6 +224,17 @@ async fn process(
     boxed(|| reset_credentials(request, realm, q, cookies, event)).await
 }
 
+/// The flow restarted from an expired action token with an authentication session (`processFlowFromPath`): the first
+/// form of the reset-credentials flow, with the message the session's state forwards.
+pub(crate) async fn restart(
+    request: &Request,
+    realm: &Realm,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    let q = super::query(request);
+    boxed(|| process(request, realm, &q, event)).await
+}
+
 /// The tab of `tab_id` and `client` in the cookie's root session.
 async fn current_tab(
     request: &Request,
@@ -380,6 +391,56 @@ async fn app_link(
     auth_session::store(root.clone());
     let mut headers = Headers::default();
     headers.push("Cache-Control", NO_BACK_BUTTON);
+    let run = Run {
+        request,
+        realm,
+        client,
+        root,
+        tab,
+        state,
+        user: None,
+        cookies,
+        headers,
+        action: false,
+        replace_history: false,
+        form_data: BTreeMap::new(),
+        configs: HashMap::new(),
+        group_roles: (String::new(), Vec::new()),
+        flow_executions: HashMap::new(),
+        top_executions: Vec::new(),
+        org_page: None,
+        org_select: None,
+        no_auth_method: None,
+        reset_flow: Vec::new(),
+    };
+    run.process_flow(None, None, event).await
+}
+
+/// `AuthorizationEndpoint.buildForgotCredential` (`GET|POST .../protocol/openid-connect/forgot-credentials`): the
+/// identity cookie expired, the `APP_INITIATED_FLOW` client note set, and the realm's reset-credentials flow run in
+/// the authentication session the endpoint created (its first form).
+#[allow(clippy::too_many_arguments)]
+pub async fn start(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    mut root: RootSession,
+    mut tab: AuthSession,
+    mut cookies: Cookies<'_>,
+    headers: Headers,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    cookies.expire(identity::IDENTITY);
+    cookies.expire(identity::SESSION);
+    tab.set_note("APP_INITIATED_FLOW", PATH);
+    let mut state = required_actions::state(&root.id, &tab.tab_id);
+    state.set_note(session_checks::CURRENT_FLOW_PATH, PATH);
+    required_actions::put_state(&root.id, &tab.tab_id, state.clone());
+    root.tabs.push(tab.clone());
+    auth_session::store(root.clone());
+    let client = realm
+        .any_client_by_id(&client.id)
+        .ok_or_else(|| "client vanished".to_owned())?;
     let run = Run {
         request,
         realm,
@@ -3593,6 +3654,16 @@ impl Run<'_> {
                 });
                 self.set_user(None);
             }
+            // `setAutheticatedUser` -> `validateUser`: a service account is `AuthenticationFlowException(UNKNOWN_USER)`
+            // thrown inside the authenticator's action: like the conflict, the execution stays the tab's (recorded:
+            // `reset_credentials_service_account`).
+            Some(u) if u.service_account_client_link.is_some() => {
+                self.state.set_note(
+                    session_checks::CURRENT_FLOW_PATH,
+                    session_checks::AUTHENTICATE_PATH,
+                );
+                return Err(USER_CONFLICT_EXCEPTION.into());
+            }
             // `setAutheticatedUser`: another user than the one the flow set before (the browser flow's username form)
             // is `AuthenticationFlowException(USER_CONFLICT)`, `handleBrowserException`'s generic answer.
             Some(u) if self.user.as_ref().is_some_and(|p| p.id != u.id) => {
@@ -4009,10 +4080,15 @@ impl Run<'_> {
         {
             params.push(format!("auth_session_id={}", enc(&id)));
         }
+        // The flow path note `authenticate` (a service account refused in the action, recorded) names the browser flow.
+        let path = match self.state.note(session_checks::CURRENT_FLOW_PATH) {
+            Some(session_checks::AUTHENTICATE_PATH) => session_checks::AUTHENTICATE_PATH,
+            _ => PATH,
+        };
         format!(
             "{}?{}",
             crate::oidc::verify::realm_base(self.request, self.realm)
-                .join(&format!("/login-actions/{PATH}")),
+                .join(&format!("/login-actions/{path}")),
             params.join("&")
         )
     }
