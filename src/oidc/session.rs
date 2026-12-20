@@ -448,6 +448,10 @@ pub async fn client_session_count(id: &str, offline: bool) -> Result<usize, Stri
 /// `removeOfflineUserSession` removes the cache entry.
 pub fn remove_user_session_writes(id: &str, offline: bool) -> Vec<Write> {
     let flag = if offline { "1" } else { "0" };
+    if !offline {
+        // The artifact logout's client session actions go with the user session.
+        crate::saml::artifact::forget_actions(id);
+    }
     if offline {
         offline_cache()
             .lock()

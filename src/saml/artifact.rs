@@ -57,6 +57,74 @@ struct Entry {
 
 static STORE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
 
+/// `ClientSessionModel.getAction` of the client sessions an artifact logout touched, by user session id and client
+/// uuid: `LOGGING_OUT` once the client session's logout is under way over the artifact binding (the initiator's, set by
+/// `SamlService.logoutRequest`; a front-channel client's, set by `SamlProtocol.frontchannelLogout`), `LOGGED_OUT` once
+/// its artifact is resolved (`SamlService.artifactResolve`). Other logouts keep their state in the logout session.
+static ACTIONS: OnceLock<Mutex<HashMap<(String, String), (&'static str, i64)>>> = OnceLock::new();
+
+/// How long an action is kept: upstream's client session lives as long as its user session, whose default
+/// `ssoSessionMaxLifespan` is 10 hours (36000 s). The entry is removed earlier with the user session
+/// ([`forget_actions`], called by `session::remove_user_session_writes`); this bound only stops entries of a session
+/// that went another way (expiry) from living for ever.
+const ACTION_LIFETIME_MS: i64 = 36_000_000;
+
+fn actions() -> std::sync::MutexGuard<'static, HashMap<(String, String), (&'static str, i64)>> {
+    ACTIONS
+        .get_or_init(Default::default)
+        .lock()
+        .expect("saml artifact client session actions")
+}
+
+/// Records an action, dropping the expired entries first (as [`build_and_store`] does for the store).
+fn put_action(user_session_id: &str, client_uuid: &str, action: &'static str) {
+    let now = crate::clock::current_time_millis();
+    let mut a = actions();
+    a.retain(|_, (_, expires)| *expires > now);
+    a.insert(
+        (user_session_id.to_owned(), client_uuid.to_owned()),
+        (action, now + ACTION_LIFETIME_MS),
+    );
+}
+
+/// `clientSession.setAction(LOGGING_OUT)` of an artifact logout.
+pub fn set_logging_out_action(user_session_id: &str, client_uuid: &str) {
+    put_action(user_session_id, client_uuid, "LOGGING_OUT");
+}
+
+/// The client session's `getAction` as far as the artifact logout set it; an expired entry is absent.
+pub fn client_action(user_session_id: &str, client_uuid: &str) -> Option<&'static str> {
+    let now = crate::clock::current_time_millis();
+    actions()
+        .get(&(user_session_id.to_owned(), client_uuid.to_owned()))
+        .filter(|(_, expires)| *expires > now)
+        .map(|(action, _)| *action)
+}
+
+/// The user session is gone: so are its client sessions' actions.
+pub fn forget_actions(user_session_id: &str) {
+    actions().retain(|(sid, _), _| sid != user_session_id);
+}
+
+/// `singleUseObjects().get(artifact)` of a live artifact: its `USER_SESSION_ID` and `CLIENT_SESSION_ID`.
+pub fn lookup(artifact: &str) -> Option<(String, String)> {
+    let now = crate::clock::current_time_millis();
+    store()
+        .get(artifact)
+        .filter(|e| e.expires_at_ms > now)
+        .map(|e| (e.user_session_id.clone(), e.client_uuid.clone()))
+}
+
+/// Whether the user session waits in `LOGGED_OUT_UNCONFIRMED`: the final `LogoutResponse` of an SP-initiated logout
+/// sits unresolved in the artifact store (`AuthenticationManager.checkUserSessionOnlyHasLoggedOutClients` left the
+/// session for `finishUnconfirmedUserSession` at the resolve).
+pub fn logged_out_unconfirmed(user_session_id: &str) -> bool {
+    let now = crate::clock::current_time_millis();
+    store()
+        .values()
+        .any(|e| e.logout_response && e.user_session_id == user_session_id && e.expires_at_ms > now)
+}
+
 fn store() -> std::sync::MutexGuard<'static, HashMap<String, Entry>> {
     STORE
         .get_or_init(Default::default)
@@ -111,6 +179,9 @@ pub fn build_and_store(
         logging_out,
         logout_response,
     };
+    if logging_out {
+        set_logging_out_action(user_session_id, client_uuid);
+    }
     let mut s = store();
     s.retain(|_, e| e.expires_at_ms > now);
     s.insert(artifact.clone(), entry);
@@ -623,7 +694,10 @@ async fn artifact_resolve(
     // A `LOGGING_OUT` client session becomes `LOGGED_OUT`; keyclaw's browser logout keeps that state in the logout
     // session and has already finished the user session of a final `LogoutResponse`
     // (`AuthenticationManager.finishUnconfirmedUserSession`).
-    let _ = entry.logging_out;
+    if entry.logging_out {
+        // `clientSessionModel.setAction(LOGGED_OUT)`.
+        put_action(&entry.user_session_id, &entry.client_uuid, "LOGGED_OUT");
+    }
     if entry.logout_response {
         // `AuthenticationManager.finishUnconfirmedUserSession`: the unconfirmed user session is removed.
         crate::store::backend()
