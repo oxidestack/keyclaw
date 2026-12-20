@@ -955,6 +955,13 @@ pub(crate) async fn recovery_codes_action(
 async fn use_recovery_code(user: &mut User, input: &str) -> Result<bool, String> {
     use base64::Engine;
     use sha2::{Digest, Sha512};
+    // Two requests with the same code: the database serialises their updates of the credential row, so the later
+    // one reads what the earlier left and the code is gone for it. The credential is read again under the lock.
+    static USING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _serial = USING.lock().await;
+    if let Some(fresh) = crate::users::by_id(&user.id).await? {
+        user.credentials = fresh.credentials;
+    }
     let Some(credential) = recovery_credential(user).cloned() else {
         return Ok(false);
     };
