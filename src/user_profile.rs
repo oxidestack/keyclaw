@@ -941,7 +941,11 @@ const VALIDATORS: &[&str] = &[
 
 /// `Validators.validator(session, id) != null`: the built-in ids, and the ones a deployed JAR registers.
 fn validator_exists(id: &str) -> bool {
-    VALIDATORS.contains(&id) || crate::providers::validator_enabled(id)
+    // `dummyOptions` is the testsuite providers' `DummyOptionsValidator`, which validates nothing and takes no
+    // configuration.
+    VALIDATORS.contains(&id)
+        || (id == "dummyOptions"
+            && crate::providers::enabled(crate::providers::Known::TestsuiteProviders))
 }
 
 /// A validator configuration value as `ValidatorConfig` reads it: what its `getInt`, `getLong`, `getDouble` and
