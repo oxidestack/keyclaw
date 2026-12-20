@@ -123,6 +123,8 @@ fn kind(provider: &str) -> Option<Kind> {
         })
         // `DeployedScriptOIDCProtocolMapper` extends `AbstractOIDCProtocolMapper`.
         .or_else(|| crate::providers::scripts::mapper(provider).map(|_| Kind::Oidc))
+        // `DeployedScriptSAMLProtocolMapper` keeps `ProtocolMapper.getEffectiveModel`'s default.
+        .or_else(|| crate::providers::scripts::saml_mapper(provider).map(|_| Kind::Plain))
 }
 
 /// `toEffectiveProtocolMapperRep`, or `None` when the provider is not registered.

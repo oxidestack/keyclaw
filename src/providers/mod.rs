@@ -221,6 +221,16 @@ pub fn declarations(zip: &[u8], entries: &[Entry]) -> Vec<String> {
     declared
 }
 
+/// Whether a JAR declares script providers that load and no `META-INF/services/org.keycloak.*` factory: the
+/// descriptor's scripts are all there is to register.
+fn scripts_only(zip: &[u8], entries: &[Entry]) -> bool {
+    entries.iter().any(|e| e.name == scripts::DESCRIPTOR)
+        && scripts::load(zip).is_ok()
+        && declarations(zip, entries)
+            .iter()
+            .all(|d| d.ends_with(&format!("({})", scripts::DESCRIPTOR)))
+}
+
 /// A JAR keyclaw refuses: its file name and what it declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unknown {
@@ -276,6 +286,15 @@ pub fn scan(dir: &Path) -> Scan {
                 }
             }
             None => {
+                // A JAR whose only declarations are script providers (`META-INF/keycloak-scripts.json`, no
+                // `META-INF/services/org.keycloak.*` factories) is what Keycloak deploys at run time (the old suite's
+                // `@Deployment` archives): its scripts are registered, nothing else runs.
+                if scripts_only(&bytes, &entries) {
+                    found
+                        .scripts
+                        .extend(scripts::load(&bytes).unwrap_or_default());
+                    continue;
+                }
                 let declares = declarations(&bytes, &entries);
                 if !declares.is_empty() {
                     found.unknown.push(Unknown { file, declares });
@@ -732,5 +751,47 @@ mod tests {
              org.keycloak.testframework.remote.providers.runonserver.RunOnServerRealmResourceProviderFactory \
              (org.keycloak.services.resource.RealmResourceProviderFactory)"
         );
+    }
+
+    #[test]
+    fn a_run_time_scripts_only_jar_registers_its_scripts() {
+        use std::io::Write;
+        let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        jar.start_file(scripts::DESCRIPTOR, options).unwrap();
+        jar.write_all(br#"{"saml-mappers":[{"name":"My Mapper","fileName":"mapper-a.js"}]}"#)
+            .unwrap();
+        jar.start_file("mapper-a.js", options).unwrap();
+        jar.write_all(b"'hello_' + user.username").unwrap();
+        let jar = jar.finish().unwrap().into_inner();
+        let dir = std::env::temp_dir().join(format!("kc-rs-scripts-only-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("scripts.jar"), &jar).unwrap();
+        let found = scan(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(found.unknown.is_empty());
+        assert_eq!(found.scripts.len(), 1);
+        assert_eq!(found.scripts[0].id, "script-mapper-a.js");
+        assert_eq!(found.scripts[0].kind, scripts::Kind::SamlMapper);
+    }
+
+    #[test]
+    fn a_descriptor_nested_under_providers_registers_too() {
+        use std::io::Write;
+        let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        jar.start_file(scripts::DESCRIPTOR, options).unwrap();
+        // What `JsonSerialization.writeValueAsPrettyString(ScriptProviderDescriptor)` writes (Jackson 2.2x).
+        jar.write_all(
+            br#"{"providers":{"policies":[{"name":"Grant Policy","fileName":"policy-grant.js"}]}}"#,
+        )
+        .unwrap();
+        jar.start_file("policy-grant.js", options).unwrap();
+        jar.write_all(b"$evaluation.grant();").unwrap();
+        let jar = jar.finish().unwrap().into_inner();
+        let scripts = scripts::load(&jar).unwrap();
+        assert_eq!(scripts.len(), 1);
+        assert_eq!(scripts[0].id, "script-policy-grant.js");
+        assert_eq!(scripts[0].name, "Grant Policy");
     }
 }
