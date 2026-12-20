@@ -600,7 +600,24 @@ static KNOWN_PROTOCOLS: std::sync::OnceLock<Vec<(String, u32)>> = std::sync::Onc
 const DEFAULT_PROTOCOLS: [(&str, u32); 2] = [("http", 80), ("https", 443)];
 
 /// Reads the option at server start (`commands.rs`, beside the other provider factories' `init`).
+/// Whether `--spi-saml-artifact-resolver--provider=0005` names the testsuite's `CustomTestingSamlArtifactResolver`
+/// (`ArtifactBindingCustomResolverTest`'s `@SetDefaultProvider`), whose artifact is the type code `0, 5` and one index
+/// byte.
+static CUSTOM_ARTIFACT_RESOLVER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn custom_artifact_resolver() -> bool {
+    CUSTOM_ARTIFACT_RESOLVER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn init(config: &crate::config::Config) {
+    let resolver = config
+        .value("spi-saml-artifact-resolver--provider")
+        .or_else(|| config.value("spi-saml-artifact-resolver-provider"));
+    CUSTOM_ARTIFACT_RESOLVER.store(
+        resolver.is_some_and(|v| v.trim() == "0005"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let option = config
         .value("spi-login-protocol--saml--known-protocols")
         .or_else(|| config.value("spi-login-protocol-saml-known-protocols"));
