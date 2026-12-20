@@ -845,7 +845,20 @@ jobs:
           df -h /
       - run: git submodule update --init --depth 1 -- crates
       - run: bash ci/lib/submodule-retry.sh upstream/keycloak
+      # Maven's repository, between runs (Central answers runners 429): restored here, saved after the run.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/old-suite-m2
+          key: old-suite-cli-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream/keycloak/testsuite/**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            old-suite-cli-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream/keycloak/testsuite/**/pom.xml') }}-
+            old-suite-cli-m2-
       - run: bash ci/old-suite-cli.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/old-suite-m2
+          key: old-suite-cli-m2-${{ hashFiles('upstream/keycloak/pom.xml', 'upstream/keycloak/testsuite/**/pom.xml') }}-${{ github.run_id }}
       - if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

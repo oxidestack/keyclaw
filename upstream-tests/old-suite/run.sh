@@ -20,7 +20,9 @@
 # it is built from a copy of the upstream/keycloak submodule (root and testsuite poms, testsuite/{integration-arquillian,
 # utils,model}) under target/build: the submodule stays untouched. The build is redone when the submodule's
 # commit changes (or REBUILD=1). Everything runs in throwaway containers (own network namespace: the suite hard-codes
-# localhost:8180, 8543 and 10090). The Maven repository is the docker volume $M2_VOLUME.
+# localhost:8180, 8543 and 10090). The Maven repository is the docker volume $M2_VOLUME, or the host directory $M2_DIR
+# when that is set (CI caches it between runs). A Maven run that fails on a download (Central answers runners 429) is
+# retried, then through Google's mirror of Central (settings-mirror.xml), with aether timeouts and retries.
 #
 # Reports land in target/<TARGET>/surefire-reports (the previous run's kept once as *.previous), Maven's log in
 # target/<TARGET>/mvn.log; compare targets with `upstream-tests/results.py tally old-suite/oracle-distribution old-suite/rs`.
@@ -51,6 +53,8 @@ ORACLE_IMAGE=${ORACLE_IMAGE:-quay.io/keycloak/keycloak:26.5.3}
 IMAGE=${IMAGE:-keycloak-rs:26.5.3}
 MAVEN_IMAGE=${MAVEN_IMAGE:-maven:3.9-eclipse-temurin-21}
 M2_VOLUME=${M2_VOLUME:-keycloak-rs-upstream-m2}
+# A host directory for Maven's repository instead of the volume (CI: restored and saved by actions/cache).
+M2_DIR=${M2_DIR:-}
 # Extra Maven arguments for the test run, e.g. MVN_ARGS=-Dauth.server.quarkus.log-level=DEBUG
 MVN_ARGS=${MVN_ARGS:-}
 NAME_PREFIX=${NAME_PREFIX:-keycloak-rs-old-suite}
@@ -145,13 +149,44 @@ take_lock
 locked=1
 reclaim
 
-# One Maven container, the repository mounted at /repo; $1 is the working directory under target/build.
-mvn_in() {
-    local dir=$1 name=$NAME_PREFIX-$TARGET-$$
+# One Maven attempt, the repository mounted at /repo; $1 is the working directory under target/build. SETTINGS is
+# empty or `-s /settings-mirror.xml`.
+mvn_once() {
+    local dir=$1 name=$NAME_PREFIX-$TARGET-$$ m2
     shift
-    docker volume create "$M2_VOLUME" >/dev/null
-    docker run --rm --name "$name" -v "$M2_VOLUME":/root/.m2 -v "$REPO":/repo \
-        -w "/repo/$REL/target/build/$dir" "$MAVEN_IMAGE" mvn -B -ntp "$@"
+    if [[ -n $M2_DIR ]]; then
+        mkdir -p "$M2_DIR"
+        m2=$(cd "$M2_DIR" && pwd)
+    else
+        docker volume create "$M2_VOLUME" >/dev/null
+        m2=$M2_VOLUME
+    fi
+    # shellcheck disable=SC2086 # SETTINGS is a word list
+    docker run --rm --name "$name" -v "$m2":/root/.m2 -v "$REPO":/repo -v "$HERE/settings-mirror.xml":/settings-mirror.xml:ro \
+        -w "/repo/$REL/target/build/$dir" "$MAVEN_IMAGE" mvn -B -ntp $SETTINGS \
+        -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000 \
+        -Daether.connector.http.retryHandler.count=5 "$@"
+}
+
+# mvn_in DIR ARGS...: up to three attempts, the first on Central, the others on the mirror; only a failure that is a
+# failed download is retried, so a failing test is never run twice. Output goes to the caller's stdout/stderr.
+mvn_in() {
+    local attempt code log
+    log=$(mktemp)
+    for attempt in 1 2 3; do
+        SETTINGS=
+        [[ $attempt -gt 1 ]] && SETTINGS="-s /settings-mirror.xml"
+        code=0
+        mvn_once "$@" 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
+        [[ $code -eq 0 ]] && break
+        if ! grep -qE 'Could not transfer artifact|Could not resolve dependencies|Failed to read artifact descriptor|status: 429' "$log"; then
+            break
+        fi
+        echo "run.sh: Maven failed on a download (attempt $attempt of 3)$([[ $attempt -lt 3 ]] && echo '; retrying through the mirror')" >&2
+        sleep $((attempt * 10))
+    done
+    rm -f "$log"
+    return "$code"
 }
 
 # 1. The suite and its unpublished modules, installed into $M2_VOLUME, plus upstream's auth-server-quarkus home.

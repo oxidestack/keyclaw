@@ -20,7 +20,7 @@
 # - the image `make image` builds, under a fixed per-job tag; the oracle image the Dockerfile builds `FROM` stays;
 # - the containers run.sh starts, all named $PREFIX-*, which a sweep by that name removes (and `docker run --rm` does when
 #   the run ends);
-# - the Docker volumes run.sh uses for Maven's repository and cargo's home and target. The suite's own build tree and
+# - the Docker volume run.sh uses for cargo's home and target (Maven's repository is the host directory $M2_DIR). The suite's own build tree and
 #   results are under upstream-tests/old-suite/target in the workspace, which the job uploads when it fails.
 #
 # Only linux/<the runner's architecture> runs: nothing here names a platform.
@@ -32,7 +32,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/bounded.sh"
 JOB=${GITHUB_RUN_ID:-${OLD_SUITE_JOB:-local}}-$$
 IMAGE=${IMAGE:-keycloak-rs-ci:old-suite-cli-$JOB}
 PREFIX=keycloak-rs-ci-old-suite-cli-$JOB
-M2_VOLUME=$PREFIX-m2
+# Maven's repository: a host directory the job caches between runs (ci.yml), unless the caller names another.
+M2_DIR=${M2_DIR:-$PWD/target/old-suite-m2}
 CARGO_VOLUME=$PREFIX-cargo
 
 # Everything this job started, by name: containers, volumes, the image.
@@ -41,7 +42,7 @@ sweep() {
     ids=$(docker ps -aq --filter "name=^$PREFIX" 2> /dev/null) || ids=
     # shellcheck disable=SC2086 # a list of ids
     [[ -z $ids ]] || docker rm -f -v $ids > /dev/null 2>&1 || true
-    docker volume rm -f "$M2_VOLUME" "$CARGO_VOLUME" > /dev/null 2>&1 || true
+    docker volume rm -f "$CARGO_VOLUME" > /dev/null 2>&1 || true
     docker image rm -f "$IMAGE" > /dev/null 2>&1 || true
 }
 
@@ -50,7 +51,7 @@ run() { # TARGET CLIENT_CLI
     local code=0
     echo "=== run.sh $1 cli (CLIENT_CLI=$2)"
     CLIENT_CLI=$2 IMAGE=$IMAGE MAVEN_IMAGE=${MAVEN_IMAGE:-maven:3.9.16-eclipse-temurin-21-noble} NAME_PREFIX=$PREFIX \
-        M2_VOLUME=$M2_VOLUME CLI_CARGO_VOLUME=$CARGO_VOLUME upstream-tests/old-suite/run.sh "$1" cli || code=$?
+        M2_DIR=$M2_DIR CLI_CARGO_VOLUME=$CARGO_VOLUME upstream-tests/old-suite/run.sh "$1" cli || code=$?
     echo "=== run.sh $1 cli (CLIENT_CLI=$2): exit $code"
     [[ $code -le 1 ]] || { echo "run.sh exited $code: a broken run, not failing tests" >&2; exit "$code"; }
 }
