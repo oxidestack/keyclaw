@@ -133,6 +133,21 @@ fn gzip_accepted(request: &Request, content_type: &str) -> Option<&'static str> 
     (first == "gzip" && !matches!(content_type, "image/png" | "image/jpeg")).then_some("gzip")
 }
 
+/// Whether the gzip cache holds the encoding of `path` of the theme (Keycloak: the `kc-gzip-cache/<version>/<type>/<theme>/
+/// <path>.gz` file exists in the platform's tmp directory).
+pub fn gzip_cached(theme_type: ThemeType, theme_name: &str, path: &str) -> bool {
+    gzip_cache()
+        .lock()
+        .is_ok_and(|c| c.contains_key(&(theme_type, theme_name.to_owned(), path.to_owned())))
+}
+
+type GzipCache = std::sync::Mutex<std::collections::HashMap<(ThemeType, String, String), Vec<u8>>>;
+
+fn gzip_cache() -> &'static GzipCache {
+    static CACHE: std::sync::OnceLock<GzipCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(GzipCache::default)
+}
+
 /// `GzipResourceEncodingProvider.getEncodedStream`: the resource gzipped once (`GZIPOutputStream`, default level) and
 /// kept for the server's lifetime under its type, theme and path, as the oracle keeps `kc-gzip-cache/<version>/`;
 /// `None` when the resource is missing.
@@ -142,11 +157,7 @@ fn gzip_encoded(
     path: &str,
     resource: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Option<Vec<u8>> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    type Cache = Mutex<HashMap<(ThemeType, String, String), Vec<u8>>>;
-    static CACHE: OnceLock<Cache> = OnceLock::new();
-    let cache = CACHE.get_or_init(Cache::default);
+    let cache = gzip_cache();
     let key = (theme_type, theme_name.to_owned(), path.to_owned());
     if let Some(encoded) = cache.lock().ok()?.get(&key) {
         return Some(encoded.clone());

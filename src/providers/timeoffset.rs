@@ -26,6 +26,12 @@ pub(super) fn json(realm: Option<&Realm>, status: u16, body: &str) -> Response {
 
 /// `KeycloakErrorHandler` for an exception the resource throws: an ERROR line and a 500.
 pub(super) fn uncaught(realm: &Realm, exception: &str) -> Response {
+    log_uncaught(exception);
+    json(Some(realm), 500, SERVER_ERROR)
+}
+
+/// The handler's ERROR line for an uncaught `exception`.
+pub(super) fn log_uncaught(exception: &str) {
     crate::logging::log(&crate::logging::Record {
         level: crate::logging::Level::Error,
         category: "org.keycloak.services.error.KeycloakErrorHandler",
@@ -34,7 +40,6 @@ pub(super) fn uncaught(realm: &Realm, exception: &str) -> Response {
         thread_id: 1,
         message: &format!("Uncaught server error: {exception}"),
     });
-    json(Some(realm), 500, SERVER_ERROR)
 }
 
 /// `/realms/{realm}/testing-timeoffset[/{sub}]`.

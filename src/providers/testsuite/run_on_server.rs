@@ -68,6 +68,12 @@ mod saml_lambdas;
 pub(super) mod storage_lambdas;
 #[path = "vault_lambdas.rs"]
 mod vault_lambdas;
+// Declared here for the same reason: `cookies.DefaultCookieProviderTest`'s lambdas.
+#[path = "cookie_lambdas.rs"]
+mod cookie_lambdas;
+// Declared here for the same reason: `theme.ThemeResourceProviderTest`'s lambdas.
+#[path = "theme_lambdas.rs"]
+mod theme_lambdas;
 // Declared here for the same reason: `authz.PolicyEvaluationTest`'s and
 // `PolicyEvaluationCompositeRoleTest`'s method references.
 #[path = "authz_lambdas.rs"]
@@ -704,6 +710,11 @@ pub mod junit4 {
         }
     }
 
+    /// `assertTrue(condition)`: `fail(null)`, an `AssertionError` without a message.
+    pub fn assert_true(condition: bool) -> Result<(), Thrown> {
+        assert_false(!condition)
+    }
+
     /// `assertFalse(condition)`: `fail(null)`, an `AssertionError` without a message.
     pub fn assert_false(condition: bool) -> Result<(), Thrown> {
         if condition {
@@ -820,6 +831,12 @@ async fn run_known(
     if let Some(answer) =
         lambdas::oidc_advanced_request_params_test::run(realm, capturing, method, args).await
     {
+        return Some(answer.map(Outcome::of));
+    }
+    if let Some(outcome) = cookie_lambdas::run(request, realm, capturing, method, args) {
+        return Some(Ok(outcome));
+    }
+    if let Some(answer) = theme_lambdas::run(capturing, method, args) {
         return Some(answer.map(Outcome::of));
     }
     if let Some(answer) = oauth_lambdas::run(realm, capturing, method, args).await {
