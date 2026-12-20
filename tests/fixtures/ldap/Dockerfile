@@ -2,7 +2,7 @@
 # util/embedded-ldap at 26.5.3), the directory upstream's own LDAP tests run against, so its default tree, its users
 # and its bind DN (`uid=admin,ou=system` / `secret`, ldap-connection.properties) carry over unchanged. Built by
 # tests/common/ldap.rs on first use as keycloak-rs-ldap:26.5.3; the image Makefile's upstream jobs already use.
-FROM maven:3.9.16-eclipse-temurin-21-noble
+FROM maven:3.9.16-eclipse-temurin-21-noble@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
 WORKDIR /ldap
 COPY pom.xml .
 COPY settings-mirror.xml .
