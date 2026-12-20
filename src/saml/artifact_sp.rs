@@ -254,6 +254,15 @@ fn resolve_message(realm: &Realm, client: &Client, artifact: &str) -> Result<Str
 /// The message of an `ArtifactResponse` in a SOAP envelope: `Some((is a Response, its document))`, `None` when the
 /// `ArtifactResponse` carries none. `Err` is the `ProcessingException` / `ParsingException` message.
 fn message_of(body: &str) -> Result<Option<(bool, String)>, String> {
+    Ok(parts_of(body)?.and_then(|(_, any)| any))
+}
+
+/// The `ArtifactResponse` of a SOAP envelope as a document of its own, and the message in it as [`message_of`] has it
+/// (`None` when it carries none).
+pub(super) type Parts = (String, Option<(bool, String)>);
+
+/// [`message_of`] with the `ArtifactResponse` document too (its signature is checked by the broker's endpoint).
+pub(super) fn parts_of(body: &str) -> Result<Option<Parts>, String> {
     let doc = roxmltree::Document::parse(body)
         .map_err(|e| format!("org.keycloak.saml.common.exceptions.ParsingException: {e}"))?;
     let root = doc.root_element();
@@ -288,7 +297,7 @@ fn message_of(body: &str) -> Result<Option<(bool, String)>, String> {
                     | (Some(PROTOCOL_NS), "Status" | "Extensions")
             )
     }) else {
-        return Ok(None);
+        return Ok(Some((standalone(&message, &body[message.range()]), None)));
     };
     let name = any.tag_name().name();
     let is_protocol = any.tag_name().namespace() == Some(PROTOCOL_NS);
@@ -297,7 +306,10 @@ fn message_of(body: &str) -> Result<Option<(bool, String)>, String> {
     if !response && !request {
         return Err("Cannot recognise message contained in ArtifactResponse".into());
     }
-    Ok(Some((response, standalone(&any, &body[any.range()]))))
+    Ok(Some((
+        standalone(&message, &body[message.range()]),
+        Some((response, standalone(&any, &body[any.range()]))),
+    )))
 }
 
 /// An element's text with the namespace declarations it inherits from its ancestors written on it, so it parses on its
@@ -325,7 +337,7 @@ fn standalone(node: &roxmltree::Node, text: &str) -> String {
 
 /// `HttpClient.execute(Soap.createMessage().addToBody(doc).buildHttpPost(uri))`: the status and body. `Err` is the
 /// exception's message (`IOException`).
-async fn post_soap(url: &str, body: &str) -> Result<(u16, Vec<u8>), String> {
+pub(super) async fn post_soap(url: &str, body: &str) -> Result<(u16, Vec<u8>), String> {
     use http_body_util::{BodyExt, Full};
     use hyper_util::rt::TokioIo;
     let rest = url

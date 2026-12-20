@@ -448,6 +448,8 @@ struct Binding<'a> {
     post: bool,
     params: &'a Params,
     request: &'a Request,
+    /// The message came out of an `ArtifactResponse` (`ArtifactBinding`), whose signatures were checked with it.
+    artifact: bool,
 }
 
 impl Binding<'_> {
@@ -465,6 +467,10 @@ impl Binding<'_> {
     /// `verifySignature(SAML_RESPONSE_KEY, holder)`: `Ok(false)` for a `VerificationException`, `Err` for the
     /// `RuntimeException` of a key locator that cannot be built or (POST binding) a key load that failed.
     fn verify_signature(&self, doc: &SamlResponse, idp: &IdentityProvider) -> Result<bool, String> {
+        if self.artifact {
+            // `ArtifactBinding.verifySignature`: the second pass keeps what the first one verified.
+            return Ok(true);
+        }
         if self.post {
             // `PostBinding.verifySignature`: an unsigned login response with assertions is checked on its assertion.
             if !doc.has_signature && doc.is_login_response && doc.assertion_count > 0 {
@@ -653,17 +659,32 @@ async fn execute(
     if saml_request.is_some() {
         return Err("SAML requests at the identity provider endpoint (IdP-initiated logout) are not supported".into());
     }
-    if saml_art.is_some() {
-        return Err(
-            "the SAML artifact binding at the identity provider endpoint is not supported".into(),
-        );
-    }
+    let artifact_params;
+    let (params, post, artifact) = match saml_art {
+        Some(art) => {
+            match handle_saml_art(request, realm, idp, params, art, ev).await? {
+                Ok(embedded) => {
+                    // `execute(null, embeddedResponseAsBase64, null, relayState, clientId)`: the POST binding.
+                    let mut list = vec![("SAMLResponse".to_owned(), embedded)];
+                    if let Some(relay) = params.first("RelayState") {
+                        list.push(("RelayState".to_owned(), relay.to_owned()));
+                    }
+                    artifact_params = Params(list);
+                    (&artifact_params, true, true)
+                }
+                Err(answer) => return Ok(answer),
+            }
+        }
+        None => (params, post, false),
+    };
+    let saml_response = params.first("SAMLResponse");
     let saml_response = saml_response.unwrap_or_default();
     let binding = Binding {
         realm_id: &realm.id,
         post,
         params,
         request,
+        artifact,
     };
     // `handleSamlResponse`.
     let Some(doc) = decode(post, saml_response) else {
@@ -721,8 +742,95 @@ async fn execute(
         no_back_button,
         ev,
         event,
+        artifact,
     )
     .await
+}
+
+/// `handleSamlArt`: the `ArtifactResolve` to the provider's resolution service and the login response embedded in its
+/// `ArtifactResponse`, base64 encoded for the POST binding. `Ok(Err(page))` is an answer upstream returns; `Err` is what
+/// it throws uncaught (`resolveArtifact`'s `RuntimeException`).
+async fn handle_saml_art(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    params: &Params,
+    art: &str,
+    ev: &mut EventBuilder,
+) -> Result<Result<String, Response>, String> {
+    let refuse = |ev: &mut EventBuilder, reason: &str, error: &str, message: &str| {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        if !reason.is_empty() {
+            ev.detail("reason", Some(reason));
+        }
+        ev.error(error);
+        Err(error_page(request, realm, 400, message))
+    };
+    let url = idp
+        .config("artifactResolutionServiceUrl")
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .ok_or("java.lang.RuntimeException: Artifact Resolution Service URL is not configured for the Identity Provider.")?;
+    let resolve = super::broker::artifact_resolve(request, realm, idp, url, art)?;
+    let envelope = super::soap::request_text(&resolve);
+    let unable = |cause: &str| {
+        format!("java.lang.RuntimeException: Unable to resolve a SAML artifact to: {url}: {cause}")
+    };
+    let (_, body) = super::artifact_sp::post_soap(url, &envelope)
+        .await
+        .map_err(|e| unable(&e))?;
+    let Some((response_xml, message)) =
+        super::artifact_sp::parts_of(&String::from_utf8_lossy(&body)).map_err(|e| unable(&e))?
+    else {
+        return Ok(refuse(
+            ev,
+            "invalid_saml_artifact_response",
+            "invalid_request",
+            "invalidRequestMessage",
+        ));
+    };
+    let Some((true, embedded)) = message else {
+        return Ok(refuse(
+            ev,
+            "invalid_saml_artifact_response",
+            "invalid_request",
+            "invalidRequestMessage",
+        ));
+    };
+    let Some(parsed) = parse(&response_xml) else {
+        return Ok(refuse(
+            ev,
+            "invalid_saml_artifact_response",
+            "invalid_request",
+            "invalidRequestMessage",
+        ));
+    };
+    // `verifySignature` of the `ArtifactResponse`: an unsigned one whose response has assertions is checked on them.
+    let embedded_doc = parse(&embedded);
+    if idp_config_true(idp, "validateSignature") {
+        let assertions = embedded_doc.as_ref().is_some_and(|d| d.assertion_count > 0);
+        if parsed.has_signature || !assertions {
+            let binding = Binding {
+                realm_id: &realm.id,
+                post: true,
+                params,
+                request,
+                artifact: false,
+            };
+            let mut signed = parsed;
+            signed.is_login_response = false;
+            if !binding.verify_signature(&signed, idp)? {
+                log_error("artifact binding failed: the ArtifactResponse signature is invalid");
+                return Ok(refuse(
+                    ev,
+                    "",
+                    "invalid_signature",
+                    "identityProviderInvalidSignatureMessage",
+                ));
+            }
+        }
+    }
+    Ok(Ok(crate::crypto::b64(embedded.as_bytes())))
 }
 
 /// `handleLogoutResponse`: the `RelayState` names the user session the browser logout sent to the
@@ -783,6 +891,7 @@ async fn login_response(
     no_back_button: &mut bool,
     ev: &mut EventBuilder,
     event: &mut EventBuilder,
+    artifact: bool,
 ) -> Result<Response, String> {
     // The cookies of an IdP-initiated login's new root session, for the answer.
     let mut cookies = crate::oidc::cookies::Cookies::new(request, realm);
@@ -895,7 +1004,8 @@ async fn login_response(
     let expected_id = tab
         .note(super::broker::SAML_REQUEST_ID_BROKER)
         .map(str::to_owned);
-    if !in_response_to_valid(doc, &assertion, expected_id.as_deref()) {
+    // An artifact's login response is embedded in the `ArtifactResponse`: its `InResponseTo` is not validated.
+    if !artifact && !in_response_to_valid(doc, &assertion, expected_id.as_deref()) {
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         ev.error("invalid_saml_response");
         return Ok(tab_error("invalidRequesterMessage").await);
