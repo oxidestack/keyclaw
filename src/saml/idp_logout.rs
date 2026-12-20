@@ -420,6 +420,10 @@ fn logout_notes_map() -> &'static std::sync::Mutex<std::collections::HashMap<Str
 }
 
 fn set_logout_notes(session_id: &str, notes: LogoutNotes) {
+    if let Some(initiator) = &notes.artifact_initiator {
+        // `clientSession.setAction(LOGGING_OUT)` of the requesting client over the artifact binding.
+        super::artifact::set_logging_out_action(session_id, initiator);
+    }
     logout_notes_map()
         .lock()
         .expect("saml logout notes")
@@ -437,6 +441,7 @@ pub fn logout_notes(session_id: &str) -> Option<LogoutNotes> {
 
 /// The user session is gone: its notes with it.
 pub fn forget_logout_notes(session_id: &str) {
+    super::artifact::forget_actions(session_id);
     logout_notes_map()
         .lock()
         .expect("saml logout notes")
