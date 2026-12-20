@@ -760,6 +760,7 @@ mod tests {
             requirement: 0,
             priority: 0,
             children,
+            flow_id: None,
         };
         let flow = vec![
             exec("cookie", Some("auth-cookie"), vec![]),

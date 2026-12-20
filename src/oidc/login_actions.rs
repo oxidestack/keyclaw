@@ -1843,6 +1843,36 @@ async fn second_factor(
                     save(&mut root, tab);
                     Ok(response)
                 }
+                // `DenyAccessAuthenticator.authenticate` after the second factor: `context.failure(ACCESS_DENIED, <401 error
+                // page>)`; the failure event carries no user.
+                Some(Walked::Challenge(e, Form::DenyAccess)) => {
+                    event.user(None);
+                    event.error("access_denied");
+                    let message = configs
+                        .get(&e.id)
+                        .and_then(|c| c.get("denyErrorMessage"))
+                        .filter(|m| !m.is_empty())
+                        .cloned()
+                        .unwrap_or_else(|| "access-denied".to_owned());
+                    headers.cookies(cookies);
+                    let response = boxed(|| {
+                        browser::tab_error_page(
+                            request,
+                            realm,
+                            client,
+                            &root.id,
+                            &tab,
+                            headers,
+                            true,
+                            401,
+                            &message,
+                            &[],
+                        )
+                    })
+                    .await;
+                    save(&mut root, tab);
+                    Ok(response)
+                }
                 _ => Err("the browser flow after the second factor form is not supported".into()),
             }
         }
