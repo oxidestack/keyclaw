@@ -220,7 +220,7 @@ async fn enabled_credential_types(auth: &Auth<'_>) -> Result<BTreeSet<&'static s
 }
 
 /// `CredentialRepresentation` of a stored credential without its secret data.
-fn credential_json(c: &crate::users::Credential) -> String {
+fn credential_json(c: &crate::users::Credential, threshold: i64) -> String {
     let mut parts = vec![
         format!("\"id\":{}", json_string(&c.id)),
         format!("\"type\":{}", json_string(&c.kind)),
@@ -260,12 +260,89 @@ fn credential_json(c: &crate::users::Credential) -> String {
             info.push(property("webauthn-transports", &transports.join(", ")));
         }
     }
+    let message = |key: &str, parameter: &str| {
+        format!(
+            "{{\"key\":{},\"parameters\":[{}]}}",
+            json_string(key),
+            json_string(parameter)
+        )
+    };
+    // `RecoveryAuthnCodesCredentialProvider.getCredentialMetadata`: the codes used, and a warning below the threshold.
+    let mut head = String::new();
+    let mut warning = String::new();
+    if c.kind == "recovery-authn-codes"
+        && let Ok(v) = serde_json::from_str::<Value>(&c.credential_data)
+    {
+        let total = v.get("totalCodes").and_then(Value::as_i64).unwrap_or(0);
+        let remaining = v.get("remainingCodes").and_then(Value::as_i64).unwrap_or(0);
+        head = format!(
+            "\"infoMessage\":{},",
+            message(
+                "recovery-codes-number-used",
+                &format!("{}/{total}", total - remaining)
+            )
+        );
+        if remaining < threshold {
+            warning = format!(
+                "\"warningMessageTitle\":{},\"warningMessageDescription\":{{\"key\":\"recovery-codes-generate-new-codes\"}},",
+                message("recovery-codes-number-remaining", &remaining.to_string())
+            );
+        }
+    }
     let info = if info.is_empty() {
         String::new()
     } else {
         format!("\"infoProperties\":[{}],", info.join(","))
     };
-    format!("{{{info}\"credential\":{{{}}}}}", parts.join(","))
+    format!(
+        "{{{head}{info}{warning}\"credential\":{{{}}}}}",
+        parts.join(",")
+    )
+}
+
+/// `RecoveryAuthnCodesCredentialProvider.getWarningThreshold`: the `warning_threshold` of the realm's
+/// `CONFIGURE_RECOVERY_AUTHN_CODES` action, else the deprecated password policy term, else 4.
+async fn recovery_codes_warning_threshold(auth: &Auth<'_>) -> Result<i64, String> {
+    let backend = store::backend();
+    if let Some(action) = auth
+        .realm
+        .required_actions
+        .iter()
+        .find(|a| a.provider_id == "CONFIGURE_RECOVERY_AUTHN_CODES")
+    {
+        let providers = backend
+            .select(
+                "required_action_provider",
+                &[
+                    ("realm_id", json!(auth.realm.id)),
+                    ("alias", json!(action.alias)),
+                ],
+            )
+            .await?;
+        if let Some(p) = providers.iter().last() {
+            let config = backend
+                .select(
+                    "required_action_config",
+                    &[
+                        ("required_action_id", json!(p.str("id"))),
+                        ("name", json!("warning_threshold")),
+                    ],
+                )
+                .await?;
+            if let Some(v) = config.iter().next().and_then(|c| c.opt("value")) {
+                return v.parse().map_err(|_| {
+                    format!("java.lang.NumberFormatException: For input string: \"{v}\"")
+                });
+            }
+        }
+    }
+    let policy = crate::credential::PasswordPolicy::parse(auth.realm.column_str("password_policy"));
+    Ok(policy
+        .terms
+        .iter()
+        .find(|(n, _)| n == "recoveryCodesWarningThreshold")
+        .and_then(|(_, v)| v.as_deref()?.parse().ok())
+        .unwrap_or(4))
 }
 
 fn query(request: &Request, name: &str) -> Option<String> {
@@ -328,7 +405,15 @@ async fn list(request: &Request, auth: &Auth<'_>) -> Result<Response, String> {
         }
         parts.push(format!("\"removeable\":{}", m.removeable));
         if include {
-            let mut list: Vec<String> = owned.iter().map(|c| credential_json(c)).collect();
+            let threshold = if provider == "recovery-authn-codes" {
+                recovery_codes_warning_threshold(auth).await?
+            } else {
+                0
+            };
+            let mut list: Vec<String> = owned
+                .iter()
+                .map(|c| credential_json(c, threshold))
+                .collect();
             if provider == "password" {
                 // `ModelToRepresentation.toRepresentation` of a model without id, label or data.
                 list.extend(federated.iter().map(|f| {
