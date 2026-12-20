@@ -152,12 +152,61 @@ const PBKDF2: [Pbkdf2; 3] = [
     },
 ];
 
+/// Whether `session.getProvider(PasswordHashProvider.class, id)` finds a provider.
+pub fn hash_provider_exists(id: &str) -> bool {
+    id == "argon2" || pbkdf2_provider(id).is_some()
+}
+
 fn pbkdf2_provider(id: &str) -> Option<Pbkdf2> {
     PBKDF2.iter().copied().find(|p| p.id == id)
 }
 
-fn pbkdf2_derive(prf: Prf, password: &str, salt: &[u8], iterations: u32, bytes: usize) -> Vec<u8> {
+/// `AbstractPbkdf2PasswordHashProviderFactory.maxPaddingLength` of each provider in [`PBKDF2`] order: the factory's
+/// `max-padding-length` property (default 0, none) which the old suite's `configurePaddingForKeycloak` replaces at run
+/// time.
+static MAX_PADDING: [std::sync::atomic::AtomicI32; 3] = [
+    std::sync::atomic::AtomicI32::new(0),
+    std::sync::atomic::AtomicI32::new(0),
+    std::sync::atomic::AtomicI32::new(0),
+];
+
+fn padding_slot(id: &str) -> Option<&'static std::sync::atomic::AtomicI32> {
+    PBKDF2
+        .iter()
+        .position(|p| p.id == id)
+        .map(|i| &MAX_PADDING[i])
+}
+
+/// `factory.setMaxPaddingLength(length)` of the PBKDF2 provider `id`: the previous length, or `None` for an unknown
+/// provider.
+pub fn set_max_padding_length(id: &str, length: i32) -> Option<i32> {
+    padding_slot(id).map(|s| s.swap(length, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// `PaddingUtils.padding(rawPassword, maxPaddingLength)`: shorter passwords get `\0` characters up to the length (in
+/// UTF-16 units, as Java counts).
+fn padded(password: &str, max: i32) -> std::borrow::Cow<'_, str> {
+    let units = password.encode_utf16().count();
+    if max > 0 && units < max as usize {
+        let mut out = String::from(password);
+        out.extend(std::iter::repeat_n('\0', max as usize - units));
+        std::borrow::Cow::Owned(out)
+    } else {
+        std::borrow::Cow::Borrowed(password)
+    }
+}
+
+fn pbkdf2_derive(
+    id: &str,
+    prf: Prf,
+    password: &str,
+    salt: &[u8],
+    iterations: u32,
+    bytes: usize,
+) -> Vec<u8> {
     let mut out = vec![0u8; bytes];
+    let max = padding_slot(id).map_or(0, |s| s.load(std::sync::atomic::Ordering::Relaxed));
+    let password = padded(password, max);
     let p = password.as_bytes();
     let _ = match prf {
         Prf::Sha1 => pbkdf2::pbkdf2::<hmac::Hmac<sha1::Sha1>>(p, salt, iterations, &mut out),
@@ -358,6 +407,7 @@ pub fn verify(password: &str, stored: &StoredPassword) -> bool {
         return false;
     }
     b64(&pbkdf2_derive(
+        provider.id,
         provider.prf,
         password,
         &stored.salt,
@@ -454,7 +504,14 @@ fn encode_with(a: &Argon2Settings, policy: &PasswordPolicy, password: &str) -> (
     if iterations == -1 {
         iterations = p.iterations;
     }
-    let hash = pbkdf2_derive(p.prf, password, &salt, iterations as u32, p.key_bits / 8);
+    let hash = pbkdf2_derive(
+        p.id,
+        p.prf,
+        password,
+        &salt,
+        iterations as u32,
+        p.key_bits / 8,
+    );
     (
         secret_json(&b64(&hash), &salt),
         format!(
@@ -634,7 +691,7 @@ mod tests {
     /// PBKDF2-HMAC-SHA1 test vector (RFC 6070, 2 iterations, 20 bytes): Java's `PBEKeySpec` is the same function.
     #[test]
     fn pbkdf2_matches_the_rfc_vectors() {
-        let out = pbkdf2_derive(Prf::Sha1, "password", b"salt", 2, 20);
+        let out = pbkdf2_derive("pbkdf2", Prf::Sha1, "password", b"salt", 2, 20);
         let hex: String = out.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, "ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957");
         let stored = StoredPassword {

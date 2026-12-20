@@ -215,7 +215,16 @@ pub fn password_policy(policy: &str) -> Result<Option<String>, Failure> {
             {
                 return Err(invalid("Not a valid number"));
             }
-        } else if NO_CONFIG_POLICIES.contains(&key.as_str()) || key == "hashAlgorithm" {
+        } else if NO_CONFIG_POLICIES.contains(&key.as_str()) {
+        } else if key == "hashAlgorithm" {
+            // `HashAlgorithmPasswordPolicyProviderFactory.parseConfig`.
+            match config.as_deref() {
+                None => return Err(invalid("Password hashing provider id must be set")),
+                Some(c) if !crate::credential::hash_provider_exists(c) => {
+                    return Err(invalid("Password hashing provider not found"));
+                }
+                Some(_) => {}
+            }
         } else if key == "forceExpiredPasswordChange" {
             // `Integer.valueOf` outside the config-exception handling.
             if let Some(c) = config
