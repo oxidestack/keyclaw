@@ -1,0 +1,49 @@
+# osv-scanner configuration: why each advisory that remains after `cargo update` does not call for a fix here.
+# Run `osv-scanner scan source -r .` to see what is left; an entry that no longer matches is deleted.
+# Nothing here is a blanket "accepted risk": a Rust hit is either upgraded away or named below with its reason.
+
+# ---- Rust (Cargo.lock) ------------------------------------------------------------------------------------------
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = """curve25519-dalek 4.1.3: the flaw is in the AVX-512 backend only. On 4.x that backend needs a nightly \
+compiler plus the `unstable_avx512` cfg (or, before 4.2, nightly and a CPU with avx512ifma); keyclaw builds on stable \
+with the serial/AVX2 backends, which the advisory states are not affected. The fixed 5.1.0 is a major bump that \
+mysql_common (through mysql_async) does not accept yet; revisit when it does."""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0071"
+reason = """rsa 0.9.x (Marvin timing side channel): no fixed release exists. keyclaw uses rsa because Keycloak does RSA \
+signing, decryption and key generation, and the oracle's Java providers have the same class of exposure. The attack \
+needs many precisely timed observations of private-key operations; tracked for the day a constant-time release \
+(rsa 0.10) ships, then it is upgraded."""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono: informational 'unmaintained' notice, no vulnerability. Pulled in by java-compat-rs (a project crate) and others; no drop-in replacement with Java's date semantics."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+reason = "chrono-tz: informational 'unmaintained' notice, no vulnerability. Its tz database is what java-compat-rs maps Java time-zone ids onto."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+reason = "proc-macro-error: informational 'unmaintained' notice. A build-time proc-macro dependency of linked-data-derive (json-ld); it never runs in the shipped binary."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0215"
+reason = "smallstr: informational 'unmaintained' notice, no vulnerability. A string container used by json-syntax (json-ld); no safer fork is available."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+reason = "unsafe-libyaml: informational 'unmaintained' notice. Reached through serde_yaml, which reads keyclaw's own bundled YAML (uaparser regexes) and operator-written files, never untrusted network input."
+
+# ---- Maven (poms) -----------------------------------------------------------------------------------------------
+# Every Maven pom in the tree is either inside the read-only `upstream/keycloak` submodule (Keycloak's own build, 26.5.3,
+# kept verbatim and never compiled into keyclaw) or a test harness (`upstream-tests/`, `tests/fixtures/ldap`)
+# that runs upstream's suites against a throwaway server. None of it is shipped: the product is the Rust binary.
+
+[[PackageOverrides]]
+ecosystem = "Maven"
+ignore = true
+reason = "Build and test tooling only (read-only upstream/keycloak submodule, upstream-tests/, tests/fixtures/ldap); not part of the shipped keyclaw binary or image."

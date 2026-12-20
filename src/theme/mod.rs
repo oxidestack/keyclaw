@@ -286,13 +286,14 @@ impl Jar {
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let files: std::collections::HashSet<String> = archive
             .file_names()
+            .filter_map(Result::ok)
             .filter(|n| !n.ends_with('/'))
-            .map(str::to_owned)
+            .map(Cow::into_owned)
             .collect();
         let mut dirs: std::collections::HashSet<String> = archive
             .file_names()
-            .filter_map(|n| n.strip_suffix('/'))
-            .map(str::to_owned)
+            .filter_map(Result::ok)
+            .filter_map(|n| n.strip_suffix('/').map(str::to_owned))
             .collect();
         for f in &files {
             let mut p = f.as_str();

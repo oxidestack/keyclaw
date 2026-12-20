@@ -7,6 +7,19 @@ and why it is in the repository. Sizes are in bytes. Hashes of the JARs under `t
 Keycloak, the code and the artifacts it builds, is licensed under the Apache License 2.0 (see `NOTICE`). Files
 copied verbatim from it stay byte for byte as the oracle ships them.
 
+## Why these stay in the repository
+
+OpenSSF Scorecard's Binary-Artifacts check counts every tracked JAR. They stay, on purpose, to keep the build and the
+test run offline-capable and byte-reproducible:
+
+- the four theme archives are compile-time inputs (`include_bytes!`), copied from the oracle image rather than
+  published as one set anywhere else; fetching them at build time would make `cargo build` depend on the network
+  and on an image pull;
+- the test archives are either built from the pinned `upstream/keycloak` submodule (not published on Maven Central),
+  or Central artifacts at a fixed version, each with a `.sha1` of its bytes that `class-server/fetch-central.sh` and
+  the old-suite fixtures target check. Moving only the Central ones out would remove a minority of the files
+  and leave the check's result unchanged while making the offline test run depend on the network.
+
 ## Keycloak theme archives (`src/theme/jars/`)
 
 Copied unmodified from the oracle image's `lib/lib/main`. They are embedded in the binary with `include_bytes!`

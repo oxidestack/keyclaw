@@ -4,7 +4,7 @@
 # with keycloak-rs's binary standing where the distribution's `bin/kc.sh` stands.
 
 # The oracle image, whose operating system files this image reuses (see the `os` stage).
-ARG ORACLE_IMAGE=quay.io/keycloak/keycloak:26.5.3
+ARG ORACLE_IMAGE=quay.io/keycloak/keycloak:26.5.3@sha256:5a236ae4dd8ece77490115bace15a11a4d15e9cbcf58a490b95a7da2cd71d32a
 
 # keyclaw, kcadm and kcreg (client-cli-rs) as static binaries, so they run on the ubi9-micro base whatever
 # its glibc. The stage runs on the build host's platform and cross-compiles for the target's (`make image PLATFORMS=linux/amd64,linux/arm64`):
@@ -14,7 +14,7 @@ ARG ORACLE_IMAGE=quay.io/keycloak/keycloak:26.5.3
 # binfmt handler of a macOS Docker VM, where the amd64 image runs on Apple silicon) crashed while mapping it in ~1 % of
 # starts, before the binary ran; a position-independent binary does not trip it. A build for the host's
 # own architecture uses plain cargo.
-FROM --platform=$BUILDPLATFORM rust:1-alpine AS build
+FROM --platform=$BUILDPLATFORM rust:1-alpine@sha256:68c96a48cf7f805dc474b7f73379b03b79753d9894bf35d2fbdfa5c59b06e8b0 AS build
 ARG BUILDARCH
 ARG TARGETARCH
 RUN apk add --no-cache musl-dev \
@@ -53,7 +53,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # image does not carry; the database is the oracle's own, edited by `docker/remove-jdk-rpmdb.sh`.
 FROM ${ORACLE_IMAGE} AS oracle
 
-FROM --platform=$BUILDPLATFORM alpine:3 AS rpmdb
+FROM --platform=$BUILDPLATFORM alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS rpmdb
 RUN apk add --no-cache sqlite
 COPY --from=oracle /var/lib/rpm/rpmdb.sqlite /rpmdb/rpmdb.sqlite
 COPY docker/remove-jdk-rpmdb.sh /remove-jdk-rpmdb.sh
