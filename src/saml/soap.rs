@@ -182,14 +182,8 @@ pub(super) fn message(
     envelope(realm, status, declares, header, &Headers::default(), &text)
 }
 
-fn envelope(
-    realm: &Realm,
-    status: u16,
-    declares: &[(&'static str, &'static str)],
-    header: &str,
-    headers: &Headers,
-    body: &str,
-) -> Response {
+/// The SOAP 1.1 envelope text as SAAJ writes it, around `body`.
+fn envelope_text(declares: &[(&'static str, &'static str)], header: &str, body: &str) -> String {
     let mut names: Vec<(String, &str)> = vec![("xmlns:SOAP-ENV".to_owned(), SOAP_NS)];
     names.extend(declares.iter().map(|(p, ns)| (format!("xmlns:{p}"), *ns)));
     names.sort();
@@ -202,9 +196,27 @@ fn envelope(
     } else {
         format!("<SOAP-ENV:Header>{header}</SOAP-ENV:Header>")
     };
-    let text = format!(
+    format!(
         "<SOAP-ENV:Envelope{declarations}>{header}<SOAP-ENV:Body>{body}</SOAP-ENV:Body></SOAP-ENV:Envelope>"
-    );
+    )
+}
+
+/// `Soap.createMessage().addToBody(document)` as a request body: the document inside a SAAJ envelope.
+pub(super) fn request_text(body: &El) -> String {
+    let mut text = String::new();
+    xml::write_saaj(body, &mut text);
+    envelope_text(&[], "", &text)
+}
+
+fn envelope(
+    realm: &Realm,
+    status: u16,
+    declares: &[(&'static str, &'static str)],
+    header: &str,
+    headers: &Headers,
+    body: &str,
+) -> Response {
+    let text = envelope_text(declares, header, body);
     let mut r = Response::new(status);
     for (name, value) in &headers.0 {
         r = r.header(name, value.clone());

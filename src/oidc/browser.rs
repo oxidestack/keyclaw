@@ -3037,10 +3037,10 @@ pub async fn finish_with(
         let user = match &authenticated {
             Authenticated::Form { user, .. } | Authenticated::Cookie { user, .. } => user,
         };
-        let notes = crate::saml::login::client_session_notes(realm, client, tab, user)
-            .await?
-            .ok_or("a SAML login without a name ID is not ported")?;
-        for (k, v) in &notes {
+        // `None` inside: no name ID in the format (`SamlProtocol.authenticated` answers `InvalidNameIDPolicy` after
+        // the session was attached).
+        let notes = crate::saml::login::client_session_notes(realm, client, tab, user).await?;
+        for (k, v) in notes.iter().flatten() {
             client_notes.insert(k.clone(), JValue::str(v.clone()));
         }
         Some(notes)
@@ -3231,6 +3231,30 @@ pub async fn finish_with(
     headers.cookies(cookies);
 
     if let Some(notes) = saml_notes {
+        let Some(notes) = notes else {
+            auth_session::after_success(realm, root_id, &tab.tab_id);
+            event
+                .event("LOGIN")
+                .user(Some(&user.id))
+                .session(Some(&sid));
+            if flow_details {
+                event
+                    .detail(details::AUTH_METHOD, Some("saml"))
+                    .detail("redirect_uri", Some(&tab.redirect_uri));
+            }
+            if !event.has_detail("consent") {
+                event.detail("consent", Some("no_consent_required"));
+            }
+            event.detail("code_id", Some(&sid)).detail(
+                details::USERNAME,
+                Some(tab.attempted_username.as_deref().unwrap_or(&user.username)),
+            );
+            let response =
+                crate::saml::invalid_name_id_policy(request, realm, client, root_id, tab, headers)
+                    .await?;
+            event.success();
+            return Ok(response);
+        };
         auth_session::after_success(realm, root_id, &tab.tab_id);
         event
             .event("LOGIN")

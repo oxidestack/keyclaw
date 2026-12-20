@@ -2464,6 +2464,7 @@ async fn stage_update_with(
     }
     // `clientIdChanged`.
     let new_client_id = text(field(&rep, "clientId"));
+    let mut renamed_saml: Option<String> = None;
     if let Some(new) = &new_client_id
         && *new != client.client_id
     {
@@ -2508,6 +2509,9 @@ async fn stage_update_with(
                 "saml.artifact.binding.identifier",
                 Some(&artifact_binding_identifier(new)),
             );
+            // `ClientManager.clientIdChanged` also puts it into the representation, so the attributes applied
+            // below do not bring the old identifier back.
+            renamed_saml = Some(artifact_binding_identifier(new));
         }
     }
     // `RepresentationToModel.updateClient` publishes `ClientIdChangeEvent` on `!Objects.equals(rep.getClientId(),
@@ -2589,7 +2593,19 @@ async fn stage_update_with(
         if k == "realm_client" {
             continue;
         }
+        let v = match (&renamed_saml, k.as_str()) {
+            (Some(identifier), "saml.artifact.binding.identifier") => Some(identifier.clone()),
+            _ => v,
+        };
         model_clients::set_attribute(&mut st, id, &k, v.as_deref());
+    }
+    if let Some(identifier) = &renamed_saml {
+        model_clients::set_attribute(
+            &mut st,
+            id,
+            "saml.artifact.binding.identifier",
+            Some(identifier),
+        );
     }
     if let Err(message) = flow_binding_overrides(&mut st, target, id, &rep, false) {
         return Err(server_error(&message));

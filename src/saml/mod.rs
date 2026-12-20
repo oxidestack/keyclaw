@@ -17,6 +17,7 @@
 
 pub mod artifact;
 pub mod artifact_sp;
+pub mod backchannel;
 pub mod broker;
 pub mod broker_endpoint;
 pub mod broker_logout;
@@ -1117,6 +1118,7 @@ async fn passive_error(
         post,
         STATUS_NO_PASSIVE,
         headers,
+        true,
     )
     .await
     .map(Some)
@@ -1167,9 +1169,57 @@ pub async fn consent_denied(
         post,
         STATUS_REQUEST_DENIED,
         headers,
+        true,
     )
     .await
 }
+
+/// `SamlProtocol.authenticated` when no name ID mapper or format gives a value: `samlErrorMessage` with
+/// `InvalidNameIDPolicy` to the tab's redirect URI over the login's binding, after the user session was attached.
+pub async fn invalid_name_id_policy(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    root_id: &str,
+    tab: &AuthSession,
+    headers: Headers,
+) -> Result<Response, String> {
+    let post = tab.note(SAML_BINDING) == Some(POST_BINDING)
+        || client_flag(client, "saml.force.post.binding");
+    // `samlErrorMessage(null, ...)`: no authentication session, so the page has no `checkAuthSession` script.
+    let mut response = error_message(
+        request,
+        realm,
+        client,
+        &tab.redirect_uri,
+        root_id,
+        tab,
+        tab.note(RELAY_STATE),
+        post,
+        STATUS_INVALID_NAME_ID_POLICY,
+        headers,
+        false,
+    )
+    .await?;
+    // The login form's POST: `BrowserHistoryHelper` adds its `history.replaceState` script to the page.
+    if post && request.method == "POST" {
+        let mut finished = tab.clone();
+        finished.execution = None;
+        let url = browser::action_url(request, realm, &finished, None, browser::AUTHENTICATE_PATH);
+        let body = browser::with_history_replace(&String::from_utf8_lossy(&response.body), &url);
+        for h in &mut response.headers {
+            if h.0.eq_ignore_ascii_case("content-length") {
+                h.1 = body.len().to_string();
+            }
+        }
+        response.body = body.into_bytes();
+    }
+    Ok(response)
+}
+
+/// `JBossSAMLURIConstants.STATUS_INVALID_NAMEIDPOLICY`.
+const STATUS_INVALID_NAME_ID_POLICY: &str =
+    "urn:oasis:names:tc:SAML:2.0:status:InvalidNameIDPolicy";
 
 /// `samlErrorMessage`: `SAML2ErrorResponseBuilder`'s `Response` (`Responder` with `status` as its second-level code) to
 /// `redirect` over the POST or redirect binding, signed with the realm's key when the client requires the realm's
@@ -1186,6 +1236,7 @@ async fn error_message(
     post: bool,
     status: &str,
     headers: Headers,
+    page_root: bool,
 ) -> Result<Response, String> {
     use xml::el;
     let issuer = crate::oidc::verify::realm_url(request, realm);
@@ -1227,8 +1278,9 @@ async fn error_message(
         post,
         signing.as_ref(),
         headers,
-        // The authentication session still exists when the page is rendered (`checkAuthSession`).
-        Some(root_id),
+        // The authentication session still exists when the page is rendered (`checkAuthSession`), unless
+        // `samlErrorMessage` was called without it.
+        page_root.then_some(root_id),
     )
     .await
 }

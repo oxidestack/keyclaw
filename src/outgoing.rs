@@ -209,6 +209,17 @@ pub fn post_bytes(url: &str, content_type: &str, body: Vec<u8>) -> Result<Respon
         .map_err(|e| e.trace())
 }
 
+/// `Soap.SoapMessageBuilder.call(url, session)` (`SamlProtocol.backchannelLogout`): an `HttpPost` of the SOAP 1.1
+/// envelope as `text/xml; charset=utf-8` with the `SOAPAction` header on the shared client. `Err` is the exception's
+/// trace.
+pub fn post_soap(url: &str, soap_action: &str, envelope: &str) -> Result<Response, String> {
+    let headers = [("SOAPAction", soap_action)];
+    let entity = ("text/xml; charset=utf-8", envelope.as_bytes().to_vec());
+    Outgoing::new("POST", url, &headers, Some(entity))
+        .run()
+        .map_err(|e| e.trace())
+}
+
 /// `HttpClientProvider.postText(uri, text)` (`DefaultHttpClientFactory`): an `HttpPost` of a `text/plain` entity on the
 /// shared client, answering the status. The oracle sends `Content-Type: text/plain; charset=ISO-8859-1` (captured
 /// 2026-10-04, dispatch item 102-2); `text` is encoded as ISO-8859-1 too (the callers post compact JWS, ASCII).

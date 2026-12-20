@@ -1,0 +1,180 @@
+{
+ "description": "SamlProtocol.authenticated without a name ID: a user lacking the attribute of a saml-user-attribute-nameid-mapper gets a Responder/InvalidNameIDPolicy Response over POST to the assertion consumer URL after the session was attached (NameIdMapperTest.testNameIdMapperValueIsNull); a user with the attribute gets the assertion. Both through the login form, the first again through the SSO cookie.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_saml": {
+  "mask": [
+   "X509Certificate",
+   "KeyName"
+  ]
+ },
+ "mask": [
+  "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "(?<masked>ID_[0-9a-f-]{36})",
+  "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+  "(?<masked>[0-9]{10,13})"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"samlnid\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000001462\",\"username\":\"no-attr\",\"enabled\":true,\"email\":\"no@localhost\",\"firstName\":\"No\",\"lastName\":\"Attr\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]},{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000001463\",\"username\":\"has-attr\",\"enabled\":true,\"email\":\"has@localhost\",\"firstName\":\"Has\",\"lastName\":\"Attr\",\"attributes\":{\"keycloak\":[\"kv\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}]}],\"clients\":[{\"id\":\"c1462-1\",\"clientId\":\"n1\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"n1\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\",\"saml_name_id_format\":\"username\"},\"protocolMappers\":[{\"name\":\"nid\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-nameid-mapper\",\"config\":{\"mapper.nameid.format\":\"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\",\"user.attribute\":\"keycloak\"}}]}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/samlnid/users/profile",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"unmanagedAttributePolicy\": \"ENABLED\", \"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/samlnid/protocol/saml/clients/n1",
+   "capture": {
+    "code1": "session_code=([A-Za-z0-9_-]+)",
+    "exec1": "execution=([0-9a-f-]+)",
+    "tab1": "tab_id=([A-Za-z0-9_-]+)",
+    "data1": "client_data=([A-Za-z0-9_-]+)",
+    "sess1": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash1": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart1": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/samlnid/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=n1&tab_id={{tab1}}&client_data={{data1}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sess1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+   },
+   "body": "username=no-attr&password=password&credentialId=",
+   "capture": {
+    "id1": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kc1": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/samlnid/protocol/saml/clients/n1",
+   "capture": {
+    "code2": "session_code=([A-Za-z0-9_-]+)",
+    "exec2": "execution=([0-9a-f-]+)",
+    "tab2": "tab_id=([A-Za-z0-9_-]+)",
+    "data2": "client_data=([A-Za-z0-9_-]+)",
+    "sess2": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash2": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart2": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/samlnid/login-actions/authenticate?session_code={{code2}}&execution={{exec2}}&client_id=n1&tab_id={{tab2}}&client_data={{data2}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sess2}}; KC_AUTH_SESSION_HASH={{hash2}}; KC_RESTART={{restart2}}"
+   },
+   "body": "username=has-attr&password=password&credentialId=",
+   "capture": {
+    "id2": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kc2": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/samlnid/protocol/saml/clients/n1",
+   "headers": {
+    "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlnid/events?type=LOGIN",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}

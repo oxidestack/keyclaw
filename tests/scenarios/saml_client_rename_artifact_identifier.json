@@ -1,0 +1,146 @@
+{
+ "description": "Renaming a SAML client recomputes saml.artifact.binding.identifier from the new clientId even when the PUT representation carries the old identifier (ArtifactBindingTest.testArtifactBindingIdentifierChangedWhenClientIdChanged); the rename back restores it. The answers are read through the client search by the identifier (secret and attribute order are noise).",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_saml": {
+  "mask": [
+   "X509Certificate",
+   "KeyName"
+  ]
+ },
+ "mask": [
+  "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "(?<masked>ID_[0-9a-f-]{36})",
+  "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+  "(?<masked>[0-9]{10,13})",
+  "\"secret\":\"(?<masked>[^\"]+)\"",
+  "\"attributes\":\\{(?<masked>[^}]*)\\}",
+  "\"(?:default|optional)ClientScopes\":\\[(?<masked>[^\\]]*)\\]"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"samlart\",\"enabled\":true,\"clients\":[{\"id\":\"c1462-a\",\"clientId\":\"art-sp\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\"}}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlart/clients/c1462-a",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "compare_body": false,
+   "capture": {
+    "old": "saml.artifact.binding.identifier\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/samlart/clients/c1462-a",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"renamed-sp\",\"attributes\":{\"saml.artifact.binding.identifier\":\"{{old}}\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlart/clients/c1462-a",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "compare_body": false,
+   "capture": {
+    "new": "saml.artifact.binding.identifier\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlart/clients?clientId=renamed-sp&briefRepresentation=true&q=saml.artifact.binding.identifier:{{old}}",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlart/clients?clientId=renamed-sp&briefRepresentation=true&q=saml.artifact.binding.identifier:{{new}}",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/samlart/clients/c1462-a",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\":\"art-sp\",\"attributes\":{\"saml.artifact.binding.identifier\":\"{{new}}\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlart/clients?clientId=art-sp&briefRepresentation=true&q=saml.artifact.binding.identifier:{{old}}",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/samlart/clients?clientId=art-sp&briefRepresentation=true&q=saml.artifact.binding.identifier:{{new}}",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}
