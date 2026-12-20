@@ -638,6 +638,7 @@ mod challenged_tests {
             requirement: 0,
             priority: 0,
             children,
+            flow_id: None,
         }
     }
 

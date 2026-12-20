@@ -1,0 +1,178 @@
+{
+  "note": "ConditionalSubFlowExecutedAuthenticator: the browser flow `dummy` = REQUIRED testsuite-dummy-passthrough, CONDITIONAL `two fa` (conditional-user-configured, auth-otp-form), CONDITIONAL `two fa executed` (conditional-sub-flow-executed on `two fa` or on a flow the realm lacks, then deny-access-authenticator); executed/not-executed checks for a user with and without OTP. Realms sfx (executed), sfn (not-executed), sfix/sfin (invalid flow). The realms' events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sfx\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"plain\", \"enabled\": true, \"email\": \"plain@test.com\", \"firstName\": \"P\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"with-otp\", \"enabled\": true, \"email\": \"otp@test.com\", \"firstName\": \"O\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"otp\", \"secretData\": \"{\\\"value\\\":\\\"DJmQfC73VGFhw7D4QJ8A\\\"}\", \"credentialData\": \"{\\\"subType\\\":\\\"totp\\\",\\\"digits\\\":6,\\\"period\\\":30,\\\"algorithm\\\":\\\"HmacSHA1\\\",\\\"counter\\\":0}\"}]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"testsuite-dummy-passthrough\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 30, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa executed\"}]}, {\"alias\": \"two fa\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-user-configured\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"auth-otp-form\"}]}, {\"alias\": \"two fa executed\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-sub-flow-executed\", \"authenticatorConfig\": \"check\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"deny-access-authenticator\"}]}], \"authenticatorConfig\": [{\"alias\": \"check\", \"config\": {\"flow_to_check\": \"two fa\", \"check_result\": \"executed\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sfn\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"plain\", \"enabled\": true, \"email\": \"plain@test.com\", \"firstName\": \"P\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"with-otp\", \"enabled\": true, \"email\": \"otp@test.com\", \"firstName\": \"O\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"otp\", \"secretData\": \"{\\\"value\\\":\\\"DJmQfC73VGFhw7D4QJ8A\\\"}\", \"credentialData\": \"{\\\"subType\\\":\\\"totp\\\",\\\"digits\\\":6,\\\"period\\\":30,\\\"algorithm\\\":\\\"HmacSHA1\\\",\\\"counter\\\":0}\"}]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"testsuite-dummy-passthrough\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 30, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa executed\"}]}, {\"alias\": \"two fa\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-user-configured\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"auth-otp-form\"}]}, {\"alias\": \"two fa executed\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-sub-flow-executed\", \"authenticatorConfig\": \"check\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"deny-access-authenticator\"}]}], \"authenticatorConfig\": [{\"alias\": \"check\", \"config\": {\"flow_to_check\": \"two fa\", \"check_result\": \"not-executed\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sfix\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"plain\", \"enabled\": true, \"email\": \"plain@test.com\", \"firstName\": \"P\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"with-otp\", \"enabled\": true, \"email\": \"otp@test.com\", \"firstName\": \"O\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"otp\", \"secretData\": \"{\\\"value\\\":\\\"DJmQfC73VGFhw7D4QJ8A\\\"}\", \"credentialData\": \"{\\\"subType\\\":\\\"totp\\\",\\\"digits\\\":6,\\\"period\\\":30,\\\"algorithm\\\":\\\"HmacSHA1\\\",\\\"counter\\\":0}\"}]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"testsuite-dummy-passthrough\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 30, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa executed\"}]}, {\"alias\": \"two fa\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-user-configured\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"auth-otp-form\"}]}, {\"alias\": \"two fa executed\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-sub-flow-executed\", \"authenticatorConfig\": \"check\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"deny-access-authenticator\"}]}], \"authenticatorConfig\": [{\"alias\": \"check\", \"config\": {\"flow_to_check\": \"invalid flow\", \"check_result\": \"executed\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sfin\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"users\": [{\"username\": \"plain\", \"enabled\": true, \"email\": \"plain@test.com\", \"firstName\": \"P\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"with-otp\", \"enabled\": true, \"email\": \"otp@test.com\", \"firstName\": \"O\", \"lastName\": \"T\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"otp\", \"secretData\": \"{\\\"value\\\":\\\"DJmQfC73VGFhw7D4QJ8A\\\"}\", \"credentialData\": \"{\\\"subType\\\":\\\"totp\\\",\\\"digits\\\":6,\\\"period\\\":30,\\\"algorithm\\\":\\\"HmacSHA1\\\",\\\"counter\\\":0}\"}]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"testsuite-dummy-passthrough\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 20, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa\"}, {\"requirement\": \"CONDITIONAL\", \"priority\": 30, \"authenticatorFlow\": true, \"userSetupAllowed\": false, \"flowAlias\": \"two fa executed\"}]}, {\"alias\": \"two fa\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-user-configured\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"auth-otp-form\"}]}, {\"alias\": \"two fa executed\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"conditional-sub-flow-executed\", \"authenticatorConfig\": \"check\"}, {\"requirement\": \"REQUIRED\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticator\": \"deny-access-authenticator\"}]}], \"authenticatorConfig\": [{\"alias\": \"check\", \"config\": {\"flow_to_check\": \"invalid flow\", \"check_result\": \"not-executed\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"plain\", \"clientId\": \"test-app\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfx/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=pl"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfn/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=pl"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfix/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=pl"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfin/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=pl"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"with-otp\", \"clientId\": \"test-app\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfx/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=wi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfn/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=wi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfix/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=wi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/sfin/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=wi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sfx/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sfn/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sfix/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sfin/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

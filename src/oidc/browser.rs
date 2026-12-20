@@ -248,8 +248,8 @@ async fn flow(flow_id: &str) -> Result<Vec<Execution>, String> {
             .opt("auth_flow_id")
             .filter(|_| truthy(e.value("authenticator_flow")))
             .map(str::to_owned);
-        let children = match sub {
-            Some(sub) => Box::pin(flow(&sub)).await?,
+        let children = match &sub {
+            Some(sub) => Box::pin(flow(sub)).await?,
             None => Vec::new(),
         };
         out.push(Execution {
@@ -258,6 +258,7 @@ async fn flow(flow_id: &str) -> Result<Vec<Execution>, String> {
             requirement: int(e.value("requirement")),
             priority: int(e.value("priority")),
             children,
+            flow_id: sub,
         });
     }
     crate::realm::model::sort_executions(&mut out);
@@ -899,11 +900,62 @@ fn holds_completed(e: &Execution, ctx: &Ctx<'_>) -> bool {
 
 type Loa<'l> = Option<&'l RefCell<AcrStore>>;
 
+thread_local! {
+    /// The top-level flow of the walk in progress, for `conditional-sub-flow-executed`, which looks for the sub-flow it
+    /// checks in the whole top-level flow (`context.getTopLevelFlow()`); set only for a flow that holds such a condition.
+    static TOP_FLOW: RefCell<Option<Vec<Execution>>> = const { RefCell::new(None) };
+}
+
+fn holds_sub_flow_condition(executions: &[Execution]) -> bool {
+    executions.iter().any(|e| {
+        e.authenticator.as_deref() == Some("conditional-sub-flow-executed")
+            || holds_sub_flow_condition(&e.children)
+    })
+}
+
 fn walk<'a>(executions: &'a [Execution], ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> {
     if let Some(p) = ctx.pass_through {
         p.reached.store(false, std::sync::atomic::Ordering::Relaxed);
     }
-    walk_level(executions, ctx, loa, true)
+    if !holds_sub_flow_condition(executions) {
+        return walk_level(executions, ctx, loa, true);
+    }
+    let previous = TOP_FLOW.with(|t| t.replace(Some(executions.to_vec())));
+    let walked = walk_level(executions, ctx, loa, true);
+    TOP_FLOW.with(|t| *t.borrow_mut() = previous);
+    walked
+}
+
+/// `locateExecutionFlowToCheck`: the execution of the sub-flow `flow_id` in the flow, at any depth.
+fn flow_execution<'a>(executions: &'a [Execution], flow_id: &str) -> Option<&'a Execution> {
+    executions.iter().find_map(|e| {
+        if e.flow_id.as_deref() == Some(flow_id) {
+            Some(e)
+        } else {
+            flow_execution(&e.children, flow_id)
+        }
+    })
+}
+
+/// Whether the sub-flow execution ended `ExecutionStatus.SUCCESS`: recorded so, or entered (a conditional sub-flow
+/// whose conditions match, or that holds a completed execution) and walked to a successful end.
+fn flow_succeeded(e: &Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> bool {
+    if ctx.completed.contains(&e.id.as_str()) {
+        return true;
+    }
+    if e.requirement == 3 {
+        return false;
+    }
+    if e.requirement == 1
+        && !holds_completed(e, ctx)
+        && subflow_disabled(e, ctx, loa) != Some(false)
+    {
+        return false;
+    }
+    matches!(
+        walk_level(&e.children, ctx, loa, false),
+        Some(Walked::Successful)
+    )
 }
 
 /// One level of [`walk`]; `top` for the top-level flow, whose alternatives' caught `AuthenticationFlowException`s
@@ -1100,6 +1152,13 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
         // `DenyAccessAuthenticator`, `AllowAccessAuthenticator`.
         Some("deny-access-authenticator") => Some(Walked::Challenge(e, Form::DenyAccess)),
         Some("allow-access-authenticator") => Some(Walked::Successful),
+        // The test providers' `DelayedAuthenticator`: succeeds after sleeping its `delay` (a divergence: the walk does
+        // not sleep).
+        Some("delayed-authenticator")
+            if crate::providers::enabled(crate::providers::Known::TestsuiteProviders) =>
+        {
+            Some(Walked::Successful)
+        }
         // The test providers' `SetUserAttributeAuthenticator` (`requiresUser`): succeeds; its write is the caller's
         // ([`set_attribute_executions`]).
         Some("set-attribute") => ctx.user().map(|_| Walked::Successful),
@@ -1483,6 +1542,27 @@ fn matches_condition(
             }
             Some(flag("not") != result)
         }
+        // `ConditionalSubFlowExecutedAuthenticator.matchCondition`: the checked sub-flow's execution in the top-level flow
+        // ended `SUCCESS` (`executed`, the default) or did not (`not-executed`); no configuration, no such realm flow or
+        // no such execution in the top-level flow is "nothing executed".
+        "conditional-sub-flow-executed" => {
+            let Some(config) = ctx.configs.get(&condition.id) else {
+                return Some(false);
+            };
+            let executed = config.get("check_result").map(String::as_str) != Some("not-executed");
+            let Some(flow_id) = config.get(SUB_FLOW_ID) else {
+                return Some(!executed);
+            };
+            let success = TOP_FLOW.with(|t| {
+                let top = t.borrow();
+                let target = flow_execution(top.as_deref()?, flow_id)?;
+                Some(flow_succeeded(target, ctx, loa))
+            });
+            let Some(success) = success else {
+                return Some(!executed);
+            };
+            Some(executed == success)
+        }
         // `ConditionalRoleAuthenticator.matchCondition`: the user has the role (`hasRole`: composites included); a role
         // that does not exist is no match, `negate` inverts (a missing configuration or user is not walkable).
         "conditional-user-role" => {
@@ -1521,6 +1601,12 @@ fn configured_for(e: &Execution, ctx: &Ctx<'_>) -> Option<bool> {
     }
 }
 
+/// `ConditionalSubFlowExecutedAuthenticatorFactory.FLOW_TO_CHECK`.
+const SUB_FLOW_TO_CHECK: &str = "flow_to_check";
+/// Not a stored entry: the id of the realm flow `flow_to_check` names, added to a `conditional-sub-flow-executed`
+/// configuration by [`execution_configs`] (a key no stored entry can have: it holds a NUL).
+const SUB_FLOW_ID: &str = "\0flow_id";
+
 /// The configurations (`AUTHENTICATOR_CONFIG_ENTRY`) of the realm's executions that have one, by execution id.
 pub async fn execution_configs(
     realm: &Realm,
@@ -1529,6 +1615,7 @@ pub async fn execution_configs(
     let rows = backend
         .select("authentication_execution", &[("realm_id", json!(realm.id))])
         .await?;
+    let mut flows = None;
     let mut out = HashMap::new();
     for e in rows.iter() {
         let Some(config_id) = e.opt("auth_config").filter(|c| !c.is_empty()) else {
@@ -1547,6 +1634,24 @@ pub async fn execution_configs(
                 entry.str("name").to_owned(),
                 entry.opt("value").unwrap_or_default().to_owned(),
             );
+        }
+        // `ConditionalSubFlowExecutedAuthenticator`: `realm.getFlowByAlias(flow_to_check)`, resolved here for the walk.
+        if e.opt("authenticator") == Some("conditional-sub-flow-executed")
+            && let Some(alias) = config.get(SUB_FLOW_TO_CHECK).cloned()
+        {
+            if flows.is_none() {
+                flows = Some(
+                    backend
+                        .select("authentication_flow", &[("realm_id", json!(realm.id))])
+                        .await?,
+                );
+            }
+            if let Some(flow) = flows
+                .as_ref()
+                .and_then(|rows| rows.iter().find(|f| f.opt("alias") == Some(alias.as_str())))
+            {
+                config.insert(SUB_FLOW_ID.to_owned(), flow.str("id").to_owned());
+            }
         }
         out.insert(e.str("id").to_owned(), config);
     }

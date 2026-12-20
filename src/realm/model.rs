@@ -110,6 +110,8 @@ pub struct Execution {
     pub priority: i64,
     /// The sub-flow's executions, ordered by priority.
     pub children: Vec<Execution>,
+    /// `AuthenticationExecutionModel.getFlowId`: the id of the sub-flow the execution stands for.
+    pub flow_id: Option<String>,
 }
 
 /// Mappers per owner id (client or client scope), in stored order, for the clients and client scopes `owners` only:
@@ -316,6 +318,10 @@ pub fn flow(tables: &Tables, flow_id: &str) -> Vec<Execution> {
                 .filter(|_| e.get("authenticator_flow").as_bool() == Some(true))
                 .map(|sub| flow(tables, sub))
                 .unwrap_or_default(),
+            flow_id: e
+                .opt("auth_flow_id")
+                .filter(|_| e.get("authenticator_flow").as_bool() == Some(true))
+                .map(str::to_owned),
         })
         .collect();
     sort_executions(&mut out);
@@ -355,6 +361,10 @@ impl ClientAuthFlow {
                 requirement: e.get("requirement").as_i64().unwrap_or(0),
                 priority: e.get("priority").as_i64().unwrap_or(0),
                 children: Vec::new(),
+                flow_id: e
+                    .opt("auth_flow_id")
+                    .filter(|_| e.get("authenticator_flow").as_bool() == Some(true))
+                    .map(str::to_owned),
             })
             .collect();
         sort_executions(&mut executions);
