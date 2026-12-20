@@ -1858,6 +1858,43 @@ fn compare_session_id_with_session_cookie(request: &Request, sid: &str) -> bool 
     false
 }
 
+/// `UserSessionModel.getLoginUsername()` of the sessions this server created: only the Infinispan cache entry holds
+/// it (the persisted rows do not), so it is kept in memory, the oldest forgotten first; a session it does not know
+/// (restart, another node) answers with the user's username, as a session loaded from the rows does.
+mod login_usernames {
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::Mutex;
+
+    const CAPACITY: usize = 100_000;
+
+    static NAMES: Mutex<Option<(HashMap<String, String>, VecDeque<String>)>> = Mutex::new(None);
+
+    pub(super) fn record(session_id: &str, username: &str) {
+        let mut guard = NAMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (names, order) = guard.get_or_insert_with(Default::default);
+        if names
+            .insert(session_id.to_owned(), username.to_owned())
+            .is_none()
+        {
+            order.push_back(session_id.to_owned());
+        }
+        while order.len() > CAPACITY {
+            if let Some(old) = order.pop_front() {
+                names.remove(&old);
+            }
+        }
+    }
+
+    pub(super) fn get(session_id: &str) -> Option<String> {
+        let guard = NAMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_ref()?.0.get(session_id).cloned()
+    }
+}
+
 /// `createLoginCookie` and the remember-me cookie (`createRememberMeCookie` / `expireRememberMeCookie`): a
 /// remember-me session's identity and session cookies (and the identity token's `exp`) live as long as the realm's
 /// remember-me lifespan, or its SSO lifespan when that is unset.
@@ -1920,7 +1957,9 @@ pub(crate) fn login_cookies(
         Some(lifespan),
         super::cookies::Scope::FederationJs,
     );
-    let value = format!("username:{}", form_encode(&user.username));
+    // `createRememberMeCookie(userSession.getLoginUsername(), ...)`.
+    let login_username = login_usernames::get(sid).unwrap_or_else(|| user.username.clone());
+    let value = format!("username:{}", form_encode(&login_username));
     cookies.set_with(
         REMEMBER_ME_COOKIE,
         &value,
@@ -3161,6 +3200,11 @@ pub async fn finish_with(
                     writes.extend(new_session.writes("0"));
                     store::backend().execute(&writes).await?;
                     created = true;
+                    // `attachSession`: the login username is the attempted one when there is one.
+                    login_usernames::record(
+                        &new_session.id,
+                        tab.attempted_username.as_deref().unwrap_or(&user.username),
+                    );
                     session_ip = Some(new_session.ip_address.clone());
                     (user, root_id.to_owned(), None, now, remember)
                 }

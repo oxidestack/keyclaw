@@ -470,6 +470,9 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("GET" | "HEAD", "get-client-sessions-count") => {
             sessions::client_sessions_count(request, realm).await
         }
+        ("GET" | "HEAD", "get-authentication-session-tabs-count") => {
+            sessions::authentication_session_tabs_count(request, realm)
+        }
         ("GET" | "HEAD", "get-provider-implementation-class") => provider_class(request, realm),
         ("GET" | "HEAD", "valid-credentials") => {
             user_queries::valid_credentials(request, realm).await
@@ -485,6 +488,7 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("GET" | "HEAD", "get-user-by-service-account-client") => {
             user_queries::service_account_user(request, realm).await
         }
+        ("GET" | "HEAD", "uncaught-error") => uncaught_error(request, realm),
         ("GET" | "HEAD", "simulate-post-request") => simulate_post::handle(request, realm),
         ("POST", "remove-expired") => sessions::remove_expired(request, realm).await,
         ("POST", "update-pass-through-auth-state") => passthrough::update(request, realm),
@@ -502,6 +506,17 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("GET" | "POST" | "PUT", _) => json(Some(realm), 404, NOT_FOUND),
         _ => json(Some(realm), 405, METHOD_NOT_ALLOWED),
     }
+}
+
+/// `uncaughtError()` (`testing/uncaught-error`): `throw new RuntimeException("Uncaught error")`, which
+/// `KeycloakErrorHandler` answers as the login theme's error page to an HTML request, else the JSON error.
+fn uncaught_error(request: &Request, realm: &Realm) -> Response {
+    const EXCEPTION: &str = "java.lang.RuntimeException: Uncaught error";
+    if let Some(page) = crate::theme::resources::error_handler_page(request, realm, 500) {
+        super::timeoffset::log_uncaught(EXCEPTION);
+        return head_without_body(request, page).reason("Internal Server Error");
+    }
+    uncaught(realm, EXCEPTION)
 }
 
 /// `getTimeOffset()`: a `HashMap<String, String>` of `currentTime` and `offset`, in the oracle's order.

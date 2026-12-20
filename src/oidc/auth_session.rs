@@ -152,6 +152,34 @@ pub fn is_action_active(realm: &Realm, root: &RootSession, action: ActionType) -
     lifespan > crate::clock::current_time() - root.timestamp
 }
 
+/// Whether a root session of `id` is cached and unexpired, in whatever realm.
+pub fn exists_in_any_realm(id: &str) -> bool {
+    // `getRootAuthenticationSession(realm, id)` of the Infinispan provider wraps the entity of that id whatever the
+    // realm it was asked for.
+    let mut all = sessions().lock().expect("auth sessions");
+    let expired = all
+        .get(id)
+        .is_some_and(|e| e.expired(crate::clock::cache_time_millis()));
+    if expired {
+        all.remove(id);
+        return false;
+    }
+    all.contains_key(id)
+}
+
+/// The number of tabs of the root session of `id` (0 when none or expired), in whatever realm.
+pub fn tab_count_in_any_realm(id: &str) -> usize {
+    let mut all = sessions().lock().expect("auth sessions");
+    let expired = all
+        .get(id)
+        .is_some_and(|e| e.expired(crate::clock::cache_time_millis()));
+    if expired {
+        all.remove(id);
+        return 0;
+    }
+    all.get(id).map_or(0, |e| e.root.tabs.len())
+}
+
 /// The root session of `id` in `realm`, unless its cache entry expired.
 pub fn root(realm: &Realm, id: &str) -> Option<RootSession> {
     crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::AuthSessions);

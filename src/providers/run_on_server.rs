@@ -97,6 +97,9 @@ pub(super) enum Outcome {
     Result(String),
     Exception(String),
     Nothing,
+    /// The outcome of a lambda that also set cookies on the request's response (`HttpResponse.setCookieIfAbsent`):
+    /// their `Set-Cookie` values, in order, on the answer the inner outcome makes.
+    WithCookies(Vec<String>, Box<Outcome>),
 }
 
 impl Outcome {
@@ -584,6 +587,13 @@ pub(super) fn respond(
     outcome: Result<Outcome, String>,
 ) -> Response {
     match outcome {
+        Ok(Outcome::WithCookies(cookies, inner)) => {
+            let mut response = respond(request, realm, Ok(*inner));
+            for cookie in cookies {
+                response.headers.push(("Set-Cookie", cookie));
+            }
+            response
+        }
         Ok(Outcome::Result(body) | Outcome::Exception(body)) => {
             let r = Response::new(200)
                 .header("content-length", body.len().to_string())

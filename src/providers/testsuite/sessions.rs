@@ -96,6 +96,27 @@ pub async fn client_sessions_count(request: &Request, realm: &Realm) -> Response
     }
 }
 
+/// `get-authentication-session-tabs-count`: the number of tabs of the root authentication session of the signed
+/// `authSessionId` (`decodeBase64AndValidateSignature`), 0 when there is none. The provider wraps the entity of that
+/// id whatever its realm, so only the realm named by `realm` has to exist.
+pub fn authentication_session_tabs_count(request: &Request, realm: &Realm) -> Response {
+    let params = Params::of(request);
+    let target = match realm_param(realm, &params) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some(cookie) = params.one("authSessionId") else {
+        return uncaught(realm, "java.lang.NullPointerException");
+    };
+    let Some(id) = crate::oidc::auth_session::verify_cookie_value(&target, &cookie) else {
+        return integer(realm, 0);
+    };
+    integer(
+        realm,
+        crate::oidc::auth_session::tab_count_in_any_realm(&id) as i64,
+    )
+}
+
 /// `remove-expired`.
 pub async fn remove_expired(request: &Request, realm: &Realm) -> Response {
     let params = Params::of(request);

@@ -110,12 +110,32 @@ impl<'r> Cookies<'r> {
     /// `set(cookieType, value, maxAge)` for a cookie type of `max_age` (`None`: session-lived) and `scope`. Its
     /// `SameSite=None` becomes `Lax` outside a secure context ([`secure_context`]).
     pub fn set_with(&mut self, name: &str, value: &str, max_age: Option<i64>, scope: Scope) {
+        let path = self.path_attribute();
+        self.set_with_path(name, value, max_age, scope, path);
+    }
+
+    /// [`Cookies::set_with`] for a cookie type whose path is `CookiePath.REQUEST`: the request URI's raw path.
+    pub fn set_at_request_path(
+        &mut self,
+        name: &str,
+        value: &str,
+        max_age: Option<i64>,
+        scope: Scope,
+    ) {
+        let path = format!("Path={};", self.request.path());
+        self.set_with_path(name, value, max_age, scope, path);
+    }
+
+    fn set_with_path(
+        &mut self,
+        name: &str,
+        value: &str,
+        max_age: Option<i64>,
+        scope: Scope,
+        path: String,
+    ) {
         let secure = self.provider().secure;
-        let mut cookie = format!(
-            "{name}={};Version=1;{}",
-            quote(value),
-            self.path_attribute()
-        );
+        let mut cookie = format!("{name}={};Version=1;{path}", quote(value));
         if let Some(max_age) = max_age {
             cookie.push_str(&format!("Max-Age={max_age};"));
         }
@@ -128,6 +148,30 @@ impl<'r> Cookies<'r> {
         cookie.push_str("SameSite=");
         cookie.push_str(scope.same_site(secure));
         self.add(name, cookie);
+    }
+
+    /// A `NewCookie` a lambda builds itself (`new NewCookie.Builder(name).maxAge(..).value(..).path(..).build()`, version
+    /// 1, neither `Secure` nor `HttpOnly` nor `SameSite`) added with `setCookieIfAbsent`.
+    pub fn set_plain(&mut self, name: &str, value: &str, path: &str, max_age: i64) {
+        let cookie = format!(
+            "{name}={};Version=1;Path={path};Max-Age={max_age}",
+            quote(value)
+        );
+        self.add(name, cookie);
+    }
+
+    /// `get(cookieType)`: the request's cookie of that name, the last one when it carries several (`HttpHeaders
+    /// .getCookies()` is a map filled in header order), quotes removed.
+    pub fn get(&mut self, name: &str) -> Option<String> {
+        self.provider();
+        let header = self.request.cookie_header()?;
+        header
+            .split(';')
+            .filter_map(|c| {
+                let (k, v) = c.trim().split_once('=')?;
+                (k.trim() == name).then(|| v.trim().trim_matches('"').to_owned())
+            })
+            .last()
     }
 
     /// `expire(cookieType)`: only a cookie the request carries.

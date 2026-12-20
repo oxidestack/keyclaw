@@ -65,6 +65,7 @@ const APP_INITIATED_RESET_TEST: &str =
     "org.keycloak.testsuite.actions.AppInitiatedActionResetPasswordTest";
 const EMAIL_VERIFICATION_TEST: &str =
     "org.keycloak.testsuite.actions.RequiredActionEmailVerificationTest";
+const LOGIN_TEST: &str = "org.keycloak.testsuite.forms.LoginTest";
 const INFINISPAN_TEST_UTIL: &str = "org/keycloak/testsuite/model/infinispan/InfinispanTestUtil";
 
 // Provider ids, as the lambdas' constant pools hold them.
@@ -161,6 +162,9 @@ enum Lambda {
     /// `AppInitiatedActionResetPasswordTest.resetPassword`: `assertNotNull` (`true`) / `assertNull` (`false`) of the
     /// root authentication session `decodeBase64AndValidateSignature(cookie)` names, in realm `test`.
     RootAuthSession { cookie: String, present: bool },
+    /// `LoginTest.testAuthSessionIdCookieFormat` (captured decoded id): `assertNotNull(session.authenticationSessions()
+    /// .getRootAuthenticationSession(session.getContext().getRealm(), id))`, whatever the realm of the entity.
+    RootAuthSessionById(String),
     /// `AuthenticatorSubflowsTest.setupFlows` (`false`) / `AuthenticatorSubflowsTest2.setupFlows` (`true`).
     SubflowsSetup { second: bool },
     /// `FlowOverrideTest.setupFlows` with the captured application URLs.
@@ -1069,6 +1073,9 @@ fn recognise(capturing: &str, impl_class: &str, method: &str, args: &[Value]) ->
                 present: false,
             }
         }
+        (LOGIN_TEST, "lambda$testAuthSessionIdCookieFormat$ce82ee4f$1", 1) => {
+            Lambda::RootAuthSessionById(s(0)?)
+        }
         (PASSWORD_HASHING_TEST, "lambda$fetchCredentials$d40e74c9$1", 1) => {
             Lambda::FetchCredentials(s(0)?)
         }
@@ -1193,6 +1200,10 @@ async fn body(realm: &Realm, lambda: Lambda) -> Result<Answer, Stop> {
             } else {
                 super::junit4::assert_null(found.map(|r| r.id).as_deref())?;
             }
+            Ok(Answer::Nothing)
+        }
+        Lambda::RootAuthSessionById(id) => {
+            super::junit4::assert_not_null(crate::oidc::auth_session::exists_in_any_realm(&id))?;
             Ok(Answer::Nothing)
         }
         Lambda::RemoveSingleUseObject(key) => {
