@@ -20,6 +20,7 @@
 #
 # MAVEN_ARGS (Maven 3.9) points every Maven run, the classpath one in run.sh included, at target/consumer-m2, the
 # directory the job caches: the suite's dependencies are pinned with it, so a warm run downloads nothing.
+# A download that fails (Central answers runners 429) is retried through a mirror (run.sh's mvn_retry).
 set -euo pipefail
 
 # shellcheck source=ci/lib/bounded.sh

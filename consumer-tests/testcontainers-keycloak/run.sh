@@ -31,9 +31,30 @@ fi
 [ "$(git -C "$suite" rev-parse HEAD)" = "$SUITE_COMMIT" ] || { echo "$suite is not at $SUITE_COMMIT" >&2; exit 2; }
 git -C "$suite" diff --quiet HEAD || { echo "$suite has local changes; the suite runs unmodified" >&2; exit 2; }
 
+# mvn_retry ARGS...: Maven with aether timeouts and retries; a run that fails on a download (Central answers runners 429)
+# is repeated up to twice through Google's mirror of Central. Only a failed download is retried, never a failing test.
+# The output goes to stdout and stderr, as Maven's own does.
+mvn_retry() {
+    local attempt code=0 log settings=()
+    log=$(mktemp)
+    for attempt in 1 2 3; do
+        code=0
+        mvn -B "${settings[@]+"${settings[@]}"}" -Daether.connector.connectTimeout=20000 \
+            -Daether.connector.requestTimeout=60000 -Daether.connector.http.retryHandler.count=5 "$@" > "$log" 2>&1 || code=$?
+        cat "$log"
+        [ "$code" -eq 0 ] && break
+        grep -qE 'Could not transfer artifact|Could not resolve dependencies|Failed to read artifact descriptor|Unresolveable build extension|status: 429' "$log" || break
+        echo "run.sh: Maven failed on a download (attempt $attempt of 3); retrying through the mirror" >&2
+        settings=(-s "$HERE/../../upstream-tests/old-suite/settings-mirror.xml")
+        sleep $((attempt * 10))
+    done
+    rm -f "$log"
+    return "$code"
+}
+
 # The swap classes, compiled against the suite's own Testcontainers.
 mkdir -p "$HERE/target/swap-classes"
-(cd "$suite" && mvn -q -B dependency:build-classpath -Dmdep.includeScope=test \
+(cd "$suite" && mvn_retry -q dependency:build-classpath -Dmdep.includeScope=test \
     -Dmdep.outputFile="$HERE/target/suite.classpath")
 javac --release 11 -cp "$(cat "$HERE/target/suite.classpath")" -d "$HERE/target/swap-classes" \
     "$HERE"/swap/keycloakrs/*.java
@@ -55,7 +76,7 @@ export TESTCONTAINERS_PULL_POLICY=keycloakrs.LocalFirstPullPolicy
 rm -rf "$suite/target/surefire-reports" "$out"
 mkdir -p "$out"
 set +e
-(cd "$suite" && mvn -B test \
+(cd "$suite" && mvn_retry test \
     -Dtest="$excludes" -Dsurefire.failIfNoSpecifiedTests=false \
     -Dmaven.test.additionalClasspath="$HERE/target/swap-classes" \
     -Djunit.jupiter.execution.parallel.enabled=false \
