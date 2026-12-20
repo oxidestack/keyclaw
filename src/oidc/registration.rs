@@ -777,6 +777,96 @@ fn expired_action_page(
     r
 }
 
+/// `PassThroughRegistration.PROVIDER_ID`, `username` and `email` (the test providers' registration authenticator).
+const PASS_THROUGH: &str = "testsuite-dummy-registration";
+const PASS_THROUGH_USERNAME: &str = "new-user@localhost";
+const PASS_THROUGH_EMAIL: &str = "new-user@localhost";
+
+/// The enabled `testsuite-dummy-registration` execution of the registration flow's top level, when there is one and
+/// the test providers' JAR that declares it is deployed: `AuthenticationProcessor` runs it with no page.
+async fn pass_through_execution(realm: &Realm) -> Result<Option<String>, String> {
+    // No check that the test providers' JAR is deployed: `providers` is a crate above this module's.
+    let Some(flow_id) = realm.column_str("registration_flow") else {
+        return Ok(None);
+    };
+    let execs = executions(flow_id).await?;
+    Ok(processed(&execs)
+        .into_iter()
+        .map(|i| &execs[i])
+        .find(|e| e.authenticator.as_deref() == Some(PASS_THROUGH))
+        .map(|e| e.id.clone()))
+}
+
+/// `PassThroughRegistration.authenticate`: the user `new-user@localhost` is added, the REGISTER event succeeds, a LOGIN
+/// event follows and the flow ends in `authenticationComplete`.
+#[allow(clippy::too_many_arguments)]
+async fn pass_through(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    root: RootSession,
+    mut tab: AuthSession,
+    headers: Headers,
+    execution: String,
+    register: &mut EventBuilder,
+) -> Result<Response, String> {
+    let user_id = crate::crypto::uuid_v4();
+    let user = NewUser {
+        username: PASS_THROUGH_USERNAME.to_owned(),
+        email: Some(PASS_THROUGH_EMAIL.to_owned()),
+        first_name: None,
+        last_name: None,
+        attributes: Vec::new(),
+        terms_accepted: false,
+    };
+    let writes = user_writes(realm, &user, &user_id, None).await?;
+    store::backend().execute(&writes).await?;
+    tab.set_note("login_hint", PASS_THROUGH_USERNAME);
+    // The endpoint's event (its `auth_method`, `redirect_uri`, `response_type` and `response_mode` details) as REGISTER.
+    register
+        .event("REGISTER")
+        .client(Some(&client.client_id))
+        .detail(details::AUTH_METHOD, Some("openid-connect"))
+        .detail(details::USERNAME, Some(PASS_THROUGH_USERNAME))
+        .detail(REGISTER_METHOD, Some("form"))
+        .detail(EMAIL, Some(PASS_THROUGH_EMAIL))
+        .user(Some(&user_id));
+    register.success();
+    register.flush().await;
+    register.rollback();
+    let user = crate::users::by_id(&user_id)
+        .await?
+        .ok_or("the registered user is gone")?;
+    let mut login = EventBuilder::new(realm, request);
+    login
+        .event("LOGIN")
+        .client(Some(&client.client_id))
+        .detail("redirect_uri", Some(&tab.redirect_uri))
+        .detail(details::AUTH_METHOD, Some("openid-connect"));
+    let cookies = Cookies::new(request, realm);
+    tab.execution = None;
+    // The redirect carries the generic security headers, not the login forms' (recorded for both entry points).
+    let response = super::login_actions::authenticated_with(
+        request,
+        realm,
+        client,
+        root,
+        tab,
+        user,
+        vec![execution],
+        cookies,
+        headers,
+        &mut login,
+        super::login_actions::Ending {
+            generic_headers: true,
+            broker_event: false,
+        },
+    )
+    .await;
+    login.flush().await;
+    response
+}
+
 /// `AuthorizationEndpoint.buildRegister`: the identity cookie expired, the `APP_INITIATED_FLOW` client note, and the
 /// registration flow's form for the new authentication session.
 #[allow(clippy::too_many_arguments)]
@@ -800,6 +890,9 @@ pub async fn start(
         &mut cookies,
     );
     headers.cookies(cookies);
+    if let Some(execution) = pass_through_execution(realm).await? {
+        return pass_through(request, realm, client, root, tab, headers, execution, event).await;
+    }
     let flow = registration_flow(realm).await?;
     // A form action's `buildPage` that throws (reCAPTCHA without configuration) fails the request after the
     // authentication session's cookies were set: the error handler's 500 carries them.
@@ -1043,6 +1136,10 @@ async fn process(
         .client(Some(&client.client_id))
         .detail("redirect_uri", Some(&tab.redirect_uri))
         .detail(details::AUTH_METHOD, Some("openid-connect"));
+    if let Some(execution) = pass_through_execution(realm).await? {
+        event.detail("auth_type", Some("code"));
+        return pass_through(request, realm, client, root, tab, headers, execution, event).await;
+    }
     let flow = registration_flow(realm).await?;
     // An execution after the form holds the tab: its page again, or its action.
     if let Some(current) = tab

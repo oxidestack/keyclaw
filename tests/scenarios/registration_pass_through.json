@@ -1,0 +1,131 @@
+{
+  "note": "PassThroughRegistration (testsuite providers): a registration flow whose only execution is testsuite-dummy-registration adds new-user@localhost, fires REGISTER and LOGIN and redirects with a code without a page (CustomRegistrationFlowTest). Realm rpt2 takes the login page's register link (login-actions/registration) instead of the registrations endpoint. The events' details are masked: their order is a Java HashMap's.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_REMEMBER_ME)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(code_id|id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"details\":\\{(?P<masked>[^}]*)\\}"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rpt\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"registrationFlow\": \"reg-pass\", \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"authenticationFlows\": [{\"alias\": \"reg-pass\", \"topLevel\": true, \"builtIn\": false, \"providerId\": \"basic-flow\", \"description\": \"pass through\", \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-registration\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rpt/protocol/openid-connect/registrations?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=rg"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rpt/users/count?username=new-user%40localhost",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rpt/events?type=REGISTER&type=LOGIN",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"rpt2\", \"enabled\": true, \"registrationAllowed\": true, \"eventsEnabled\": true, \"registrationFlow\": \"reg-pass\", \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"authenticationFlows\": [{\"alias\": \"reg-pass\", \"topLevel\": true, \"builtIn\": false, \"providerId\": \"basic-flow\", \"description\": \"pass through\", \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-registration\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rpt2/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=lg",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/rpt2/login-actions/registration?client_id=test-app&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/rpt2/events?type=REGISTER",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}
