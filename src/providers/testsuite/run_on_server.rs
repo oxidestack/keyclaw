@@ -60,6 +60,9 @@ mod ldap_lambdas;
 mod broker_lambdas;
 #[path = "runonserver_lambdas.rs"]
 mod runonserver_lambdas;
+// Declared here for the same reason: the old suite's SAML classes' lambdas.
+#[path = "saml_lambdas.rs"]
+mod saml_lambdas;
 // Declared here for the same reason: the old suite's user and client storage classes' lambdas.
 #[path = "storage_lambdas.rs"]
 pub(super) mod storage_lambdas;
@@ -848,6 +851,9 @@ async fn run_known(
         return Some(answer.map(Outcome::of));
     }
     if let Some(outcome) = runonserver_lambdas::run(capturing, method, args).await {
+        return Some(outcome);
+    }
+    if let Some(outcome) = saml_lambdas::run(capturing, method, args).await {
         return Some(outcome);
     }
     if let Some(outcome) = oid4vc_lambdas::run(request, realm, capturing, method, args).await {

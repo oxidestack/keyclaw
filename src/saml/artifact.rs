@@ -64,8 +64,20 @@ fn store() -> std::sync::MutexGuard<'static, HashMap<String, Entry>> {
         .expect("saml artifact store")
 }
 
+/// `CustomTestingSamlArtifactResolver.buildArtifact`: the type code `{0, 5}` and the low byte of the list index.
+fn custom_artifact(index: usize) -> String {
+    crate::crypto::b64(&[0, 5, index as u8])
+}
+
 /// `DefaultSamlArtifactResolver.createArtifact(entityId)`.
 fn create_artifact(entity_id: &str) -> String {
+    if super::custom_artifact_resolver() {
+        // `CustomTestingSamlArtifactResolver.buildArtifact`: its type code and the index of the kept response, one
+        // byte (`ByteArrayOutputStream.write(int)`).
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return custom_artifact(index);
+    }
     let mut bytes = vec![0u8, 4, 0, 0];
     bytes.extend(crate::crypto::sha1(entity_id.as_bytes()));
     bytes.extend(crate::crypto::random_bytes(20));
@@ -651,6 +663,13 @@ mod tests {
         let a = create_artifact("http://sp.example/realms/art");
         assert_eq!(a.len(), 60);
         assert!(a.starts_with("AAQAAJblshKi1chM0h3hNhWJYJgy4Q8/"));
+    }
+
+    #[test]
+    fn the_custom_resolver_artifact_is_two_type_bytes_and_an_index_byte() {
+        // `ArtifactBindingCustomResolverTest.testCustomArtifact` reads bytes 0 and 1 as 0 and 5 and byte 2 as the index.
+        assert_eq!(custom_artifact(1), "AAUB");
+        assert_eq!(custom_artifact(257), "AAUB");
     }
 
     #[test]
