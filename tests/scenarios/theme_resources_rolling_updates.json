@@ -1,0 +1,126 @@
+{
+  "note": "ThemeResource with rolling-updates:v2 (ThemeResourceProviderTest): a version that is not the server's is redirected (307, query kept) to it unless the resource has a content hash, which is served as it is; a version that is not a five-character tag, or a path that would need URL encoding, is a 404; a content-hash resource carries the server's version as its ETag, and a matching If-None-Match gets 304.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=rolling-updates:v2"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "^(?<masked>[0-9a-z]{5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth",
+      "capture": {
+        "tag": "/resources/([0-9a-z]{5})/"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/master/console/",
+      "capture": {
+        "asset": "href=\"/resources/[0-9a-z]{5}/(admin/keycloak\\.v2/assets/[^\"]*\\.css)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/login/keycloak.v2/css/styles.css",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/login/keycloak.v2/css%2Fstyles.css",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/login/keycloak.v2/css%2Fstyles.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkn%2F/login/keycloak.v2/css/styles.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/login/keycloak.v2/css/styles.css?name=%2Fvalue"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/login/keycloak.v2/css/styles.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/UNKNO/login/keycloak.v2/css/styles.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unknown/login/keycloak.v2/css/styles.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/login/keycloak.v2/css/nope.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/nosuch/keycloak.v2/css/styles.css"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/{{asset}}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/{{asset}}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/{{asset}}",
+      "headers": {
+        "If-None-Match": "{{tag}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/unkno/{{asset}}",
+      "headers": {
+        "If-None-Match": "{{tag}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/{{tag}}/{{asset}}",
+      "headers": {
+        "If-None-Match": "\"{{tag}}\""
+      },
+      "compare_body": false
+    }
+  ]
+}

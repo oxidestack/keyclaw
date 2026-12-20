@@ -56,19 +56,93 @@ pub fn handle(request: &Request) -> Option<Response> {
             r.header("content-length", "0")
         }
     };
-    if version != resources_version() {
+    let rolling = crate::realm::features::enabled_version("rolling-updates", 2);
+    if version != resources_version() && !rolling {
         return Some(not_found());
     }
     let Some(theme_type) = ThemeType::parse(&theme_type) else {
         return Some(not_found());
     };
     let theme = super::theme(&theme_name, theme_type);
+    let has_content_hash = theme.has_content_hash(&path);
+    if rolling {
+        // `Profile.Feature.ROLLING_UPDATES_V2`: a version that is not a five-character tag is a 404 (no open
+        // redirect); another version than the server's is redirected to the server's, unless the resource has a
+        // content hash.
+        if version.len() != 5
+            || !version
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+        {
+            return Some(not_found());
+        }
+        if version != resources_version() && !has_content_hash {
+            // The raw path must be what `UriBuilder` builds from the decoded values: nothing needing no encoding is
+            // encoded, or it is a 404 (no half-open redirect).
+            let tail = format!(
+                "/{}/{}/{}/{}",
+                encode_path_segment(&version, false),
+                encode_path_segment(&theme_type_name(request), false),
+                encode_path_segment(&theme_name, false),
+                encode_path_segment(&path, true)
+            );
+            let Some(raw) = request.path().strip_prefix("/resources") else {
+                return Some(not_found());
+            };
+            if !raw.starts_with(&tail) || path.split('/').any(|s| s == "." || s == "..") {
+                return Some(not_found());
+            }
+            let current = resources_version();
+            let query = request
+                .target
+                .split_once('?')
+                .map(|(_, q)| format!("?{q}"))
+                .unwrap_or_default();
+            let location = format!(
+                "{}/resources/{}/{}/{}/{}{query}",
+                crate::hostname::request_origin(request),
+                current,
+                encode_path_segment(&theme_type_name(request), false),
+                encode_path_segment(&theme_name, false),
+                encode_path_segment(&path, true)
+            );
+            let r = security_headers(
+                Response::new(307)
+                    .reason("Temporary Redirect")
+                    .header("Location", location),
+                None,
+                false,
+            );
+            return Some(if head {
+                r
+            } else {
+                r.header("content-length", "0")
+            });
+        }
+        if has_content_hash && request.header("If-None-Match") == Some(resources_version().as_str())
+        {
+            let cache_control = match super::static_max_age() {
+                Some(age) => format!("max-age={age}"),
+                None => "no-cache".to_owned(),
+            };
+            return Some(security_headers(
+                Response::new(304)
+                    .reason("Not Modified")
+                    .header("Cache-Control", cache_control)
+                    .header("ETag", resources_version()),
+                None,
+                false,
+            ));
+        }
+    }
     let content_type = content_type(&path);
     let encoding = super::cache_enabled()
         .then(|| gzip_accepted(request, content_type))
         .flatten();
     let body = match encoding {
-        Some(_) => gzip_encoded(theme_type, &theme_name, &path, || theme.resource(&path)),
+        Some(_) => {
+            gzip_encode_path_segment(theme_type, &theme_name, &path, || theme.resource(&path))
+        }
         None => theme.resource(&path),
     };
     let Some(body) = body else {
@@ -92,6 +166,10 @@ pub fn handle(request: &Request) -> Option<Response> {
         r = r.header("Content-Encoding", encoding);
     }
     r = r.header("Content-Type", content_type);
+    if rolling && has_content_hash {
+        // All items with a content hash receive an etag, so a not-modified response can follow.
+        r = r.header("ETag", resources_version());
+    }
     // `DefaultSecurityHeadersProvider` by the answer's media type: the REST set for JSON (`X-Frame-Options` added),
     // the HTML set for `text/html`, the generic set otherwise.
     r = match content_type {
@@ -120,6 +198,29 @@ pub fn handle(request: &Request) -> Option<Response> {
     } else {
         r.body(body)
     })
+}
+
+/// The `{themeType}` of a `/resources/{version}/{themeType}/...` request path, still encoded.
+fn theme_type_name(request: &Request) -> String {
+    let rest = request.path().strip_prefix("/resources/").unwrap_or("");
+    percent_decode(rest.split('/').nth(1).unwrap_or(""))
+}
+
+/// `UriBuilder`'s encoding of a path template value: everything but unreserved characters, sub-delimiters, `:` and `@`
+/// (and `/`, when `slashes`) is `%XX` of its UTF-8 bytes, upper case.
+fn encode_path_segment(value: &str, slashes: bool) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        let plain = b.is_ascii_alphanumeric()
+            || b"-._~!$&'()*+,;=:@".contains(&b)
+            || (slashes && b == b'/');
+        if plain {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// `ResourceEncodingHelper.getResourceEncodingProvider`: the `Accept-Encoding` entries in order (split on `,`,
@@ -151,7 +252,7 @@ fn gzip_cache() -> &'static GzipCache {
 /// `GzipResourceEncodingProvider.getEncodedStream`: the resource gzipped once (`GZIPOutputStream`, default level) and
 /// kept for the server's lifetime under its type, theme and path, as the oracle keeps `kc-gzip-cache/<version>/`;
 /// `None` when the resource is missing.
-fn gzip_encoded(
+fn gzip_encode_path_segment(
     theme_type: ThemeType,
     theme_name: &str,
     path: &str,
