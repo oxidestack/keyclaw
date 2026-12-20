@@ -160,6 +160,58 @@ impl AuthnRequest<'_> {
     }
 }
 
+/// `SAMLIdentityProvider.resolveArtifact`'s `ArtifactResolve` (`buildArtifactResolveRequest`): issued by the broker's
+/// entity id to the resolution service's URL, signed as a whole document when the provider wants signed requests
+/// (`buildArtifactResolveBinding`).
+pub(super) fn artifact_resolve(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    destination: &str,
+    artifact: &str,
+) -> Result<El, String> {
+    let mut root = el("samlp", "ArtifactResolve")
+        .declare("samlp", PROTOCOL_NS)
+        .declare("saml", ASSERTION_NS)
+        .attr("Destination", destination)
+        .attr("ID", format!("ID_{}", crate::crypto::uuid_v4()))
+        .attr(
+            "IssueInstant",
+            super::instant(crate::clock::current_time_millis()),
+        )
+        .attr("Version", "2.0")
+        .child(el("saml", "Issuer").text(entity_id(request, realm, idp)))
+        .child(el("samlp", "Artifact").text(artifact));
+    if config_true(idp, "wantAuthnRequestsSigned") {
+        let algorithm = idp
+            .config("signatureAlgorithm")
+            .and_then(SignatureAlgorithm::from_name)
+            .unwrap_or(SignatureAlgorithm::RsaSha256);
+        let key = realm
+            .active_key("SIG", "RS256")
+            .ok_or("the realm has no active RS256 key")?;
+        let (rsa, certificate) = match &key.material {
+            crate::realm::Material::Rsa {
+                key,
+                certificate: Some(certificate),
+            } => (key, certificate),
+            _ => return Err("the realm's RS256 key has no certificate".into()),
+        };
+        let digest = |data: &[u8]| algorithm.digest(data);
+        let sign = |data: &[u8]| algorithm.sign_rsa(rsa, data);
+        let signer = xml::Signer {
+            method: algorithm.xml_signature_method(),
+            digest_method: algorithm.xml_digest_method(),
+            digest: &digest,
+            sign: &sign,
+            key_name: key_name(idp, key),
+            certificate: certificate.der.clone(),
+        };
+        xml::sign(&mut root, &signer).ok_or("the realm's key cannot sign the request")?;
+    }
+    Ok(root)
+}
+
 /// `performLogin`: the answer sending the browser to the provider. `state` is `request.getState().getEncoded()`; the
 /// request's id is stored on `tab`. `Err` is the `IdentityBrokerException` ("Could not create authentication request.").
 pub async fn perform_login(
