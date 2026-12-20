@@ -122,7 +122,8 @@ fn form_refused(request: &Request) -> Option<Response> {
 
 /// `AuthenticationProcessor.resetFlow` of a tab and `LoginActionsService.processFlowFromPath` with an error message
 /// (an expired action token with an authentication session): for the `authenticate` path the browser flow's first
-/// form with the message. `None` for the `registration` and `reset-credentials` paths, which this does not restart.
+/// form with the message, for the `reset-credentials` path the reset flow's. `None` for the `registration` path, which
+/// this does not restart.
 pub async fn restart_flow_with_message(
     request: &Request,
     realm: &Realm,
@@ -135,7 +136,7 @@ pub async fn restart_flow_with_message(
         .note(session_checks::APP_INITIATED_FLOW)
         .unwrap_or(session_checks::AUTHENTICATE_PATH)
         .to_owned();
-    if path != session_checks::AUTHENTICATE_PATH {
+    if path != session_checks::AUTHENTICATE_PATH && path != reset_credentials::PATH {
         return Ok(None);
     }
     session_checks::reset_flow(&root, &mut tab, &path);
@@ -145,7 +146,37 @@ pub async fn restart_flow_with_message(
     save(&mut root, tab);
     // `processAuthentication(false, null, authSession, errorMessage)`: the request names the tab (`client_id`,
     // `tab_id`) and no `session_code` or `execution`, so it renders the flow's current form.
-    process(request, realm, event).await.map(Some)
+    // `processFlowFromPath` works on the authentication session, not on the request's `execution`: a link's
+    // `execution` (the step the mail was sent from) would make the walk answer page expired.
+    let target = match request.target.split_once('?') {
+        Some((path, query)) => {
+            let kept: Vec<&str> = query
+                .split(crate::realm::http::QUERY_SEPARATORS)
+                .filter(|p| !p.is_empty())
+                .filter(|p| {
+                    let name = p.split('=').next().unwrap_or("");
+                    !matches!(name, "execution" | "session_code" | "key")
+                })
+                .collect();
+            format!("{path}?{}", kept.join("&"))
+        }
+        None => request.target.clone(),
+    };
+    let restarted = Request {
+        method: "GET".to_owned(),
+        target,
+        headers: request.headers.clone(),
+        body: Vec::new(),
+        peer: request.peer,
+        forwarded_for: request.forwarded_for.clone(),
+    };
+    if path == reset_credentials::PATH {
+        // `processResetCredentials(false, null, authSession, errorMessage)`.
+        return reset_credentials::restart(&restarted, realm, event)
+            .await
+            .map(Some);
+    }
+    process(&restarted, realm, event).await.map(Some)
 }
 
 /// The JAX-RS answer for a `/realms/{realm}/login-actions/...` request no resource method of `LoginActionsService`

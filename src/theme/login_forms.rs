@@ -996,6 +996,8 @@ pub struct LoginForms {
     pub email_value: Option<String>,
     /// `ProfileBean.getOrganizations` of the organization selection page's `user`: (alias, name) in membership order.
     pub user_organizations: Option<Vec<(String, String)>>,
+    /// `ProfileBean` (`UserUpdateProfileContext`) of the verify email page's `user`: the user's email.
+    pub user_email: Option<Option<String>>,
     /// `FrontChannelLogoutBean` of the front-channel logout page.
     pub frontchannel_logout: Option<FrontChannelLogoutView>,
     /// `LogoutConfirmBean` of the logout confirmation page: `(getCode(), isSkipLink())`.
@@ -1117,6 +1119,7 @@ impl LoginForms {
             detached_state: None,
             email_value: None,
             user_organizations: None,
+            user_email: None,
             frontchannel_logout: None,
             logout_confirm: None,
             saml_post: None,
@@ -1328,6 +1331,16 @@ impl LoginForms {
             let bean = profile.email_bean(self.email_value.as_deref());
             data.put("profile", bean.clone());
             data.put("email", bean);
+        }
+        if page == Page::LoginVerifyEmail
+            && let Some(email) = &self.user_email
+        {
+            data.put(
+                "user",
+                Bean::new("org.keycloak.forms.login.freemarker.model.ProfileBean")
+                    .string("email", email.as_deref())
+                    .model(),
+            );
         }
         if let Some(orgs) = &self.user_organizations {
             // `ProfileBean` with its `OrganizationBean`s.

@@ -406,6 +406,8 @@ enum Action {
     Code,
     /// `REGISTER`: the registration flow (an organization invitation `token` checked already).
     Register,
+    /// `FORGOT_CREDENTIALS`: the realm's reset-credentials flow.
+    ForgotCredentials,
 }
 
 /// The answer for `GET /realms/{realm}/protocol/openid-connect/auth` with one `client_id` (or `registrations`), or
@@ -413,9 +415,13 @@ enum Action {
 pub async fn handle(request: &Request) -> Option<Response> {
     let rest = request.path().strip_prefix("/realms/")?;
     let (name, tail) = rest.split_once('/')?;
-    let register = match tail {
-        "protocol/openid-connect/auth" | "protocol/openid-connect/auth/" => false,
-        "protocol/openid-connect/registrations" | "protocol/openid-connect/registrations/" => true,
+    let (register, forgot) = match tail {
+        "protocol/openid-connect/auth" | "protocol/openid-connect/auth/" => (false, false),
+        "protocol/openid-connect/registrations" | "protocol/openid-connect/registrations/" => {
+            (true, false)
+        }
+        "protocol/openid-connect/forgot-credentials"
+        | "protocol/openid-connect/forgot-credentials/" => (false, true),
         _ => return None,
     };
     // `buildGet` reads the query parameters, `buildPost` the decoded form parameters (none unless the body is a form).
@@ -466,6 +472,19 @@ pub async fn handle(request: &Request) -> Option<Response> {
                 ));
             }
         }
+    } else if forgot {
+        // `forgotCredentials()`: the `RESET_PASSWORD` event, and the realm must allow it, else the error page before
+        // any session.
+        event.event("RESET_PASSWORD");
+        if !realm.column_bool("reset_password_allowed") {
+            return Some(error_page(
+                &realm,
+                request,
+                400,
+                "resetCredentialNotAllowedMessage",
+            ));
+        }
+        Action::ForgotCredentials
     } else {
         event.event("LOGIN");
         Action::Code
@@ -474,7 +493,8 @@ pub async fn handle(request: &Request) -> Option<Response> {
     if post && let Some(refused) = super::form_refused(request, &realm) {
         return Some(refused);
     }
-    if (post || register) && query.0.iter().filter(|(k, _)| k == "client_id").count() != 1 {
+    if (post || register || forgot) && query.0.iter().filter(|(k, _)| k == "client_id").count() != 1
+    {
         // `AuthorizationEndpointRequestParserProcessor.getClientId`: the WARN, the event's reason and error, and the
         // error page, after `register()`'s checks for `registrations` (a GET of `auth` without exactly one
         // `client_id` is answered by `theme::resources`).
@@ -2157,6 +2177,17 @@ async fn process(
         // `buildRegister`: no restart cookie; the registration flow's form.
         return boxed(|| {
             super::registration::start(request, realm, client, root, tab, cookies, headers, event)
+        })
+        .await
+        .map(Some);
+    }
+
+    if matches!(action, Action::ForgotCredentials) {
+        // `buildForgotCredential`: no restart cookie; the reset-credentials flow's first form.
+        return boxed(|| {
+            super::login_actions::reset_credentials::start(
+                request, realm, client, root, tab, cookies, headers, event,
+            )
         })
         .await
         .map(Some);
