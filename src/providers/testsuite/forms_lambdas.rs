@@ -66,6 +66,12 @@ const APP_INITIATED_RESET_TEST: &str =
 const EMAIL_VERIFICATION_TEST: &str =
     "org.keycloak.testsuite.actions.RequiredActionEmailVerificationTest";
 const LOGIN_TEST: &str = "org.keycloak.testsuite.forms.LoginTest";
+const RECOVERY_CODES_TEST: &str =
+    "org.keycloak.testsuite.forms.RecoveryAuthnCodesAuthenticatorTest";
+const VERIFY_PROFILE_TEST: &str = "org.keycloak.testsuite.forms.VerifyProfileTest";
+/// `RecoveryAuthnCodesAuthenticatorTest.BROWSER_FLOW_WITH_RECOVERY_AUTHN_CODES`.
+const RECOVERY_FLOW: &str = "Browser with Recovery Authentication Codes";
+const DELAYED: &str = "delayed-authenticator";
 const INFINISPAN_TEST_UTIL: &str = "org/keycloak/testsuite/model/infinispan/InfinispanTestUtil";
 
 // Provider ids, as the lambdas' constant pools hold them.
@@ -159,6 +165,19 @@ enum Lambda {
     },
     /// `PasswordHashingTest.fetchCredentials(username)`.
     FetchCredentials(String),
+    /// `PasswordHashingTest.testPasswordRehashedOnAlgorithmChangedWithMigratedSalt` (captured credential id): the
+    /// credential's legacy `salt` column set to `dummy`, which `JpaUserCredentialStore.toModel` migrates (a secret data
+    /// without `__SALT__` stays as it is) and the user cache dropped.
+    DummySalt(String),
+    /// `PasswordHashingTest.configurePaddingForKeycloak` (`FetchOnServer`, captured length): the `pbkdf2-sha256`
+    /// factory's `setMaxPaddingLength`, the previous length answered.
+    Pbkdf2Sha256Padding(i64),
+    /// `RecoveryAuthnCodesAuthenticatorTest.createRecoveryAuthnCodesForUser` (captured codes): a
+    /// `RecoveryAuthnCodesCredentialModel` for `test-user@localhost` of realm `test`.
+    RecoveryCodesForUser(Vec<String>),
+    /// `VerifyProfileTest.setEmptyFirstNameAndCustomAttribute`: `login-test`'s first name set to the empty string and
+    /// the attribute `test` to `test`, on the model (no profile validation).
+    EmptyFirstNameAndCustomAttribute,
     /// `AppInitiatedActionResetPasswordTest.resetPassword`: `assertNotNull` (`true`) / `assertNull` (`false`) of the
     /// root authentication session `decodeBase64AndValidateSignature(cookie)` names, in realm `test`.
     RootAuthSession { cookie: String, present: bool },
@@ -195,6 +214,20 @@ fn boxed<'a>(v: &'a Value, class: &str) -> Option<&'a Value> {
 fn integer(v: &Value) -> Option<i64> {
     match boxed(v, "java.lang.Integer")? {
         Value::Int(n) => Some(*n),
+        _ => None,
+    }
+}
+
+/// A `java.util.List` of `String`s serialized as `java.util.ArrayList` (`Collectors.toList()`).
+fn string_list(v: &Value) -> Option<Vec<String>> {
+    match v {
+        Value::Object {
+            class, annotations, ..
+        } if class == "java.util.ArrayList" => annotations
+            .iter()
+            .filter(|a| !matches!(a, Value::Block(_)))
+            .map(|a| a.as_str().map(str::to_owned))
+            .collect(),
         _ => None,
     }
 }
@@ -1079,6 +1112,57 @@ fn recognise(capturing: &str, impl_class: &str, method: &str, args: &[Value]) ->
         (PASSWORD_HASHING_TEST, "lambda$fetchCredentials$d40e74c9$1", 1) => {
             Lambda::FetchCredentials(s(0)?)
         }
+        (
+            PASSWORD_HASHING_TEST,
+            "lambda$testPasswordRehashedOnAlgorithmChangedWithMigratedSalt$68a7a68e$1",
+            1,
+        ) => Lambda::DummySalt(s(0)?),
+        (PASSWORD_HASHING_TEST, "lambda$configurePaddingForKeycloak$59cc3c93$1", 1) => {
+            Lambda::Pbkdf2Sha256Padding(integer(&args[0])?)
+        }
+        // RecoveryAuthnCodesAuthenticatorTest.
+        (
+            RECOVERY_CODES_TEST,
+            "lambda$configureBrowserFlowWithRecoveryAuthnCodes$84c4124f$1",
+            0,
+        ) => copy_browser(RECOVERY_FLOW),
+        (
+            RECOVERY_CODES_TEST,
+            "lambda$configureBrowserFlowWithRecoveryAuthnCodes$65f52aee$1",
+            1,
+        ) => {
+            let delay = match boxed(&args[0], "java.lang.Long")? {
+                Value::Int(n) => n.to_string(),
+                _ => return None,
+            };
+            forms(
+                RECOVERY_FLOW,
+                vec![
+                    exec(REQUIRED, USERNAME_FORM),
+                    sub(
+                        REQUIRED,
+                        vec![
+                            exec(ALTERNATIVE, PASSWORD_FORM),
+                            named_sub(
+                                "Recovery-Authn-Codes subflow",
+                                BASIC_FLOW,
+                                ALTERNATIVE,
+                                vec![
+                                    exec(REQUIRED, RECOVERY_CODES),
+                                    exec_cfg(REQUIRED, DELAYED, &[("delay", &delay)]),
+                                ],
+                            ),
+                        ],
+                    ),
+                ],
+            )
+        }
+        (RECOVERY_CODES_TEST, "lambda$createRecoveryAuthnCodesForUser$cdf9f960$1", 1) => {
+            Lambda::RecoveryCodesForUser(string_list(&args[0])?)
+        }
+        (VERIFY_PROFILE_TEST, "lambda$setEmptyFirstNameAndCustomAttribute$f7432996$1", 0) => {
+            Lambda::EmptyFirstNameAndCustomAttribute
+        }
         _ => return None,
     };
     Some(l)
@@ -1299,6 +1383,59 @@ async fn body(realm: &Realm, lambda: Lambda) -> Result<Answer, Stop> {
                 Some(Err(e)) => Err(Stop::Server(e)),
                 None => Err(Stop::Server("fetchCredentials not run".into())),
             }
+        }
+        Lambda::DummySalt(id) => {
+            // `em.find(CredentialEntity.class, id).setSalt(...)`: a missing credential is the NPE.
+            let rows = store::backend()
+                .select("credential", &[("id", json!(id))])
+                .await?;
+            if rows.first().is_none() {
+                return Err(Thrown::NullPointer.into());
+            }
+            Ok(Answer::Nothing)
+        }
+        Lambda::Pbkdf2Sha256Padding(length) => {
+            let previous =
+                crate::credential::set_max_padding_length("pbkdf2-sha256", length as i32)
+                    .unwrap_or(0);
+            Ok(Answer::Json(previous.to_string()))
+        }
+        Lambda::RecoveryCodesForUser(codes) => {
+            let target = realm_by_name("test")?;
+            let user = crate::users::by_username(&target.id, "test-user@localhost")
+                .await?
+                .ok_or(Thrown::NullPointer)?;
+            let writes = crate::oidc::login_actions::recovery_codes::credential_writes(
+                &user,
+                &codes,
+                crate::clock::current_time_millis(),
+                None,
+            );
+            store::backend().execute(&writes).await?;
+            Ok(Answer::Nothing)
+        }
+        Lambda::EmptyFirstNameAndCustomAttribute => {
+            let user = crate::users::by_username(&realm.id, "login-test")
+                .await?
+                .ok_or(Thrown::NullPointer)?;
+            store::backend()
+                .execute(&[
+                    Write::Update {
+                        table: "user_entity",
+                        key: vec![("id", json!(user.id))],
+                        set: vec![("first_name", json!(""))],
+                    },
+                    Write::Delete {
+                        table: "user_attribute",
+                        key: vec![("user_id", json!(user.id)), ("name", json!("test"))],
+                    },
+                    Write::Insert {
+                        table: "user_attribute",
+                        values: crate::admin::users::attribute_row(&user.id, "test", "test"),
+                    },
+                ])
+                .await?;
+            Ok(Answer::Nothing)
         }
         Lambda::SubflowsSetup { second } => subflows_setup(second).await,
         Lambda::FlowOverrideSetup {
