@@ -312,6 +312,201 @@ pub fn map_remove(username: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// `FailableHardcodedStorageProviderFactory`
+
+/// `FailableHardcodedStorageProviderFactory.PROVIDER_ID`.
+pub const FAILABLE: &str = "failable-hardcoded-storage";
+
+/// `FailableHardcodedStorageProvider`'s statics: `username`, `password`, `email`, `first`, `last` (`billb`), shared by
+/// every component of every realm.
+struct Failable {
+    username: String,
+    password: String,
+    email: String,
+    first: String,
+    last: String,
+}
+
+static FAILABLE_USER: Mutex<Option<Failable>> = Mutex::new(None);
+
+/// `FailableHardcodedStorageProvider.fail`.
+static FAILABLE_FAIL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn failable<T>(f: impl FnOnce(&mut Failable) -> T) -> T {
+    let mut guard = FAILABLE_USER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(guard.get_or_insert_with(|| Failable {
+        username: "billb".to_owned(),
+        password: "password".to_owned(),
+        email: "billb@nowhere.com".to_owned(),
+        first: "Bill".to_owned(),
+        last: "Burke".to_owned(),
+    }))
+}
+
+/// `FailableHardcodedStorageProvider.username`.
+pub fn failable_username() -> String {
+    failable(|f| f.username.clone())
+}
+
+/// `FailableHardcodedStorageProvider.email`.
+pub fn failable_email() -> String {
+    failable(|f| f.email.clone())
+}
+
+/// `FailableHardcodedStorageProvider.isInFailMode(model)`: the component's `fail` is `true` (ignoring case).
+pub fn failable_in_fail_mode(c: &StorageComponent) -> bool {
+    c.flag("fail")
+}
+
+/// `checkForceFail()`: the `RuntimeException` every call of the provider throws while the static `fail` or the
+/// component's `fail` holds (the component's is read when the provider is created, i.e. per request here).
+pub fn failable_check(c: &StorageComponent) -> Result<(), String> {
+    if FAILABLE_FAIL.load(std::sync::atomic::Ordering::SeqCst) || failable_in_fail_mode(c) {
+        return Err(FORCED_FAILURE.to_owned());
+    }
+    Ok(())
+}
+
+/// `FailableHardcodedStorageProvider.throwFailure`.
+pub const FORCED_FAILURE: &str = "java.lang.RuntimeException: FORCED FAILURE";
+
+/// `FailableHardcodedStorageProvider.isValid` for a password: the static password equals the input.
+fn failable_valid(c: &StorageComponent, username: &str, password: &str) -> Result<bool, String> {
+    failable_check(c)?;
+    if username != "billb" {
+        return Err("java.lang.RuntimeException: UNKNOWN USER!".to_owned());
+    }
+    Ok(failable(|f| f.password == password))
+}
+
+/// `FailableHardcodedStorageProvider.getUserByUsername`: `billb`'s local user, created with the statics' first name,
+/// last name and email and linked to the component when there is none. A local copy linked to another component is the
+/// provider's `RuntimeException`.
+async fn failable_lookup(c: &StorageComponent, username: &str) -> Result<Option<User>, String> {
+    // A provider that throws is skipped (`UserStorageManager` logs and asks the next one).
+    if failable_check(c).is_err() {
+        return Ok(None);
+    }
+    let (name, first, last, email) = failable(|f| {
+        (
+            f.username.clone(),
+            f.first.clone(),
+            f.last.clone(),
+            f.email.clone(),
+        )
+    });
+    if name != username {
+        return Ok(None);
+    }
+    let Some(target) = crate::realm::realm_by_id(&c.realm_id) else {
+        return Ok(None);
+    };
+    let local = store::backend()
+        .select(
+            "user_entity",
+            &[
+                ("realm_id", json!(c.realm_id)),
+                ("username", json!(username.to_lowercase())),
+            ],
+        )
+        .await?;
+    if let Some(r) = local.first() {
+        if r.opt("federation_link") != Some(c.id.as_str()) {
+            return Err(
+                "java.lang.RuntimeException: local storage has wrong federation link".to_owned(),
+            );
+        }
+        return crate::users::local_by_id(r.str("id")).await;
+    }
+    let id = crate::crypto::uuid_v4();
+    let writes = crate::admin::users::import_profile_writes(
+        &target,
+        &id,
+        username,
+        &c.id,
+        [Some(first), Some(last), Some(email)],
+    )
+    .await?;
+    store::backend().execute(&writes).await.map_err(|e| {
+        if crate::admin::unique_violation(&e) {
+            DUPLICATE.to_owned()
+        } else {
+            e
+        }
+    })?;
+    crate::users::local_by_id(&id).await
+}
+
+/// `searchForUserStream(realm, params)` of the realm's `failable-hardcoded-storage` components (`params.get("username")`
+/// equal to `billb`; the `search` parameter is not looked at), with the priority of each: the provider answers the
+/// local copy again after the local users listed it (oracle-recorded).
+async fn failable_listed(
+    realm_id: &str,
+    params: &[(String, String)],
+) -> Result<Vec<(i64, Vec<Listed>)>, String> {
+    let mut out = Vec::new();
+    for c in enabled(realm_id, USER_STORAGE, FAILABLE).await? {
+        if failable_check(&c).is_err() {
+            continue;
+        }
+        let wanted = params
+            .iter()
+            .rev()
+            .find(|(k, _)| k == "username")
+            .map(|(_, v)| v.as_str());
+        let mut users = Vec::new();
+        if let Some(name) = wanted
+            && let Some(u) = failable_lookup(&c, name).await?
+        {
+            users.push(Listed {
+                id: u.id,
+                username: u.username,
+                email: u.email,
+                first_name: u.first_name,
+                last_name: u.last_name,
+                enabled: u.enabled,
+                email_verified: u.email_verified,
+            });
+        }
+        out.push((c.priority(), users));
+    }
+    Ok(out)
+}
+
+/// `UserStorageManager.importValidation` for a user of a `failable-hardcoded-storage` component of `realm`: whether the
+/// user is served as it is. `false` when the component is disabled (`ReadOnlyUserModelDelegate` with `isEnabled()`
+/// false, the provider not asked) or when its `validate` throws `FORCED FAILURE` (the same delegate, oracle-recorded in
+/// scenario `testsuite_providers_failable_storage`).
+pub fn failable_validate(realm: &Realm, link: &str) -> bool {
+    if !deployed() {
+        return true;
+    }
+    let Some(c) = realm.components.iter().find(|c| c.id == link) else {
+        return true;
+    };
+    if c.provider_type.as_deref() != Some(USER_STORAGE)
+        || c.provider_id.as_deref() != Some(FAILABLE)
+    {
+        return true;
+    }
+    let on = |key: &str, default: bool| {
+        crate::realm::keys::get(&c.config, key).map_or(default, |v| v.eq_ignore_ascii_case("true"))
+    };
+    on("enabled", true)
+        && !FAILABLE_FAIL.load(std::sync::atomic::Ordering::SeqCst)
+        && !on("fail", false)
+}
+
+/// `UserStorageFailureTest.toggleForceFail`'s counterpart for the static: `FailableHardcodedStorageProvider.fail`
+/// stays as the server started it (false); nothing in the old suite sets it.
+#[cfg(test)]
+pub fn failable_set_static_fail(on: bool) {
+    FAILABLE_FAIL.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // `DummyUserFederationProviderFactory.users`
 
 /// `DummyUserFederationProviderFactory.PROVIDER_NAME`.
@@ -449,7 +644,7 @@ fn configured_through_storage(realm: &Realm, user: &User, credential_type: &str)
         Some(DUMMY) => {
             DUMMY_CREDENTIAL_TYPES.contains(&credential_type) && user.username == "test-user"
         }
-        Some(USER_MAP) => credential_type == "password",
+        Some(USER_MAP | FAILABLE) => credential_type == "password",
         Some(USER_PROPS) => props_configured(
             crate::realm::keys::get(&c.config, "propertyFile").unwrap_or_default(),
             &user.username,
@@ -670,6 +865,15 @@ pub async fn enabled_user_storages(realm_id: &str) -> Result<Vec<StorageComponen
     Ok(found)
 }
 
+/// `getEnabledStorageProviders(realm, UserLookupProvider.class)` over this module's factories: [`enabled_user_storages`]
+/// and the `failable-hardcoded-storage` ones (a lookup provider that does not register users), by priority (stable).
+async fn enabled_lookup_storages(realm_id: &str) -> Result<Vec<StorageComponent>, String> {
+    let mut found = enabled_user_storages(realm_id).await?;
+    found.extend(enabled(realm_id, USER_STORAGE, FAILABLE).await?);
+    found.sort_by_key(StorageComponent::priority);
+    Ok(found)
+}
+
 /// `UserStorageManager.removeUser`'s `linkRemoved` for a local user: its linked provider's `removeUser` when the link
 /// names an enabled `dummy` (the name leaves the factory's map) or `user-password-map-arq` component; true without a
 /// link, and for other links (whose providers keyclaw models elsewhere). Called where the user's removal goes through the storage manager (`UserManager.
@@ -746,7 +950,13 @@ pub async fn user_by_storage_id(provider: &str, external: &str) -> Result<Option
 /// A `dummy` component answers the user its factory's map holds under the name, as stored (another
 /// realm's, or renamed since); an entry whose user left the local store fails ([`dummy_stale`]).
 pub async fn user_by_username(realm_id: &str, username: &str) -> Result<Option<User>, String> {
-    for c in enabled_user_storages(realm_id).await? {
+    for c in enabled_lookup_storages(realm_id).await? {
+        if c.provider_id == FAILABLE {
+            if let Some(user) = failable_lookup(&c, username).await? {
+                return Ok(Some(user));
+            }
+            continue;
+        }
         if c.provider_id == DUMMY {
             let Some(id) = dummy_get(username) else {
                 continue;
@@ -813,6 +1023,14 @@ pub async fn map_validates(user: &User, password: Option<&str>) -> Result<bool, 
     };
     if is_dummy(link).await? {
         return Ok(dummy_validates(&user.username, password));
+    }
+    if let Some(c) = component(link).await?
+        && c.provider_type == USER_STORAGE
+        && c.provider_id == FAILABLE
+        && c.enabled()
+        && deployed()
+    {
+        return failable_valid(&c, &user.username, password);
     }
     if let Some(c) = component(link).await?
         && c.provider_type == USER_STORAGE
@@ -1002,6 +1220,7 @@ pub async fn listed_by_component(
             .collect();
         out.push((c.priority(), users));
     }
+    out.extend(failable_listed(realm_id, params).await?);
     out.sort_by_key(|(priority, _)| *priority);
     Ok(out)
 }
@@ -1011,7 +1230,12 @@ pub async fn listed_by_component(
 /// `searchForUserStream(realm, params)`).
 pub async fn counted(realm_id: &str, params: &[(String, String)]) -> Result<usize, String> {
     let n = enabled(realm_id, USER_STORAGE, USER_MAP).await?.len();
-    Ok(n * map_query(params).len() + props_count(realm_id, params).await?)
+    let failable: usize = failable_listed(realm_id, params)
+        .await?
+        .iter()
+        .map(|(_, users)| users.len())
+        .sum();
+    Ok(n * map_query(params).len() + props_count(realm_id, params).await? + failable)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

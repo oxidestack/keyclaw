@@ -41,6 +41,7 @@ use crate::store::Write;
 const CLIENT_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.ClientStorageTest";
 const USER_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.UserStorageTest";
 const BROKEN_TEST: &str = "org.keycloak.testsuite.federation.storage.BrokenUserStorageTest";
+const FAILURE_TEST: &str = "org.keycloak.testsuite.federation.storage.UserStorageFailureTest";
 const DIRTY_DELETION: &str =
     "org.keycloak.testsuite.federation.storage.AbstractUserStorageDirtyDeletionTest";
 
@@ -112,6 +113,24 @@ enum Lambda {
     BrokenReset,
     /// `AbstractUserStorageDirtyDeletionTest.remove20UsersFromStorageProvider`.
     DirtyDeletion,
+    /// `UserStorageFailureTest.addProvidersBeforeTest`'s lambda (captured: the auth server root).
+    FailureSetup,
+    /// `evictUser(username)`.
+    FailureEvict,
+    /// `toggleForceFail(failureProviderId, toggle)`.
+    FailureToggleFail,
+    /// `toggleProviderEnabled(failureProviderId, toggle)`.
+    FailureToggleEnabled,
+    /// `testKeycloak5926`'s first lambda: `billb`'s local copy removed.
+    FailureRemoveLocal,
+    /// Its second: `billb` is found (imported).
+    FailureImported,
+    /// Its third: the searches, counts and the read-only user while the provider is disabled.
+    FailureDisabled,
+    /// Its fourth and fifth: `billb` is not cached.
+    FailureNotCached,
+    /// Its sixth: `billb` is cached again.
+    FailureCached,
 }
 
 const fn entry(method: &'static str, args: &'static [Kind], lambda: Lambda) -> Entry<Lambda> {
@@ -267,6 +286,66 @@ const TABLE: &[Entry<Lambda>] = &[
         "remove20UsersFromStorageProvider",
         &[],
         Lambda::DirtyDeletion,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$addProvidersBeforeTest$d5467633$1",
+        &[Kind::Str],
+        Lambda::FailureSetup,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$evictUser$b18dd794$1",
+        &[Kind::Str],
+        Lambda::FailureEvict,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$toggleForceFail$dceb957a$1",
+        &[Kind::Str, Kind::Bool],
+        Lambda::FailureToggleFail,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$toggleProviderEnabled$dceb957a$1",
+        &[Kind::Str, Kind::Bool],
+        Lambda::FailureToggleEnabled,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$testKeycloak5926$26a8868a$1",
+        &[],
+        Lambda::FailureRemoveLocal,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$testKeycloak5926$26a8868a$2",
+        &[],
+        Lambda::FailureImported,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$testKeycloak5926$26a8868a$3",
+        &[],
+        Lambda::FailureDisabled,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$testKeycloak5926$26a8868a$4",
+        &[],
+        Lambda::FailureNotCached,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$testKeycloak5926$26a8868a$5",
+        &[],
+        Lambda::FailureNotCached,
+    ),
+    of(
+        FAILURE_TEST,
+        "lambda$testKeycloak5926$26a8868a$6",
+        &[],
+        Lambda::FailureCached,
     ),
 ];
 
@@ -518,17 +597,25 @@ async fn cached_user(
     else {
         return Ok(None);
     };
+    Ok(Some(residency(user).await?))
+}
+
+/// The user cache's view of a user a lookup answered: whether a `CachedUserModel` serves it under its provider's cache
+/// policy, and the first name it shows (see [`cached_user`]).
+async fn residency(
+    user: crate::users::User,
+) -> Result<(crate::users::User, bool, Option<String>), Stop> {
     let current = user.first_name.clone();
     let Some(link) = user.federation_link.clone() else {
-        return Ok(Some((user, true, current)));
+        return Ok((user, true, current));
     };
     let Some(component) = cs::component(&link).await.map_err(Stop::Server)? else {
-        return Ok(Some((user, false, current)));
+        return Ok((user, false, current));
     };
     let policy = Policy::of(&component.config);
     let now = crate::clock::current_time_millis();
     let entry = user_cache(|c| c.get(&user.id).cloned());
-    Ok(Some(match entry {
+    Ok(match entry {
         Some((at, snapshot)) if !policy.should_invalidate(at, now) => (user, true, snapshot),
         // An entry the policy evicts is reloaded from the provider and cached again at once
         // (`UserCacheSession.getUserByUsername`: `invalidate`, then `cacheUser` of the fresh model).
@@ -545,7 +632,7 @@ async fn cached_user(
             (user, true, current)
         }
         None => (user, false, current),
-    }))
+    })
 }
 
 /// `UserStorageTest.testCredentialCRUD` (a `@ModelTest`): a federated user's credentials in the
@@ -839,9 +926,200 @@ fn hooks(lambda: Lambda) -> Result<(), Stop> {
     Ok(())
 }
 
+/// `UserStorageFailureTest.LOCAL_USER`.
+const LOCAL_USER: &str = "localUser";
+
+/// `session.users().getUserByUsername(realm, name)` over the local users and the providers (`billb` is imported by its
+/// provider), through the user cache.
+async fn failure_user(
+    realm: &Realm,
+    username: &str,
+) -> Result<Option<(crate::users::User, bool)>, Stop> {
+    let Some(user) = crate::users::by_username(&realm.id, username)
+        .await
+        .map_err(Stop::Server)?
+    else {
+        return Ok(None);
+    };
+    let (user, cached, _) = residency(user).await?;
+    Ok(Some((user, cached)))
+}
+
+/// How many users `searchForUserStream(realm, params)` lists: the local users matching (`username` as an infix of the
+/// username for `exact == false`, the whole name otherwise, case-insensitively; `search` also looks at the email and
+/// names); an enabled `failable-hardcoded-storage` component adds its `billb`, which is the local copy again.
+async fn failure_search_count(realm: &Realm, value: &str, search: bool) -> Result<usize, Stop> {
+    let value = crate::user_profile::java_lower(value);
+    let rows = crate::store::backend()
+        .select("user_entity", &[("realm_id", json!(realm.id))])
+        .await?;
+    let mut found = 0;
+    for r in rows.iter() {
+        if r.opt("service_account_client_link").is_some() {
+            continue;
+        }
+        let mut fields = vec![r.opt("username")];
+        if search {
+            fields.extend([r.opt("email"), r.opt("first_name"), r.opt("last_name")]);
+        }
+        if fields
+            .into_iter()
+            .flatten()
+            .any(|f| crate::user_profile::java_lower(f).contains(&value))
+        {
+            found += 1;
+        }
+    }
+    Ok(found)
+}
+
+/// `UserStorageFailureTest`'s lambdas other than the setup.
+async fn failure(lambda: Lambda, captured: &[Captured]) -> Result<(), Stop> {
+    let realm = test_realm()?;
+    let billb = cs::failable_username();
+    match lambda {
+        Lambda::FailureEvict => {
+            let (user, _) = failure_user(&realm, captured[0].str())
+                .await?
+                .ok_or(Stop::Thrown(Thrown::NullPointer))?;
+            user_cache(|c| c.remove(&user.id));
+        }
+        Lambda::FailureToggleFail => {
+            update_component(
+                captured[0].str(),
+                &[("fail", captured[1].bool().to_string())],
+            )
+            .await?;
+        }
+        Lambda::FailureToggleEnabled => {
+            update_component(
+                captured[0].str(),
+                &[("enabled", captured[1].bool().to_string())],
+            )
+            .await?;
+        }
+        Lambda::FailureRemoveLocal => {
+            let rows = crate::store::backend()
+                .select(
+                    "user_entity",
+                    &[
+                        ("realm_id", json!(realm.id)),
+                        ("username", json!(billb.to_lowercase())),
+                    ],
+                )
+                .await?;
+            if let Some(r) = rows.first() {
+                let id = r.str("id").to_owned();
+                let writes = crate::admin::users::removal_writes(&id)
+                    .await
+                    .map_err(Stop::Server)?;
+                crate::store::backend().execute(&writes).await?;
+                user_cache(|c| c.remove(&id));
+            }
+        }
+        Lambda::FailureImported => {
+            // `Assert.assertNotNull(user)`.
+            if failure_user(&realm, &billb).await?.is_none() {
+                return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+            }
+        }
+        Lambda::FailureDisabled => failure_disabled(&realm, &billb).await?,
+        Lambda::FailureNotCached | Lambda::FailureCached => {
+            let (user, cached) = failure_user(&realm, &billb)
+                .await?
+                .ok_or(Stop::Thrown(Thrown::NullPointer))?;
+            if cached != (lambda == Lambda::FailureCached) {
+                return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+            }
+            failure_profile(&user, &billb)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `assertEquals(FailableHardcodedStorageProvider.username, user.getUsername())` and the same for the email.
+fn failure_profile(user: &crate::users::User, username: &str) -> Result<(), Stop> {
+    if user.username != username {
+        return Err(not_equal(Some(username), Some(&user.username)));
+    }
+    let email = cs::failable_email();
+    if user.email.as_deref() != Some(email.as_str()) {
+        return Err(not_equal(Some(&email), user.email.as_deref()));
+    }
+    Ok(())
+}
+
+/// `testKeycloak5926`'s third lambda: the local user and `billb` found by each of the eight searches (a federated
+/// provider disabled is not asked, so each is the local copy alone), the unrestricted search and count consumed, and
+/// `billb` served uncached, read-only and disabled.
+async fn failure_disabled(realm: &Realm, billb: &str) -> Result<(), Stop> {
+    if failure_user(realm, LOCAL_USER).await?.is_none() {
+        return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+    }
+    // `UserModel.SEARCH` twice (with and without a page), then the `username` parameter twice.
+    for (value, search) in [
+        (LOCAL_USER, true),
+        (billb, true),
+        (LOCAL_USER, true),
+        (billb, true),
+        (LOCAL_USER, false),
+        (billb, false),
+        (LOCAL_USER, false),
+        (billb, false),
+    ] {
+        let n = failure_search_count(realm, value, search).await?;
+        if n != 1 {
+            return Err(not_equal_long(1, n as i64));
+        }
+    }
+    // `searchForUserStream(realm, emptyMap).count()` and `getUsersCount(realm)`: every provider is asked.
+    failure_search_count(realm, "", true).await?;
+    let (user, cached) = failure_user(realm, billb)
+        .await?
+        .ok_or(Stop::Thrown(Thrown::NullPointer))?;
+    if cached {
+        return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+    }
+    failure_profile(&user, billb)?;
+    if user.enabled {
+        return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+    }
+    // `user.setEmail("error@error.com")` must throw: the disabled provider's user is `ReadOnlyUserModelDelegate`.
+    let read_only = match user.federation_link.as_deref() {
+        Some(link) => cs::component(link)
+            .await
+            .map_err(Stop::Server)?
+            .is_none_or(|c| !c.enabled()),
+        None => false,
+    };
+    if !read_only {
+        return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+    }
+    Ok(())
+}
+
 async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
     if lambda == Lambda::BrokenImport || lambda == Lambda::BrokenReset {
         return broken(lambda).await;
+    }
+    if lambda == Lambda::FailureSetup {
+        return crate::providers::java_setup::user_storage_failure_setup(captured[0].str())
+            .await
+            .map_err(Stop::Server);
+    }
+    if matches!(
+        lambda,
+        Lambda::FailureEvict
+            | Lambda::FailureToggleFail
+            | Lambda::FailureToggleEnabled
+            | Lambda::FailureRemoveLocal
+            | Lambda::FailureImported
+            | Lambda::FailureDisabled
+            | Lambda::FailureNotCached
+            | Lambda::FailureCached
+    ) {
+        return failure(lambda, captured).await.map(|()| Answer::Nothing);
     }
     // The removal counters are server-wide statics: the realm may be gone (`testEntityRemovalHooks` removes it).
     if matches!(
@@ -1094,6 +1372,16 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         }
         Lambda::HooksReset | Lambda::HooksGroups | Lambda::HooksRoles | Lambda::HooksRealm => {}
         Lambda::BrokenImport | Lambda::BrokenReset => {}
+        // Answered above, before the realm is read.
+        Lambda::FailureSetup
+        | Lambda::FailureEvict
+        | Lambda::FailureToggleFail
+        | Lambda::FailureToggleEnabled
+        | Lambda::FailureRemoveLocal
+        | Lambda::FailureImported
+        | Lambda::FailureDisabled
+        | Lambda::FailureNotCached
+        | Lambda::FailureCached => {}
         Lambda::DirtyDeletion => {
             // Each enabled `UserMapStorage` removes the first hundred names (sorted) of the one shared map.
             let providers = cs::enabled(&realm.id, cs::USER_STORAGE, cs::USER_MAP)

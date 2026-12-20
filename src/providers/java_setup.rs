@@ -293,6 +293,7 @@ impl Tx {
             ("keycloak_group", by_realm()),
             ("user_entity", by_realm()),
             ("realm_default_groups", by_realm()),
+            ("default_client_scope", by_realm()),
             ("required_action_provider", by_realm()),
         ])
         .await?;
@@ -1167,6 +1168,61 @@ async fn token_exchange() -> Result<(), Stop> {
     let permission = tx.permission(Object::Client(&admin_cli), "token-exchange")?;
     tx.associate(&permission, Some(&policy))?;
     tx.commit().await
+}
+
+/// `UserStorageFailureTest.addProvidersBeforeTest`'s run-on-server lambda (captured: `OAuthClient.AUTH_SERVER_ROOT`),
+/// over realm `test`: the client `offline-client` (secret `secret`, direct access grants, service accounts, full
+/// scope, the redirect `<root>/offline-client`), its service account user (`service-account-offline-client` with
+/// `offline_access`; `setServiceAccountClientLink(offlineClient.getClientId())` links the client id, not its id), and
+/// the local user `localUser`.
+pub(super) async fn user_storage_failure_setup(auth_server_root: &str) -> Result<Answer, String> {
+    let run = async {
+        let mut tx = Tx::open("test", &[]).await?;
+        let client = tx.add_client("offline-client")?;
+        tx.set_client(&client, "protocol", json!("openid-connect"));
+        // `setProtocol` publishes `ClientProtocolUpdatedEvent`: the realm's default and optional scopes of the
+        // protocol are attached (`AbstractLoginProtocolFactory.postInit`).
+        let realm_id = tx.id();
+        crate::realm::import::clients::add_default_client_scopes(
+            &mut tx.st,
+            &realm_id,
+            &client,
+            "openid-connect",
+        );
+        tx.set_client(&client, "enabled", json!(true));
+        tx.set_client(&client, "direct_access_grants_enabled", json!(true));
+        tx.set_client(&client, "secret", json!("secret"));
+        tx.st.insert(
+            "redirect_uris",
+            vec![
+                ("client_id", json!(client)),
+                ("value", json!(format!("{auth_server_root}/offline-client"))),
+            ],
+        );
+        tx.set_client(&client, "service_accounts_enabled", json!(true));
+        tx.set_client(&client, "full_scope_allowed", json!(true));
+
+        let account = tx.add_user("service-account-offline-client")?;
+        tx.set_user(&account, "enabled", json!(true));
+        let role = tx.realm_role("offline_access");
+        // `Assert.assertNotNull(role)`.
+        junit::assert_not_null(role.is_some(), None)?;
+        tx.grant(&account, role.as_deref())?;
+        tx.set_user(
+            &account,
+            "service_account_client_link",
+            json!("offline-client"),
+        );
+
+        let local = tx.add_user("localUser")?;
+        tx.set_user(&local, "enabled", json!(true));
+        tx.commit().await
+    };
+    match run.await {
+        Ok(()) => Ok(Answer::Nothing),
+        Err(Stop::Thrown(t)) => Ok(Answer::Thrown(t)),
+        Err(Stop::Server(e)) => Err(e),
+    }
 }
 
 /// `IllegalAdminUpgradeTest::setupUsers`: `userAdmin` and `user` in `default` (its `manage-users`), and in `master`
