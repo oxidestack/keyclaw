@@ -359,18 +359,45 @@ pub(super) async fn post_soap(url: &str, body: &str) -> Result<(u16, Vec<u8>), S
         _ => (authority, 80),
     };
     let host = host.trim_start_matches('[').trim_end_matches(']');
-    let addr = tokio::net::lookup_host((host, port))
+    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
         .await
         .map_err(|_| format!("{host}: Name or service not known"))?
-        .next()
-        .ok_or_else(|| format!("{host}: Name or service not known"))?;
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("{host}: Name or service not known"));
+    }
     let literal = host.parse::<std::net::IpAddr>().is_ok();
-    let shown = if literal {
-        format!("[/{}]", addr.ip())
-    } else {
-        format!("[{host}/{}]", addr.ip())
-    };
-    let stream = tokio::net::TcpStream::connect(addr).await.map_err(|e| {
+    // Apache's `DefaultHttpClientConnectionOperator` tries each address of the host in turn (`localhost` is `::1`
+    // and `127.0.0.1`, in the resolver's order) and fails with the last refusal, naming all of them.
+    let shown = addrs
+        .iter()
+        .map(|a| {
+            let ip = match a.ip() {
+                std::net::IpAddr::V6(v6) => v6
+                    .segments()
+                    .iter()
+                    .map(|g| format!("{g:x}"))
+                    .collect::<Vec<_>>()
+                    .join(":"),
+                v4 => v4.to_string(),
+            };
+            if literal {
+                format!("/{ip}")
+            } else {
+                format!("{host}/{ip}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let shown = format!("[{shown}]");
+    let mut connected = Err(std::io::Error::other("no address"));
+    for addr in &addrs {
+        connected = tokio::net::TcpStream::connect(addr).await;
+        if connected.is_ok() {
+            break;
+        }
+    }
+    let stream = connected.map_err(|e| {
         let why = match e.kind() {
             std::io::ErrorKind::ConnectionRefused => "Connection refused".to_owned(),
             std::io::ErrorKind::TimedOut => "Connection timed out".to_owned(),
@@ -434,5 +461,26 @@ mod tests {
                 .unwrap_err()
                 .starts_with("Illegal base64 character 20")
         );
+    }
+
+    /// `localhost` names `::1` and `127.0.0.1`; a service bound to the IPv4 one is reached whichever the resolver
+    /// lists first (the old suite's artifact receiver binds `InetAddress.getByName("localhost")`).
+    #[tokio::test]
+    async fn every_address_of_a_name_is_tried() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut c, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0; 4096];
+            let _ = c.read(&mut buf).await;
+            c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .await
+                .unwrap();
+        });
+        let (status, body) = post_soap(&format!("http://localhost:{port}/ars"), "<a/>")
+            .await
+            .unwrap();
+        assert_eq!((status, body.as_slice()), (200, b"ok".as_slice()));
     }
 }
