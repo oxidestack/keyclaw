@@ -1,0 +1,46 @@
+{
+  "note": "GET /admin/serverinfo with the recovery-codes feature disabled (start-dev --features-disabled=recovery-codes): the feature's factories (the auth-recovery-authn-code-form authenticator and its component type, the keycloak-recovery-authn-codes credential provider, the recoveryCodesWarningThreshold password policy and the CONFIGURE_RECOVERY_AUTHN_CODES required action) are not listed (RecoveryAuthnCodesFeatureTest; the old suite disables the feature at run time, FeatureDeployerUtil.undeployFactoriesAfterFeatureDisabled). Masks as admin_serverinfo.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features-disabled=recovery-codes"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(serverTime|uptime|javaHome|osName|osArchitecture|osVersion|userName|userDir|userTimezone|userLocale)\":\"(?P<masked>[^\"]*)\"",
+    "\"(uptimeMillis|processorCount|total|used|free|freePercentage)\":(?P<masked>[0-9]+)",
+    "\"(totalFormated|usedFormated|freeFormated)\":\"(?P<masked>[^\"]*)\"",
+    "\"databaseUrl\":\"(?P<masked>[^\"]*)\"",
+    "\"maxBatchSize\":\"(?P<masked>[0-9]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

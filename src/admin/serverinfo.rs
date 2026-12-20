@@ -194,6 +194,7 @@ async fn info(system: bool, s: &Settings) -> String {
     } else {
         rest
     };
+    let rest = without_disabled_features(&rest);
     let jpa = jpa_info(s).await;
     out.push_str(&rest.replacen(ORACLE_JPA, &jpa, 1));
     out
@@ -257,6 +258,107 @@ fn without_client_policies(info: &str) -> String {
     }
     let mut out = String::new();
     Json::Object(top).write(&mut out);
+    out
+}
+
+/// The provider factories whose `isSupported` asks for a feature (`EnvironmentDependentProviderFactory`), by the feature
+/// (unversioned key): `(SPI name, provider id)` of each, which the server info lists only while the feature is
+/// enabled (`FeatureDeployerUtil.undeployFactoriesAfterFeatureDisabled` removes them when the old suite disables the
+/// feature at run time). Recorded from 26.5.3 with `start-dev --features-disabled=recovery-codes`.
+const FEATURE_FACTORIES: [(&str, &[(&str, &str)]); 1] = [(
+    "recovery-codes",
+    &[
+        ("authenticator", "auth-recovery-authn-code-form"),
+        ("credential", "keycloak-recovery-authn-codes"),
+        ("password-policy", "recoveryCodesWarningThreshold"),
+        ("required-action", "CONFIGURE_RECOVERY_AUTHN_CODES"),
+    ],
+)];
+
+/// The credential types a feature adds to the options of a condition's credential list.
+const FEATURE_CREDENTIAL_TYPES: [(&str, &str); 1] = [("recovery-codes", "recovery-authn-codes")];
+
+/// `rest` (the server info after its opening brace) without the factories of the features that are disabled: their
+/// providers, the component types of the authenticators and the password policies among them.
+fn without_disabled_features(rest: &str) -> String {
+    use crate::json::Json;
+    let off: Vec<&(&str, &str)> = FEATURE_FACTORIES
+        .iter()
+        .filter(|(feature, _)| !crate::realm::features::enabled(feature))
+        .flat_map(|(_, factories)| factories.iter())
+        .collect();
+    if off.is_empty() {
+        return rest.to_owned();
+    }
+    let Some(Json::Object(mut top)) = crate::json::parse(&format!("{{{rest}")) else {
+        return rest.to_owned();
+    };
+    let ids: Vec<&str> = off.iter().map(|(_, id)| *id).collect();
+    let id_listed = |t: &Json| {
+        t.members()
+            .and_then(|m| m.iter().find(|(k, _)| k == "id"))
+            .is_some_and(|(_, id)| matches!(id, Json::String(id) if ids.contains(&id.as_str())))
+    };
+    for (key, value) in top.iter_mut() {
+        match (key.as_str(), value) {
+            ("providers", Json::Object(spis)) => {
+                for (spi, factory) in off.iter().map(|(spi, f)| (*spi, *f)) {
+                    if let Some((_, Json::Object(entry))) = spis.iter_mut().find(|(k, _)| k == spi)
+                        && let Some((_, Json::Object(providers))) =
+                            entry.iter_mut().find(|(k, _)| k == "providers")
+                    {
+                        providers.retain(|(id, _)| id != factory);
+                    }
+                }
+            }
+            ("componentTypes", Json::Object(types)) => {
+                for (_, list) in types.iter_mut() {
+                    if let Json::Array(items) = list {
+                        items.retain(|t| !id_listed(t));
+                    }
+                }
+            }
+            ("passwordPolicies", Json::Array(items)) => items.retain(|t| !id_listed(t)),
+            _ => {}
+        }
+    }
+    // The credential types a condition offers (`conditional-credential`'s `credentials` options).
+    for (feature, credential) in FEATURE_CREDENTIAL_TYPES {
+        if crate::realm::features::enabled(feature) {
+            continue;
+        }
+        if let Some((_, Json::Object(types))) = top.iter_mut().find(|(k, _)| k == "componentTypes")
+        {
+            for (_, list) in types.iter_mut() {
+                let Json::Array(items) = list else { continue };
+                for item in items.iter_mut() {
+                    if let Json::Object(members) = item
+                        && let Some((_, Json::Array(props))) =
+                            members.iter_mut().find(|(k, _)| k == "properties")
+                    {
+                        for prop in props.iter_mut() {
+                            if let Json::Object(pm) = prop
+                                && let Some((_, Json::Array(options))) =
+                                    pm.iter_mut().find(|(k, _)| k == "options")
+                            {
+                                options
+                                    .retain(|o| !matches!(o, Json::String(s) if s == credential));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (key, value) in top.iter_mut() {
+        match (key.as_str(), value) {
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    Json::Object(top).write(&mut out);
+    // The caller's text has no opening brace.
+    out.remove(0);
     out
 }
 
