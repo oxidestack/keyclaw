@@ -135,6 +135,15 @@ impl Directory {
             c
         };
         let _ = docker(&["rm", "-f", "-v", name]).output().await;
+        // An LDIF whose first line is `# keycloak-rs: enableAnonymousAccess` starts the directory with upstream's
+        // `enableAnonymousAccess` (`LDAPEmbeddedServer`), for a client that reads without a bind (the x509
+        // authenticator's CRL from an LDAP URL).
+        let anonymous = ldif.starts_with(b"# keycloak-rs: enableAnonymousAccess");
+        let anonymous = if anonymous {
+            "-DenableAnonymousAccess=true"
+        } else {
+            ""
+        };
         check(
             "create (ldap)",
             docker(&[
@@ -156,7 +165,7 @@ impl Directory {
                 &format!(
                     "exec java -Dldap.host=0.0.0.0 -Dldap.port={INNER_PORT} -Dldaps.port={INNER_TLS_PORT} \
                      -DenableSSL=true -DenableStartTLS=true -DkeystoreFile={KEYSTORE} \
-                     -DcertificatePassword={KEYSTORE_PASSWORD} -Dldap.ldif=\"$LDAP_LDIF\" \
+                     -DcertificatePassword={KEYSTORE_PASSWORD} {anonymous} -Dldap.ldif=\"$LDAP_LDIF\" \
                      -cp '/ldap/lib/*' org.keycloak.util.ldap.LDAPEmbeddedServer"
                 ),
             ])
