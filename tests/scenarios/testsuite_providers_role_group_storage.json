@@ -1,0 +1,171 @@
+{
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"currentTime\":\"(?P<masked>[0-9]+)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "\"fedNotBefore\":\\[\"(?P<masked>[0-9]+)\"\\]",
+    "\"notBefore\":(?P<masked>[1-9][0-9]*)",
+    "\"createdTimestamp\":[0-9]+",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "^[0-9]+$",
+    "\"id\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)"
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "note": "RoleStorageTest and GroupStorageTest: the hardcoded-role and hardcoded-group factories of the old suite's testing providers JAR accept components of their own provider type only.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "compare_body": false,
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"RoleStorage01\", \"name\": \"role-storage-hardcoded\", \"providerId\": \"hardcoded-role\", \"providerType\": \"org.keycloak.storage.role.RoleStorageProvider\", \"config\": {\"role_name\": [\"hardcoded-role\"], \"delayed_search\": [\"false\"]}}",
+      "note": "RoleStorageTest.addProvidersBeforeTest"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"GroupStorage01\", \"name\": \"group-storage-hardcoded\", \"providerId\": \"hardcoded-group\", \"providerType\": \"org.keycloak.storage.group.GroupStorageProvider\", \"config\": {\"gorup_name\": [\"hardcoded-group\"], \"delayed_search\": [\"false\"]}}",
+      "note": "GroupStorageTest.addProvidersBeforeTest"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"RoleStorage02\", \"name\": \"wrong-type\", \"providerId\": \"hardcoded-role\", \"providerType\": \"org.keycloak.storage.group.GroupStorageProvider\", \"config\": {}}",
+      "note": "a role factory under the group type: no such provider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"GroupStorage02\", \"name\": \"wrong-type\", \"providerId\": \"hardcoded-group\", \"providerType\": \"org.keycloak.storage.role.RoleStorageProvider\", \"config\": {}}",
+      "note": "a group factory under the role type: no such provider"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/components?type=org.keycloak.storage.role.RoleStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the role storage components"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/components?type=org.keycloak.storage.group.GroupStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the group storage components"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/components/RoleStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "one stored role component"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/components/RoleStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"RoleStorage01\", \"name\": \"role-storage-hardcoded\", \"providerId\": \"hardcoded-role\", \"providerType\": \"org.keycloak.storage.role.RoleStorageProvider\", \"config\": {\"role_name\": [\"hardcoded-role\"], \"delayed_search\": [\"true\"]}}",
+      "note": "the delay switched on, as testSearchTimeout does"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/components/RoleStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the stored delay"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/components/RoleStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/components/GroupStorage01",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

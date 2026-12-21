@@ -42,6 +42,8 @@ const CLIENT_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.Cli
 const USER_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.UserStorageTest";
 const BROKEN_TEST: &str = "org.keycloak.testsuite.federation.storage.BrokenUserStorageTest";
 const FAILURE_TEST: &str = "org.keycloak.testsuite.federation.storage.UserStorageFailureTest";
+const ROLE_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.RoleStorageTest";
+const GROUP_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.GroupStorageTest";
 const DIRTY_DELETION: &str =
     "org.keycloak.testsuite.federation.storage.AbstractUserStorageDirtyDeletionTest";
 
@@ -97,6 +99,20 @@ enum Lambda {
     UserLifecycleOpen,
     /// `testLifecycle`'s second lambda (the counters after that session closed).
     UserLifecycleClosed,
+    /// `RoleStorageTest.testGetRole`: `realm.getRole("hardcoded-role")` is not null.
+    RoleGet,
+    /// `testGetRoleById` (the provider id): `realm.getRoleById(f:<provider>:hardcoded-role)` is not null.
+    RoleGetById,
+    /// `testSearchTimeout`'s first lambda (role name, delay key, provider id): the search, then the delay switched on.
+    RoleSearchThenDelay,
+    /// Its second (role name): the delayed provider's role is left out.
+    RoleSearchDelayed,
+    /// `GroupStorageTest.testGetGroupById` (the provider id).
+    GroupGetById,
+    /// `testSearchTimeout`'s first lambda (group name, delay key, provider id).
+    GroupSearchThenDelay,
+    /// Its second (group name).
+    GroupSearchDelayed,
     /// `testEntityRemovalHooks`'s first lambda: the three removal counters reset.
     HooksReset,
     /// Its second: two group removals counted, the realm counter reset.
@@ -156,6 +172,48 @@ const fn of(
 }
 
 const TABLE: &[Entry<Lambda>] = &[
+    of(
+        ROLE_STORAGE_TEST,
+        "lambda$testGetRole$26a8868a$1",
+        &[],
+        Lambda::RoleGet,
+    ),
+    of(
+        ROLE_STORAGE_TEST,
+        "lambda$testGetRoleById$a0cd7b4$1",
+        &[Kind::Str],
+        Lambda::RoleGetById,
+    ),
+    of(
+        ROLE_STORAGE_TEST,
+        "lambda$testSearchTimeout$656f6118$1",
+        &[Kind::Str, Kind::Str, Kind::Str],
+        Lambda::RoleSearchThenDelay,
+    ),
+    of(
+        ROLE_STORAGE_TEST,
+        "lambda$testSearchTimeout$bb7656$1",
+        &[Kind::Str],
+        Lambda::RoleSearchDelayed,
+    ),
+    of(
+        GROUP_STORAGE_TEST,
+        "lambda$testGetGroupById$a0cd7b4$1",
+        &[Kind::Str],
+        Lambda::GroupGetById,
+    ),
+    of(
+        GROUP_STORAGE_TEST,
+        "lambda$testSearchTimeout$7a165ae1$1",
+        &[Kind::Str, Kind::Str, Kind::Str],
+        Lambda::GroupSearchThenDelay,
+    ),
+    of(
+        GROUP_STORAGE_TEST,
+        "lambda$testSearchTimeout$419edad$1",
+        &[Kind::Str],
+        Lambda::GroupSearchDelayed,
+    ),
     entry("lambda$testIsCached$26a8868a$1", &[], Lambda::IsCached),
     entry("lambda$testNotCached$26a8868a$1", &[], Lambda::NotCached),
     entry(
@@ -555,6 +613,40 @@ async fn search_client_ids(
         .skip(skip)
         .take(max.unwrap_or(usize::MAX))
         .collect())
+}
+
+/// `session.roles().searchForRolesStream(realm, "role", null, null)` / `session.groups().searchForGroupByNameStream(
+/// realm, "group", false, null, null)`: the local ones whose name contains the search, ignoring case, then the
+/// providers' (a provider with `delayed_search` sleeps past the manager's timeout and is dropped).
+async fn search_names(realm: &Realm, group: bool) -> Result<Vec<String>, Stop> {
+    let search = if group { "group" } else { "role" };
+    let mut found: Vec<String> = if group {
+        crate::store::backend()
+            .select("keycloak_group", &[("realm_id", json!(realm.id))])
+            .await?
+            .iter()
+            .filter_map(|r| r.opt("name").map(str::to_owned))
+            .collect()
+    } else {
+        realm
+            .roles
+            .values()
+            .filter(|r| r.client.is_none())
+            .map(|r| r.name.clone())
+            .collect()
+    };
+    found.retain(|n| crate::user_profile::java_lower(n).contains(search));
+    found.sort();
+    let stored = cs::hardcoded_names(&realm.id, group)
+        .await
+        .map_err(Stop::Server)?;
+    found.extend(
+        stored
+            .into_iter()
+            .filter(|n| !n.delayed_search && n.matches(search))
+            .map(|n| n.name),
+    );
+    Ok(found)
 }
 
 /// Hamcrest's `assertThat(list, allOf(hasItem(a), not(hasItem(b))))` failure as keyclaw reports it.
@@ -1423,6 +1515,64 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         Lambda::SearchDelayed => {
             let all = search_client_ids(&realm, None, None).await?;
             expect(&all, &["root-url-client"], &[captured[0].str()])?;
+        }
+        Lambda::RoleGet => {
+            // `StoreManagers`' `getRole`: the realm's own role first, then the providers'.
+            let stored = cs::hardcoded_names(&realm.id, false)
+                .await
+                .map_err(Stop::Server)?;
+            if realm_role(&realm, "hardcoded-role").is_none()
+                && !stored.iter().any(|n| n.name == "hardcoded-role")
+            {
+                return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+            }
+        }
+        Lambda::RoleGetById | Lambda::GroupGetById => {
+            let id = cs::keycloak_id(
+                captured[0].str(),
+                if lambda == Lambda::RoleGetById {
+                    "hardcoded-role"
+                } else {
+                    "hardcoded-group"
+                },
+            );
+            let stored = cs::hardcoded_names(&realm.id, lambda == Lambda::GroupGetById)
+                .await
+                .map_err(Stop::Server)?;
+            if !stored.iter().any(|n| n.id() == id) {
+                return Err(Stop::Thrown(Thrown::AssertionNoMessage));
+            }
+        }
+        Lambda::RoleSearchThenDelay | Lambda::GroupSearchThenDelay => {
+            let group = lambda == Lambda::GroupSearchThenDelay;
+            let hardcoded = captured[0].str();
+            let all = search_names(&realm, group).await?;
+            expect(
+                &all,
+                &[
+                    hardcoded,
+                    if group {
+                        "sample-realm-group"
+                    } else {
+                        "sample-realm-role"
+                    },
+                ],
+                &[],
+            )?;
+            update_component(captured[2].str(), &[(captured[1].str(), "true".into())]).await?;
+        }
+        Lambda::RoleSearchDelayed | Lambda::GroupSearchDelayed => {
+            let group = lambda == Lambda::GroupSearchDelayed;
+            let all = search_names(&realm, group).await?;
+            expect(
+                &all,
+                &[if group {
+                    "sample-realm-group"
+                } else {
+                    "sample-realm-role"
+                }],
+                &[captured[0].str()],
+            )?;
         }
     }
     Ok(Answer::Nothing)

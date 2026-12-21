@@ -40,6 +40,64 @@ pub fn deployed() -> bool {
     enabled(Known::CustomProviders) || enabled(Known::TestsuiteProviders)
 }
 
+/// Whether the old suite's testing providers JAR is deployed (its role and group storage factories are in it only).
+pub fn old_suite_deployed() -> bool {
+    crate::providers::enabled(crate::providers::Known::TestsuiteProviders)
+}
+
+pub const ROLE_STORAGE: &str = "org.keycloak.storage.role.RoleStorageProvider";
+pub const GROUP_STORAGE: &str = "org.keycloak.storage.group.GroupStorageProvider";
+pub const HARDCODED_ROLE: &str = "hardcoded-role";
+pub const HARDCODED_GROUP: &str = "hardcoded-group";
+
+/// One `HardcodedRoleStorageProvider` / `HardcodedGroupStorageProvider` component: the single read-only role or group
+/// it serves (`role_name` / `gorup_name`, upstream's spelling), under the id `f:<component id>:<name>`.
+#[derive(Debug, Clone)]
+pub struct HardcodedName {
+    pub component: String,
+    pub name: String,
+    /// `delayed_search`: the provider sleeps five seconds in a search, which the storage manager's timeout drops.
+    pub delayed_search: bool,
+}
+
+impl HardcodedName {
+    pub fn id(&self) -> String {
+        keycloak_id(&self.component, &self.name)
+    }
+
+    /// The search `contains`, ignoring case, as both providers' searches do.
+    pub fn matches(&self, search: &str) -> bool {
+        crate::user_profile::java_lower(&self.name)
+            .contains(&crate::user_profile::java_lower(search))
+    }
+}
+
+/// The enabled hardcoded role (`group` false) or group components of a realm, by priority; a component without a
+/// name config (a lookup would throw) serves nothing.
+pub async fn hardcoded_names(realm_id: &str, group: bool) -> Result<Vec<HardcodedName>, String> {
+    if !old_suite_deployed() {
+        return Ok(Vec::new());
+    }
+    let (kind, provider, key) = if group {
+        (GROUP_STORAGE, HARDCODED_GROUP, "gorup_name")
+    } else {
+        (ROLE_STORAGE, HARDCODED_ROLE, "role_name")
+    };
+    Ok(enabled(realm_id, kind, provider)
+        .await?
+        .iter()
+        .filter_map(|c| {
+            Some(HardcodedName {
+                component: c.id.clone(),
+                name: c.first(key)?.to_owned(),
+                delayed_search: c
+                    .first("delayed_search")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+            })
+        })
+        .collect())
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The old suite's other user storage factories
 
