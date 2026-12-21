@@ -1,0 +1,147 @@
+{
+  "note": "security-profile SPI default provider with name=strict-security-profile: the strict global client policies in the policies resource (include-global-policies), updates that touch them, and the policies applying to client creation.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-security-profile--provider=default",
+      "--spi-security-profile--default--name=strict-security-profile"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sp1\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sp1/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sp1/client-policies/policies?include-global-policies=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "gp": "\"globalPolicies\":(\\[.*\\])\\}$"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sp1/client-policies/profiles",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sp1/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"globalPolicies\":{{gp}},\"policies\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sp1/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"globalPolicies\":[{\"name\":\"new-name\",\"description\":\"desc\"}],\"policies\":[]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/sp1/client-policies/policies",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"policies\":{{gp}}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sp1/client-policies/policies?include-global-policies=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sp1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c1\", \"protocol\": \"openid-connect\", \"publicClient\": true, \"implicitFlowEnabled\": true, \"redirectUris\": [\"http://www.keycloak.org\"], \"attributes\": {\"pkce.code.challenge.method\": \"plain\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sp1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c1\", \"protocol\": \"openid-connect\", \"publicClient\": true, \"implicitFlowEnabled\": true, \"redirectUris\": [\"https://www.keycloak.org\"], \"attributes\": {\"pkce.code.challenge.method\": \"plain\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sp1/clients?clientId=c1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sp1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"s1\", \"protocol\": \"saml\", \"redirectUris\": [\"http://x/*\"]}"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "note": "RealmsResource.getWellKnownResponse's checkSsl: a plain-HTTP well-known request of a realm with sslRequired all is refused with 403 invalid_request HTTPS required (certs and the realm info are not checked).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"ssl1\", \"enabled\": true, \"sslRequired\": \"all\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssl1/.well-known/openid-configuration",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssl1/.well-known/openid-configuration",
+      "headers": {
+        "Origin": "http://o.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssl1/.well-known/oauth-authorization-server",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssl1/.well-known/uma2-configuration",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssl1/protocol/openid-connect/certs",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/ssl1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    }
+  ]
+}

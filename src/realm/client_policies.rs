@@ -192,6 +192,32 @@ pub fn testsuite_jar() -> bool {
     TESTSUITE_JAR.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `keycloak-strict-client-policies.json`, copied verbatim from
+/// `upstream/keycloak/services/src/main/resources/keycloak-strict-client-policies.json` (26.5.3): the global policies of
+/// the `strict-security-profile` (`spi-security-profile--default--name`).
+const STRICT_POLICIES_JSON: &str = include_str!("keycloak-strict-client-policies.json");
+
+static STRICT_PROFILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Registered once by the server at startup: the `security-profile` SPI's default provider reads
+/// `strict-security-profile` (`DefaultSecurityProfileProviderFactory.init`: `name`, default `none-security-profile`),
+/// whose `client-policies` are the strict file; `none-` and `lax-security-profile` have none.
+pub fn register_security_profile(name: Option<&str>) {
+    STRICT_PROFILE.store(
+        name == Some("strict-security-profile"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The global policies (`getGlobalClientPolicies`): those of the security profile, validated against the global
+/// profiles; empty for the default profile.
+pub fn global_policies() -> Vec<Policy> {
+    if !STRICT_PROFILE.load(std::sync::atomic::Ordering::Relaxed) {
+        return Vec::new();
+    }
+    stored_policies(Some(STRICT_POLICIES_JSON))
+}
+
 /// A factory listed under `id`: the built-in table, then the testsuite JAR's when it is installed.
 fn executor_factory(
     id: &str,
@@ -771,6 +797,45 @@ fn profiles_json(list: &[&Profile]) -> String {
     Json::Object(vec![("profiles".into(), Json::Array(items))]).to_text()
 }
 
+/// A validated `ClientPolicyRepresentation` as the policies document holds it: name, description, enabled, conditions
+/// (`condition`, `configuration`) and profiles.
+fn policy_json(p: &Policy) -> Json {
+    let mut m: Vec<(String, Json)> = Vec::new();
+    if let Some(n) = &p.name {
+        m.push(("name".into(), Json::String(n.clone())));
+    }
+    if let Some(d) = &p.description {
+        m.push(("description".into(), Json::String(d.clone())));
+    }
+    m.push(("enabled".into(), Json::Bool(p.enabled.unwrap_or(false))));
+    let conditions = p
+        .conditions
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|c| {
+            let mut m: Vec<(String, Json)> = Vec::new();
+            if let Some(id) = &c.condition {
+                m.push(("condition".into(), Json::String(id.clone())));
+            }
+            if let Some(config) = &c.configuration {
+                m.push(("configuration".into(), config.clone()));
+            }
+            Json::Object(m)
+        })
+        .collect();
+    m.push(("conditions".into(), Json::Array(conditions)));
+    let profiles = p
+        .profiles
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|n| Json::String(n.clone()))
+        .collect();
+    m.push(("profiles".into(), Json::Array(profiles)));
+    Json::Object(m)
+}
+
 /// A `ClientProfileRepresentation` as Jackson writes it: declared order, nulls left out.
 fn profile_json(p: &Profile) -> Json {
     let mut m: Vec<(String, Json)> = Vec::new();
@@ -858,9 +923,14 @@ pub fn validated_policies(
 ) -> Result<String, Failure> {
     const FAILED: &str = "Failed to update client policies";
     let fail = |m: String| policy_exception(FAILED, m);
-    if rep.global_policies.as_ref().is_some_and(|g| !g.is_empty()) {
-        // The global policies of `none-security-profile` are empty.
-        return Err(fail("Global policies cannot be updated".into()));
+    let globals = global_policies();
+    // `isGlobalPoliciesUpdated`: sent and not equal to the security profile's.
+    if let Some(sent) = rep.global_policies.as_ref().filter(|g| !g.is_empty()) {
+        let sent: Vec<&Policy> = sent.iter().flatten().collect();
+        let same = sent.len() == globals.len() && sent.iter().zip(&globals).all(|(a, b)| *a == b);
+        if !same {
+            return Err(fail("Global policies cannot be updated".into()));
+        }
     }
     let proposed: Vec<Option<Policy>> = rep.policies.clone().unwrap_or_default();
     if proposed.is_empty() {
@@ -878,6 +948,14 @@ pub fn validated_policies(
     names.dedup();
     if names.len() != list.len() {
         return Err(fail("proposed client policy name duplicated".into()));
+    }
+    for p in &list {
+        if globals.iter().any(|g| g.name == p.name) {
+            return Err(fail(format!(
+                "Proposed policy name '{}' is duplicated as a global policy",
+                p.name.as_deref().unwrap_or("null")
+            )));
+        }
     }
     let mut known: Vec<String> = profiles.iter().filter_map(|p| p.name.clone()).collect();
     known.extend(global_profiles().into_iter().filter_map(|p| p.name));
@@ -983,7 +1061,12 @@ pub fn policies_document(attribute: Option<&str>, include_global: bool) -> Strin
     document(
         attribute,
         "policies",
-        include_global.then(|| ("globalPolicies", Vec::new())),
+        include_global.then(|| {
+            (
+                "globalPolicies",
+                global_policies().iter().map(policy_json).collect(),
+            )
+        }),
     )
 }
 

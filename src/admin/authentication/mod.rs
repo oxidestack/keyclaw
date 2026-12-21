@@ -307,10 +307,11 @@ struct ScriptAuthenticator {
 
 fn script_authenticators() -> &'static [ScriptAuthenticator] {
     static S: OnceLock<Vec<ScriptAuthenticator>> = OnceLock::new();
+    // The feature is read on every call: a test server enables `scripts` at run time (`enable-feature`).
+    if !crate::realm::features::enabled("scripts") {
+        return &[];
+    }
     S.get_or_init(|| {
-        if !crate::realm::features::enabled("scripts") {
-            return Vec::new();
-        }
         crate::providers::scripts::deployed(crate::providers::scripts::Kind::Authenticator)
             .map(|s| {
                 let alias = s.name.replace(['/', '.'], "-");

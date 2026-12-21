@@ -6,7 +6,8 @@
 //! - `runOnServerNoResponse`: `System.out.println("Hello world!")`, nothing answered;
 //! - `runOnServerAssertOnServer`: JUnit 4's `assertEquals("foo", "bar")`, a `ComparisonFailure`.
 //!
-//! `runOnServerExceptionOnServer` (a `ModelException`) is not here: no serialized form of it is kept.
+//! - `runOnServerExceptionOnServer`: `throw new ModelException("Something went wrong")`, whose serialized form
+//!   is [`MODEL_EXCEPTION`] (`keycloak-server-spi` 26.5.0's class, which has no explicit `serialVersionUID`).
 //!
 //! `util.WaitUtils.waitForBruteForceExecutors(testingClient)` (`WaitUtils.java:177`) is here too: its lambda polls the
 //! `bruteforce` executor's queue and active count until both are zero, then asserts the active count is 0. keyclaw
@@ -26,8 +27,13 @@ const WAIT_FOR_BRUTE_FORCE: &str = "lambda$waitForBruteForceExecutors$";
 // "bar")` throws; JUnit 4.13.2, stack trace emptied, OpenJDK 25), without the "EXCEPTION:" prefix.
 const COMPARISON_FOO_BAR: &str = "rO0ABXNyABtvcmcuanVuaXQuQ29tcGFyaXNvbkZhaWx1cmUAAAAAAAAAAQIAAkwAB2ZBY3R1YWx0ABJMamF2YS9sYW5nL1N0cmluZztMAAlmRXhwZWN0ZWRxAH4AAXhyABhqYXZhLmxhbmcuQXNzZXJ0aW9uRXJyb3K6bS6r/UE95gIAAHhyAA9qYXZhLmxhbmcuRXJyb3JFHTZWi4IOVgIAAHhyABNqYXZhLmxhbmcuVGhyb3dhYmxl1cY1Jzl3uMsDAARMAAVjYXVzZXQAFUxqYXZhL2xhbmcvVGhyb3dhYmxlO0wADWRldGFpbE1lc3NhZ2VxAH4AAVsACnN0YWNrVHJhY2V0AB5bTGphdmEvbGFuZy9TdGFja1RyYWNlRWxlbWVudDtMABRzdXBwcmVzc2VkRXhjZXB0aW9uc3QAEExqYXZhL3V0aWwvTGlzdDt4cHEAfgAIdAAAdXIAHltMamF2YS5sYW5nLlN0YWNrVHJhY2VFbGVtZW50OwJGKjw8/SI5AgAAeHAAAAAAc3IAH2phdmEudXRpbC5Db2xsZWN0aW9ucyRFbXB0eUxpc3R6uBe0PKee3gIAAHhweHQAA2JhcnQAA2Zvbw==";
 
+// `SerializationUtil.encodeException(new ModelException("Something went wrong"))` (stack trace emptied, OpenJDK 25),
+// without the "EXCEPTION:" prefix.
+const MODEL_EXCEPTION: &str = "rO0ABXNyACJvcmcua2V5Y2xvYWsubW9kZWxzLk1vZGVsRXhjZXB0aW9uRHsv+QFDsOwCAAFbAApwYXJhbWV0ZXJzdAATW0xqYXZhL2xhbmcvT2JqZWN0O3hyABpqYXZhLmxhbmcuUnVudGltZUV4Y2VwdGlvbp5fBkcKNIPlAgAAeHIAE2phdmEubGFuZy5FeGNlcHRpb27Q/R8+GjscxAIAAHhyABNqYXZhLmxhbmcuVGhyb3dhYmxl1cY1Jzl3uMsDAARMAAVjYXVzZXQAFUxqYXZhL2xhbmcvVGhyb3dhYmxlO0wADWRldGFpbE1lc3NhZ2V0ABJMamF2YS9sYW5nL1N0cmluZztbAApzdGFja1RyYWNldAAeW0xqYXZhL2xhbmcvU3RhY2tUcmFjZUVsZW1lbnQ7TAAUc3VwcHJlc3NlZEV4Y2VwdGlvbnN0ABBMamF2YS91dGlsL0xpc3Q7eHBxAH4ACXQAFFNvbWV0aGluZyB3ZW50IHdyb25ndXIAHltMamF2YS5sYW5nLlN0YWNrVHJhY2VFbGVtZW50OwJGKjw8/SI5AgAAeHAAAAAAc3IAH2phdmEudXRpbC5Db2xsZWN0aW9ucyRFbXB0eUxpc3R6uBe0PKee3gIAAHhweHA=";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    ModelException,
     String,
     MasterRep,
     NoResponse,
@@ -43,6 +49,7 @@ fn recognise(capturing: &str, method: &str, args: &[Value]) -> Option<Step> {
         "lambda$runOnServerRep$d5e30754$1" => Step::MasterRep,
         "lambda$runOnServerNoResponse$26a8868a$1" => Step::NoResponse,
         "lambda$runOnServerAssertOnServer$26a8868a$1" => Step::AssertOnServer,
+        "lambda$runOnServerExceptionOnServer$26a8868a$1" => Step::ModelException,
         _ => return None,
     })
 }
@@ -59,6 +66,7 @@ pub(super) async fn run(
     Some(match step {
         Step::String => Ok(Outcome::Result("\"Hello world!\"".to_owned())),
         Step::NoResponse => Ok(Outcome::Nothing),
+        Step::ModelException => Ok(Outcome::Exception(format!("EXCEPTION:{MODEL_EXCEPTION}"))),
         Step::AssertOnServer => Ok(Outcome::Exception(format!(
             "EXCEPTION:{COMPARISON_FOO_BAR}"
         ))),
@@ -105,7 +113,7 @@ mod tests {
         );
         assert_eq!(
             recognise(TEST, "lambda$runOnServerExceptionOnServer$26a8868a$1", &[]),
-            None
+            Some(Step::ModelException)
         );
         assert_eq!(
             recognise(TEST, "lambda$runOnServerString$c2fed471$1", &[Value::Null]),

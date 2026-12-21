@@ -43,6 +43,40 @@ pub fn default_role(st: &mut Staging, realm_id: &str, rep: &Value) -> Result<(),
     Ok(())
 }
 
+/// `RealmManager.determineDefaultRoleName`: with no default role in the representation, `default-roles-<realm>` unless
+/// the representation's realm roles hold that name, then `default-roles-<realm>-<i>` for the first `i` from 1 they do
+/// not; the template's default role takes that name.
+pub fn default_role_name_when_taken(st: &mut Staging, realm_id: &str, rep: &Value) {
+    let Some(realm) = text(field(rep, "realm")) else {
+        return;
+    };
+    let taken: Vec<String> = field(rep, "roles")
+        .and_then(|r| field(r, "realm"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|r| text(field(r, "name")))
+        .collect();
+    let base = format!("default-roles-{}", realm.to_lowercase());
+    if !taken.contains(&base) {
+        return;
+    }
+    let name = (1..)
+        .map(|i| format!("{base}-{i}"))
+        .find(|n| !taken.contains(n))
+        .unwrap_or_default();
+    let Some(i) = st.position("realm", |r| r.str("id") == realm_id) else {
+        return;
+    };
+    let default_role = st.rows("realm")[i]
+        .opt("default_role")
+        .map(str::to_owned)
+        .unwrap_or_default();
+    if let Some(r) = st.position("keycloak_role", |r| r.str("id") == default_role) {
+        st.set("keycloak_role", r, "name", json!(name));
+    }
+}
+
 /// `newRealm.setOTPPolicy(toPolicy(rep))` when `otpPolicyType` is given (`OTPPolicy.DEFAULT_POLICY`, the template's,
 /// otherwise): unset properties keep `new OTPPolicy()`'s nulls and zeros.
 fn otp_policy(st: &mut Staging, realm_id: &str, rep: &Value) {

@@ -549,6 +549,18 @@ fn text(members: &[(String, Json)], name: &str) -> Value {
     scalar(member(members, name))
 }
 
+/// `Event.maxLength(string, 255)` of the `realmId`, `clientId`, `userId` and `sessionId` setters: a longer value
+/// keeps its first 254 UTF-16 units.
+fn text_max(members: &[(String, Json)], name: &str) -> Value {
+    match text(members, name) {
+        Value::String(s) if s.encode_utf16().count() > 255 => {
+            let units: Vec<u16> = s.encode_utf16().take(254).collect();
+            Value::String(String::from_utf16_lossy(&units))
+        }
+        other => other,
+    }
+}
+
 /// A `long` property: null or absent is 0; a string holds the number (bound already).
 fn long(members: &[(String, Json)], name: &str) -> i64 {
     match member(members, name) {
@@ -605,15 +617,15 @@ pub async fn on_event(request: &Request, realm: &Realm) -> Response {
         table: "event_entity",
         values: vec![
             ("id", Value::String(crate::crypto::uuid_v4())),
-            ("client_id", text(&members, "clientId")),
+            ("client_id", text_max(&members, "clientId")),
             ("details_json", Value::Null),
             ("error", text(&members, "error")),
             ("ip_address", text(&members, "ipAddress")),
-            ("realm_id", text(&members, "realmId")),
-            ("session_id", text(&members, "sessionId")),
+            ("realm_id", text_max(&members, "realmId")),
+            ("session_id", text_max(&members, "sessionId")),
             ("event_time", Value::from(long(&members, "time"))),
             ("type", event_type),
-            ("user_id", text(&members, "userId")),
+            ("user_id", text_max(&members, "userId")),
             ("details_json_long_value", details_json(&members)),
         ],
     };
