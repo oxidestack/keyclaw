@@ -154,3 +154,77 @@ pub fn revert_time_service(request: &Request, realm: &Realm) -> Response {
     }
     no_content(request, realm)
 }
+
+/// `token-context` (`GET`, `?tokenId=`): `TokenContextEncoderProvider.getTokenContextFromTokenId`, the context a token
+/// id encodes (`DefaultTokenContextEncoderProvider`: `<session type><token type><grant type>:<raw id>`, two characters
+/// each). An id without a context is `UNKNOWN`/`UNKNOWN`/`na`; a malformed id is an `IllegalArgumentException`.
+pub fn token_context(request: &Request, realm: &Realm) -> Response {
+    let params = Params::of(request);
+    let Some(id) = params.one("tokenId") else {
+        return uncaught(realm, "java.lang.NullPointerException");
+    };
+    let Some((context, raw)) = id.split_once(':') else {
+        return json_answer(
+            Some(realm),
+            200,
+            &token_context_json("UNKNOWN", "UNKNOWN", "na", &id),
+        );
+    };
+    let bad = |what: String| {
+        uncaught(
+            realm,
+            &format!("java.lang.IllegalArgumentException: Incorrect token id: {id}. {what}"),
+        )
+    };
+    if context.chars().count() != 6 {
+        return bad("Expected length of 6.".to_owned());
+    }
+    let chars: Vec<char> = context.chars().collect();
+    let part = |i: usize| chars[i..i + 2].iter().collect::<String>();
+    let (st, tt, gt) = (part(0), part(2), part(4));
+    let session_type = match st.as_str() {
+        "on" => "ONLINE",
+        "of" => "OFFLINE",
+        "tr" => "TRANSIENT",
+        "nt" => "ONLINE_TRANSIENT_CLIENT",
+        "ft" => "OFFLINE_TRANSIENT_CLIENT",
+        "un" => "UNKNOWN",
+        _ => return bad(format!("Unknown value '{st}' for session type")),
+    };
+    let token_type = match tt.as_str() {
+        "rt" => "REGULAR",
+        "lt" => "LIGHTWEIGHT",
+        "un" => "UNKNOWN",
+        _ => return bad(format!("Unknown value '{tt}' for token type")),
+    };
+    // The `OAuth2GrantTypeFactory.getShortcut` of every grant type, and `na` for none.
+    let grant_type = match gt.as_str() {
+        "ac" => "authorization_code",
+        "rt" => "refresh_token",
+        "ro" => "password",
+        "cc" => "client_credentials",
+        "te" => "urn:ietf:params:oauth:grant-type:token-exchange",
+        "ag" => "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "pg" => "urn:ietf:params:oauth:grant-type:uma-ticket",
+        "pc" => "urn:ietf:params:oauth:grant-type:pre-authorized_code",
+        "dg" => "urn:ietf:params:oauth:grant-type:device_code",
+        "ci" => "urn:openid:params:grant-type:ciba",
+        "na" => "na",
+        _ => return bad(format!("Unknown value '{gt}' for grant type")),
+    };
+    json_answer(
+        Some(realm),
+        200,
+        &token_context_json(session_type, token_type, grant_type, raw),
+    )
+}
+
+fn token_context_json(session_type: &str, token_type: &str, grant_type: &str, raw: &str) -> String {
+    serde_json::json!({
+        "sessionType": session_type,
+        "tokenType": token_type,
+        "grantType": grant_type,
+        "rawTokenId": raw,
+    })
+    .to_string()
+}

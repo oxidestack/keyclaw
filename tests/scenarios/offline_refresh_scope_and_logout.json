@@ -1,0 +1,138 @@
+{
+  "note": "Offline refresh tokens: a refresh asking for scope openid only on a client without full scope allowed still answers 200 and the new refresh token keeps offline_access (OfflineTokenTest.offlineTokenRefreshWithoutOfflineAccessScope); logging out an online session does not end an offline session of the same user and client (onlineOfflineTokenLogout). Tokens, ids and times masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "adm": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{adm}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"sso\", \"enabled\": true, \"clients\": [{\"clientId\": \"c\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"fullScopeAllowed\": false, \"redirectUris\": [\"*\"]}, {\"clientId\": \"d\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}], \"users\": [{\"id\": \"11111111-1111-4111-8111-111111111111\", \"username\": \"u\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"p\"}], \"firstName\": \"F\", \"lastName\": \"L\", \"email\": \"u@example.org\", \"emailVerified\": true, \"realmRoles\": [\"offline_access\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=c&username=u&password=p&scope=openid offline_access",
+      "capture": {
+        "off1": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=c&refresh_token={{off1}}&scope=openid"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=d&username=u&password=p",
+      "capture": {
+        "on": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=d&refresh_token={{on}}",
+      "capture": {
+        "on2": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=d&username=u&password=p&scope=offline_access",
+      "capture": {
+        "off2": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=d&refresh_token={{off2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=d&refresh_token={{on2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=d&refresh_token={{on2}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/sso/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=d&refresh_token={{off2}}"
+    }
+  ]
+}

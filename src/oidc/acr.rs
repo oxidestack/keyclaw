@@ -14,6 +14,11 @@ pub const NO_LOA: i64 = -1;
 pub const MINIMUM_LOA: i64 = 0;
 /// `Constants.LEVEL_OF_AUTHENTICATION`: the client session's (and authentication session's) level note.
 pub const LEVEL_OF_AUTHENTICATION: &str = "level-of-authentication";
+/// `Constants.REQUESTED_AUTHENTICATION_FLOW` and `AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION`, the auth notes the
+/// `auth-flow-enforcer` client policy executor sets.
+pub const REQUESTED_AUTHENTICATION_FLOW: &str = "requested-authentication-flow";
+pub const AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION: &str =
+    "authentication-flow-level-of-authentication";
 /// `Constants.REQUESTED_LEVEL_OF_AUTHENTICATION`.
 pub const REQUESTED_LEVEL_OF_AUTHENTICATION: &str = "requested-level-of-authentication";
 /// `Constants.FORCE_LEVEL_OF_AUTHENTICATION`.
