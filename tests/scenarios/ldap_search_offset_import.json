@@ -1,0 +1,170 @@
+{
+  "note": "1718: a user search whose first exceeds the local users skips the entries at the directory (paginatedSearchLDAP) and imports only the users the window returns. Twelve directory users; the directory's order varies per run, so each user of an answer is masked and the window's size and the imported count are compared.",
+  "ldap": "ldap/search-offset.ldif",
+  "mask_content_length": true,
+  "mask": [
+    "\\{\"id\":\"[^\"]*\",\"username\":.*?\"access\":\\{[^}]*\\}\\}",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"test\", \"enabled\": true, \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": false, \"redirectUris\": [\"*\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/test/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"LdapOffset01\", \"name\": \"test-ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"authType\": [\"simple\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"pagination\": [\"true\"], \"syncRegistrations\": [\"true\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"priority\": [\"0\"], \"cachePolicy\": [\"DEFAULT\"], \"enabled\": [\"true\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}",
+      "note": "the LDAP provider, import on; twelve directory users, none imported"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=*&first=8&max=3",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "first (8) above the local users (0): the three users the directory returns"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/components/LdapOffset01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"LdapPaginationTest01\", \"name\": \"test-ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"authType\": [\"simple\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"pagination\": [\"true\"], \"syncRegistrations\": [\"true\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"priority\": [\"0\"], \"cachePolicy\": [\"DEFAULT\"], \"enabled\": [\"false\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}",
+      "note": "provider disabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=*&first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "imported users only: how many did the offset import"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/components/LdapOffset01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"LdapPaginationTest01\", \"name\": \"test-ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"authType\": [\"simple\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"pagination\": [\"true\"], \"syncRegistrations\": [\"true\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"priority\": [\"0\"], \"cachePolicy\": [\"DEFAULT\"], \"enabled\": [\"true\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}",
+      "note": "provider enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=*&first=11&max=5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "first (11) above the local users: one user is left"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/components/LdapOffset01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"LdapPaginationTest01\", \"name\": \"test-ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"authType\": [\"simple\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"pagination\": [\"true\"], \"syncRegistrations\": [\"true\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"priority\": [\"0\"], \"cachePolicy\": [\"DEFAULT\"], \"enabled\": [\"false\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}",
+      "note": "provider disabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=*&first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "imported users only"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/components/LdapOffset01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"LdapPaginationTest01\", \"name\": \"test-ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"authType\": [\"simple\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"pagination\": [\"true\"], \"syncRegistrations\": [\"true\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"priority\": [\"0\"], \"cachePolicy\": [\"DEFAULT\"], \"enabled\": [\"true\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}",
+      "note": "provider enabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=*&first=40&max=5",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "first beyond the directory: empty"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/components/LdapOffset01",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"LdapPaginationTest01\", \"name\": \"test-ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"authType\": [\"simple\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"pagination\": [\"true\"], \"syncRegistrations\": [\"true\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"priority\": [\"0\"], \"cachePolicy\": [\"DEFAULT\"], \"enabled\": [\"false\"], \"changedSyncPeriod\": [\"-1\"], \"fullSyncPeriod\": [\"-1\"]}}",
+      "note": "provider disabled"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/users?search=*&first=0&max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "imported users only: unchanged"
+    }
+  ]
+}
