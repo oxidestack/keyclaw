@@ -346,6 +346,13 @@ async fn process<'a>(
                 stored.remember_me,
             ));
         }
+        // `generateRefreshToken()`: with rotation on, the token carries the id its refreshes share.
+        if realm.column_bool("revoke_refresh_token") {
+            refresh.other.insert(
+                "reuse_id".into(),
+                crate::json::JValue::str(crypto::uuid_v4()),
+            );
+        }
         refresh_exp = refresh.exp;
         refresh_jti = refresh.jti.clone();
         refresh_typ = refresh.typ.clone();
