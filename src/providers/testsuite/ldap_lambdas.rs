@@ -7905,7 +7905,17 @@ fn steps_12<'a>(
                     .await
                     .map_err(|e| match e {
                         Stop::Server(m) => {
-                            Stop::Thrown(Thrown::Assertion(format!("add user: {m}")))
+                            let mappers: Vec<String> = realm
+                                .components
+                                .iter()
+                                .filter(|c| c.parent_id.as_deref() == Some(id.as_str()))
+                                .map(|c| format!("{:?}={:?}", c.name, c.config))
+                                .collect();
+                            let own = crate::ldap::provider_any(&realm, &id)
+                                .map(|p| format!("{:?}", p.component.config));
+                            Stop::Thrown(Thrown::Assertion(format!(
+                                "add user: {m}; config {own:?}; mappers {mappers:?}"
+                            )))
                         }
                         other => other,
                     })?;
