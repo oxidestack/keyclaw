@@ -2044,6 +2044,29 @@ mod tests {
     }
 
     #[test]
+    fn hardcoded_names_match_by_containment_ignoring_case() {
+        let n = HardcodedName {
+            component: "c1".into(),
+            name: "Hardcoded-Role".into(),
+            delayed_search: false,
+        };
+        assert!(n.matches("role"));
+        assert!(!n.matches("group"));
+        assert_eq!(n.id(), "f:c1:Hardcoded-Role");
+    }
+
+    #[test]
+    fn the_backwards_storage_answers_the_search_parameter_only() {
+        map_add("bc-unit-user");
+        let search = |k: &str| vec![(k.to_owned(), "BC-unit-user".to_owned())];
+        assert_eq!(backwards_query(&search(SEARCH)), vec!["bc-unit-user"]);
+        assert!(backwards_query(&search("username")).is_empty());
+        map_remove("bc-unit-user");
+        assert!(backwards_query(&search(SEARCH)).is_empty());
+        assert!(is_map(BACKWARDS) && is_map(USER_MAP) && !is_map(DUMMY));
+    }
+
+    #[test]
     fn storage_ids() {
         assert_eq!(storage_id("f:abc:user"), Some(("abc", "user")));
         assert_eq!(storage_id("f:abc:a:b"), Some(("abc", "a:b")));
