@@ -7897,11 +7897,18 @@ fn steps_12<'a>(
                     crate::admin::components::add_ldap_provider(&realm, name, config).await
                 })
                 .await
-                .map_err(Stop::Server)?;
+                .map_err(|e| Thrown::Assertion(format!("add provider: {e}")))?;
                 // `addComponentModel` reloads the realm: the new provider's own view of it.
                 let realm = test_realm()?;
                 let added = crate::ldap::provider_any(&realm, &id).ok_or(Thrown::NullPointer)?;
-                boxed(|| async { add_ldap_user(&added, user).await }).await?;
+                boxed(|| async { add_ldap_user(&added, user).await })
+                    .await
+                    .map_err(|e| match e {
+                        Stop::Server(m) => {
+                            Stop::Thrown(Thrown::Assertion(format!("add user: {m}")))
+                        }
+                        other => other,
+                    })?;
             }
             AssertLinkedProfile {
                 username,
