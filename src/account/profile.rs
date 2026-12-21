@@ -273,8 +273,9 @@ pub(super) async fn update(request: &Request, auth: &Auth<'_>) -> Result<Respons
     if !errors.is_empty() {
         return validation_failure(auth, &profile, &errors);
     }
-    let writes = update_writes(auth, &profile, &mut event);
-    if !writes.is_empty() {
+    let mut directory_only = Vec::new();
+    let writes = update_writes(auth, &profile, &mut event, &mut directory_only);
+    if !writes.is_empty() || !directory_only.is_empty() {
         let writes = if crate::providers::custom_storage::storage_id(&auth.user.id).is_some() {
             crate::providers::custom_storage::federate(&auth.user.realm_id, &auth.user.id, writes)
         } else {
@@ -284,8 +285,14 @@ pub(super) async fn update(request: &Request, auth: &Auth<'_>) -> Result<Respons
         // A `WRITABLE` `ldap` user's changed mapper attributes reach the directory once the update has committed
         // (`LDAPTransaction`, as the admin update does).
         if auth.user.federation_link.is_some()
-            && let Some(after) = crate::users::imported_uncached(&auth.user.id).await?
+            && let Some(mut after) = crate::users::imported_uncached(&auth.user.id).await?
         {
+            for (name, values) in directory_only {
+                after.attributes.retain(|(n, _)| *n != name);
+                after
+                    .attributes
+                    .extend(values.into_iter().map(|v| (name.clone(), v)));
+            }
             fn view(u: &User) -> crate::ldap::Registration<'_> {
                 crate::ldap::Registration {
                     username: &u.username,
@@ -423,8 +430,14 @@ fn update_writes(
     auth: &Auth<'_>,
     profile: &Profile<'_>,
     event: &mut crate::oidc::event::EventBuilder,
+    directory_only: &mut Vec<(String, Vec<String>)>,
 ) -> Vec<Write> {
     let realm = auth.realm;
+    // A binary `user-attribute-ldap-mapper`'s attribute is written to the directory only
+    // (`UserAttributeLDAPStorageMapper.proxy`), never to the database: the update names it in `directory_only`.
+    let link = auth.user.federation_link.as_deref();
+    let binary =
+        |name: &str| link.is_some_and(|l| crate::ldap::is_binary_model_attribute(realm, l, name));
     let mut user = auth.user.clone();
     let user_id = user.id.clone();
     let mut writable = profile.writable();
@@ -507,6 +520,10 @@ fn update_writes(
                     put(&mut set, "username", json!(user.username));
                 }
             }
+            _ if binary(&name) => {
+                user.attributes.retain(|(n, _)| *n != name);
+                directory_only.push((name.clone(), kept.clone()));
+            }
             _ => {
                 user.attributes.retain(|(n, _)| *n != name);
                 writes.push(Write::Delete {
@@ -560,6 +577,9 @@ fn update_writes(
                 }
                 _ => {}
             }
+        } else if binary(&name) {
+            user.attributes.retain(|(n, _)| *n != name);
+            directory_only.push((name.clone(), Vec::new()));
         } else {
             user.attributes.retain(|(n, _)| *n != name);
             writes.push(Write::Delete {
