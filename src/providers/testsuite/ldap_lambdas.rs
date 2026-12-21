@@ -7876,6 +7876,9 @@ fn steps_12<'a>(
                 to,
                 user,
             } => {
+                // A stored null (`createLDAPProvider` writes `usernameLDAPAttribute`, `rdnLDAPAttribute`, `userObjectClasses`
+                // as null) reads back as an empty string: it is copied as the null `getFirst` reads as absent, so the
+                // copy gets the vendor's defaults (`uid`), not an empty attribute name.
                 let config: crate::admin::components::NullableConfig = model
                     .config
                     .iter()
@@ -7883,11 +7886,13 @@ fn steps_12<'a>(
                         let values = values
                             .iter()
                             .map(|v| {
-                                Some(if k == USERS_DN {
-                                    v.replace(from, to)
+                                if v.is_empty() {
+                                    None
+                                } else if k == USERS_DN {
+                                    Some(v.replace(from, to))
                                 } else {
-                                    v.clone()
-                                })
+                                    Some(v.clone())
+                                }
                             })
                             .collect();
                         (k.clone(), values)
