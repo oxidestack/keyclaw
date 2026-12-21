@@ -231,6 +231,10 @@ pub async fn is_valid(
     if realm.attribute("realmReusableOtpCode") == Some("true") {
         return Ok(true);
     }
+    // `BackwardsCompatibilityUserStorage.isValid` validates the code statelessly: no single-use bookkeeping.
+    if crate::providers::custom_storage::backwards_disableable(user).len() == 1 {
+        return Ok(true);
+    }
     // `SingleUseObjectProvider.putIfAbsent(credentialId.code, period * (2 * window + 1))`.
     let key = format!("{}.{code}", credential.id);
     let until = now + period * (2 * window + 1);

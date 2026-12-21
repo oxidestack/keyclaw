@@ -482,7 +482,7 @@ pub(super) async fn logout(
 /// `PUT users/{id}/disable-credential-types`: a `List<String>` body. No local credential provider disables a type
 /// (`PasswordCredentialProvider.disableCredentialType` is empty, OTP is not an updater), so nothing changes; a null
 /// element fails in `supportsCredentialType`.
-pub(super) fn disable_credential_types(
+pub(super) async fn disable_credential_types(
     request: &Request,
     auth: &AdminAuth,
     target: &Realm,
@@ -498,11 +498,32 @@ pub(super) fn disable_credential_types(
     if let Err(r) = p.require(p.can_manage_user(user)) {
         return r;
     }
-    if let Some(json::Json::Array(items)) = types
+    if let Some(json::Json::Array(items)) = &types
         && items.iter().any(|t| matches!(t, json::Json::Null))
     {
         // `supportsCredentialType`'s `credentialType.equals(...)` on the null element.
         return crate::admin::uncaught_null(None, "String.equals(Object)", "credentialType");
+    }
+    // `BackwardsCompatibilityUserStorage.disableCredentialType`: an OTP type drops the user's OTP credential.
+    if let Some(json::Json::Array(items)) = &types
+        && let Some(deletes) = crate::providers::custom_storage::backwards_disable(
+            user,
+            items.iter().filter_map(|t| match t {
+                json::Json::String(s) => Some(s.as_str()),
+                _ => None,
+            }),
+        )
+        .await
+        .map_err(|e| server_error(&e))
+        .transpose()
+    {
+        let deletes = match deletes {
+            Ok(d) => d,
+            Err(r) => return r,
+        };
+        if let Err(e) = store::backend().execute(&deletes).await {
+            return server_error(&e);
+        }
     }
     super::super::no_content(request, Some(target))
 }

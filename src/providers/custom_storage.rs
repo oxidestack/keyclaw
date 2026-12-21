@@ -833,6 +833,56 @@ pub fn map_group_members(realm_id: &str, group_id: &str) -> Vec<String> {
 const SEARCH: &str = "keycloak.session.realm.users.query.search";
 const EXACT: [&str; 2] = ["exact", "keycloak.session.realm.users.query.exact"];
 
+/// Whether a user's federation link names a `backwards-compatibility-storage` component of its realm (any state).
+fn linked_to_backwards(user: &User) -> bool {
+    let (Some(link), Some(realm)) = (
+        user.federation_link.as_deref(),
+        crate::realm::realm_by_id(&user.realm_id),
+    ) else {
+        return false;
+    };
+    deployed()
+        && realm.components.iter().any(|c| {
+            c.id == link
+                && c.provider_type.as_deref() == Some(USER_STORAGE)
+                && c.provider_id.as_deref() == Some(BACKWARDS)
+        })
+}
+
+/// `getDisableableCredentialTypesStream` of the backwards-compatible storage: `otp` while the user holds one.
+pub fn backwards_disableable(user: &User) -> Vec<String> {
+    if linked_to_backwards(user) && user.credentials.iter().any(|c| c.kind == "otp") {
+        vec!["otp".to_owned()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// `disableCredentialType` of the backwards-compatible storage for the types given: for an OTP type (`otp`, `hotp`,
+/// `totp`) the deletes of the user's OTP credentials; `None` for a user of any other storage or no matching type.
+pub async fn backwards_disable<'a>(
+    user: &User,
+    types: impl Iterator<Item = &'a str>,
+) -> Result<Option<Vec<Write>>, String> {
+    if !linked_to_backwards(user)
+        || !types
+            .into_iter()
+            .any(|t| ["otp", "hotp", "totp"].contains(&t))
+    {
+        return Ok(None);
+    }
+    Ok(Some(
+        user.credentials
+            .iter()
+            .filter(|c| c.kind == "otp")
+            .map(|c| Write::Delete {
+                table: "fed_user_credential",
+                key: vec![("id", json!(c.id))],
+            })
+            .collect(),
+    ))
+}
+
 /// `BackwardsCompatibilityUserStorage.searchForUserStream(realm, params)`: the one user `getUserByUsername(
 /// params.get("search"))` finds, nothing without a `search` parameter.
 pub fn backwards_query(params: &[(String, String)]) -> Vec<String> {
