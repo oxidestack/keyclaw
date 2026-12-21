@@ -2034,6 +2034,18 @@ fn email_constraint(realm: &Realm, email: &Option<String>) -> String {
     }
 }
 
+/// `state` without the attributes a binary `user-attribute-ldap-mapper` of its `ldap` link maps: they are written to
+/// the directory only (`UserAttributeLDAPStorageMapper.proxy`), never to the database.
+fn without_binary(realm: &Realm, state: &State) -> State {
+    let mut state = state.clone();
+    if let Some(link) = state.federation_link.clone() {
+        state
+            .attributes
+            .retain(|(n, _)| !crate::ldap::is_binary_model_attribute(realm, &link, n));
+    }
+    state
+}
+
 /// The writes that turn `before` (absent for a new user) into `after`.
 fn state_writes(user_id: &str, realm: &Realm, before: Option<&State>, after: &State) -> Vec<Write> {
     let mut writes = Vec::new();
@@ -4024,7 +4036,12 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
     if let Some(w) = failure_event {
         writes.push(w);
     }
-    let mut user_writes = state_writes(&user.id, target, Some(&before), &state);
+    let mut user_writes = state_writes(
+        &user.id,
+        target,
+        Some(&without_binary(target, &before)),
+        &without_binary(target, &state),
+    );
     let values = match credential_updates(target, state.federation_link.as_deref()).await {
         Ok(r) => r,
         Err(e) => return server_error(&e),
