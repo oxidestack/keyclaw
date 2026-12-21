@@ -24,8 +24,24 @@ const NOT_FOUND: &str = r#"{"error":"HTTP 404 Not Found"}"#;
 const METHOD_NOT_ALLOWED: &str = r#"{"error":"HTTP 405 Method Not Allowed"}"#;
 const HTML: &str = "text/html";
 
-/// `/realms/{realm}/app[/{sub}]` (always `Some`).
+/// `/realms/{realm}/app[/{sub}]` (always `Some`). A browser (`Accept: text/html`) that RESTEasy answers with a 404 or
+/// 405 gets `KeycloakErrorHandler`'s login theme error page instead of the JSON, as the oracle's testsuite JAR does
+/// (the old suite's `OidcClaimToUserSessionNoteMapperTest` is redirected to `/realms/{realm}/app?code=...`, a path
+/// the resource does not serve, and reads that page). A `HEAD` keeps the JSON answer: the oracle's is not recorded.
 pub async fn handle(request: &Request, realm: &str, sub: &str) -> Option<Response> {
+    let answer = answer(request, realm, sub).await?;
+    if request.method == "HEAD" || !matches!(answer.status, 404 | 405) {
+        return Some(answer);
+    }
+    let is_json_error = answer.body.starts_with(br#"{"error":"HTTP 40"#);
+    let page = is_json_error
+        .then(|| crate::realm::realm(&crate::realm::http::percent_decode(realm)))
+        .flatten()
+        .and_then(|r| crate::theme::resources::error_handler_page(request, &r, answer.status));
+    Some(page.unwrap_or(answer))
+}
+
+async fn answer(request: &Request, realm: &str, sub: &str) -> Option<Response> {
     let Some(realm) = crate::realm::realm(&crate::realm::http::percent_decode(realm)) else {
         return Some(
             crate::realm::http::unknown_realm_page(request)
