@@ -6,8 +6,8 @@
 //! Each is one `@POST` method: `auth.realm().requireManageRealm()`, the cache emptied, then an `ACTION` admin event
 //! on `REALM` whose resource path is `session.getContext().getUri()` below the realm (a trailing slash kept), and a
 //! `204`. `clear-keys-cache` empties the whole public key cache, every realm's clients and identity providers
-//! (`InfinispanCachePublicKeyProvider.clearCache`: `keys.clear()`; [`crate::oidc::key_storage::clear`]); keyclaw
-//! caches no CRLs, so `clear-crl-cache` clears nothing; the realm and user caches are [`super::cache_residency`].
+//! (`InfinispanCachePublicKeyProvider.clearCache`: `keys.clear()`; [`crate::oidc::key_storage::clear`]); `clear-crl-cache` drops the
+//! x509 validator's cached CRLs (`InfinispanCrlStorageProvider.refreshCache`); the realm and user caches are [`super::cache_residency`].
 
 use super::clients::{commit, event};
 use super::events::Operation;
@@ -50,7 +50,7 @@ pub async fn handle(
             crate::ldap::session::clear();
         }
         "clear-keys-cache" => crate::oidc::key_storage::clear(),
-        _ => {}
+        _ => crate::oidc::password::x509::clear_crl_cache(),
     }
     let ev = event(
         request,
