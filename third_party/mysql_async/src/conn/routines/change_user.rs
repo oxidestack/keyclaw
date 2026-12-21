@@ -26,15 +26,18 @@ impl Routine<()> for ChangeUser {
             mysql_async.connection.id = conn.id()
         );
 
+        let auth_data = match super::super::plugin_response(
+            &conn.inner.auth_plugin,
+            conn.opts().pass(),
+            &conn.inner.nonce,
+        ) {
+            Ok(data) => data,
+            Err(e) => return futures_util::future::ready(Err(e)).boxed(),
+        };
         let com_change_user = ComChangeUser::new()
             .with_user(conn.opts().user().map(|x| x.as_bytes()))
             .with_database(conn.opts().db_name().map(|x| x.as_bytes()))
-            .with_auth_plugin_data(
-                conn.inner
-                    .auth_plugin
-                    .gen_data(conn.opts().pass(), &conn.inner.nonce)
-                    .as_deref(),
-            )
+            .with_auth_plugin_data(auth_data.as_deref())
             .with_more_data(Some(
                 ComChangeUserMoreData::new(if conn.inner.version >= (5, 5, 3) {
                     UTF8MB4_GENERAL_CI
