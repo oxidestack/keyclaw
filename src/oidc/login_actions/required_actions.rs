@@ -4270,7 +4270,9 @@ async fn update_totp_action(
         return fail("userLabel", "Device already exists with the same name");
     }
     let (id, write) = otp_form::credential_insert(&policy, &phase.user, secret, label);
-    store::backend().execute(&[write]).await?;
+    store::backend()
+        .execute(&through_storage(&phase.user, vec![write]))
+        .await?;
     if let Some(stored) = crate::users::by_id(&phase.user.id).await? {
         phase.user.credentials = stored.credentials;
     }
@@ -4431,7 +4433,10 @@ async fn recovery_codes_action(
         )
         .await?;
     }
-    let writes = recovery_codes::credential_writes(&phase.user, &codes, at, label);
+    let writes = through_storage(
+        &phase.user,
+        recovery_codes::credential_writes(&phase.user, &codes, at, label),
+    );
     store::backend().execute(&writes).await?;
     if let Some(stored) = crate::users::by_id(&phase.user.id).await? {
         phase.user.credentials = stored.credentials;
