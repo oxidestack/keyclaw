@@ -113,7 +113,7 @@ fn ecdh_es_cek(
     header: &Value,
     encrypted_key: &[u8],
 ) -> Option<Vec<u8>> {
-    use rsa::BigUint;
+    use num_bigint_dig::BigUint;
     // `getKeyDataLength`: the wrap key's size, or for direct agreement the content key's (`getExpectedCEKLength`).
     let key_data_bits = match alg {
         "ECDH-ES+A128KW" => 128,
@@ -205,14 +205,14 @@ fn java_split_dot(s: &str) -> Vec<&str> {
 fn rsa_unwrap(key: &crate::crypto::RsaKey, alg: &str, encrypted_key: &[u8]) -> Option<Vec<u8>> {
     use rsa::pkcs1::DecodeRsaPrivateKey;
     let der = crate::crypto::b64_decode(&key.stored_private_key())?;
-    let private = rsa::RsaPrivateKey::from_pkcs1_der(&der).ok()?;
+    let private = rsa::PrivateKey::from_pkcs1_der(&der).ok()?;
     match alg {
         "RSA1_5" => private.decrypt(rsa::Pkcs1v15Encrypt, encrypted_key).ok(),
         "RSA-OAEP" => private
-            .decrypt(rsa::Oaep::new::<sha1::Sha1>(), encrypted_key)
+            .decrypt(rsa::Oaep::<sha1_0_11::Sha1>::new(), encrypted_key)
             .ok(),
         _ => private
-            .decrypt(rsa::Oaep::new::<sha2::Sha256>(), encrypted_key)
+            .decrypt(rsa::Oaep::<rsa::sha2::Sha256>::new(), encrypted_key)
             .ok(),
     }
 }
@@ -541,10 +541,10 @@ mod tests {
         use rsa::pkcs1::DecodeRsaPrivateKey;
         let key = crate::crypto::RsaKey::generate(2048).unwrap();
         let der = crate::crypto::b64_decode(&key.stored_private_key()).unwrap();
-        let public = rsa::RsaPrivateKey::from_pkcs1_der(&der)
+        let public = rsa::PrivateKey::from_pkcs1_der(&der)
             .unwrap()
             .to_public_key();
-        let mut rng = rand::thread_rng();
+        let mut rng = rand_0_10::rngs::SysRng;
         let cek = [9u8; 32];
         let wrapped = [
             (
@@ -556,13 +556,13 @@ mod tests {
             (
                 "RSA-OAEP",
                 public
-                    .encrypt(&mut rng, rsa::Oaep::new::<sha1::Sha1>(), &cek)
+                    .encrypt(&mut rng, rsa::Oaep::<sha1_0_11::Sha1>::new(), &cek)
                     .unwrap(),
             ),
             (
                 "RSA-OAEP-256",
                 public
-                    .encrypt(&mut rng, rsa::Oaep::new::<sha2::Sha256>(), &cek)
+                    .encrypt(&mut rng, rsa::Oaep::<rsa::sha2::Sha256>::new(), &cek)
                     .unwrap(),
             ),
         ];
@@ -619,7 +619,7 @@ mod tests {
     /// ECDH-ES+A*KW: the derived key unwraps the encrypted key (RFC 3394), the key length in the KDF input.
     #[test]
     fn ecdh_es_key_wrap_unwraps_the_cek() {
-        use rsa::BigUint;
+        use num_bigint_dig::BigUint;
         let bob = p256_key("VEmDZpDXXK8p8N0Cndsxs924q6nS1RXFASRl6BfUqdw");
         let alice = p256_key("0_NxaRPUMQoAJt50Gz8YiTr8gRTwyEaCumd-MToTmIo");
         let b64 = |v: &BigUint| crate::crypto::b64url(&crate::crypto::ec::fixed(v, 32));

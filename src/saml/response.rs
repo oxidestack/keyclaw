@@ -288,13 +288,13 @@ mod tests {
     /// the element tree) validates with the independent canonicalization of `signature::verify_document`.
     #[test]
     fn document_signed_over_the_encrypted_assertion_validates() {
-        let private = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048).unwrap();
-        let public = rsa::RsaPublicKey::from(&private);
+        let private = rsa::PrivateKey::new(&mut rand_0_10::rngs::SysRng, 2048).unwrap();
+        let public = rsa::PublicKey::from(&private);
         let digest = |data: &[u8]| crate::crypto::sha256(data);
         let sign = |data: &[u8]| {
             private
                 .sign(
-                    rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
+                    rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
                     &crate::crypto::sha256(data),
                 )
                 .ok()
@@ -367,12 +367,12 @@ mod tests {
         );
         use rsa::pkcs8::DecodePublicKey;
         let spki = crate::crypto::der::certificate_spki(&certificate).unwrap();
-        let public = rsa::RsaPublicKey::from_public_key_der(&spki).unwrap();
+        let public = rsa::PublicKey::from_public_key_der(&spki).unwrap();
         let hashed = crate::crypto::sha256(&signed_info.borrow());
         assert!(
             public
                 .verify(
-                    rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
+                    rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
                     &hashed,
                     &oracle_value
                 )

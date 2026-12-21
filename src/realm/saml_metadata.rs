@@ -1438,12 +1438,12 @@ mod tests {
         assert_eq!(subject_dn(&certificate).as_deref(), Some("CN=t"));
         use rsa::pkcs8::DecodePublicKey;
         let spki = crate::crypto::der::certificate_spki(&certificate).unwrap();
-        let public = rsa::RsaPublicKey::from_public_key_der(&spki).unwrap();
+        let public = rsa::PublicKey::from_public_key_der(&spki).unwrap();
         let hashed = crate::crypto::sha256(&signed_info.borrow());
         assert!(
             public
                 .verify(
-                    rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
+                    rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
                     &hashed,
                     &signature
                 )

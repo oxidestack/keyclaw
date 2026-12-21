@@ -5,7 +5,7 @@
 use base64::Engine;
 use base64::alphabet::URL_SAFE;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use rsa::BigUint;
+use num_bigint_dig::BigUint;
 use serde_json::{Map, Value};
 
 /// Why a key set yields no signing key.

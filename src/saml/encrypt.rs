@@ -34,7 +34,7 @@ const MGF1_SHA256: &str = "http://www.w3.org/2009/xmlenc11#mgf1sha256";
 
 /// The binding builder's encryption settings, resolved as `encryptElement` resolves its defaults.
 pub struct Encryption {
-    key: rsa::RsaPublicKey,
+    key: rsa::PublicKey,
     /// The content algorithm URI.
     data: &'static str,
     /// The key transport URI.
@@ -135,31 +135,52 @@ pub fn setup(client: &Client) -> Result<Option<Encryption>, String> {
     }))
 }
 
-fn oaep_padding(digest: Option<&str>, mgf: Option<&str>) -> rsa::Oaep {
+/// `Cipher.getInstance("RSA/ECB/OAEPPadding")` with the digest and MGF1 hash the `EncryptionMethod` names.
+fn oaep_encrypt(
+    key: &rsa::PublicKey,
+    digest: Option<&str>,
+    mgf: Option<&str>,
+    plain: &[u8],
+) -> rsa::Result<Vec<u8>> {
     use rsa::Oaep;
+    let mut rng = rand_0_10::rngs::SysRng;
     macro_rules! with_mgf {
         ($d:ty) => {
             match mgf.unwrap_or(MGF1_SHA1) {
-                "http://www.w3.org/2009/xmlenc11#mgf1sha224" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha224>()
-                }
-                MGF1_SHA256 => Oaep::new_with_mgf_hash::<$d, sha2::Sha256>(),
-                "http://www.w3.org/2009/xmlenc11#mgf1sha384" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha384>()
-                }
-                "http://www.w3.org/2009/xmlenc11#mgf1sha512" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha512>()
-                }
-                _ => Oaep::new_with_mgf_hash::<$d, sha1::Sha1>(),
+                "http://www.w3.org/2009/xmlenc11#mgf1sha224" => key.encrypt(
+                    &mut rng,
+                    Oaep::<$d, rsa::sha2::Sha224>::new_with_mgf_hash(),
+                    plain,
+                ),
+                MGF1_SHA256 => key.encrypt(
+                    &mut rng,
+                    Oaep::<$d, rsa::sha2::Sha256>::new_with_mgf_hash(),
+                    plain,
+                ),
+                "http://www.w3.org/2009/xmlenc11#mgf1sha384" => key.encrypt(
+                    &mut rng,
+                    Oaep::<$d, rsa::sha2::Sha384>::new_with_mgf_hash(),
+                    plain,
+                ),
+                "http://www.w3.org/2009/xmlenc11#mgf1sha512" => key.encrypt(
+                    &mut rng,
+                    Oaep::<$d, rsa::sha2::Sha512>::new_with_mgf_hash(),
+                    plain,
+                ),
+                _ => key.encrypt(
+                    &mut rng,
+                    Oaep::<$d, sha1_0_11::Sha1>::new_with_mgf_hash(),
+                    plain,
+                ),
             }
         };
     }
     match digest.unwrap_or(SHA1) {
-        "http://www.w3.org/2001/04/xmldsig-more#sha224" => with_mgf!(sha2::Sha224),
-        SHA256 => with_mgf!(sha2::Sha256),
-        "http://www.w3.org/2001/04/xmldsig-more#sha384" => with_mgf!(sha2::Sha384),
-        "http://www.w3.org/2001/04/xmlenc#sha512" => with_mgf!(sha2::Sha512),
-        _ => with_mgf!(sha1::Sha1),
+        "http://www.w3.org/2001/04/xmldsig-more#sha224" => with_mgf!(rsa::sha2::Sha224),
+        SHA256 => with_mgf!(rsa::sha2::Sha256),
+        "http://www.w3.org/2001/04/xmldsig-more#sha384" => with_mgf!(rsa::sha2::Sha384),
+        "http://www.w3.org/2001/04/xmlenc#sha512" => with_mgf!(rsa::sha2::Sha512),
+        _ => with_mgf!(sha1_0_11::Sha1),
     }
 }
 
@@ -217,7 +238,7 @@ fn encrypt_content(data: &str, key: &[u8], plain: &[u8]) -> Result<Vec<u8>, Stri
 impl Encryption {
     /// `setupEncryption`'s defaults for `key` (aes256-gcm, xenc11 rsa-oaep with SHA-256 and MGF1 SHA-256).
     #[cfg(test)]
-    pub fn with_defaults(key: rsa::RsaPublicKey) -> Encryption {
+    pub fn with_defaults(key: rsa::PublicKey) -> Encryption {
         Encryption {
             key,
             data: AES_256_GCM,
@@ -237,16 +258,18 @@ impl Encryption {
         plaintext(assertion, true, &mut text);
         let cipher = encrypt_content(self.data, &content_key, text.as_bytes())?;
         let wrapped = if self.transport == RSA_V15 {
-            self.key
-                .encrypt(&mut rng, rsa::Pkcs1v15Encrypt, &content_key)
+            self.key.encrypt(
+                &mut rand_0_10::rngs::SysRng,
+                rsa::Pkcs1v15Encrypt,
+                &content_key,
+            )
         } else {
             let mgf = if self.transport == RSA_OAEP_11 {
                 self.mgf
             } else {
                 None
             };
-            self.key
-                .encrypt(&mut rng, oaep_padding(self.digest, mgf), &content_key)
+            oaep_encrypt(&self.key, self.digest, mgf, &content_key)
         }
         .map_err(|e| e.to_string())?;
         let mut method = el("xenc", "EncryptionMethod").attr("Algorithm", self.transport);

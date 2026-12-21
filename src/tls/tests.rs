@@ -124,7 +124,7 @@ async fn exchange(acceptor: TlsAcceptor, version: u8, client: Option<&str>) -> O
         )
         .await;
     });
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::ring_provider());
     let versions: &[&rustls::SupportedProtocolVersion] = if version == 3 {
         &[&rustls::version::TLS13]
     } else {
@@ -170,7 +170,7 @@ async fn serves_http_over_tls() {
         .collect::<Result<_, _>>()
         .unwrap();
     let key = PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::ring_provider());
     let signing = provider.key_provider.load_private_key(key).unwrap();
     let certified = Arc::new(CertifiedKey::new(certs.clone(), signing));
     let acceptor = TlsAcceptor::from(Arc::new(
@@ -196,13 +196,11 @@ async fn serves_http_over_tls() {
     });
     let mut roots = rustls::RootCertStore::empty();
     roots.add(certs[0].clone()).unwrap();
-    let client = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let client = rustls::ClientConfig::builder_with_provider(Arc::new(crate::ring_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(client));
     let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
@@ -407,11 +405,7 @@ async fn client_auth_modes_end_handshakes_as_the_oracle() {
 fn the_certificate_request_names_the_trusted_subjects() {
     let trusted = trusted_certificates(&fixture("truststore.jks"), "jks", "password").unwrap();
     assert_eq!(trusted.len(), 1);
-    let verifier = JsseClientVerifier::new(
-        trusted,
-        false,
-        Arc::new(rustls::crypto::ring::default_provider()),
-    );
+    let verifier = JsseClientVerifier::new(trusted, false, Arc::new(crate::ring_provider()));
     assert_eq!(verifier.root_hint_subjects().len(), 1);
     // `CN=myclient`
     assert!(
@@ -433,7 +427,7 @@ async fn handshake(acceptor: TlsAcceptor, version: u8, suites: Option<&[&str]>) 
             let _ = tls.shutdown().await;
         }
     });
-    let mut provider = rustls::crypto::ring::default_provider();
+    let mut provider = crate::ring_provider();
     if let Some(names) = suites {
         provider
             .cipher_suites
@@ -628,7 +622,7 @@ fn a_failed_reload_logs_the_oracles_error_record() {
 /// and the CertificateRequest names; an unreadable or unparsable one keeps them.
 #[test]
 fn trust_stores_reload_after_the_period() {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::ring_provider());
     let file = std::env::temp_dir().join(format!("kc-rs-trust-reload-{}.pem", std::process::id()));
     let first = fixture("client.pem");
     std::fs::write(&file, &first).unwrap();
@@ -702,7 +696,7 @@ fn a_clear_text_opening_is_no_tls_record_as_netty_judges() {
 /// (`tests/process/https_reload_failure`), instead of installing an empty chain; good files reload.
 #[test]
 fn a_pem_reload_without_a_certificate_fails_with_vertx_cause() {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crate::ring_provider();
     let dir = std::env::temp_dir().join(format!("kc-rs-pem-reload-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (cert, key) = (dir.join("tls.crt"), dir.join("tls.key"));
@@ -722,7 +716,7 @@ fn a_pem_reload_without_a_certificate_fails_with_vertx_cause() {
 /// Vert.x's cause, the key first (26.5.3, `tests/process/https_pem_without_certificate`).
 #[test]
 fn a_pem_file_without_its_block_fails_as_vertx_key_first() {
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = crate::ring_provider();
     let dir = std::env::temp_dir().join(format!("kc-rs-pem-start-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = |name: &str, content: &str| {

@@ -849,8 +849,9 @@ fn compose_entries(
     // `PrivateKey.getEncoded()`: PKCS#8.
     let pkcs1 =
         crate::crypto::b64_decode(&registry.stored_private_key()).ok_or("the registry key")?;
-    let private_key = rsa::RsaPrivateKey::from_pkcs1_der(&pkcs1)
-        .and_then(|k| k.to_pkcs8_der().map_err(Into::into))
+    let private_key = rsa::PrivateKey::from_pkcs1_der(&pkcs1)
+        .map_err(|e| e.to_string())?
+        .to_pkcs8_der()
         .map_err(|e| e.to_string())?
         .as_bytes()
         .to_vec();

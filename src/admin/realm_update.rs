@@ -1577,7 +1577,7 @@ const OID_X448: &[u8] = &[0x2b, 0x65, 0x6f];
 /// `PemUtils.decodePrivateKey` (`DerUtils.decodePrivateKey`: RSA, then EC): the RSA public half of the key (`Some`),
 /// `None` inside for an EC key, which decodes but cannot sign RS256; the outer `None` when neither factory takes it.
 /// BouncyCastle's RSA factory also takes an RSA-PSS PKCS#8 key.
-fn private_rsa_public(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
+fn private_rsa_public(der: &[u8]) -> Option<Option<rsa::PublicKey>> {
     use rsa::pkcs1::DecodeRsaPrivateKey;
     if let Some(key) = crate::crypto::RsaKey::from_stored(&crate::crypto::b64(der)) {
         return Some(Some(key.public()));
@@ -1586,7 +1586,7 @@ fn private_rsa_public(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
     let algorithm = info.get(1)?.sequence()?;
     if algorithm.first()?.oid()? == OID_RSA_PSS {
         let octets = info.get(2).and_then(|n| n.octets())?;
-        return rsa::RsaPrivateKey::from_pkcs1_der(&octets)
+        return rsa::PrivateKey::from_pkcs1_der(&octets)
             .ok()
             .map(|k| Some(k.to_public_key()));
     }
@@ -1596,9 +1596,9 @@ fn private_rsa_public(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
 /// `PemUtils.decodePublicKey` (`KeyFactory.getInstance("RSA")` of BouncyCastle, which takes the algorithm from the
 /// `SubjectPublicKeyInfo`): the RSA public key (`Some`), `None` inside for another algorithm whose key is well
 /// formed; the outer `None` for an unknown algorithm or a malformed key.
-fn decode_public_key(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
+fn decode_public_key(der: &[u8]) -> Option<Option<rsa::PublicKey>> {
     use rsa::pkcs1::DecodeRsaPublicKey;
-    if let Ok(key) = <rsa::RsaPublicKey as rsa::pkcs8::DecodePublicKey>::from_public_key_der(der) {
+    if let Some(key) = crate::crypto::rsa_public_from_spki(der) {
         return Some(Some(key));
     }
     if crate::crypto::ec::from_spki(der).is_some() {
@@ -1611,7 +1611,7 @@ fn decode_public_key(der: &[u8]) -> Option<Option<rsa::RsaPublicKey>> {
         .filter(|n| n.tag == 0x03 && n.body.first() == Some(&0))?;
     let key = &bits.body[1..];
     match oid {
-        OID_RSA_PSS => rsa::RsaPublicKey::from_pkcs1_der(key).ok().map(Some),
+        OID_RSA_PSS => crate::crypto::rsa_public_from_pkcs1(key).map(Some),
         OID_X25519 => (key.len() == 32).then_some(None),
         OID_X448 => (key.len() == 56).then_some(None),
         // BouncyCastle reads `Dss-Parms` (p, q, g) and y as integers and checks nothing else.

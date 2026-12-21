@@ -832,7 +832,7 @@ mod tests {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(signature)
             .unwrap();
-        rsa::pkcs1v15::VerifyingKey::<sha2::Sha256>::new(key.public())
+        rsa::pkcs1v15::VerifyingKey::<rsa::sha2::Sha256>::new(key.public())
             .verify(
                 signed.as_bytes(),
                 &rsa::pkcs1v15::Signature::try_from(bytes.as_slice()).unwrap(),

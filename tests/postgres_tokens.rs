@@ -1411,28 +1411,28 @@ const SECRET_JWT: &str = "0123456789abcdef0123456789abcdef0123456789abcdef012345
 
 /// The keys the JWT clients sign with: RSA, and EC on each curve (`crv`, private scalar).
 struct ClientKeys {
-    rsa: rsa::RsaPrivateKey,
-    ec: Vec<(&'static str, rsa::BigUint)>,
+    rsa: rsa::PrivateKey,
+    ec: Vec<(&'static str, num_bigint_dig::BigUint)>,
 }
 
 impl ClientKeys {
     fn generate() -> ClientKeys {
-        let rsa = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048).expect("RSA key");
+        let rsa = rsa::PrivateKey::new(&mut rand_0_10::rngs::SysRng, 2048).expect("RSA key");
         let ec = ["P-256", "P-384", "P-521"]
             .into_iter()
             .map(|crv| {
                 let curve = Curve::named(crv).unwrap();
                 let bytes = keyclaw::crypto::random_bytes(curve.size + 8);
                 // Any scalar below the order works; reducing a wider random number keeps it nonzero in practice.
-                let d = rsa::BigUint::from_bytes_be(&bytes)
-                    % (rsa::BigUint::from(1u8) << (curve.size * 8 - 9));
+                let d = num_bigint_dig::BigUint::from_bytes_be(&bytes)
+                    % (num_bigint_dig::BigUint::from(1u8) << (curve.size * 8 - 9));
                 (crv, d)
             })
             .collect();
         ClientKeys { rsa, ec }
     }
 
-    fn ec(&self, crv: &str) -> &rsa::BigUint {
+    fn ec(&self, crv: &str) -> &num_bigint_dig::BigUint {
         &self.ec.iter().find(|(c, _)| *c == crv).unwrap().1
     }
 
@@ -1447,7 +1447,7 @@ impl ClientKeys {
         let rsa_jwk = |kid: &str, alg: Option<&str>| {
             let mut k = serde_json::json!({
                 "kty": "RSA", "use": "sig", "kid": kid,
-                "n": Self::b64(&public.n().to_bytes_be()), "e": Self::b64(&public.e().to_bytes_be()),
+                "n": Self::b64(&public.n_bytes().to_vec()), "e": Self::b64(&public.e_bytes().to_vec()),
             });
             if let Some(a) = alg {
                 k["alg"] = a.into();
@@ -1539,21 +1539,32 @@ impl ClientKeys {
             },
             "RS" => {
                 let scheme = match bits {
-                    "256" => rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
-                    "384" => rsa::Pkcs1v15Sign::new::<sha2::Sha384>(),
-                    _ => rsa::Pkcs1v15Sign::new::<sha2::Sha512>(),
+                    "256" => rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+                    "384" => rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha384>(),
+                    _ => rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha512>(),
                 };
                 self.rsa.sign(scheme, &digest(bits)).unwrap()
             }
             "PS" => {
-                let scheme = match bits {
-                    "256" => rsa::Pss::new::<sha2::Sha256>(),
-                    "384" => rsa::Pss::new::<sha2::Sha384>(),
-                    _ => rsa::Pss::new::<sha2::Sha512>(),
-                };
-                self.rsa
-                    .sign_with_rng(&mut rand::rngs::OsRng, scheme, &digest(bits))
-                    .unwrap()
+                let mut rng = rand_0_10::rngs::SysRng;
+                match bits {
+                    "256" => self.rsa.sign_with_rng(
+                        &mut rng,
+                        rsa::Pss::<rsa::sha2::Sha256>::new(),
+                        &digest(bits),
+                    ),
+                    "384" => self.rsa.sign_with_rng(
+                        &mut rng,
+                        rsa::Pss::<rsa::sha2::Sha384>::new(),
+                        &digest(bits),
+                    ),
+                    _ => self.rsa.sign_with_rng(
+                        &mut rng,
+                        rsa::Pss::<rsa::sha2::Sha512>::new(),
+                        &digest(bits),
+                    ),
+                }
+                .unwrap()
             }
             "ES" => {
                 let crv = curve.unwrap_or(match bits {

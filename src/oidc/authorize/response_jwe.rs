@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use rsa::BigUint;
+use num_bigint_dig::BigUint;
 use serde_json::Value;
 
 use super::request_jwe::{ContentEncryption, concat_kdf};
@@ -241,13 +241,13 @@ fn encode(
             Material::Rsa(public),
         ) => {
             let cek = crate::crypto::random_bytes(content.cek_len());
-            let mut rng = rand::rngs::OsRng;
+            let mut rng = rand_0_10::rngs::SysRng;
             let wrapped = match key_management {
                 KeyManagement::Rsa1_5 => public.encrypt(&mut rng, rsa::Pkcs1v15Encrypt, &cek),
                 KeyManagement::RsaOaep => {
-                    public.encrypt(&mut rng, rsa::Oaep::new::<sha1::Sha1>(), &cek)
+                    public.encrypt(&mut rng, rsa::Oaep::<sha1_0_11::Sha1>::new(), &cek)
                 }
-                _ => public.encrypt(&mut rng, rsa::Oaep::new::<sha2::Sha256>(), &cek),
+                _ => public.encrypt(&mut rng, rsa::Oaep::<rsa::sha2::Sha256>::new(), &cek),
             }
             .ok()?;
             (cek, wrapped)
@@ -329,8 +329,8 @@ mod tests {
         (header, rest, p[0].to_owned())
     }
 
-    fn rsa_key() -> (rsa::RsaPrivateKey, PublicKey) {
-        let private = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048).unwrap();
+    fn rsa_key() -> (rsa::PrivateKey, PublicKey) {
+        let private = rsa::PrivateKey::new(&mut rand_0_10::rngs::SysRng, 2048).unwrap();
         let public = PublicKey {
             kid: Some("rsa-enc".into()),
             algorithm: Some("RSA-OAEP".into()),
@@ -365,8 +365,10 @@ mod tests {
             );
             let cek = match km {
                 KeyManagement::Rsa1_5 => private.decrypt(rsa::Pkcs1v15Encrypt, &rest[0]),
-                KeyManagement::RsaOaep => private.decrypt(rsa::Oaep::new::<sha1::Sha1>(), &rest[0]),
-                _ => private.decrypt(rsa::Oaep::new::<sha2::Sha256>(), &rest[0]),
+                KeyManagement::RsaOaep => {
+                    private.decrypt(rsa::Oaep::<sha1_0_11::Sha1>::new(), &rest[0])
+                }
+                _ => private.decrypt(rsa::Oaep::<rsa::sha2::Sha256>::new(), &rest[0]),
             }
             .unwrap();
             assert_eq!(
