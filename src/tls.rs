@@ -329,7 +329,7 @@ fn missing_file(config: &Config, path: &str, dev: bool) -> Vec<String> {
 
 /// The acceptor of one interface: what Vert.x builds when the listener starts.
 fn acceptor(material: Material, interface: &Interface) -> Result<TlsAcceptor, Vec<String>> {
-    let provider = Arc::new(crate::ring_provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let certified = match &material.key {
         KeyMaterial::Pem { cert, key } => {
             Some(pem_key_cert(cert, key, &provider).map_err(|e| match e {
@@ -972,7 +972,7 @@ pub async fn speaks_tls(stream: &tokio::net::TcpStream) -> bool {
 
 /// An acceptor for a PEM certificate chain and a PEM private key (PKCS#8, PKCS#1 or SEC1).
 pub fn from_pem_files(cert_file: &str, key_file: &str) -> Result<TlsAcceptor, String> {
-    let provider = Arc::new(crate::ring_provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let certified = certified_from_pem(cert_file, key_file, &provider)?;
     server_config(Some(certified), None, provider).map(|c| TlsAcceptor::from(Arc::new(c)))
 }

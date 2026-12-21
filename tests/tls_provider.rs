@@ -35,7 +35,7 @@ fn start_up_installs_ring_as_the_process_crypto_provider() {
     );
 
     // It is ring's provider: the same cipher suites and key-exchange groups in the same order.
-    let ring = keyclaw::ring_provider();
+    let ring = rustls::crypto::ring::default_provider();
     let suites = |p: &CryptoProvider| {
         p.cipher_suites
             .iter()
@@ -48,8 +48,6 @@ fn start_up_installs_ring_as_the_process_crypto_provider() {
 
     // A TLS client built the way the dependencies without an explicit provider build theirs (mysql_async's
     // `ClientConfig::builder()`, ldap3's LDAPS connector) uses the installed provider.
-    // rustls 0.23.48 deprecated `builder()` in favour of `builder_with_provider`; the dependencies still call it.
-    #[allow(deprecated)]
     let config = rustls::ClientConfig::builder()
         .with_root_certificates(rustls::RootCertStore::empty())
         .with_no_client_auth();

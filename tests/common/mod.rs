@@ -484,7 +484,7 @@ pub async fn send_tls(port: u16, step: &Value) -> Value {
 /// when the server asks for one.
 #[allow(dead_code)]
 pub fn tls_client_config(step: &Value) -> rustls::ClientConfig {
-    let provider = std::sync::Arc::new(keyclaw::ring_provider());
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .expect("TLS versions")

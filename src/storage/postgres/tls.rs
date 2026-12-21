@@ -130,7 +130,7 @@ where
 
 /// The TLS set-up of one connection, as `SocketFactoryFactory` and `LibPQFactory` make it.
 fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig {
-    let provider = Arc::new(crate::ring_provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let verify_full = ds.ssl_mode == "verify-full";
     let factory = ds
         .ssl_factory
