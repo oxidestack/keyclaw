@@ -7,7 +7,8 @@
 //! `application/ocsp-request`, the `OCSPResp` status, the `BasicOCSPResp` signer (the issuer, a delegated responder
 //! with OCSPSigning, `ocsp-responder-certificate`), signature, nonce and validity interval, GOOD/REVOKED/UNKNOWN.
 //!
-//! Not ported (the flow answers "unsupported direct grant flow"): CRLs from LDAP URLs, a CRL whose issuer is in
+//! Not ported (the flow answers "unsupported direct grant flow"): an LDAP entry without a CRL attribute (the oracle's
+//! `NullPointerException`), a CRL whose issuer is in
 //! neither the chain nor the truststore (the oracle's `NullPointerException`), a `BasicOCSPResp` that does not decode,
 //! and an `ocsp-responder-certificate` that does not decode.
 
@@ -287,7 +288,7 @@ enum Loaded {
     Unsupported,
 }
 
-/// `CRLFileLoader.loadCRL`: `http…` over the shared HTTP client, `ldap…` (not ported), anything else a file relative to
+/// `CRLFileLoader.loadCRL`: `http…` over the shared HTTP client, `ldap…` ([`load_from_ldap`]), anything else a file relative to
 /// the configuration directory.
 fn load(path: &str) -> Loaded {
     let parsed = |bytes: &[u8]| match parse_crl(bytes) {
@@ -308,7 +309,7 @@ fn load(path: &str) -> Loaded {
         };
     }
     if path.starts_with("ldap") {
-        return Loaded::Unsupported;
+        return load_from_ldap(path, parsed);
     }
     // `new File(configDir + File.separator + relativePath)`.
     let file = std::path::PathBuf::from(format!("{}/{path}", config_dir()));
@@ -326,6 +327,90 @@ fn load(path: &str) -> Loaded {
             Loaded::Null
         }
     }
+}
+
+/// `CRLFileLoader.loadCRLFromLDAP`: an anonymous bind to the URL's server, then the `certificateRevocationList;binary`
+/// of the entry the URL's path names (`ctx.getAttributes("")` on a `ldap://host:port/<dn>` provider URL). A
+/// `NamingException` is logged and the load is `null`; an entry without the attribute is a `NullPointerException`
+/// (not ported); an empty value is the `CertificateException` of the failed download.
+fn load_from_ldap(path: &str, parsed: impl Fn(&[u8]) -> Loaded) -> Loaded {
+    use base64::Engine;
+    const ATTRIBUTE: &str = "certificateRevocationList;binary";
+    // `new URI(path)`: a malformed URL is logged and the load is `null`.
+    let Some((scheme, rest)) = path.split_once("://") else {
+        log(crate::logging::Level::Error, VALIDATOR, path);
+        return Loaded::Null;
+    };
+    let (authority, dn) = rest.split_once('/').unwrap_or((rest, ""));
+    let dn = percent_decode(dn);
+    let settings = crate::ldap::directory::Settings {
+        urls: vec![format!("{scheme}://{authority}")],
+        bind: None,
+        connect_timeout: None,
+        read_timeout: None,
+        start_tls: false,
+        use_truststore_spi: None,
+        binary: vec![ATTRIBUTE.to_owned()],
+    };
+    let read = async {
+        let mut connection = crate::ldap::directory::connect(&settings).await?;
+        let entries = connection
+            .search(
+                &dn,
+                0,
+                "(objectClass=*)",
+                &[ATTRIBUTE.to_owned()],
+                "lookupById".to_owned(),
+            )
+            .await;
+        connection.close().await;
+        entries
+    };
+    let entries = crate::outgoing::blocking(|| tokio::runtime::Handle::current().block_on(read));
+    match entries {
+        Err(e) => {
+            log(crate::logging::Level::Error, VALIDATOR, e.message());
+            Loaded::Null
+        }
+        Ok(entries) => {
+            let value = entries
+                .first()
+                .and_then(|e| e.values(ATTRIBUTE))
+                .and_then(|v| v.first());
+            let Some(value) = value else {
+                return Loaded::Unsupported;
+            };
+            let data = base64::engine::general_purpose::STANDARD
+                .decode(value)
+                .unwrap_or_default();
+            if data.is_empty() {
+                return Loaded::Exception(format!(
+                    "java.security.cert.CertificateException: Failed to download CRL from \"{path}\""
+                ));
+            }
+            parsed(&data)
+        }
+    }
+}
+
+/// `URI.getPath()`'s percent-decoding.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// An `X509CRLEntry` of the CRL cache: the CRL, when it was loaded, and when the entry expires (`None`: never).
