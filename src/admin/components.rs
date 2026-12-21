@@ -57,6 +57,8 @@ const REGISTRATION_POLICY: &str =
     "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
 const USER_STORAGE: &str = "org.keycloak.storage.UserStorageProvider";
 const CLIENT_STORAGE: &str = "org.keycloak.storage.client.ClientStorageProvider";
+const ROLE_STORAGE: &str = "org.keycloak.storage.role.RoleStorageProvider";
+const GROUP_STORAGE: &str = "org.keycloak.storage.group.GroupStorageProvider";
 const LDAP_MAPPER: &str = "org.keycloak.storage.ldap.mappers.LDAPStorageMapper";
 /// The SPI of `keycloak-tests-custom-providers`' `TestComponentSpi`.
 const TEST_COMPONENT: &str = "org.keycloak.testsuite.components.TestComponentProvider";
@@ -272,6 +274,24 @@ const HARDCODED_CLIENT_TYPE: &str = concat!(
     r#"],"metadata":{}}"#
 );
 
+/// The old suite's testing providers JAR's `HardcodedRoleStorageProviderFactory` (`hardcoded-role`): a read-only realm
+/// role; neither `validateConfiguration` nor `onCreate` is overridden. The help text's typo is upstream's.
+const HARDCODED_ROLE_TYPE: &str = concat!(
+    r#"{"id":"hardcoded-role","helpText":"","properties":["#,
+    r#"{"name":"role_name","label":"Hardcoded Role Name","helpText":"Only this role naem is available for lookup","type":"String","defaultValue":"hardcoded-role","secret":false,"required":false,"readOnly":false},"#,
+    r#"{"name":"delayed_search","label":"Delayes provider by 5s.","helpText":"If true it delayes search for clients within the provider by 5s.","type":"boolean","defaultValue":"false","secret":false,"required":false,"readOnly":false}"#,
+    r#"],"metadata":{}}"#
+);
+
+/// `HardcodedGroupStorageProviderFactory` (`hardcoded-group`): a read-only top-level group. Its name property is
+/// spelled `gorup_name` upstream.
+const HARDCODED_GROUP_TYPE: &str = concat!(
+    r#"{"id":"hardcoded-group","helpText":"","properties":["#,
+    r#"{"name":"gorup_name","label":"Hardcoded Group Name","helpText":"Only this group name is available for lookup","type":"String","defaultValue":"hardcoded-group","secret":false,"required":false,"readOnly":false},"#,
+    r#"{"name":"delayed_search","label":"Delayes provider by 5s.","helpText":"If true it delayes search for clients within the provider by 5s.","type":"boolean","defaultValue":"false","secret":false,"required":false,"readOnly":false}"#,
+    r#"],"metadata":{}}"#
+);
+
 /// `ClientStorageProviderSpi.commonConfig`, which `ComponentUtil.getComponentConfigProperties` adds to a client
 /// storage factory's own properties.
 const CLIENT_STORAGE_COMMON: &[&str] = &[
@@ -352,7 +372,8 @@ fn factory(provider_type: &'static str, rep: Json) -> Option<Factory> {
     }
     let common = match provider_type {
         USER_STORAGE => USER_STORAGE_COMMON,
-        CLIENT_STORAGE => CLIENT_STORAGE_COMMON,
+        // `RoleStorageProviderSpi` and `GroupStorageProviderSpi` list the same common properties.
+        CLIENT_STORAGE | ROLE_STORAGE | GROUP_STORAGE => CLIENT_STORAGE_COMMON,
         _ => &[],
     };
     {
@@ -449,6 +470,24 @@ fn custom_client_storage() -> &'static [Factory] {
     })
 }
 
+/// The role and group storage factories of the old suite's testing providers JAR (`custom_storage::
+/// old_suite_deployed`), when it is deployed.
+fn old_suite_role_group_storage() -> &'static [Factory] {
+    static FACTORIES: OnceLock<Vec<Factory>> = OnceLock::new();
+    if !crate::providers::custom_storage::old_suite_deployed() {
+        return &[];
+    }
+    FACTORIES.get_or_init(|| {
+        [
+            (ROLE_STORAGE, HARDCODED_ROLE_TYPE),
+            (GROUP_STORAGE, HARDCODED_GROUP_TYPE),
+        ]
+        .into_iter()
+        .filter_map(|(t, rep)| crate::json::parse(rep).and_then(|rep| factory(t, rep)))
+        .collect()
+    })
+}
+
 /// The `ComponentFactory` instances among a provider type's factories (`getProviderFactoriesStream(providerClass)`
 /// filtered); `None` when keyclaw knows no such provider type.
 fn factories_of(provider_type: &str) -> Option<Vec<&'static Factory>> {
@@ -461,6 +500,14 @@ fn factories_of(provider_type: &str) -> Option<Vec<&'static Factory>> {
     }
     if provider_type == CLIENT_STORAGE {
         return Some(custom_client_storage().iter().collect());
+    }
+    if provider_type == ROLE_STORAGE || provider_type == GROUP_STORAGE {
+        return Some(
+            old_suite_role_group_storage()
+                .iter()
+                .filter(|f| f.provider_type == provider_type)
+                .collect(),
+        );
     }
     if !COMPONENT_TYPES.contains(&provider_type) {
         return Some(Vec::new());
@@ -575,6 +622,13 @@ fn validate(
         // The custom providers' user storage factories inherit the no-op default.
         USER_STORAGE if custom_user_storage().iter().any(|f| f.id == provider_id) => Some(Ok(())),
         CLIENT_STORAGE if custom_client_storage().iter().any(|f| f.id == provider_id) => {
+            Some(Ok(()))
+        }
+        ROLE_STORAGE | GROUP_STORAGE
+            if old_suite_role_group_storage()
+                .iter()
+                .any(|f| f.provider_type == provider_type && f.id == provider_id) =>
+        {
             Some(Ok(()))
         }
         USER_STORAGE if provider_id == ldap::PROVIDER_ID => {
