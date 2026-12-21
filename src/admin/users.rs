@@ -459,7 +459,7 @@ async fn user_resource(
                 }
                 (["logout"], _) => mismatch(),
                 (["disable-credential-types"], "PUT") => {
-                    user_sessions::disable_credential_types(request, auth, target, &user)
+                    user_sessions::disable_credential_types(request, auth, target, &user).await
                 }
                 (["disable-credential-types"], _) => mismatch(),
                 (["configured-user-storage-credential-types"], "GET") => {
@@ -781,7 +781,10 @@ fn representation_with(
     if kind != Kind::Brief {
         // `getDisableableCredentialTypesStream`: no local credential provider offers one (an OTP credential
         // included, as the oracle answers).
-        put("disableableCredentialTypes", "[]".to_owned());
+        put(
+            "disableableCredentialTypes",
+            string_list(&custom_storage::backwards_disableable(user)),
+        );
         let actions = up::distinct(user.required_actions.iter().map(String::as_str));
         put("requiredActions", string_list(&actions));
         if let Some(links) = federated_identities {
