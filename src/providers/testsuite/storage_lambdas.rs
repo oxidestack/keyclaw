@@ -111,13 +111,13 @@ enum Lambda {
     RoleGet,
     /// `testGetRoleById` (the provider id): `realm.getRoleById(f:<provider>:hardcoded-role)` is not null.
     RoleGetById,
-    /// `testSearchTimeout`'s first lambda (role name, delay key, provider id): the search, then the delay switched on.
+    /// `testSearchTimeout`'s first lambda (role name, provider id, delay key): the search, then the delay switched on.
     RoleSearchThenDelay,
     /// Its second (role name): the delayed provider's role is left out.
     RoleSearchDelayed,
     /// `GroupStorageTest.testGetGroupById` (the provider id).
     GroupGetById,
-    /// `testSearchTimeout`'s first lambda (group name, delay key, provider id).
+    /// `testSearchTimeout`'s first lambda (group name, provider id, delay key).
     GroupSearchThenDelay,
     /// Its second (group name).
     GroupSearchDelayed,
@@ -1604,7 +1604,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                 ],
                 &[],
             )?;
-            update_component(captured[2].str(), &[(captured[1].str(), "true".into())]).await?;
+            update_component(captured[1].str(), &[(captured[2].str(), "true".into())]).await?;
         }
         Lambda::RoleSearchDelayed | Lambda::GroupSearchDelayed => {
             let group = lambda == Lambda::GroupSearchDelayed;
