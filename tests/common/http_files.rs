@@ -92,7 +92,7 @@ pub fn tls_acceptor(fixture: &str) -> tokio_rustls::TlsAcceptor {
         .unwrap_or_else(|e| panic!("http_files_tls {fixture}: {e}"));
     let key = rustls::pki_types::PrivateKeyDer::from_pem_slice(&pem)
         .unwrap_or_else(|e| panic!("http_files_tls {fixture}: {e}"));
-    let provider = Arc::new(keyclaw::ring_provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("TLS versions")

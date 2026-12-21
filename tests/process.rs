@@ -1185,12 +1185,14 @@ fn syslog_tls_acceptor(invocation: &Value) -> tokio_rustls::TlsAcceptor {
         .collect::<Result<_, _>>()
         .expect("syslog_certificate certificates");
     let key = PrivateKeyDer::from_pem_slice(&pem).expect("syslog_certificate private key");
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(keyclaw::ring_provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(certificates, key)
-        .expect("syslog_certificate key pair");
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(certificates, key)
+    .expect("syslog_certificate key pair");
     tokio_rustls::TlsAcceptor::from(Arc::new(config))
 }
 
