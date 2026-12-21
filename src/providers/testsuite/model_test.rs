@@ -57,6 +57,8 @@ pub enum ModelTest {
     CredentialProvidersCast,
     /// `UserStorageTest.testCredentialCRUD`.
     CredentialCrud,
+    /// A `federation.ldap.UserStorageGracefulDegradationLdapTest` method, by name: `ldap_lambdas`' steps.
+    Ldap(&'static str),
 }
 
 const GRACEFUL: &str = "org.keycloak.testsuite.federation.UserStorageGracefulDegradationTest";
@@ -64,6 +66,8 @@ const VALIDATORS: &str = "org.keycloak.testsuite.validation.ValidatorsTest";
 const BUILTIN_VALIDATORS: &str = "org.keycloak.testsuite.validation.BuiltinValidatorsTest";
 const USER_PROFILE: &str = "org.keycloak.testsuite.user.profile.UserProfileTest";
 const USER_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.UserStorageTest";
+const GRACEFUL_LDAP: &str =
+    "org.keycloak.testsuite.federation.ldap.UserStorageGracefulDegradationLdapTest";
 const MIGRATION_DENIED: &str = "org.keycloak.testsuite.migration.MigrationDeniedTest";
 
 /// (declaring class, method name, body).
@@ -227,6 +231,11 @@ pub const TABLE: &[(&str, &str, ModelTest)] = &[
         "testCredentialCRUD",
         ModelTest::CredentialCrud,
     ),
+    (
+        GRACEFUL_LDAP,
+        "testGracefulDegradationWhenLdapGoesDown",
+        ModelTest::Ldap("testGracefulDegradationWhenLdapGoesDown"),
+    ),
 ];
 
 /// What `TestClassLoader.loadClass` and `getDeclaredMethod(name, KeycloakSession.class)` make of the parameters: the
@@ -296,6 +305,9 @@ async fn run(test: ModelTest, request: &Request, realm: &Realm) -> Result<(), St
         }
         ModelTest::CredentialProvidersCast => Ok(()),
         ModelTest::CredentialCrud => super::run_on_server::storage_lambdas::credential_crud().await,
+        ModelTest::Ldap(name) => {
+            super::run_on_server::ldap_lambdas::run_model_test(GRACEFUL_LDAP, name).await
+        }
     }
 }
 

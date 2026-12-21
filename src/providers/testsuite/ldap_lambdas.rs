@@ -509,6 +509,22 @@ enum Step {
     RestoreCapturedProviderConfig,
     /// test09: the `username` mapper's `ldap.attribute` set to the provider's `getUsernameLdapAttribute()`, updated.
     UsernameMapperToUsernameAttribute,
+    /// `session.users().addUser(realm, username)` (`setEnabled(true)`): a bare local user, stored at once.
+    AddBareLocalUser(&'static str),
+    /// `session.users().removeUser(realm, session.users().getUserByUsername(realm, username))` of a local user.
+    RemoveLocalUser(&'static str),
+    /// `session.users().searchForUserStream(realm, Map.of(UserModel.SEARCH, query), 0, 10)`: `assertTrue` that the
+    /// usernames contain each of these.
+    AssertSearchContains(&'static str, &'static [&'static str]),
+    /// testMultipleLDAPProviders: a copy of the first provider's model, named `name`, its users DN with `from`
+    /// replaced by `to` (`String.replace`), added with `realm.addComponentModel` (`onCreate` gives it the default
+    /// mappers), then the user added through the new provider (its own mappers).
+    AddCopiedLdapProvider {
+        name: &'static str,
+        from: &'static str,
+        to: &'static str,
+        user: LdapUser,
+    },
     // The attribute and mapper classes.
     /// The lambda captures this many arguments (strings) its steps do not read: a no-op that fixes the arity.
     Captures(usize),
@@ -1754,6 +1770,22 @@ const USER_PROFILE_LAMBDAS: &[(&str, &[Step])] = &[
                 Some("Password1"),
             )),
         ],
+    ),
+    (
+        "lambda$testMultipleLDAPProviders$26a8868a$1",
+        &[AddCopiedLdapProvider {
+            name: "other-ldap",
+            from: "People",
+            to: "OtherPeople",
+            user: LdapUser::new(
+                "anotherjohn",
+                "AnotherJohn",
+                "AnotherDoe",
+                "anotherjohn@email.org",
+                Some("1234"),
+                Some("Password1"),
+            ),
+        }],
     ),
     (
         "lambda$setLDAPReadOnly$26a8868a$1",
@@ -4847,6 +4879,53 @@ const GRACEFUL_DEGRADATION_LAMBDAS: &[(&str, &[Step])] = &[
     ),
 ];
 
+/// `UserStorageGracefulDegradationLdapTest.testGracefulDegradationWhenLdapGoesDown` (a `@ModelTest`, run on the
+/// server by `run-model-test-on-server`): two local users, an LDAP user found, then the connection URL broken and the
+/// local users still found. The `finally` block's removals are [`GRACEFUL_LDAP_CLEANUP`].
+const GRACEFUL_LDAP_MODEL: &[Step] = &[
+    AddBareLocalUser("local-admin"),
+    AddBareLocalUser("local-user"),
+    AddLdapUser(LdapUser::new(
+        "john",
+        "John",
+        "Doe",
+        "john@example.com",
+        Some("1234"),
+        None,
+    )),
+    AssertSearchContains("john", &["john"]),
+    ProviderConfig(&[(CONNECTION_URL, Some("ldap://invalid-server:999"))]),
+    AssertSearchContains("local", &["local-user", "local-admin"]),
+];
+const GRACEFUL_LDAP_CLEANUP: &[Step] = &[
+    RemoveLocalUser("local-admin"),
+    RemoveLocalUser("local-user"),
+];
+
+/// The ported `@ModelTest` methods of the LDAP classes: the body's steps and the `finally` block's.
+fn model_test(class: &str, method: &str) -> Option<(&'static [Step], &'static [Step])> {
+    (class == GRACEFUL_DEGRADATION_TEST && method == "testGracefulDegradationWhenLdapGoesDown")
+        .then_some((GRACEFUL_LDAP_MODEL, GRACEFUL_LDAP_CLEANUP))
+}
+
+/// Runs a [`model_test`]: the body, then the `finally` block whether the body threw or not; the body's failure
+/// is the one reported.
+pub(crate) async fn run_model_test(class: &str, method: &str) -> Result<(), Stop> {
+    let Some((steps, cleanup)) = model_test(class, method) else {
+        return Ok(());
+    };
+    let run = |steps| Recognised {
+        steps,
+        captured: Vec::new(),
+        captured_map: Vec::new(),
+        // `session.realms().getRealm("test")`.
+        by_id: true,
+    };
+    let result = body(run(steps)).await.map(|_| ());
+    let cleaned = body(run(cleanup)).await.map(|_| ());
+    result.and(cleaned)
+}
+
 /// A recognised lambda: its steps and the strings it captured.
 pub(super) struct Recognised {
     steps: &'static [Step],
@@ -7770,6 +7849,59 @@ fn steps_12<'a>(
                     .await?
                     .ok_or(Thrown::NullPointer)?;
                 boxed(|| async { set_username(&realm, &p, &user, to).await }).await?;
+            }
+            AddBareLocalUser(username) => {
+                boxed(|| async { super::super::ldap::add_bare_user_now(&realm, username).await })
+                    .await?;
+            }
+            RemoveLocalUser(username) => {
+                let user = boxed(|| async { local_user(&realm, username).await })
+                    .await?
+                    .ok_or(Thrown::NullPointer)?;
+                let writes =
+                    boxed(|| async { crate::admin::users::removal_writes(&user.id).await }).await?;
+                boxed(|| async { commit(writes).await }).await?;
+            }
+            AssertSearchContains(query, expected) => {
+                let found = boxed(|| async { search_users(&realm, query).await }).await?;
+                for name in expected {
+                    if !found.iter().any(|u| u.username == *name) {
+                        return Err(Thrown::Assertion(format!("{query}: no user {name}")).into());
+                    }
+                }
+            }
+            AddCopiedLdapProvider {
+                name,
+                from,
+                to,
+                user,
+            } => {
+                let config: crate::admin::components::NullableConfig = model
+                    .config
+                    .iter()
+                    .map(|(k, values)| {
+                        let values = values
+                            .iter()
+                            .map(|v| {
+                                Some(if k == USERS_DN {
+                                    v.replace(from, to)
+                                } else {
+                                    v.clone()
+                                })
+                            })
+                            .collect();
+                        (k.clone(), values)
+                    })
+                    .collect();
+                let id = boxed(|| async {
+                    crate::admin::components::add_ldap_provider(&realm, name, config).await
+                })
+                .await
+                .map_err(Stop::Server)?;
+                // `addComponentModel` reloads the realm: the new provider's own view of it.
+                let realm = test_realm()?;
+                let added = crate::ldap::provider_any(&realm, &id).ok_or(Thrown::NullPointer)?;
+                boxed(|| async { add_ldap_user(&added, user).await }).await?;
             }
             AssertLinkedProfile {
                 username,
