@@ -761,7 +761,20 @@ fn configured_through_storage(realm: &Realm, user: &User, credential_type: &str)
         Some(DUMMY) => {
             DUMMY_CREDENTIAL_TYPES.contains(&credential_type) && user.username == "test-user"
         }
-        Some(USER_MAP | FAILABLE | BACKWARDS) => credential_type == "password",
+        Some(USER_MAP | FAILABLE) => credential_type == "password",
+        // `BackwardsCompatibilityUserStorage.isConfiguredFor`: a password always, an OTP type or the recovery codes
+        // when the user holds one. keyclaw keeps those two in the federated storage, where the provider's own map
+        // would hold them; the answers are the same.
+        Some(BACKWARDS) => {
+            credential_type == "password"
+                || (["otp", "hotp", "totp"].contains(&credential_type)
+                    && user.credentials.iter().any(|c| c.kind == "otp"))
+                || (credential_type == "recovery-authn-codes"
+                    && user
+                        .credentials
+                        .iter()
+                        .any(|c| c.kind == "recovery-authn-codes"))
+        }
         Some(USER_PROPS) => props_configured(
             crate::realm::keys::get(&c.config, "propertyFile").unwrap_or_default(),
             &user.username,

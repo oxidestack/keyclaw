@@ -68,6 +68,8 @@ const EMAIL_VERIFICATION_TEST: &str =
 const LOGIN_TEST: &str = "org.keycloak.testsuite.forms.LoginTest";
 const RECOVERY_CODES_TEST: &str =
     "org.keycloak.testsuite.forms.RecoveryAuthnCodesAuthenticatorTest";
+const BACKWARDS_STORAGE_TEST: &str =
+    "org.keycloak.testsuite.federation.storage.BackwardsCompatibilityUserStorageTest";
 const VERIFY_PROFILE_TEST: &str = "org.keycloak.testsuite.forms.VerifyProfileTest";
 /// `RecoveryAuthnCodesAuthenticatorTest.BROWSER_FLOW_WITH_RECOVERY_AUTHN_CODES`.
 const RECOVERY_FLOW: &str = "Browser with Recovery Authentication Codes";
@@ -1153,6 +1155,40 @@ fn recognise(capturing: &str, impl_class: &str, method: &str, args: &[Value]) ->
                                 ],
                             ),
                         ],
+                    ),
+                ],
+            )
+        }
+        // BackwardsCompatibilityUserStorageTest: the same copied browser flow, with the codes in a nested subflow.
+        (
+            BACKWARDS_STORAGE_TEST,
+            "lambda$configureBrowserFlowWithRecoveryAuthnCodes$84c4124f$1",
+            0,
+        ) => copy_browser(RECOVERY_FLOW),
+        (
+            BACKWARDS_STORAGE_TEST,
+            "lambda$configureBrowserFlowWithRecoveryAuthnCodes$65f52aee$1",
+            1,
+        ) => {
+            let delay = match boxed(&args[0], "java.lang.Long")? {
+                Value::Int(n) => n.to_string(),
+                _ => return None,
+            };
+            forms(
+                RECOVERY_FLOW,
+                vec![
+                    exec(REQUIRED, USERNAME_PASSWORD_FORM),
+                    sub(
+                        REQUIRED,
+                        vec![named_sub(
+                            "Recovery-Authn-Codes subflow",
+                            BASIC_FLOW,
+                            ALTERNATIVE,
+                            vec![
+                                exec(REQUIRED, RECOVERY_CODES),
+                                exec_cfg(REQUIRED, DELAYED, &[("delay", &delay)]),
+                            ],
+                        )],
                     ),
                 ],
             )
