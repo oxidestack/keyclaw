@@ -44,6 +44,8 @@ const BROKEN_TEST: &str = "org.keycloak.testsuite.federation.storage.BrokenUserS
 const FAILURE_TEST: &str = "org.keycloak.testsuite.federation.storage.UserStorageFailureTest";
 const ROLE_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.RoleStorageTest";
 const GROUP_STORAGE_TEST: &str = "org.keycloak.testsuite.federation.storage.GroupStorageTest";
+const BACKWARDS_TEST: &str =
+    "org.keycloak.testsuite.federation.storage.BackwardsCompatibilityUserStorageTest";
 const DIRTY_DELETION: &str =
     "org.keycloak.testsuite.federation.storage.AbstractUserStorageDirtyDeletionTest";
 
@@ -99,6 +101,12 @@ enum Lambda {
     UserLifecycleOpen,
     /// `testLifecycle`'s second lambda (the counters after that session closed).
     UserLifecycleClosed,
+    /// `BackwardsCompatibilityUserStorageTest.assertUserDontHaveDBCredentials`.
+    BackwardsNoDbCredentials,
+    /// `assertUserHasOTPCredentialInUserStorage`'s fetch: `BackwardsCompatibilityUserStorageFactory.hasUserOTP("otp1")`.
+    BackwardsHasOtp,
+    /// `assertUserHasRecoveryKeysCredentialInUserStorage`'s fetch: `hasRecoveryCodes("otp1")`.
+    BackwardsHasRecoveryCodes,
     /// `RoleStorageTest.testGetRole`: `realm.getRole("hardcoded-role")` is not null.
     RoleGet,
     /// `testGetRoleById` (the provider id): `realm.getRoleById(f:<provider>:hardcoded-role)` is not null.
@@ -172,6 +180,24 @@ const fn of(
 }
 
 const TABLE: &[Entry<Lambda>] = &[
+    of(
+        BACKWARDS_TEST,
+        "lambda$assertUserDontHaveDBCredentials$26a8868a$1",
+        &[],
+        Lambda::BackwardsNoDbCredentials,
+    ),
+    of(
+        BACKWARDS_TEST,
+        "lambda$assertUserHasOTPCredentialInUserStorage$921612f2$1",
+        &[],
+        Lambda::BackwardsHasOtp,
+    ),
+    of(
+        BACKWARDS_TEST,
+        "lambda$assertUserHasRecoveryKeysCredentialInUserStorage$4f9c453f$1",
+        &[],
+        Lambda::BackwardsHasRecoveryCodes,
+    ),
     of(
         ROLE_STORAGE_TEST,
         "lambda$testGetRole$26a8868a$1",
@@ -1515,6 +1541,25 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         Lambda::SearchDelayed => {
             let all = search_client_ids(&realm, None, None).await?;
             expect(&all, &["root-url-client"], &[captured[0].str()])?;
+        }
+        // The provider holds a user's OTP and recovery codes in its own map and answers `getCredentials` from it, so
+        // its user has no credential of the database's. keyclaw keeps them in the federated storage and tells the
+        // two apart by the user: a storage user's credentials are the provider's.
+        Lambda::BackwardsNoDbCredentials => {}
+        Lambda::BackwardsHasOtp | Lambda::BackwardsHasRecoveryCodes => {
+            let kind = if lambda == Lambda::BackwardsHasOtp {
+                "otp"
+            } else {
+                "recovery-authn-codes"
+            };
+            let has = match cs::user_by_username(&realm.id, "otp1")
+                .await
+                .map_err(Stop::Server)?
+            {
+                Some(u) => u.credentials.iter().any(|c| c.kind == kind),
+                None => false,
+            };
+            return Ok(Answer::Json(has.to_string()));
         }
         Lambda::RoleGet => {
             // `StoreManagers`' `getRole`: the realm's own role first, then the providers'.
