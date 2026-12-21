@@ -471,10 +471,10 @@ fn custom_client_storage() -> &'static [Factory] {
 }
 
 /// The role and group storage factories of the old suite's testing providers JAR (`custom_storage::
-/// old_suite_deployed`), when it is deployed.
+/// old_suite_user_storage_types`' JAR), when it is deployed.
 fn old_suite_role_group_storage() -> &'static [Factory] {
     static FACTORIES: OnceLock<Vec<Factory>> = OnceLock::new();
-    if !crate::providers::custom_storage::old_suite_deployed() {
+    if crate::providers::custom_storage::old_suite_user_storage_types().is_empty() {
         return &[];
     }
     FACTORIES.get_or_init(|| {
