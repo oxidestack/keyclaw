@@ -423,11 +423,21 @@ struct Entry {
 /// `minTimeBetweenRequests`' default, 10 s.
 const MIN_TIME_BETWEEN_REQUESTS: i64 = 10_000;
 
+/// The CRL cache, shared by the checks and [`clear_cache`].
+fn cache() -> &'static Mutex<HashMap<String, Entry>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// `InfinispanCrlStorageProvider.refreshCache` (`clear-crl-cache`): every cached CRL is dropped.
+pub(crate) fn clear_cache() {
+    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// `InfinispanCrlStorageProvider.get(key, loader)` with the default `cacheTime` (-1: until the CRL's next update) and
 /// `minTimeBetweenRequests` (10 s). `Err` is the `RuntimeException` the cache wraps a loader's exception in.
 fn cached(path: &str) -> Result<Option<Arc<Crl>>, Failure> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
+    let cache = cache();
     let now = crate::clock::current_time_millis();
     let existing = {
         let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());

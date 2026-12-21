@@ -9,6 +9,11 @@
 pub(crate) mod browser;
 mod validator;
 
+/// `clear-crl-cache`: the cached CRLs are dropped.
+pub(crate) fn clear_crl_cache() {
+    validator::clear_cache();
+}
+
 use std::collections::HashMap;
 
 use serde_json::json;
