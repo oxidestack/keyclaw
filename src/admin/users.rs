@@ -2784,7 +2784,7 @@ async fn credential_updates(target: &Realm, link: Option<&str>) -> Result<ValueU
     else {
         return Ok(ValueUpdate::Refused);
     };
-    if provider == custom_storage::USER_MAP && custom_storage::deployed() {
+    if custom_storage::is_map(&provider) && custom_storage::deployed() {
         return Ok(ValueUpdate::Map);
     }
     // The provider is asked first when it supports the type (`supportsCredentialType`: Kerberos supports passwords

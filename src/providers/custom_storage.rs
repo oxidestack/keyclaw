@@ -28,6 +28,16 @@ use crate::users::{Credential, User};
 
 pub const USER_MAP: &str = "user-password-map-arq";
 pub const HARDCODED_CLIENT: &str = "hardcoded-client";
+/// `BackwardsCompatibilityUserStorageFactory.PROVIDER_ID`.
+pub const BACKWARDS: &str = "backwards-compatibility-storage";
+
+/// Whether a provider id is one of the users-in-a-name-map factories: `user-password-map-arq` and the old suite's
+/// `backwards-compatibility-storage` (`BackwardsCompatibilityUserStorage`: a username map of its own, users as
+/// `AbstractUserAdapterFederatedStorage`, so never imported). keyclaw serves both from the one map below
+/// ([`USER_PASSWORDS`]); a realm holding components of both sees each other's names.
+pub fn is_map(provider_id: &str) -> bool {
+    provider_id == USER_MAP || provider_id == BACKWARDS
+}
 pub const USER_STORAGE: &str = "org.keycloak.storage.UserStorageProvider";
 pub const CLIENT_STORAGE: &str = "org.keycloak.storage.client.ClientStorageProvider";
 
@@ -751,7 +761,7 @@ fn configured_through_storage(realm: &Realm, user: &User, credential_type: &str)
         Some(DUMMY) => {
             DUMMY_CREDENTIAL_TYPES.contains(&credential_type) && user.username == "test-user"
         }
-        Some(USER_MAP | FAILABLE) => credential_type == "password",
+        Some(USER_MAP | FAILABLE | BACKWARDS) => credential_type == "password",
         Some(USER_PROPS) => props_configured(
             crate::realm::keys::get(&c.config, "propertyFile").unwrap_or_default(),
             &user.username,
@@ -809,6 +819,18 @@ pub fn map_group_members(realm_id: &str, group_id: &str) -> Vec<String> {
 /// `UserModel.SEARCH` and `UserModel.EXACT` as keyclaw's admin users query names them.
 const SEARCH: &str = "keycloak.session.realm.users.query.search";
 const EXACT: [&str; 2] = ["exact", "keycloak.session.realm.users.query.exact"];
+
+/// `BackwardsCompatibilityUserStorage.searchForUserStream(realm, params)`: the one user `getUserByUsername(
+/// params.get("search"))` finds, nothing without a `search` parameter.
+pub fn backwards_query(params: &[(String, String)]) -> Vec<String> {
+    params
+        .iter()
+        .rev()
+        .find(|(k, _)| k == SEARCH)
+        .filter(|(_, v)| map_contains(v))
+        .map(|(_, v)| vec![translate(v)])
+        .unwrap_or_default()
+}
 
 /// `UserMapStorage.searchForUserStream(realm, params, null, null)`: the sorted names, filtered by each `username` or
 /// `search` parameter (equal ignoring case with `exact: true`, else contained ignoring case); other parameters are
@@ -883,10 +905,13 @@ impl StorageComponent {
             .unwrap_or(0)
     }
 
-    /// `UserMapStorage.isImportEnabled`: `importEnabled` absent or `Boolean.valueOf`.
+    /// `UserMapStorage.isImportEnabled`: `importEnabled` absent or `Boolean.valueOf`; the backwards-compatible
+    /// storage never imports.
     pub fn import_enabled(&self) -> bool {
-        self.first("importEnabled")
-            .is_none_or(|v| v.eq_ignore_ascii_case("true"))
+        self.provider_id != BACKWARDS
+            && self
+                .first("importEnabled")
+                .is_none_or(|v| v.eq_ignore_ascii_case("true"))
     }
 }
 
@@ -954,9 +979,17 @@ pub async fn enabled(
     Ok(found)
 }
 
+/// The realm's enabled map components ([`is_map`]) by priority.
+async fn enabled_maps(realm_id: &str) -> Result<Vec<StorageComponent>, String> {
+    let mut found = enabled(realm_id, USER_STORAGE, USER_MAP).await?;
+    found.extend(enabled(realm_id, USER_STORAGE, BACKWARDS).await?);
+    found.sort_by_key(StorageComponent::priority);
+    Ok(found)
+}
+
 /// The realm's enabled `user-password-map-arq` components whose users are federated (import disabled).
 pub async fn federating_user_maps(realm_id: &str) -> Result<Vec<StorageComponent>, String> {
-    Ok(enabled(realm_id, USER_STORAGE, USER_MAP)
+    Ok(enabled_maps(realm_id)
         .await?
         .into_iter()
         .filter(|c| !c.import_enabled())
@@ -966,7 +999,7 @@ pub async fn federating_user_maps(realm_id: &str) -> Result<Vec<StorageComponent
 /// `getEnabledStorageProviders(realm, UserRegistrationProvider.class | UserLookupProvider.class)` over this module's
 /// user storage factories (`user-password-map-arq`, `dummy`): the enabled components by priority (stable).
 pub async fn enabled_user_storages(realm_id: &str) -> Result<Vec<StorageComponent>, String> {
-    let mut found = enabled(realm_id, USER_STORAGE, USER_MAP).await?;
+    let mut found = enabled_maps(realm_id).await?;
     found.extend(enabled(realm_id, USER_STORAGE, DUMMY).await?);
     found.sort_by_key(StorageComponent::priority);
     Ok(found)
@@ -1040,7 +1073,7 @@ pub async fn user_by_storage_id(provider: &str, external: &str) -> Result<Option
         return props_by_storage_id(&c, external).await;
     }
     if c.provider_type != USER_STORAGE
-        || c.provider_id != USER_MAP
+        || !is_map(&c.provider_id)
         || !c.enabled()
         || c.import_enabled()
         || !map_contains(external)
@@ -1163,9 +1196,9 @@ pub async fn is_user_map(link: &str) -> Result<bool, String> {
     if !deployed() {
         return Ok(false);
     }
-    Ok(component(link).await?.is_some_and(|c| {
-        c.provider_type == USER_STORAGE && c.provider_id == USER_MAP && c.enabled()
-    }))
+    Ok(component(link)
+        .await?
+        .is_some_and(|c| c.provider_type == USER_STORAGE && is_map(&c.provider_id) && c.enabled()))
 }
 
 /// The federated user `username` of a `user-password-map-arq` component (`createUser` without import).
@@ -1297,9 +1330,14 @@ pub async fn listed_by_component(
     params: &[(String, String)],
 ) -> Result<Vec<(i64, Vec<Listed>)>, String> {
     let mut out = Vec::new();
-    for c in enabled(realm_id, USER_STORAGE, USER_MAP).await? {
+    for c in enabled_maps(realm_id).await? {
         let mut users = Vec::new();
-        for name in map_query(params) {
+        let names = if c.provider_id == BACKWARDS {
+            backwards_query(params)
+        } else {
+            map_query(params)
+        };
+        for name in names {
             let u = if c.import_enabled() {
                 match import_user(&c, &name).await? {
                     Some(u) => u,
@@ -1336,13 +1374,20 @@ pub async fn listed_by_component(
 /// always passes parameters): the map's query each (`UserCountMethodsProvider`'s default, over
 /// `searchForUserStream(realm, params)`).
 pub async fn counted(realm_id: &str, params: &[(String, String)]) -> Result<usize, String> {
-    let n = enabled(realm_id, USER_STORAGE, USER_MAP).await?.len();
+    let mut n = 0;
+    for c in enabled_maps(realm_id).await? {
+        n += if c.provider_id == BACKWARDS {
+            backwards_query(params).len()
+        } else {
+            map_query(params).len()
+        };
+    }
     let failable: usize = failable_listed(realm_id, params)
         .await?
         .iter()
         .map(|(_, users)| users.len())
         .sum();
-    Ok(n * map_query(params).len() + props_count(realm_id, params).await? + failable)
+    Ok(n + props_count(realm_id, params).await? + failable)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -2130,7 +2130,7 @@ async fn create_user_if_unique(run: &mut Run<'_>, e: &Execution) -> Result<Walke
     store::backend().execute(&writes).await?;
     if let Some(c) = &registering {
         let name = up::java_lower(&username);
-        if c.provider_id == crate::providers::custom_storage::USER_MAP {
+        if crate::providers::custom_storage::is_map(&c.provider_id) {
             crate::providers::custom_storage::map_add(&name);
         } else {
             crate::providers::custom_storage::dummy_put(&name, &realm.id, &id);
