@@ -9,6 +9,9 @@
 use futures_util::FutureExt;
 
 use mysql_common::{
+    auth::plugins::{
+        AuthProc, ChallengeResponsePlugin as _, Context as AuthContext, Response as AuthResponse,
+    },
     constants::{
         MariadbCapabilities, DEFAULT_MAX_ALLOWED_PACKET, UTF8MB4_GENERAL_CI, UTF8_GENERAL_CI,
     },
@@ -627,10 +630,11 @@ impl Conn {
     }
 
     async fn do_handshake_response(&mut self) -> Result<()> {
-        let auth_data = self
-            .inner
-            .auth_plugin
-            .gen_data(self.inner.opts.pass(), &self.inner.nonce);
+        let auth_data = plugin_response(
+            &self.inner.auth_plugin,
+            self.inner.opts.pass(),
+            &self.inner.nonce,
+        )?;
 
         let handshake_response = HandshakeResponse::new(
             auth_data.as_deref(),
@@ -678,40 +682,51 @@ impl Conn {
             // in 0x00 and would be signed short (the server then answers Access denied); they take the data whole.
             if matches!(
                 self.inner.auth_plugin,
-                AuthPlugin::Ed25519 | AuthPlugin::MariadbParsec { .. }
+                AuthPlugin::Ed25519 | AuthPlugin::Parsec
             ) {
                 self.inner.nonce = raw_plugin_data(&auth_switch_request);
             }
 
             let plugin_data = match &self.inner.auth_plugin {
-                x @ AuthPlugin::CachingSha2Password => {
-                    x.gen_data(self.inner.opts.pass(), &self.inner.nonce)
-                }
-                x @ AuthPlugin::MysqlNativePassword => {
-                    x.gen_data(self.inner.opts.pass(), &self.inner.nonce)
-                }
-                x @ AuthPlugin::MysqlOldPassword => {
+                AuthPlugin::CachingSha2Password | AuthPlugin::MysqlNativePassword => plugin_response(
+                    &self.inner.auth_plugin,
+                    self.inner.opts.pass(),
+                    &self.inner.nonce,
+                )?,
+                AuthPlugin::MysqlOldPassword => {
                     if self.inner.opts.secure_auth() {
                         return Err(DriverError::MysqlOldPasswordDisabled.into());
                     } else {
-                        x.gen_data(self.inner.opts.pass(), &self.inner.nonce)
+                        plugin_response(
+                            &self.inner.auth_plugin,
+                            self.inner.opts.pass(),
+                            &self.inner.nonce,
+                        )?
                     }
                 }
-                x @ AuthPlugin::MysqlClearPassword => {
+                AuthPlugin::MysqlClearPassword => {
                     if self.inner.opts.enable_cleartext_plugin() {
-                        x.gen_data(self.inner.opts.pass(), &self.inner.nonce)
+                        plugin_response(
+                            &self.inner.auth_plugin,
+                            self.inner.opts.pass(),
+                            &self.inner.nonce,
+                        )?
                     } else {
                         return Err(DriverError::CleartextPluginDisabled.into());
                     }
                 }
-                x @ AuthPlugin::Ed25519 => x.gen_data(self.inner.opts.pass(), &self.inner.nonce),
+                AuthPlugin::Ed25519 => plugin_response(
+                    &self.inner.auth_plugin,
+                    self.inner.opts.pass(),
+                    &self.inner.nonce,
+                )?,
                 // For parsec at this point we need to send an empty packet first
-                _x @ AuthPlugin::MariadbParsec { .. } => None,
-                x @ AuthPlugin::Other(_) => x.gen_data(self.inner.opts.pass(), &self.inner.nonce),
+                AuthPlugin::Parsec => None,
+                AuthPlugin::Sha256Password | AuthPlugin::Other(_) => None,
             };
 
             if let Some(plugin_data) = plugin_data {
-                self.write_struct(&plugin_data.into_owned()).await?;
+                self.write_bytes(&plugin_data).await?;
             } else {
                 self.write_packet(crate::buffer_pool().get()).await?;
             }
@@ -749,10 +764,14 @@ impl Conn {
                     self.continue_ed25519_auth().await?;
                     Ok(())
                 }
-                AuthPlugin::MariadbParsec { .. } => {
+                AuthPlugin::Parsec => {
                     self.continue_parsec_auth().await?;
                     Ok(())
                 }
+                AuthPlugin::Sha256Password => Err(DriverError::UnknownAuthPlugin {
+                    name: "sha256_password".into(),
+                }
+                .into()),
                 AuthPlugin::Other(ref name) => Err(DriverError::UnknownAuthPlugin {
                     name: String::from_utf8_lossy(name.as_ref()).to_string(),
                 }
@@ -815,19 +834,26 @@ impl Conn {
             }
             .into())
         } else {
-            // Letting parser function decide if all is fine with the packet
-            self.inner
-                .auth_plugin
-                .read_add_data(payload)
-                .ok_or_else(|| DriverError::InvalidParsecSalt)?;
-            // Now generating response.
-            let plugin_data = self
-                .inner
-                .auth_plugin
-                .gen_data(self.inner.opts.pass(), &self.inner.nonce)
-                .unwrap();
+            // keyclaw: mysql_common 0.38 drives parsec as a two-step challenge-response: the server scramble
+            // (the nonce of the auth switch request, answered with the empty packet already sent), then the ext-salt.
+            let pass = self.inner.opts.pass().unwrap_or_default();
+            let ctx = PluginContext {
+                pass: pass.as_bytes(),
+                scramble: &self.inner.nonce,
+                secure: self.is_secure(),
+                socket: self.is_socket(),
+            };
+            let mut proc = AuthProc::init(&AuthPlugin::Parsec)
+                .map_err(|e| Error::Other(Box::new(e)))?;
+            proc.run(&ctx, &self.inner.nonce)
+                .map_err(|_| DriverError::InvalidParsecSalt)?;
+            // Letting the plugin decide if all is fine with the ext-salt packet, then the response.
+            let response = proc
+                .run(&ctx, payload)
+                .map_err(|_| DriverError::InvalidParsecSalt)?;
+            let plugin_data = response.data().unwrap_or_default().to_vec();
 
-            self.write_struct(&plugin_data.into_owned()).await?;
+            self.write_bytes(&plugin_data).await?;
             // After client response, server will send either ok or error.
             let payload = self.read_packet().await?;
             match payload.first() {
@@ -871,7 +897,8 @@ impl Conn {
                         let encrypted_pass = crypto::encrypt(
                             &pass,
                             self.inner.server_key.as_deref().expect("unreachable"),
-                        );
+                        )
+                        .map_err(|e| Error::Other(Box::new(e)))?;
                         self.write_bytes(&encrypted_pass).await?;
                     };
                     self.drop_packet().await?;
@@ -1429,6 +1456,65 @@ impl Conn {
             }
         }
         Ok(self)
+    }
+}
+
+/// keyclaw: what mysql_common 0.38's plugins read from the connection.
+struct PluginContext<'a> {
+    pass: &'a [u8],
+    scramble: &'a [u8],
+    secure: bool,
+    socket: bool,
+}
+
+impl AuthContext for &PluginContext<'_> {
+    fn pass(&self) -> &[u8] {
+        self.pass
+    }
+    fn is_ipc_transport(&self) -> bool {
+        self.socket
+    }
+    fn is_tls_transport(&self) -> bool {
+        self.secure
+    }
+    fn scramble(&self) -> &[u8] {
+        self.scramble
+    }
+    fn server_key_pem(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
+/// keyclaw: the first authentication data of a plugin, the old `AuthPlugin::gen_data`: nothing for an empty or
+/// absent password and for plugins mysql_common does not run (`parsec` answers after the ext-salt packet).
+fn plugin_response(
+    plugin: &AuthPlugin<'_>,
+    pass: Option<&str>,
+    nonce: &[u8],
+) -> Result<Option<Vec<u8>>> {
+    let pass = pass.unwrap_or_default();
+    if pass.is_empty() {
+        return Ok(None);
+    }
+    // The scramble of mysql_native_password and caching_sha2_password is exactly 20 bytes.
+    let challenge = match plugin {
+        AuthPlugin::MysqlNativePassword | AuthPlugin::CachingSha2Password => {
+            nonce.get(..20).unwrap_or(nonce)
+        }
+        _ => nonce,
+    };
+    let Ok(mut proc) = AuthProc::init(plugin) else {
+        return Ok(None);
+    };
+    let ctx = PluginContext {
+        pass: pass.as_bytes(),
+        scramble: nonce,
+        secure: false,
+        socket: false,
+    };
+    match proc.run(&ctx, challenge) {
+        Ok(AuthResponse::Next { packet } | AuthResponse::Last { packet }) => Ok(packet),
+        Err(e) => Err(Error::Other(Box::new(e))),
     }
 }
 

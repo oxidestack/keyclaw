@@ -1,5 +1,10 @@
 mysql_async 0.37.1 (MIT OR Apache-2.0), unmodified except:
 
+- built on mysql_common 0.38.2 (curve25519-dalek 5): its authentication is ported from the removed `AuthPlugin::gen_data` /
+  `read_add_data` to `auth::plugins::AuthProc` (`plugin_response`, `PluginContext`, `continue_parsec_auth` in
+  `src/conn/mod.rs`; `src/conn/routines/change_user.rs`), and `crypto::encrypt` returns a `Result`. Native, caching_sha2,
+  old, clear and ed25519 answers are the plugins' first `run`; parsec runs the scramble step, then the ext-salt step.
+
 - the `webpki-roots` dependency and the built-in root store it fed are removed (`src/io/tls/rustls_io.rs`,
   `Cargo.toml`): its data is CDLA-Permissive-2.0, which is not on the CNCF third-party licence allowlist (`deny.toml`).
   Roots come from `SslOpts::with_root_certs` only (keyclaw passes the system's, `src/storage/mysql/connect.rs`).
