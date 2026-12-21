@@ -7,12 +7,19 @@
 //! - `runOnServerAssertOnServer`: JUnit 4's `assertEquals("foo", "bar")`, a `ComparisonFailure`.
 //!
 //! `runOnServerExceptionOnServer` (a `ModelException`) is not here: no serialized form of it is kept.
+//!
+//! `util.WaitUtils.waitForBruteForceExecutors(testingClient)` (`WaitUtils.java:177`) is here too: its lambda polls the
+//! `bruteforce` executor's queue and active count until both are zero, then asserts the active count is 0. keyclaw
+//! records a login failure inline, before the login answers, so the executor is always idle and the lambda is a no-op
+//! that answers nothing.
 
 use crate::java::jser::Value;
 use crate::providers::lambdas::{self, Lambda};
 use crate::providers::run_on_server::{Captured, Outcome};
 
 const TEST: &str = "org.keycloak.testsuite.runonserver.RunOnServerTest";
+const WAIT_UTILS: &str = "org.keycloak.testsuite.util.WaitUtils";
+const WAIT_FOR_BRUTE_FORCE: &str = "lambda$waitForBruteForceExecutors$26a8868a$1";
 
 // `SerializationUtil.encodeException(new ComparisonFailure("", "foo", "bar"))` (what `Assert.assertEquals("foo",
 // "bar")` throws; JUnit 4.13.2, stack trace emptied, OpenJDK 25), without the "EXCEPTION:" prefix.
@@ -44,6 +51,9 @@ pub(super) async fn run(
     method: &str,
     args: &[Value],
 ) -> Option<Result<Outcome, String>> {
+    if capturing == WAIT_UTILS && method == WAIT_FOR_BRUTE_FORCE && args.is_empty() {
+        return Some(Ok(Outcome::Nothing));
+    }
     let step = recognise(capturing, method, args)?;
     Some(match step {
         Step::String => Ok(Outcome::Result("\"Hello world!\"".to_owned())),
@@ -69,6 +79,17 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_brute_force_wait_answers_nothing() {
+        let r = run(WAIT_UTILS, WAIT_FOR_BRUTE_FORCE, &[]).await;
+        assert!(matches!(r, Some(Ok(Outcome::Nothing))));
+        assert!(
+            run(WAIT_UTILS, "lambda$other$26a8868a$1", &[])
+                .await
+                .is_none()
+        );
+    }
 
     #[test]
     fn lambdas_are_recognised() {

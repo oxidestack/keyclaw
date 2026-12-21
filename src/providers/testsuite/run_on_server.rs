@@ -54,7 +54,7 @@ pub(super) mod user_profile_lambdas;
 pub(super) mod validate;
 // Declared here for the same reason: the LDAP federation classes' lambdas.
 #[path = "ldap_lambdas.rs"]
-mod ldap_lambdas;
+pub(super) mod ldap_lambdas;
 // Declared here for the same reason: the brokering classes' lambdas and `RunOnServerTest`'s.
 #[path = "broker_lambdas.rs"]
 mod broker_lambdas;
