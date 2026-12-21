@@ -553,7 +553,7 @@ async fn sha256_refusal(ds: &Datasource) -> Option<String> {
             return Some(text);
         }
         let pem = std::str::from_utf8(key.get(1..)?).ok()?;
-        let key = rsa::RsaPublicKey::from_public_key_pem(pem).ok()?;
+        let key = rsa::PublicKey::from_public_key_pem(pem).ok()?;
         let mut clear = password.into_bytes();
         clear.push(0);
         for (i, b) in clear.iter_mut().enumerate() {
@@ -561,8 +561,8 @@ async fn sha256_refusal(ds: &Datasource) -> Option<String> {
         }
         let sealed = key
             .encrypt(
-                &mut rand::thread_rng(),
-                rsa::Oaep::new::<sha1::Sha1>(),
+                &mut rand_0_10::rngs::SysRng,
+                rsa::Oaep::<sha1_0_11::Sha1>::new(),
                 &clear,
             )
             .ok()?;

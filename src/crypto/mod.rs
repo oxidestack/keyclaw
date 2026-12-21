@@ -15,9 +15,46 @@ use rand::RngCore;
 use rsa::pkcs1::{DecodeRsaPrivateKey, EncodeRsaPrivateKey};
 use rsa::pkcs8::{DecodePrivateKey, EncodePublicKey};
 use rsa::traits::PublicKeyParts;
-use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PrivateKey as RsaPrivateKey, PublicKey as RsaPublicKey};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
+
+/// A `num-bigint-dig` integer as the `rsa` crate's `BoxedUint` (limb-aligned precision, at least 64 bits).
+pub fn boxed_uint(n: &num_bigint_dig::BigUint) -> rsa::BoxedUint {
+    let bytes = n.to_bytes_be();
+    let bits = (bytes.len() * 8).div_ceil(64).max(1) * 64;
+    rsa::BoxedUint::from_be_slice(&bytes, bits as u32).expect("precision covers the bytes")
+}
+
+/// A `BoxedUint` as a `num-bigint-dig` integer.
+pub fn big_uint(n: &rsa::BoxedUint) -> num_bigint_dig::BigUint {
+    num_bigint_dig::BigUint::from_bytes_be(&n.to_be_bytes_trimmed_vartime())
+}
+
+/// An RSA public key from its big-endian modulus and exponent. SunRsaSign takes moduli from 512 bits
+/// (`RSAKeyFactory.checkKeyLengths(bits, e, 512, 64 * 1024)`), where the `rsa` crate's own constructors start at 1024.
+pub fn rsa_public_key(modulus: &[u8], exponent: &[u8]) -> Option<RsaPublicKey> {
+    let n = boxed_uint(&num_bigint_dig::BigUint::from_bytes_be(modulus));
+    let e = boxed_uint(&num_bigint_dig::BigUint::from_bytes_be(exponent));
+    RsaPublicKey::new_with_size_limits(n, e, 512..=RsaPublicKey::MAX_SIZE).ok()
+}
+
+/// [`rsa_public_key`] of a PKCS#1 `RSAPublicKey`.
+pub fn rsa_public_from_pkcs1(der: &[u8]) -> Option<RsaPublicKey> {
+    use rsa::pkcs1::der::Decode;
+    let key = rsa::pkcs1::RsaPublicKey::<rsa::pkcs1::UintRef>::from_der(der).ok()?;
+    rsa_public_key(key.modulus.as_bytes(), key.public_exponent.as_bytes())
+}
+
+/// [`rsa_public_key`] of an `rsaEncryption` `SubjectPublicKeyInfo`.
+pub fn rsa_public_from_spki(der: &[u8]) -> Option<RsaPublicKey> {
+    use rsa::pkcs8::spki::SubjectPublicKeyInfoRef;
+    let info = SubjectPublicKeyInfoRef::try_from(der).ok()?;
+    if info.algorithm.oid.to_string() != "1.2.840.113549.1.1.1" {
+        return None;
+    }
+    rsa_public_from_pkcs1(info.subject_public_key.as_bytes()?)
+}
 
 /// The SHA-2 digest a JWS algorithm hashes with (`JavaAlgorithm.getJavaAlgorithmForHash`): by its 256/384/512
 /// suffix; `None` for other algorithms.
@@ -183,7 +220,7 @@ impl RsaKey {
     }
 
     pub fn bits(&self) -> usize {
-        self.private.n().bits()
+        self.private.n().bit_width() as usize
     }
 
     pub fn spki_der(&self) -> Vec<u8> {
@@ -195,16 +232,20 @@ impl RsaKey {
     }
 
     pub fn modulus(&self) -> Vec<u8> {
-        self.private.n().to_bytes_be()
+        self.private.n_bytes().to_vec()
     }
 
     pub fn exponent(&self) -> Vec<u8> {
-        self.private.e().to_bytes_be()
+        self.private.e_bytes().to_vec()
     }
 
     pub fn verify_sha256(&self, data: &[u8], signature: &[u8]) -> bool {
         self.public()
-            .verify(Pkcs1v15Sign::new::<Sha256>(), &sha256(data), signature)
+            .verify(
+                Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+                &sha256(data),
+                signature,
+            )
             .is_ok()
     }
 
@@ -226,25 +267,28 @@ impl RsaKey {
     /// [`RsaKey::sign_jws`] on the `rsa` crate: the path for PSS and for keys ring cannot load.
     fn sign_jws_rsa_crate(&self, alg: &str, data: &[u8]) -> Option<Vec<u8>> {
         let digest = jws_digest(alg, data)?;
-        let mut rng = rand::rngs::OsRng;
+        let mut rng = rand_0_10::rngs::SysRng;
         let signed = match alg {
-            "RS256" => self.private.sign(Pkcs1v15Sign::new::<Sha256>(), &digest),
+            "RS256" => self
+                .private
+                .sign(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), &digest),
             "RS384" => self
                 .private
-                .sign(Pkcs1v15Sign::new::<sha2::Sha384>(), &digest),
+                .sign(Pkcs1v15Sign::new::<rsa::sha2::Sha384>(), &digest),
             "RS512" => self
                 .private
-                .sign(Pkcs1v15Sign::new::<sha2::Sha512>(), &digest),
-            "PS256" => self
-                .private
-                .sign_with_rng(&mut rng, rsa::Pss::new::<Sha256>(), &digest),
+                .sign(Pkcs1v15Sign::new::<rsa::sha2::Sha512>(), &digest),
+            "PS256" => {
+                self.private
+                    .sign_with_rng(&mut rng, rsa::Pss::<rsa::sha2::Sha256>::new(), &digest)
+            }
             "PS384" => {
                 self.private
-                    .sign_with_rng(&mut rng, rsa::Pss::new::<sha2::Sha384>(), &digest)
+                    .sign_with_rng(&mut rng, rsa::Pss::<rsa::sha2::Sha384>::new(), &digest)
             }
             "PS512" => {
                 self.private
-                    .sign_with_rng(&mut rng, rsa::Pss::new::<sha2::Sha512>(), &digest)
+                    .sign_with_rng(&mut rng, rsa::Pss::<rsa::sha2::Sha512>::new(), &digest)
             }
             _ => return None,
         };
@@ -258,12 +302,12 @@ impl RsaKey {
         };
         let public = self.public();
         match alg {
-            "RS256" => public.verify(Pkcs1v15Sign::new::<Sha256>(), &digest, signature),
-            "RS384" => public.verify(Pkcs1v15Sign::new::<sha2::Sha384>(), &digest, signature),
-            "RS512" => public.verify(Pkcs1v15Sign::new::<sha2::Sha512>(), &digest, signature),
-            "PS256" => public.verify(rsa::Pss::new::<Sha256>(), &digest, signature),
-            "PS384" => public.verify(rsa::Pss::new::<sha2::Sha384>(), &digest, signature),
-            "PS512" => public.verify(rsa::Pss::new::<sha2::Sha512>(), &digest, signature),
+            "RS256" => public.verify(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), &digest, signature),
+            "RS384" => public.verify(Pkcs1v15Sign::new::<rsa::sha2::Sha384>(), &digest, signature),
+            "RS512" => public.verify(Pkcs1v15Sign::new::<rsa::sha2::Sha512>(), &digest, signature),
+            "PS256" => public.verify(rsa::Pss::<rsa::sha2::Sha256>::new(), &digest, signature),
+            "PS384" => public.verify(rsa::Pss::<rsa::sha2::Sha384>::new(), &digest, signature),
+            "PS512" => public.verify(rsa::Pss::<rsa::sha2::Sha512>::new(), &digest, signature),
             _ => return false,
         }
         .is_ok()
@@ -288,7 +332,7 @@ impl RsaKey {
             return signature;
         }
         self.private
-            .sign(Pkcs1v15Sign::new::<Sha256>(), &sha256(data))
+            .sign(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), &sha256(data))
             .expect("RSA signature")
     }
 
@@ -542,7 +586,7 @@ mod tests {
         let digest = sha256(tbs);
         let expected = key
             .private
-            .sign(Pkcs1v15Sign::new::<Sha256>(), &digest)
+            .sign(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), &digest)
             .unwrap();
         assert_eq!(key.sign_sha256(tbs), expected);
     }

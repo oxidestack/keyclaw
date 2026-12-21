@@ -50,17 +50,15 @@ const OTHER_CA: &str = include_str!("../../../tests/fixtures/otlp/ca.pem");
 
 fn server_tls(tcp: TcpStream) -> Wire {
     use rustls::pki_types::pem::PemObject;
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(
-        vec![rustls::pki_types::CertificateDer::from_pem_slice(CERT.as_bytes()).unwrap()],
-        rustls::pki_types::PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap(),
-    )
-    .unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(crate::ring_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![rustls::pki_types::CertificateDer::from_pem_slice(CERT.as_bytes()).unwrap()],
+            rustls::pki_types::PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
     let connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
     Wire::Tls(Box::new(rustls::StreamOwned::new(connection, tcp)))
 }

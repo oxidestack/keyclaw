@@ -35,7 +35,7 @@ const KCKEY_NS: &str = "urn:keycloak:ext:key:1.0";
 /// A verification key.
 #[derive(Clone)]
 pub enum PublicKey {
-    Rsa(rsa::RsaPublicKey),
+    Rsa(rsa::PublicKey),
     /// An EC key: its curve's named OID and the uncompressed point.
     Ec(&'static str, Vec<u8>),
     Dsa(Box<dsa::VerifyingKey>),
@@ -70,12 +70,9 @@ impl Certificate {
         let encoded = spki.to_der().map_err(|e| e.to_string())?;
         let oid = spki.algorithm.oid.to_string();
         let key = match oid.as_str() {
-            "1.2.840.113549.1.1.1" => {
-                use rsa::pkcs8::DecodePublicKey;
-                rsa::RsaPublicKey::from_public_key_der(&encoded)
-                    .map(PublicKey::Rsa)
-                    .map_err(|e| e.to_string())?
-            }
+            "1.2.840.113549.1.1.1" => crate::crypto::rsa_public_from_spki(&encoded)
+                .map(PublicKey::Rsa)
+                .ok_or("the RSA public key could not be decoded")?,
             "1.2.840.10045.2.1" => {
                 let curve = spki
                     .algorithm
@@ -382,10 +379,10 @@ fn pkcs1(hash: Hash) -> rsa::Pkcs1v15Sign {
             ],
             20,
         ),
-        Hash::Sha224 => return rsa::Pkcs1v15Sign::new::<sha2::Sha224>(),
-        Hash::Sha256 => return rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
-        Hash::Sha384 => return rsa::Pkcs1v15Sign::new::<sha2::Sha384>(),
-        Hash::Sha512 => return rsa::Pkcs1v15Sign::new::<sha2::Sha512>(),
+        Hash::Sha224 => return rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha224>(),
+        Hash::Sha256 => return rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+        Hash::Sha384 => return rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha384>(),
+        Hash::Sha512 => return rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha512>(),
     };
     rsa::Pkcs1v15Sign {
         hash_len: Some(len),
@@ -416,13 +413,14 @@ fn verify_value(key: &PublicKey, scheme: Scheme, data: &[u8], signature: &[u8]) 
             k.verify(pkcs1(h), &digest(h, data), signature).is_ok()
         }
         (PublicKey::Rsa(k), Scheme::Pss(h)) => {
-            let pss = match h {
-                Hash::Sha256 => rsa::Pss::new::<sha2::Sha256>(),
-                Hash::Sha384 => rsa::Pss::new::<sha2::Sha384>(),
-                Hash::Sha512 => rsa::Pss::new::<sha2::Sha512>(),
+            let digest = digest(h, data);
+            match h {
+                Hash::Sha256 => k.verify(rsa::Pss::<rsa::sha2::Sha256>::new(), &digest, signature),
+                Hash::Sha384 => k.verify(rsa::Pss::<rsa::sha2::Sha384>::new(), &digest, signature),
+                Hash::Sha512 => k.verify(rsa::Pss::<rsa::sha2::Sha512>::new(), &digest, signature),
                 _ => return None,
-            };
-            k.verify(pss, &digest(h, data), signature).is_ok()
+            }
+            .is_ok()
         }
         (PublicKey::Ec(curve, point), Scheme::Ecdsa(h, der)) => {
             use ring::signature as s;

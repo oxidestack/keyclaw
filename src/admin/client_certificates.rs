@@ -439,7 +439,7 @@ fn keystore(
 fn pkcs8(der: &[u8]) -> Option<Vec<u8>> {
     use rsa::pkcs1::DecodeRsaPrivateKey;
     use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey};
-    if rsa::RsaPrivateKey::from_pkcs8_der(der).is_ok() {
+    if rsa::PrivateKey::from_pkcs8_der(der).is_ok() {
         return Some(der.to_vec());
     }
     if crate::crypto::keystore::ber::parse(der)
@@ -453,7 +453,7 @@ fn pkcs8(der: &[u8]) -> Option<Vec<u8>> {
     {
         return Some(der.to_vec());
     }
-    let key = rsa::RsaPrivateKey::from_pkcs1_der(der).ok()?;
+    let key = rsa::PrivateKey::from_pkcs1_der(der).ok()?;
     Some(key.to_pkcs8_der().ok()?.as_bytes().to_vec())
 }
 
@@ -467,7 +467,7 @@ fn stored_key(pkcs8: Vec<u8>, sun: bool) -> Vec<u8> {
     use crate::crypto::keystore::ber;
     use rsa::pkcs1::EncodeRsaPrivateKey;
     use rsa::pkcs8::DecodePrivateKey;
-    if let Some(der) = rsa::RsaPrivateKey::from_pkcs8_der(&pkcs8)
+    if let Some(der) = rsa::PrivateKey::from_pkcs8_der(&pkcs8)
         .ok()
         .and_then(|k| k.to_pkcs1_der().ok())
     {

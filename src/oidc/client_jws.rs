@@ -5,8 +5,9 @@
 //!
 //! Parse failures carry the message `JWSInputException(cause)` has: the cause's `toString()`.
 
+use num_bigint_dig::BigUint;
 use rsa::pkcs8::DecodePublicKey;
-use rsa::{BigUint, Pkcs1v15Sign, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PublicKey as RsaPublicKey};
 use serde_json::Value;
 use sha2::Digest;
 
@@ -602,11 +603,7 @@ pub(crate) fn jwk_key(jwk: &Value) -> Option<PublicKey> {
     let b = |n: &str| text(n).and_then(|v| crypto::b64url_decode(&v));
     let (key_type, curve, material) = match jwk["kty"].as_str()? {
         "RSA" => {
-            let key = RsaPublicKey::new(
-                BigUint::from_bytes_be(&b("n")?),
-                BigUint::from_bytes_be(&b("e")?),
-            )
-            .ok()?;
+            let key = crypto::rsa_public_key(&b("n")?, &b("e")?)?;
             ("RSA", None, Material::Rsa(key))
         }
         "EC" => {
@@ -803,19 +800,20 @@ pub fn verify_asymmetric(key: &PublicKey, alg: &str, jws: &Jws) -> bool {
     match (&key.material, &alg[..2]) {
         (Material::Rsa(k), "RS") => {
             let scheme = match alg {
-                "RS256" => Pkcs1v15Sign::new::<sha2::Sha256>(),
-                "RS384" => Pkcs1v15Sign::new::<sha2::Sha384>(),
-                _ => Pkcs1v15Sign::new::<sha2::Sha512>(),
+                "RS256" => Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+                "RS384" => Pkcs1v15Sign::new::<rsa::sha2::Sha384>(),
+                _ => Pkcs1v15Sign::new::<rsa::sha2::Sha512>(),
             };
             k.verify(scheme, &digest(alg, data), signature).is_ok()
         }
         (Material::Rsa(k), "PS") => {
-            let scheme = match alg {
-                "PS256" => rsa::Pss::new::<sha2::Sha256>(),
-                "PS384" => rsa::Pss::new::<sha2::Sha384>(),
-                _ => rsa::Pss::new::<sha2::Sha512>(),
-            };
-            k.verify(scheme, &digest(alg, data), signature).is_ok()
+            let digest = digest(alg, data);
+            match alg {
+                "PS256" => k.verify(rsa::Pss::<rsa::sha2::Sha256>::new(), &digest, signature),
+                "PS384" => k.verify(rsa::Pss::<rsa::sha2::Sha384>::new(), &digest, signature),
+                _ => k.verify(rsa::Pss::<rsa::sha2::Sha512>::new(), &digest, signature),
+            }
+            .is_ok()
         }
         (Material::Ec { curve, x, y }, "ES") => {
             // `ECDSAAlgorithm.getSignatureLength`: the JWS's own length, whatever the key's curve.

@@ -1,9 +1,9 @@
 //! ECDSA over the NIST prime curves P-256, P-384 and P-521, as the JCA `SHA*withECDSA` signatures Keycloak verifies
 //! client assertions with (`ES256`, `ES384`, `ES512`), and the EC key pairs the `ecdsa-generated` / `ecdh-generated`
-//! key providers generate and store (SunEC's PKCS#8 and X.509 encodings). Arithmetic over `rsa::BigUint`, scalar
+//! key providers generate and store (SunEC's PKCS#8 and X.509 encodings). Arithmetic over `num_bigint_dig::BigUint`, scalar
 //! multiplication in Jacobian coordinates; it is not constant-time.
 
-use rsa::BigUint;
+use num_bigint_dig::BigUint;
 
 /// A short Weierstrass curve `y^2 = x^3 - 3x + b` over the prime field `p`, with base point `g` of order `n`.
 pub struct Curve {

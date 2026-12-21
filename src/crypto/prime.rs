@@ -3,7 +3,7 @@
 //! `BigInteger.probablePrime` finds a large one (`largePrime`): a random start, a sieve of small primes over a window
 //! of odd numbers after it (`BitSieve`), and a primality test of each survivor in order.
 //!
-//! The `rsa` crate's own generator (`RsaPrivateKey::new`, Go's `crypto/rand.Prime`) sieves each candidate by the odd
+//! The `rsa` crate's own generator (`PrivateKey::new`, Go's `crypto/rand.Prime`) sieves each candidate by the odd
 //! primes up to 53 only and so runs a modular exponentiation on about 200 composites per 2048-bit prime; at 4096 bits
 //! that took 2-19 s per key even optimised, and a SAML client create
 //! generates one. A sieve up to `BitSieve`'s bound leaves about 80.
@@ -14,7 +14,7 @@
 
 use num_bigint_dig::BigUint;
 use num_bigint_dig::prime::{probably_prime_lucas, probably_prime_miller_rabin};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::traits::PrivateKeyParts;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -155,11 +155,11 @@ fn search_prime(bits: usize, stop: &AtomicBool) -> Option<BigUint> {
 /// until `e` is coprime to `p - 1` and `q - 1` and `|p - q| > 2^(lp - 100)`, then `createKeyPair` (`d` mod
 /// `lcm(p - 1, q - 1)`, refused unless `d > 2^lp`). Sizes whose primes are too small for the sieve go to the `rsa`
 /// crate's generator.
-pub fn generate_rsa(bits: usize) -> rsa::Result<RsaPrivateKey> {
+pub fn generate_rsa(bits: usize) -> rsa::Result<PrivateKey> {
     let lp = bits.div_ceil(2);
     let lq = bits - lp;
     if lq < 128 {
-        return RsaPrivateKey::new(&mut rand::rngs::OsRng, bits);
+        return PrivateKey::new(&mut rand_0_10::rngs::SysRng, bits);
     }
     let e = BigUint::from(F4);
     let one = BigUint::from(1u8);
@@ -182,10 +182,14 @@ pub fn generate_rsa(bits: usize) -> rsa::Result<RsaPrivateKey> {
         if (&p * &q).bits() != bits {
             continue;
         }
-        let Ok(key) = RsaPrivateKey::from_p_q(p, q, e.clone()) else {
+        let Ok(key) = PrivateKey::from_p_q(
+            super::boxed_uint(&p),
+            super::boxed_uint(&q),
+            super::boxed_uint(&e),
+        ) else {
             continue;
         };
-        if key.d().bits() > lp {
+        if key.d().bit_width() as usize > lp {
             return Ok(key);
         }
     }
@@ -217,15 +221,15 @@ mod tests {
     fn generated_keys_are_valid_and_of_the_requested_size() {
         for bits in [1024, 2048] {
             let key = generate_rsa(bits).unwrap();
-            assert_eq!(key.n().bits(), bits);
-            assert_eq!(key.e(), &BigUint::from(F4));
+            assert_eq!(key.n().bit_width() as usize, bits);
+            assert_eq!(crate::crypto::big_uint(key.e()), BigUint::from(F4));
             key.validate().unwrap();
             let [p, q] = key.primes() else {
                 panic!("two primes")
             };
-            assert_eq!(p.bits(), bits / 2);
-            assert_eq!(q.bits(), bits / 2);
-            assert!(key.d().bits() > bits / 2);
+            assert_eq!(p.bit_width() as usize, bits / 2);
+            assert_eq!(q.bit_width() as usize, bits / 2);
+            assert!(key.d().bit_width() as usize > bits / 2);
         }
     }
 }

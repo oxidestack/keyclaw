@@ -17,7 +17,7 @@ pub fn port() -> Option<u16> {
 }
 
 pub fn connect(port: u16, user: &str, password: &str) -> Connection {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = keyclaw::ring_provider().install_default();
     let config = Config::default()
         .set_credentials(user, password)
         .set_connect_string(&format!("127.0.0.1:{port}/FREEPDB1"))

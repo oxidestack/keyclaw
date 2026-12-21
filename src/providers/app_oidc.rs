@@ -243,7 +243,7 @@ struct JdkKey {
 
 enum JdkSigner {
     /// BouncyCastle's `Signature` `RSA` (`NONEwithRSA`): PKCS #1 v1.5 over the raw data.
-    Rsa(Box<rsa::RsaPrivateKey>),
+    Rsa(Box<rsa::PrivateKey>),
     /// SUN's `DSA` (`SHA1withDSA`), the private value `x`.
     Dsa(num_bigint_dig::BigUint),
     None,
@@ -298,7 +298,7 @@ impl JdkKey {
                     Self {
                         pkcs8: rsa_pkcs8(&pkcs1),
                         signer: JdkSigner::Rsa(Box::new(
-                            rsa::RsaPrivateKey::from_pkcs1_der(&pkcs1).ok()?,
+                            rsa::PrivateKey::from_pkcs1_der(&pkcs1).ok()?,
                         )),
                         pem: pkcs1,
                         spki: key.spki_der(),
@@ -1658,7 +1658,7 @@ mod tests {
             unreachable!()
         };
         assert!(
-            rsa::RsaPublicKey::from(key.as_ref())
+            rsa::PublicKey::from(key.as_ref())
                 .verify(rsa::Pkcs1v15Sign::new_unprefixed(), b"data", &sig)
                 .is_ok()
         );

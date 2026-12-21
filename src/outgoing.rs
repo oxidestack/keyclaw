@@ -2398,7 +2398,7 @@ impl Trust {
         trust_any: bool,
         identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
     ) -> Result<Arc<rustls::ClientConfig>, String> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(crate::ring_provider());
         let verifier: Arc<dyn ServerCertVerifier> = if trust_any {
             Arc::new(TrustAll(provider.clone()))
         } else {
@@ -2420,7 +2420,7 @@ impl Trust {
 
     /// The certificate verifier: WebPKI over the trust anchors, without the name check for `ANY`.
     fn verifier(&self) -> Result<Arc<dyn ServerCertVerifier>, String> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(crate::ring_provider());
         let mut roots = rustls::RootCertStore::empty();
         roots.add_parsable_certificates(self.certificates.iter().cloned());
         let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
@@ -2793,7 +2793,7 @@ mod tests {
                 let (tcp, _) = listener.accept().unwrap();
                 let mut stream: Box<dyn ReadWrite> = if tls {
                     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-                        rustls::crypto::ring::default_provider(),
+                        crate::ring_provider(),
                     ))
                     .with_safe_default_protocol_versions()
                     .unwrap()

@@ -259,17 +259,17 @@ fn describe_keystore(
 }
 
 /// An RSA private key from its PKCS #8 or PKCS #1 encoding.
-fn rsa_key(der: &[u8]) -> Option<rsa::RsaPrivateKey> {
+fn rsa_key(der: &[u8]) -> Option<rsa::PrivateKey> {
     use rsa::pkcs1::DecodeRsaPrivateKey;
     use rsa::pkcs8::DecodePrivateKey;
-    rsa::RsaPrivateKey::from_pkcs8_der(der)
-        .or_else(|_| rsa::RsaPrivateKey::from_pkcs1_der(der))
+    rsa::PrivateKey::from_pkcs8_der(der)
+        .or_else(|_| rsa::PrivateKey::from_pkcs1_der(der))
         .ok()
 }
 
 fn rsa_key_pkcs1(der: &[u8]) -> bool {
     use rsa::pkcs1::DecodeRsaPrivateKey;
-    rsa::RsaPrivateKey::from_pkcs1_der(der).is_ok()
+    rsa::PrivateKey::from_pkcs1_der(der).is_ok()
 }
 
 /// Upload of a JKS key store and of a PEM certificate, and the key stores `download` and `generate-and-download` write
@@ -344,7 +344,7 @@ fn keystore_round_trips(port: u16) -> Vec<Value> {
         use rsa::pkcs8::EncodePrivateKey;
         let der = keyclaw::crypto::b64_decode(&key.stored_private_key()).unwrap();
         let private =
-            <rsa::RsaPrivateKey as rsa::pkcs1::DecodeRsaPrivateKey>::from_pkcs1_der(&der).unwrap();
+            <rsa::PrivateKey as rsa::pkcs1::DecodeRsaPrivateKey>::from_pkcs1_der(&der).unwrap();
         private.to_pkcs8_der().unwrap().as_bytes().to_vec()
     };
     let jks = {

@@ -677,7 +677,7 @@ mod tests {
 /// `ath` (an access token's SHA-256, base64url) is added as the claim. Signing uses the crate's own EC arithmetic;
 /// the target is what verifies the proof, so a signing bug shows up as a refused proof on the oracle.
 pub fn dpop(spec: &Value, now: u64) -> Vec<(String, String)> {
-    use rsa::BigUint;
+    use num_bigint_dig::BigUint;
     let field = |name: &str| spec.get(name).filter(|v| !v.is_null());
     let text = |name: &str| field(name).and_then(Value::as_str);
     let into = text("into")
@@ -770,7 +770,7 @@ pub fn dpop(spec: &Value, now: u64) -> Vec<(String, String)> {
 /// plus the given `header` members (`kid`, `typ`). `iat_offset` / `exp_offset` add `iat` / `exp` as now plus that many
 /// seconds; without them the claims are signed as written. Signing as in [`dpop`]; the target verifies.
 pub fn jws(spec: &Value, now: u64) -> (String, String) {
-    use rsa::BigUint;
+    use num_bigint_dig::BigUint;
     let into = spec["into"]
         .as_str()
         .unwrap_or_else(|| panic!("jws: \"into\" names the variable, in {spec}"))
@@ -845,7 +845,7 @@ fn jws_rs256(spec: &Value, into: &str, fixture: &str, now: u64) -> (String, Stri
         .join(fixture);
     let pem = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("jws {into}: {}: {e}", path.display()));
-    let key = rsa::RsaPrivateKey::from_pkcs8_pem(&pem).unwrap_or_else(|e| {
+    let key = rsa::PrivateKey::from_pkcs8_pem(&pem).unwrap_or_else(|e| {
         panic!(
             "jws {into}: {} is not a PKCS#8 PEM RSA key: {e}",
             path.display()
@@ -870,7 +870,7 @@ fn jws_rs256(spec: &Value, into: &str, fixture: &str, now: u64) -> (String, Stri
         keyclaw::crypto::b64url(header.to_string().as_bytes()),
         keyclaw::crypto::b64url(claims.to_string().as_bytes())
     );
-    let signer = rsa::pkcs1v15::SigningKey::<sha2::Sha256>::new(key);
+    let signer = rsa::pkcs1v15::SigningKey::<rsa::sha2::Sha256>::new(key);
     let signature = signer.sign(signing_input.as_bytes()).to_bytes();
     (
         into.to_owned(),

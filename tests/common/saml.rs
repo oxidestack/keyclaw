@@ -29,7 +29,7 @@
 //! A value that cannot be decoded is left as it is, so the answers differ.
 
 use base64::Engine;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey as RsaPrivateKey;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Read;
@@ -266,38 +266,44 @@ fn cipher_value(n: roxmltree::Node) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("CipherValue base64: {e}"))
 }
 
-fn oaep(digest: &str, mgf: &str) -> Result<rsa::Oaep, String> {
+fn oaep_decrypt(
+    key: &RsaPrivateKey,
+    digest: &str,
+    mgf: &str,
+    wrapped: &[u8],
+) -> Result<Vec<u8>, String> {
     use rsa::Oaep;
     macro_rules! with_mgf {
         ($d:ty) => {
             match mgf {
                 "http://www.w3.org/2009/xmlenc11#mgf1sha1" => {
-                    Oaep::new_with_mgf_hash::<$d, sha1::Sha1>()
+                    key.decrypt(Oaep::<$d, sha1_0_11::Sha1>::new_with_mgf_hash(), wrapped)
                 }
                 "http://www.w3.org/2009/xmlenc11#mgf1sha224" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha224>()
+                    key.decrypt(Oaep::<$d, rsa::sha2::Sha224>::new_with_mgf_hash(), wrapped)
                 }
                 "http://www.w3.org/2009/xmlenc11#mgf1sha256" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha256>()
+                    key.decrypt(Oaep::<$d, rsa::sha2::Sha256>::new_with_mgf_hash(), wrapped)
                 }
                 "http://www.w3.org/2009/xmlenc11#mgf1sha384" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha384>()
+                    key.decrypt(Oaep::<$d, rsa::sha2::Sha384>::new_with_mgf_hash(), wrapped)
                 }
                 "http://www.w3.org/2009/xmlenc11#mgf1sha512" => {
-                    Oaep::new_with_mgf_hash::<$d, sha2::Sha512>()
+                    key.decrypt(Oaep::<$d, rsa::sha2::Sha512>::new_with_mgf_hash(), wrapped)
                 }
                 other => return Err(format!("unknown MGF {other}")),
             }
         };
     }
-    Ok(match digest {
-        "http://www.w3.org/2000/09/xmldsig#sha1" => with_mgf!(sha1::Sha1),
-        "http://www.w3.org/2001/04/xmldsig-more#sha224" => with_mgf!(sha2::Sha224),
-        "http://www.w3.org/2001/04/xmlenc#sha256" => with_mgf!(sha2::Sha256),
-        "http://www.w3.org/2001/04/xmldsig-more#sha384" => with_mgf!(sha2::Sha384),
-        "http://www.w3.org/2001/04/xmlenc#sha512" => with_mgf!(sha2::Sha512),
+    match digest {
+        "http://www.w3.org/2000/09/xmldsig#sha1" => with_mgf!(sha1_0_11::Sha1),
+        "http://www.w3.org/2001/04/xmldsig-more#sha224" => with_mgf!(rsa::sha2::Sha224),
+        "http://www.w3.org/2001/04/xmlenc#sha256" => with_mgf!(rsa::sha2::Sha256),
+        "http://www.w3.org/2001/04/xmldsig-more#sha384" => with_mgf!(rsa::sha2::Sha384),
+        "http://www.w3.org/2001/04/xmlenc#sha512" => with_mgf!(rsa::sha2::Sha512),
         other => return Err(format!("unknown DigestMethod {other}")),
-    })
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// The plaintext of `<saml:EncryptedAssertion>`: the content key unwrapped with `key`, the content decrypted.
@@ -316,13 +322,17 @@ fn decrypt_assertion(ea: roxmltree::Node, key: &RsaPrivateKey) -> Result<String,
         .unwrap_or("http://www.w3.org/2009/xmlenc11#mgf1sha1");
     let wrapped = cipher_value(enc_key)?;
     let cek = match transport.as_str() {
-        "http://www.w3.org/2001/04/xmlenc#rsa-1_5" => key.decrypt(rsa::Pkcs1v15Encrypt, &wrapped),
+        "http://www.w3.org/2001/04/xmlenc#rsa-1_5" => key
+            .decrypt(rsa::Pkcs1v15Encrypt, &wrapped)
+            .map_err(|e| e.to_string()),
         // xenc 1.0's rsa-oaep-mgf1p: MGF1 with SHA-1, whatever its (optional) DigestMethod.
-        "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p" => key.decrypt(
-            oaep(digest, "http://www.w3.org/2009/xmlenc11#mgf1sha1")?,
+        "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p" => oaep_decrypt(
+            key,
+            digest,
+            "http://www.w3.org/2009/xmlenc11#mgf1sha1",
             &wrapped,
         ),
-        "http://www.w3.org/2009/xmlenc11#rsa-oaep" => key.decrypt(oaep(digest, mgf)?, &wrapped),
+        "http://www.w3.org/2009/xmlenc11#rsa-oaep" => oaep_decrypt(key, digest, mgf, &wrapped),
         other => return Err(format!("unknown key transport {other}")),
     }
     .map_err(|e| format!("key unwrap: {e}"))?;
@@ -712,13 +722,12 @@ mod tests {
 
     #[test]
     fn a_wrong_key_is_an_error_in_the_output_never_a_silent_pass() {
-        let other = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let other = RsaPrivateKey::new(&mut rand_0_10::rngs::SysRng, 2048).unwrap();
         for (name, sent, _) in RECORDED {
             let out = normalise_xml_with(sent, &[], Some(&other)).unwrap();
-            assert!(
-                out.contains("<decrypted error=\"key unwrap"),
-                "{name}: {out}"
-            );
+            // rsa 0.10 unwraps PKCS#1 v1.5 with implicit rejection (a wrong key yields a pseudo-random content key,
+            // not an error), so the failure shows at the key unwrap (OAEP) or at the content key's size or tag.
+            assert!(out.contains("<decrypted error=\""), "{name}: {out}");
             assert!(
                 !out.contains("<encrypted>"),
                 "{name}: the ciphertext stays and differs: {out}"
