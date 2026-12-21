@@ -4,8 +4,7 @@
 //! - `runOnServerString`: the string `Hello world!`;
 //! - `runOnServerRep`: `ModelToRepresentation.toRepresentation(session, master, true)` of the realm `master`;
 //! - `runOnServerNoResponse`: `System.out.println("Hello world!")`, nothing answered;
-//! - `runOnServerAssertOnServer`: JUnit 4's `assertEquals("foo", "bar")`, a `ComparisonFailure`.
-//!
+//! - `runOnServerAssertOnServer`: JUnit 4's `assertEquals("foo", "bar")`, a `ComparisonFailure`;
 //! - `runOnServerExceptionOnServer`: `throw new ModelException("Something went wrong")`, whose serialized form
 //!   is [`MODEL_EXCEPTION`] (`keycloak-server-spi` 26.5.0's class, which has no explicit `serialVersionUID`).
 //!
