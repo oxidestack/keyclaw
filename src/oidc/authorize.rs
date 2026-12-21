@@ -2388,6 +2388,28 @@ async fn process(
         let configs = boxed(|| browser::execution_configs(realm)).await?;
         scripts_done.extend(browser::expected_param_outcomes(&flow, &tab, &configs));
     }
+    // The browser x509 authenticator (`X509ClientCertificateAuthenticator`), decided ahead of the walk from the
+    // request's client certificate: an attempted one ends `ATTEMPTED` (its errors show on the next form), a
+    // confirmed one is the walk's challenge.
+    let mut x509_errors: Vec<String> = Vec::new();
+    let mut x509_user: Option<crate::users::User> = None;
+    if cookie_user.is_none()
+        && !crate::tls::client_certificates().is_empty()
+        && let Some(e) = browser::find_execution(&flow, browser::X509_BROWSER)
+    {
+        use super::password::x509::browser::{Decision, authenticate};
+        let mut identity = None;
+        match boxed(|| authenticate(realm, e, event, &mut identity)).await? {
+            Decision::Attempted { errors } => {
+                scripts_done.push(format!("{}{}", browser::ATTEMPTED, e.id));
+                x509_errors = errors;
+            }
+            Decision::Confirm { user, .. } => x509_user = Some(user),
+        }
+        if identity.is_some() {
+            tab.attempted_username = identity;
+        }
+    }
     if !scripts_done.is_empty() {
         super::login_actions::script_authenticator::save_scripts_done(
             &root.id,
@@ -2631,6 +2653,11 @@ async fn process(
     if let (true, Some(user)) = (user_set, pass.user.as_ref()) {
         // The flow stops after the test providers' pass-through set its user: the form of that user.
         state_form = super::login_actions::pass_through_form(&root.id, &tab, user, form);
+    } else if let (browser::Form::X509, Some(user)) = (form, &x509_user) {
+        // `context.setUser(user)` before `forceChallenge(createSuccessResponse)`: the confirmation page's user.
+        let mut state = super::login_actions::required_actions::state(&root.id, &tab.tab_id);
+        state.user_id = Some(user.id.clone());
+        super::login_actions::required_actions::put_state(&root.id, &tab.tab_id, state);
     } else if let (Some(user), browser::Form::Otp | browser::Form::RecoveryCodes) =
         (&reauthenticate, form)
     {
@@ -2677,6 +2704,7 @@ async fn process(
             .form_data
             .insert("username".into(), hint.to_owned());
     }
+    state_form.x509_errors = x509_errors;
     let root_id = root.id.clone();
     let response = boxed(|| {
         browser::form_page(
