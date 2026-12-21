@@ -1379,19 +1379,17 @@ async fn action(
     // `f:<component>:<name>` whose profile lives in `fed_user_*`. Either way `RegistrationPassword`'s
     // `updateCredential` puts the password in the map instead of storing it.
     // the registration providers by priority (`custom` and `ldap` alike).
-    use crate::providers::custom_storage::{DUMMY, USER_MAP};
+    use crate::providers::custom_storage::{DUMMY, is_map};
     let (registering, ldap_registrar) =
         match crate::ldap::registrar(realm, &v.user.username).await? {
             Some(crate::ldap::Registrar::Custom(c)) => (Some(c), None),
             Some(crate::ldap::Registrar::Ldap(p)) => (None, Some(p)),
             None => (None, None),
         };
-    let user_map = registering
-        .as_ref()
-        .is_some_and(|c| c.provider_id == USER_MAP);
+    let user_map = registering.as_ref().is_some_and(|c| is_map(&c.provider_id));
     let federated = registering
         .as_ref()
-        .filter(|c| c.provider_id == USER_MAP && !c.import_enabled());
+        .filter(|c| is_map(&c.provider_id) && !c.import_enabled());
     // `LDAPStorageProvider.addUser` without import: the `InMemoryUserAdapter` under
     // `f:<component>:<username>`; only the directory keeps it.
     let ldap_in_memory = ldap_registrar.as_ref().is_some_and(|p| !p.import_enabled());
