@@ -2358,6 +2358,28 @@ fn file_truststore_provider(config: &Config, system: Trust) -> Result<Trust, Str
     })
 }
 
+const OVERRIDE_NONE: u8 = 0;
+const OVERRIDE_ANY: u8 = 1;
+const OVERRIDE_CHECKED: u8 = 2;
+
+/// The host name policy a test server set over the configured one (`TestingResourceProvider.
+/// modifyTruststoreSpiHostnamePolicy` replaces the truststore provider with one of that policy).
+static HOSTNAME_POLICY_OVERRIDE: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(OVERRIDE_NONE);
+
+/// Replaces the host name policy (`ANY` skips the name check, every other policy keeps it) until
+/// [`reenable_hostname_policy`].
+pub fn override_hostname_policy(any: bool) {
+    let v = if any { OVERRIDE_ANY } else { OVERRIDE_CHECKED };
+    HOSTNAME_POLICY_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Restores the configured policy; false when none was replaced.
+pub fn reenable_hostname_policy() -> bool {
+    HOSTNAME_POLICY_OVERRIDE.swap(OVERRIDE_NONE, std::sync::atomic::Ordering::Relaxed)
+        != OVERRIDE_NONE
+}
+
 impl Trust {
     /// `KeycloakRecorder.configureTruststore`: the default trust store merged with `conf/truststores` and
     /// `truststore-paths`. The host name policy is `tls-hostname-verifier`.
@@ -2418,7 +2440,8 @@ impl Trust {
         Ok(Arc::new(config))
     }
 
-    /// The certificate verifier: WebPKI over the trust anchors, without the name check for `ANY`.
+    /// The certificate verifier: WebPKI over the trust anchors, without the name check for `ANY` (the configured policy,
+    /// or the one a test server's `modify-truststore-spi-hostname-policy` set at run time).
     fn verifier(&self) -> Result<Arc<dyn ServerCertVerifier>, String> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut roots = rustls::RootCertStore::empty();
@@ -2426,7 +2449,12 @@ impl Trust {
         let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
             .build()
             .map_err(|e| format!("no trusted certificates for outgoing HTTPS: {e}"))?;
-        Ok(if self.any_hostname {
+        let any = match HOSTNAME_POLICY_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+            OVERRIDE_ANY => true,
+            OVERRIDE_CHECKED => false,
+            _ => self.any_hostname,
+        };
+        Ok(if any {
             Arc::new(AnyHostname(webpki))
         } else {
             Arc::new(ApacheHostname(webpki))

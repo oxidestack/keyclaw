@@ -158,6 +158,11 @@ impl Settings {
     pub fn from_config(config: &Config) -> Result<Self, String> {
         // The providers' metric settings (password validation counter tags, user event metrics listener).
         crate::metrics::configure(config);
+        crate::realm::client_policies::register_security_profile(
+            config
+                .value("spi-security-profile--default--name")
+                .as_deref(),
+        );
         let health = config.flag("health-enabled");
         let metrics = config.flag("metrics-enabled");
         let management_health = config

@@ -125,6 +125,13 @@ pub fn handle(request: &Request) -> Option<Response> {
     {
         return Some(uri_error(e));
     }
+    // `RealmsResource.getWellKnownResponse`'s and `OIDCLoginProtocolService.certs`' `checkSsl` (the realm's own info
+    // is not checked).
+    if !matches!(endpoint, Endpoint::Info)
+        && let Some(refusal) = crate::oidc::reply::https_required(request, realm)
+    {
+        return Some(refusal);
+    }
     let (body, cache_control, content_type) = match endpoint {
         Endpoint::Info => {
             let realm_url = match crate::hostname::try_realm_issuer(request, realm) {

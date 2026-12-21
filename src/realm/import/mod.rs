@@ -361,6 +361,8 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
     // `RealmManager.importRealm`: the representation's default role instead of `setupDefaultRole`.
     if let Some(role) = field(&v, "defaultRole") {
         realm_settings::default_role(st, realm_id, role)?;
+    } else {
+        realm_settings::default_role_name_when_taken(st, realm_id, &v);
     }
     let authz = |e: crate::authz::resource_server::Error| match e {
         crate::authz::resource_server::Error::Validation(m) => Failure::Validation(m),

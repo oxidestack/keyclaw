@@ -7,6 +7,22 @@ use crate::http1::{Request, Response};
 use crate::realm::Realm;
 use crate::realm::http::{html_security_headers, security_headers};
 
+/// `RealmsResource.checkSsl`: the `403 invalid_request` "HTTPS required" (CORS for any origin, exposing
+/// `Access-Control-Allow-Methods`) for a plain-HTTP request of a realm that requires TLS, else `None`.
+pub fn https_required(request: &Request, realm: &Realm) -> Option<Response> {
+    super::ssl_required(realm, request).then(|| {
+        json_error(
+            request,
+            realm,
+            403,
+            "invalid_request",
+            "HTTPS required",
+            CorsMode::All,
+            &["Access-Control-Allow-Methods"],
+        )
+    })
+}
+
 /// `DefaultCors.add` for a non-preflight answer: `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` (a
 /// `HashSet` of `exposed` upstream, written here in the given order: the collection-order rule), `Access-Control-Allow-Credentials`, when
 /// the request's `Origin` is allowed.

@@ -559,7 +559,11 @@ fn configuration_members(
 /// of `none-security-profile` are empty).
 fn enabled_policies(policies: Option<&str>) -> Result<Vec<(Policy, Vec<Model>)>, Refusal> {
     let mut out = Vec::new();
-    for p in stored_policies(policies) {
+    // `getEnabledClientPolicies`: the security profile's global policies, then the realm's.
+    let all = super::global_policies()
+        .into_iter()
+        .chain(stored_policies(policies));
+    for p in all {
         if p.name.is_none() || p.enabled != Some(true) {
             continue;
         }

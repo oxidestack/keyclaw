@@ -455,6 +455,11 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("GET" | "HEAD", "clear-admin-event-store-older-than") => {
             event_store::clear_admin_older_than(request, realm).await
         }
+        ("GET" | "HEAD", "no-cache-annotated-endpoint") => no_cache_annotated(request, realm),
+        ("GET" | "HEAD", "modify-truststore-spi-hostname-policy") => {
+            modify_truststore_hostname_policy(request, realm)
+        }
+        ("GET" | "HEAD", "reenable-truststore-spi") => reenable_truststore(request, realm),
         ("GET" | "HEAD", "set-system-property") => set_system_property(request, realm),
         ("GET" | "HEAD", "clear-expired-events") => {
             event_store::clear_expired(request, realm).await
@@ -788,6 +793,43 @@ static SYSTEM_PROPERTIES: std::sync::Mutex<Vec<(String, String)>> =
 /// `setSystemPropertyOnServer` (`GET`, `void`, `@NoCache`): a null value removes the property, a null name is the
 /// `NullPointerException` of `Hashtable.remove(null)` / `System.setProperty(null, ..)` (scenario
 /// `testsuite_providers_set_system_property`).
+/// `getNoCacheAnnotatedEndpointResponse`: `204` whose programmatic `CacheControl` (`max-age`) the `@NoCache`
+/// annotation overrides with `Cache-Control: no-cache`; the parameter is required (`requireNonNull`).
+fn no_cache_annotated(request: &Request, realm: &Realm) -> Response {
+    let age = crate::admin::realms::query_param(request, "programmatic_max_age_value");
+    match age {
+        None => uncaught(realm, "java.lang.NullPointerException"),
+        Some(v) if v.parse::<i32>().is_err() => json(Some(realm), 404, NOT_FOUND),
+        Some(_) => crate::admin::no_content_with(request, Some(realm), true),
+    }
+}
+
+/// `modifyTruststoreSpiHostnamePolicy`: the truststore provider replaced by one with the query's
+/// `HostnameVerificationPolicy` (`ANY`, `WILDCARD`, `STRICT`, `DEFAULT`; another value does not bind: 404).
+fn modify_truststore_hostname_policy(request: &Request, realm: &Realm) -> Response {
+    let policy = crate::admin::realms::query_param(request, "hostnamePolicy");
+    match policy.as_deref() {
+        Some(p @ ("ANY" | "WILDCARD" | "STRICT" | "DEFAULT")) => {
+            crate::outgoing::override_hostname_policy(p == "ANY");
+            crate::admin::no_content_with(request, Some(realm), true)
+        }
+        Some(_) => json(Some(realm), 404, NOT_FOUND),
+        None => uncaught(realm, "java.lang.NullPointerException"),
+    }
+}
+
+/// `reenableTruststoreSpi`: the provider `modify` or `disable` replaced, back; an `IllegalStateException` when none was.
+fn reenable_truststore(request: &Request, realm: &Realm) -> Response {
+    if crate::outgoing::reenable_hostname_policy() {
+        crate::admin::no_content_with(request, Some(realm), true)
+    } else {
+        uncaught(
+            realm,
+            "java.lang.IllegalStateException: Cannot reenable provider as it was not disabled",
+        )
+    }
+}
+
 fn set_system_property(request: &Request, realm: &Realm) -> Response {
     let Some(name) = crate::admin::realms::query_param(request, "property-name") else {
         return uncaught(realm, "java.lang.NullPointerException");

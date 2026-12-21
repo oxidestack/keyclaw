@@ -664,12 +664,69 @@ fn to_23_0_0(cx: &mut Ctx) -> Result<(), Failed> {
         .filter(|f| f.str("realm_id") == realm_id && f.opt("provider_id") == Some("form-flow"))
         .map(|f| f.str("id").to_owned())
         .collect();
+    merge_user_profile_pieces(st, realm_id);
     remove_rows_where(st, "authentication_execution", |e| {
         e.opt("authenticator") == Some("registration-profile-action")
             && e.opt("flow_id")
                 .is_some_and(|f| forms.iter().any(|x| x == f))
     });
     Ok(())
+}
+
+/// `MigrateTo23_0_0.updateUserProfileConfig`: with `userProfileEnabled` set, the realm's user profile component
+/// holds its configuration as `config-pieces-count` pieces `config-piece-<i>`; they become the one
+/// `kc.user.profile.config` (a component with no pieces is removed).
+fn merge_user_profile_pieces(st: &mut Staging, realm_id: &str) {
+    use crate::user_profile::{COMPONENT_TYPE, CONFIG_KEY};
+    const COUNT: &str = "config-pieces-count";
+    const PIECE: &str = "config-piece-";
+    let enabled = st
+        .find(
+            "realm_attribute",
+            &[("realm_id", realm_id), ("name", "userProfileEnabled")],
+        )
+        .is_some_and(|r| {
+            r.opt("value")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        });
+    if !enabled {
+        return;
+    }
+    let Some(id) = st
+        .rows("component")
+        .iter()
+        .find(|c| c.str("realm_id") == realm_id && c.str("provider_type") == COMPONENT_TYPE)
+        .map(|c| c.str("id").to_owned())
+    else {
+        return;
+    };
+    let value = |st: &Staging, name: &str| {
+        st.find("component_config", &[("component_id", &id), ("name", name)])
+            .and_then(|r| r.opt("value").map(str::to_owned))
+    };
+    let count = value(st, COUNT)
+        .and_then(|v| v.trim().parse::<i32>().ok())
+        .unwrap_or(0);
+    if count < 1 {
+        remove_rows_where(st, "component_config", |r| r.str("component_id") == id);
+        remove_rows_where(st, "component", |r| r.str("id") == id);
+        return;
+    }
+    let configuration: String = (0..count)
+        .filter_map(|i| value(st, &format!("{PIECE}{i}")))
+        .collect();
+    remove_rows_where(st, "component_config", |r| {
+        r.str("component_id") == id && (r.str("name") == COUNT || r.str("name").starts_with(PIECE))
+    });
+    st.insert(
+        "component_config",
+        vec![
+            ("id", json!(crate::crypto::uuid_v4())),
+            ("component_id", json!(id)),
+            ("name", json!(CONFIG_KEY)),
+            ("value", json!(configuration)),
+        ],
+    );
 }
 
 /// `MigrateTo24_0_0`: the declarative user profile with unmanaged attributes enabled (unless `userProfileEnabled`),
