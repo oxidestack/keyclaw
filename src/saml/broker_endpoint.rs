@@ -175,6 +175,123 @@ fn children<'a, 'i: 'a>(
     })
 }
 
+/// `SAMLAttributeValueParser.parse` of an `AttributeValue`: text (no `xsi:type`, or a string, base64Binary, date or
+/// boolean one) is its text; element content of an untyped value, an `anyType` or any other type is kept as its inner XML
+/// (`parseAsString`).
+fn attribute_value(n: Node) -> String {
+    const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
+    let ty = n.attribute((XSI, "type"));
+    let as_text = match ty {
+        None => n.first_child().is_none_or(|c| !c.is_element()),
+        Some(t) => {
+            !t.contains(":anyType")
+                && (t.contains(":string")
+                    || t.contains(":base64Binary")
+                    || t.contains(":date")
+                    || t.contains(":boolean"))
+        }
+    };
+    if as_text || !n.children().any(|c| c.is_element()) {
+        return node_text(n);
+    }
+    let mut out = String::new();
+    let mut defined: Vec<Vec<String>> = Vec::new();
+    for c in n.children() {
+        write_inner(c, &mut defined, &mut out);
+    }
+    out
+}
+
+/// One event of `parseAsString`'s writer: an element is written with its own declarations and attributes, then the
+/// namespaces of its prefixes (and its attributes') that no enclosing element of the value added; only those the
+/// parser added are remembered, so a prefix a descendant uses is declared again on every element that uses it.
+fn write_inner(n: Node, defined: &mut Vec<Vec<String>>, out: &mut String) {
+    use std::fmt::Write as _;
+    if n.is_text() {
+        for ch in n.text().unwrap_or_default().chars() {
+            match ch {
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '&' => out.push_str("&amp;"),
+                c => out.push(c),
+            }
+        }
+        return;
+    }
+    if n.is_comment() {
+        let _ = write!(out, "<!--{}-->", n.text().unwrap_or_default());
+        return;
+    }
+    if !n.is_element() {
+        return;
+    }
+    let tag = n.tag_name();
+    let prefix_of = |uri: Option<&str>| -> Option<String> {
+        uri.and_then(|u| n.lookup_prefix(u))
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+    };
+    let qname = |p: &Option<String>, local: &str| match p {
+        Some(p) => format!("{p}:{local}"),
+        None => local.to_owned(),
+    };
+    let parent_ns: Vec<(Option<&str>, &str)> = n
+        .parent_element()
+        .map(|p| p.namespaces().map(|x| (x.name(), x.uri())).collect())
+        .unwrap_or_default();
+    let own: Vec<(Option<&str>, &str)> = n
+        .namespaces()
+        .map(|x| (x.name(), x.uri()))
+        .filter(|x| !parent_ns.contains(x))
+        .collect();
+    let element_prefix = prefix_of(tag.namespace());
+    let _ = write!(out, "<{}", qname(&element_prefix, tag.name()));
+    for (name, uri) in &own {
+        let _ = match name {
+            Some(p) => write!(out, " xmlns:{p}=\"{}\"", escape_attr(uri)),
+            None => write!(out, " xmlns=\"{}\"", escape_attr(uri)),
+        };
+    }
+    let mut necessary: Vec<(String, String)> = Vec::new();
+    if let Some(p) = &element_prefix {
+        necessary.push((p.clone(), tag.namespace().unwrap_or_default().to_owned()));
+    }
+    for a in n.attributes() {
+        let ap = prefix_of(a.namespace());
+        let _ = write!(
+            out,
+            " {}=\"{}\"",
+            qname(&ap, a.name()),
+            escape_attr(a.value())
+        );
+        if let Some(p) = ap
+            && !necessary.iter().any(|(k, _)| *k == p)
+        {
+            necessary.push((p, a.namespace().unwrap_or_default().to_owned()));
+        }
+    }
+    necessary.retain(|(p, _)| {
+        !defined.iter().flatten().any(|d| d == p)
+            && !own.iter().any(|(name, _)| *name == Some(p.as_str()))
+    });
+    for (p, uri) in &necessary {
+        let _ = write!(out, " xmlns:{p}=\"{}\"", escape_attr(uri));
+    }
+    out.push('>');
+    defined.push(necessary.into_iter().map(|(p, _)| p).collect());
+    for c in n.children() {
+        write_inner(c, defined, out);
+    }
+    defined.pop();
+    let _ = write!(out, "</{}>", qname(&element_prefix, tag.name()));
+}
+
+fn escape_attr(v: &str) -> String {
+    v.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
+}
+
 fn node_text(n: Node) -> String {
     n.descendants()
         .filter(|d| d.is_text())
@@ -300,7 +417,7 @@ fn assertion(n: Node) -> Assertion {
             name: attr(a, "Name"),
             friendly_name: attr(a, "FriendlyName"),
             values: children(a, ASSERTION_NS, "AttributeValue")
-                .map(node_text)
+                .map(attribute_value)
                 .collect(),
         })
         .collect();
@@ -1102,6 +1219,22 @@ async fn login_response(
     };
     let mut identity = identity;
     preprocess_mappers(realm, &alias, &assertion, &mut identity)?;
+    if let Some(e) = crate::oidc::broker_mappers::saml_xpath_failure(realm, &alias, &identity) {
+        // The `RuntimeException` of `XPathAttributeMapper.applyXPath` ends the login in the JAX-RS 500 answer, which
+        // already carries the new root session's cookies (the caller adds the no-store header of the broker's answers).
+        crate::oidc::log_uncaught(&e);
+        let body = r#"{"error":"unknown_error","error_description":"For more on this error consult the server log."}"#;
+        let mut r = Response::new(500);
+        if new_session {
+            for c in cookies.into_headers() {
+                r = r.header("Set-Cookie", c);
+            }
+        }
+        let r = r
+            .header("content-length", body.len().to_string())
+            .header("Content-Type", "application/json");
+        return Ok(crate::realm::http::security_headers(r, Some(realm), true).body(body));
+    }
     idb::saml_authenticated(
         request,
         realm,

@@ -347,25 +347,53 @@ fn saml_values_named(context: &Value, name: Option<&str>) -> Vec<String> {
 
 /// `XPathAttributeMapper.findAttributeValuesInContext`: each text value of an attribute named (or friendly-named) as the
 /// mapper says (any attribute without a name), wrapped in `<root>`, the XPath's string result, the empty ones dropped.
-fn saml_xpath_values(context: &Value, name: Option<&str>, xpath: Option<&str>) -> Vec<String> {
-    saml_attributes(context)
+/// An `Err` is the `RuntimeException` upstream throws, which ends the login in a 500.
+fn saml_xpath_values(
+    context: &Value,
+    name: Option<&str>,
+    xpath: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for v in saml_attributes(context)
         .into_iter()
         .filter(|(n, f, _)| name.is_none() || n.as_deref() == name || f.as_deref() == name)
         .flat_map(|(_, _, v)| v)
-        .map(|v| apply_xpath(xpath, &format!("<root>{v}</root>")))
-        .filter(|v| !v.is_empty())
-        .collect()
+    {
+        let value = apply_xpath(xpath, &format!("<root>{v}</root>"))?;
+        if !value.is_empty() {
+            out.push(value);
+        }
+    }
+    Ok(out)
+}
+
+/// The first `RuntimeException` the provider's XPath attribute importers raise over the assertion's attributes (a
+/// mapper with a user attribute but no `attribute.xpath`, a value that is not well-formed or has an unbound prefix once
+/// wrapped in `<root>`): the login answers 500.
+pub(crate) fn saml_xpath_failure(
+    realm: &Realm,
+    alias: &str,
+    identity: &Identity,
+) -> Option<String> {
+    let context = identity.context();
+    mappers(realm, alias)
+        .filter(|m| m.mapper.as_deref() == Some(SAML_XPATH_ATTRIBUTE_IMPORTER))
+        .filter(|m| cfg(m, "user.attribute").is_some_and(|a| !a.is_empty()))
+        .find_map(|m| {
+            saml_xpath_values(&context, saml_attribute_name(m), cfg(m, "attribute.xpath")).err()
+        })
 }
 
 /// `XPathAttributeMapper.applyXPath`: the `xmlns:prefix="uri"` declarations found in the text give the namespace context;
-/// an expression that does not compile or evaluate (or no expression: a null pointer upstream, caught as well) gives "".
-fn apply_xpath(xpath: Option<&str>, xml: &str) -> String {
+/// an expression that does not compile or evaluate gives "" (`XPathExpressionException`), no expression (a null pointer)
+/// or text that does not parse is a `RuntimeException`.
+fn apply_xpath(xpath: Option<&str>, xml: &str) -> Result<String, String> {
     use sxd_xpath::{Context, Factory};
     let Some(xpath) = xpath else {
-        return String::new();
+        return Err("java.lang.NullPointerException: no attribute.xpath".into());
     };
     let Ok(package) = sxd_document::parser::parse(xml) else {
-        return String::new();
+        return Err("Could not parse xml element".into());
     };
     let document = package.as_document();
     let mut context = Context::new();
@@ -374,12 +402,16 @@ fn apply_xpath(xpath: Option<&str>, xml: &str) -> String {
         context.set_namespace(&c[1], &c[2]);
     }
     let Ok(Some(compiled)) = Factory::new().build(xpath) else {
-        return String::new();
+        return Ok(String::new());
     };
-    match compiled.evaluate(&context, document.root()) {
-        Ok(value) => value.string(),
-        Err(_) => String::new(),
-    }
+    // sxd-xpath panics on a prefix nothing declares (`/root/q:x`), which the JDK engine reports as no match: an
+    // `XPathExpressionException` or an empty result, either way "".
+    let evaluated = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        compiled
+            .evaluate(&context, document.root())
+            .map(|v| v.string())
+    }));
+    Ok(evaluated.ok().and_then(Result::ok).unwrap_or_default())
 }
 
 /// `UserAttributeMapper.getAttributeNameFromMapperModel`: `attribute.name`, else `attribute.friendly.name`.
@@ -734,8 +766,16 @@ pub(crate) fn preprocess(realm: &Realm, alias: &str, identity: &mut Identity) {
                     continue;
                 };
                 let values =
-                    saml_xpath_values(&context, saml_attribute_name(m), cfg(m, "attribute.xpath"));
-                if !values.is_empty() {
+                    saml_xpath_values(&context, saml_attribute_name(m), cfg(m, "attribute.xpath"))
+                        .unwrap_or_default();
+                if let Some(first) = values.first() {
+                    // The profile of the first login reads these three from the context's own fields.
+                    match attribute {
+                        "email" => identity.email = Some(first.clone()),
+                        "firstName" => identity.first_name = Some(first.clone()),
+                        "lastName" => identity.last_name = Some(first.clone()),
+                        _ => {}
+                    }
                     set_identity_attribute(identity, attribute, values);
                 }
             }
@@ -1267,10 +1307,16 @@ pub(crate) async fn update_brokered_user(
                     continue;
                 };
                 let values =
-                    saml_xpath_values(context, saml_attribute_name(m), cfg(m, "attribute.xpath"));
+                    saml_xpath_values(context, saml_attribute_name(m), cfg(m, "attribute.xpath"))
+                        .unwrap_or_default();
                 // `user.setAttribute(attribute, values)`: plainly, whatever the user had; no change when nothing came out.
-                if !values.is_empty() {
-                    edit.set_attribute(attribute, values);
+                if let Some(first) = values.first() {
+                    match attribute {
+                        "email" => edit.set_email(first),
+                        "firstName" => edit.set_column("first_name", json!(first)),
+                        "lastName" => edit.set_column("last_name", json!(first)),
+                        _ => edit.set_attribute(attribute, values),
+                    }
                 }
             }
             // `updateBrokeredUserLegacy` is empty; FORCE (and IMPORT never) renames the user from `modelUsername`, except
