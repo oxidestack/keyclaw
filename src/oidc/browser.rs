@@ -233,6 +233,34 @@ pub async fn browser_flow_for(realm: &Realm, client: &Client) -> Result<Vec<Exec
     browser_flow(realm).await
 }
 
+/// [`browser_flow_for`] for a login tab: `AuthenticationFlowResolver.resolveBrowserFlow` first honours the flow the
+/// authentication session's `requested-authentication-flow` note names (set by the `auth-flow-enforcer` client policy
+/// executor), a missing one being a `ModelException`.
+pub async fn browser_flow_for_tab(
+    realm: &Realm,
+    client: &Client,
+    root_id: &str,
+    tab_id: &str,
+) -> Result<Vec<Execution>, String> {
+    let state = super::login_actions::required_actions::state(root_id, tab_id);
+    let Some(alias) = state.note(acr::REQUESTED_AUTHENTICATION_FLOW) else {
+        return browser_flow_for(realm, client).await;
+    };
+    let rows = store::backend()
+        .select(
+            "authentication_flow",
+            &[("alias", json!(alias)), ("realm_id", json!(realm.id))],
+        )
+        .await?;
+    match rows.first() {
+        Some(row) => Box::pin(flow(row.str("id"))).await,
+        None => Err(format!(
+            "org.keycloak.models.ModelException: Client {} has requested browser flow {alias}, but this flow does not exist.",
+            client.client_id
+        )),
+    }
+}
+
 /// The executions of the flow `flow_id`, sub-flows nested, by priority.
 pub async fn flow_of(flow_id: &str) -> Result<Vec<Execution>, String> {
     Box::pin(flow(flow_id)).await
@@ -2342,8 +2370,7 @@ pub async fn flow_selections(
     ),
     String,
 > {
-    let _ = (root_id, tab_id);
-    let flow = browser_flow_for(realm, client).await?;
+    let flow = browser_flow_for_tab(realm, client, root_id, tab_id).await?;
     let configs = execution_configs(realm).await?;
     let user = match state.user_id.as_deref() {
         Some(u) => crate::users::by_id_in(&realm.id, u).await?,
@@ -3171,10 +3198,20 @@ pub async fn finish_with(
     }
     // `TokenManager.attachAuthenticationSession`: the level this authentication reached (`AcrStore`).
     let tab_state = super::login_actions::required_actions::state(root_id, &tab.tab_id);
-    let level = tab_state
+    let mut level = tab_state
         .note(acr::LEVEL_OF_AUTHENTICATION)
-        .map(str::to_owned)
-        .unwrap_or_else(|| acr::NO_LOA.to_string());
+        .and_then(|l| l.parse::<i64>().ok())
+        .unwrap_or(acr::NO_LOA);
+    // `AcrStore.setAuthFlowLevelAuthenticatedToCurrentRequest` (`AuthenticationProcessor.authenticationComplete`): the
+    // level the selected flow stands for, when higher.
+    if let Some(flow_level) = tab_state
+        .note(acr::AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION)
+        .and_then(|l| l.parse::<i64>().ok())
+        && level < flow_level
+    {
+        level = flow_level;
+    }
+    let level = level.to_string();
     client_notes.insert(acr::LEVEL_OF_AUTHENTICATION.to_owned(), JValue::str(level));
     // `SamlProtocol.authenticated`: a SAML tab's client session also holds the name ID it answers with.
     let saml_notes = if tab.protocol() == "saml" {
@@ -3239,9 +3276,11 @@ pub async fn finish_with(
                     // merges the previous user session's note, with the cookie execution; `prompt=login`/`max_age`
                     // is `attempted` before that merge and keeps only this flow's executions.
                     let forced = tab_state.note(acr::FORCED_REAUTHENTICATION) == Some("true");
-                    let cookie =
-                        find_execution(&browser_flow_for(realm, client).await?, "auth-cookie")
-                            .map(|cookie| cookie.id.clone());
+                    let cookie = find_execution(
+                        &browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await?,
+                        "auth-cookie",
+                    )
+                    .map(|cookie| cookie.id.clone());
                     let previous = stored
                         .notes
                         .get("authenticators-completed")
@@ -3336,9 +3375,10 @@ pub async fn finish_with(
                     .await?;
             // `CookieAuthenticator` succeeds through `setSuccessful`, `AuthenticatorUtils.updateCompletedExecutions`:
             // the cookie execution joins the user session's `authenticators-completed` (the previous entries kept).
-            if let Some(cookie) =
-                find_execution(&browser_flow_for(realm, client).await?, "auth-cookie")
-            {
+            if let Some(cookie) = find_execution(
+                &browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await?,
+                "auth-cookie",
+            ) {
                 let merged = session::authenticators_completed_merged(
                     stored
                         .notes

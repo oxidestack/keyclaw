@@ -2003,7 +2003,19 @@ async fn process(
         let issuer_url = super::verify::realm_url(request, realm);
         trigger.client = Some(&facts);
         trigger.dpop_jkt = par_dpop_jkt.as_deref().or(query.first("dpop_jkt"));
+        // `AcrCondition` reads `AcrUtils.getAcrValues`; only a realm with enabled policies needs them.
+        let acr_values = if crate::realm::client_policies::has_enabled_policies(realm) {
+            super::acr::values(
+                query.first("claims"),
+                query.first("acr_values"),
+                client,
+                realm,
+            )
+        } else {
+            Vec::new()
+        };
         trigger.auth = Some(crate::realm::client_policies::AuthFacts {
+            acr_values: &acr_values,
             response_type: &response_type,
             scope: query.first("scope"),
             nonce: query.first("nonce"),
@@ -2022,7 +2034,22 @@ async fn process(
             }),
         });
         match crate::realm::client_policies::run(realm, &mut trigger) {
-            Ok(_) => {}
+            Ok(outcome) => {
+                // `AuthenticationFlowSelectorExecutor`: the flow the login runs and the level it reaches, as the
+                // authentication session's auth notes.
+                if let Some((alias, loa)) = outcome.auth_flow {
+                    let mut state =
+                        super::login_actions::required_actions::state(&root.id, &tab.tab_id);
+                    state.set_note(super::acr::REQUESTED_AUTHENTICATION_FLOW, &alias);
+                    if let Some(loa) = loa {
+                        state.set_note(
+                            super::acr::AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION,
+                            &loa.to_string(),
+                        );
+                    }
+                    super::login_actions::required_actions::put_state(&root.id, &tab.tab_id, state);
+                }
+            }
             Err(crate::realm::client_policies::Refusal::Runtime(m)) => return Err(m),
             Err(crate::realm::client_policies::Refusal::Policy { error, detail }) => {
                 event
@@ -2232,7 +2259,8 @@ async fn process(
         .detail(details::AUTH_METHOD, Some("openid-connect"))
         .detail("auth_type", Some("code"))
         .detail("code_id", Some(&root.id));
-    let flow = boxed(|| browser::browser_flow_for(realm, client)).await?;
+    let flow =
+        boxed(|| browser::browser_flow_for_tab(realm, client, &root.id, &tab.tab_id)).await?;
     let forced_login = prompt.split(' ').any(|p| p == "login");
     // `CookieAuthenticator`: an SSO session that needs re-authentication (`OIDCLoginProtocol.
     // requireReauthentication`: `prompt=login`, or `max_age` past its `AUTH_TIME`) only sets the flow's user.

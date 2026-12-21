@@ -413,8 +413,6 @@ async fn process<'a>(
         crate::tracing_provider::attributes::SESSION_ID,
         &stored.id,
     );
-    event.user(Some(&user.id));
-
     // `validateTokenReuseForRefresh`: with rotation on, the client session's notes count the uses of the token
     // family; a failure detaches the client session.
     let mut notes = None;
@@ -439,6 +437,8 @@ async fn process<'a>(
         );
         notes = Some(n);
     }
+    // `event.user(...)` comes after the reuse check, so a refused reuse leaves the event without a user.
+    event.user(Some(&user.id));
 
     // `createClientAccessToken` from the client session context of the old token's scope.
     ctx.user_session_notes = stored.note_strings();
@@ -500,6 +500,9 @@ async fn process<'a>(
     let mut refresh_exp = None;
     let mut refresh_jti = None;
     let mut refresh_typ = None;
+    // The context of the old token's whole scope an offline refresh token is generated from; the ID token and the
+    // response's `scope` come from it afterwards (`responseBuilder.clientSessionCtx` is replaced).
+    let mut offline_ctx: Option<Context<'_>> = None;
     if client.attribute("use.refresh.tokens") != Some("false") {
         let scope = old_scope.clone().unwrap_or_default();
         let offline_token = scope.split(' ').any(|s| s == "offline_access");
@@ -519,7 +522,16 @@ async fn process<'a>(
         };
         super::mtls::bind_refresh(&mut refresh, &access);
         if offline_token {
-            if !ctx
+            // `generateRefreshToken(oldRefreshToken, clientSession)` rebuilds the client session context from the old
+            // token's whole scope before `createOrUpdateOfflineSession` checks the roles, so a refresh that asks for
+            // a narrower scope (and, without full scope, loses the `offline_access` role) is still allowed.
+            let mut whole = Context::new(realm, client, &user, &role_ids, Some(&scope), "rt");
+            whole.lightweight = ctx.lightweight;
+            whole.user_session_notes = ctx.user_session_notes.clone();
+            whole.client_session_notes = ctx.client_session_notes.clone();
+            super::tokens::load_mapper_inputs(&mut whole).await?;
+            let whole = offline_ctx.insert(whole);
+            if !whole
                 .roles
                 .iter()
                 .any(|r| r.client.is_none() && r.name == "offline_access")
@@ -579,7 +591,7 @@ async fn process<'a>(
     // ID token when the client session's `scope` note asks for OIDC.
     let id_token = if tokens::is_oidc_request(client_session.note("scope")) {
         Some(password::id_token(
-            &ctx,
+            offline_ctx.as_ref().unwrap_or(&ctx),
             &access,
             &access_token,
             now,
@@ -618,10 +630,16 @@ async fn process<'a>(
     );
     event.success();
 
+    // `build`: the response's `scope` is `clientSessionCtx.getScopeString()`, the replaced context's for an offline
+    // refresh token.
+    let mut access = access;
+    if let Some(whole) = &offline_ctx {
+        access.scope = Some(whole.scope_string(false));
+    }
     Ok(Answer {
         status: 200,
         body: password::token_response(
-            &ctx,
+            offline_ctx.as_ref().unwrap_or(&ctx),
             &access,
             &access_token,
             token_type,

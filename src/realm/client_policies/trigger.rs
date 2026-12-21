@@ -280,6 +280,8 @@ pub struct AuthFacts<'a> {
     pub redirect_uri: Option<&'a str>,
     /// `getAuthorizationEndpointRequest().getClaims()`.
     pub claims: Option<&'a str>,
+    /// `AcrUtils.getAcrValues(claims, acr_values, client)`, which `acr-condition` looks its `acr-property` up in.
+    pub acr_values: &'a [String],
     /// The request object and the request's own parameters (`secure-request-object`); `None` on a pushed request.
     pub request_object: Option<RequestObjectFacts<'a>>,
 }
@@ -407,6 +409,10 @@ pub struct Outcome {
     /// `DPOP_BINDING_ONLY_REFRESH_TOKEN_SESSION_ATTRIBUTE` (`dpop-bind-enforcer`, `allow-only-refresh-token-binding`):
     /// the request's proof binds the refresh token only.
     pub bind_only_refresh: bool,
+    /// `auth-flow-enforcer` on `AUTHORIZATION_REQUEST`: the `auth-flow-alias` to set as the authentication session's
+    /// `REQUESTED_AUTHENTICATION_FLOW` and the `auth-flow-loa` for its `AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION`
+    /// (the last executor that ran wins).
+    pub auth_flow: Option<(String, Option<i64>)>,
 }
 
 /// The target client's changes of `ClientSecretRotationExecutor.executeOnClientCreateOrUpdate`, in order: a new secret
@@ -948,7 +954,17 @@ impl Model {
                     .iter()
                     .any(|(h, matched)| *h == hosts && *matched))
             }
-            // `acr-condition` votes on the authorization request only; the rest abstain on events they do not list.
+            // `AcrCondition`: the authorization request's acr values (claims, `acr_values`, the client's default)
+            // contain the configured `acr-property`.
+            "acr-condition" if event == Event::AuthorizationRequest => {
+                let property = self.string("acr-property");
+                yes(t.auth.is_some_and(|a| {
+                    property
+                        .as_deref()
+                        .is_some_and(|p| a.acr_values.iter().any(|v| v == p))
+                }))
+            }
+            // The rest abstain on events they do not list.
             _ => Vote::Abstain,
         })
     }
@@ -1552,6 +1568,15 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 }
             } else if a.state.is_none() {
                 return Err(refuse("invalid_request", "Missing parameter: state"));
+            }
+        }
+        // `AuthenticationFlowSelectorExecutor.executeOnAuthorizationRequest`.
+        "auth-flow-enforcer" if event == Event::AuthorizationRequest => {
+            if let Some(alias) = e.string("auth-flow-alias") {
+                let loa = e
+                    .get("auth-flow-loa")
+                    .and_then(crate::admin::realm_input::json_int);
+                outcome.auth_flow = Some((alias, loa));
             }
         }
         "pkce-enforcer" if event == Event::AuthorizationRequest => {

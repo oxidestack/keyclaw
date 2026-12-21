@@ -350,6 +350,7 @@ fn produces(method: &str, sub: &str) -> Option<&'static str> {
             | "query-admin-events"
             | "get-last-session-refresh"
             | "get-client-sessions-count"
+            | "token-context"
             | "get-provider-implementation-class"
             | "valid-credentials"
             | "user-by-federated-identity"
@@ -467,6 +468,7 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("GET" | "HEAD", "get-last-session-refresh") => {
             sessions::last_session_refresh(request, realm).await
         }
+        ("GET" | "HEAD", "token-context") => sessions::token_context(request, realm),
         ("GET" | "HEAD", "get-client-sessions-count") => {
             sessions::client_sessions_count(request, realm).await
         }

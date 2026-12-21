@@ -288,7 +288,10 @@ async fn process(
             let mut from_top = false;
             let other = match execution {
                 Some(e) if Some(e) != tab.execution.as_deref() => {
-                    let flow = boxed(|| browser::browser_flow_for(realm, client)).await?;
+                    let flow = boxed(|| {
+                        browser::browser_flow_for_tab(realm, client, &root.id, &tab.tab_id)
+                    })
+                    .await?;
                     let challenged = session_checks::challenged_stored(
                         &state,
                         &flow,
@@ -482,7 +485,9 @@ async fn process(
             let mut fresh = required_actions::state(&root.id, &tab.tab_id);
             browser::selection::reset(&mut fresh);
             required_actions::put_state(&root.id, &tab.tab_id, fresh);
-            let flow = boxed(|| browser::browser_flow_for(realm, client)).await?;
+            let flow =
+                boxed(|| browser::browser_flow_for_tab(realm, client, &root.id, &tab.tab_id))
+                    .await?;
             // `CookieAuthenticator` of the flow run from its start (a pushed request's redirect): the SSO session,
             // in an organization's scope through the organization authenticator.
             let cookie = boxed(|| {
@@ -706,7 +711,9 @@ async fn process(
         if restarted_info.is_none()
             && let Some(current) = tab.execution.clone()
         {
-            let flow = boxed(|| browser::browser_flow_for(realm, client)).await?;
+            let flow =
+                boxed(|| browser::browser_flow_for_tab(realm, client, &root.id, &tab.tab_id))
+                    .await?;
             if browser::form_of(&flow, &current) == Some(Form::Organization)
                 && let Some(step) =
                     boxed(|| super::organization::step(realm, &flow, &root.id, &tab, None, None))
@@ -794,7 +801,8 @@ async fn process(
     }
     flow_details(event, &tab);
 
-    let flow = boxed(|| browser::browser_flow_for(realm, client)).await?;
+    let flow =
+        boxed(|| browser::browser_flow_for_tab(realm, client, &root.id, &tab.tab_id)).await?;
     let current = tab.execution.clone().unwrap_or_default();
     // `DefaultAuthenticationFlow.processAction`: the try another way link and a selected authenticator come before
     // the authenticator's own action.
@@ -2388,7 +2396,7 @@ async fn render(
     state: FormState,
     headers: Headers,
 ) -> Response {
-    let form = match browser::browser_flow_for(realm, client).await {
+    let form = match browser::browser_flow_for_tab(realm, client, root_id, &tab.tab_id).await {
         Ok(flow) => tab
             .execution
             .as_deref()
