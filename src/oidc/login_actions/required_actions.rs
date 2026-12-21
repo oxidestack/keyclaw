@@ -654,7 +654,11 @@ fn required_action_url(
     if let Some(e) = execution {
         params.push(format!("execution={}", enc(e)));
     }
-    params.push(format!("client_id={}", enc(&tab.client_id)));
+    // `client_id` is form-encoded in full (a URL client_id: `http%3A%2F%2F...`), as `login_forms::encode_param` does.
+    params.push(format!(
+        "client_id={}",
+        crate::oidc::browser::form_encode(&tab.client_id)
+    ));
     params.push(format!("tab_id={}", enc(&tab.tab_id)));
     params.push(format!("client_data={}", enc(&tab.client_data)));
     format!(

@@ -1,0 +1,224 @@
+{
+  "note": "client_id in login-actions URLs: a URL client_id (a SAML SP's entity id style) is percent-encoded. The login page and its form action, reset-credentials and registration links, restart, a failed login, the required-action page and its re-render, the consent screen and its denial; Masked as consent_after_required_actions.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"cleo\",\"enabled\":true,\"eventsEnabled\":true,\"clientScopes\":[{\"name\":\"profile\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${profileScopeConsentText}\",\"gui.order\":\"2\"}},{\"name\":\"email\",\"protocol\":\"openid-connect\",\"attributes\":{\"display.on.consent.screen\":\"true\",\"consent.screen.text\":\"${emailScopeConsentText}\",\"gui.order\":\"1\"}}],\"defaultDefaultClientScopes\":[\"profile\",\"email\"],\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000000273\",\"username\":\"ann\",\"enabled\":true,\"email\":\"ann@localhost\",\"emailVerified\":true,\"firstName\":\"Ann\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"requiredActions\":[\"UPDATE_PASSWORD\"]}],\"clients\":[{\"clientId\":\"http://sp.example.com/app\",\"name\":\"URL App\",\"secret\":\"secret\",\"publicClient\":false,\"consentRequired\":true,\"defaultClientScopes\":[\"profile\",\"email\"],\"redirectUris\":[\"http://127.0.0.1:8500/callback/oauth\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cleo/protocol/openid-connect/auth?response_type=code&client_id=http%3A%2F%2Fsp.example.com%2Fapp&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "s": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "h": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "the login page: form action, reset-credentials and registration links carry the URL client_id"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cleo/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "body": "username=ann&password=wrong&credentialId=",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "a failed login: the page again, form action"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cleo/login-actions/authenticate?client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}&execution={{exec}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page by GET"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cleo/login-actions/authenticate?session_code={{code}}&execution={{exec}}&client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "body": "username=ann&password=password&credentialId=",
+      "capture": {
+        "ra": {
+          "header": "Location",
+          "regex": "^https?://[^/]+(/realms/cleo/login-actions/required-action\\?.*)$"
+        }
+      },
+      "note": "ann has UPDATE_PASSWORD"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "{{ra}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "login-update-password.ftl: form action"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cleo/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "body": "password-new=new-pass&password-confirm=other-pass",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "mismatch: the page again"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cleo/login-actions/required-action?session_code={{code}}&execution=UPDATE_PASSWORD&client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "body": "password-new=new-pass&password-confirm=new-pass",
+      "capture": {
+        "grant": "name=\"code\" value=\"([^\"]+)\""
+      },
+      "note": "the consent screen"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/cleo/login-actions/consent?client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "body": "code={{grant}}&cancel=",
+      "note": "consent denied: redirect with access_denied"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cleo/protocol/openid-connect/auth?response_type=code&client_id=http%3A%2F%2Fsp.example.com%2Fapp&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback%2Foauth&scope=openid&state=st1",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "exec": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "s": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "h": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "r": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "a second flow for the links"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cleo/login-actions/restart?client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "note": "restart login"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cleo/login-actions/reset-credentials?client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "note": "forgot password page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cleo/login-actions/registration?client_id=http%3A%2F%2Fsp.example.com%2Fapp&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{s}}; KC_AUTH_SESSION_HASH={{h}}; KC_RESTART={{r}}"
+      },
+      "note": "registration (disabled in this realm)"
+    }
+  ]
+}
