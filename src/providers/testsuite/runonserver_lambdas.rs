@@ -19,7 +19,8 @@ use crate::providers::run_on_server::{Captured, Outcome};
 
 const TEST: &str = "org.keycloak.testsuite.runonserver.RunOnServerTest";
 const WAIT_UTILS: &str = "org.keycloak.testsuite.util.WaitUtils";
-const WAIT_FOR_BRUTE_FORCE: &str = "lambda$waitForBruteForceExecutors$26a8868a$1";
+// The method's only lambda; its hash is not known (`26a8868a` did not match in run 50833734182).
+const WAIT_FOR_BRUTE_FORCE: &str = "lambda$waitForBruteForceExecutors$";
 
 // `SerializationUtil.encodeException(new ComparisonFailure("", "foo", "bar"))` (what `Assert.assertEquals("foo",
 // "bar")` throws; JUnit 4.13.2, stack trace emptied, OpenJDK 25), without the "EXCEPTION:" prefix.
@@ -51,7 +52,7 @@ pub(super) async fn run(
     method: &str,
     args: &[Value],
 ) -> Option<Result<Outcome, String>> {
-    if capturing == WAIT_UTILS && method == WAIT_FOR_BRUTE_FORCE && args.is_empty() {
+    if capturing == WAIT_UTILS && method.starts_with(WAIT_FOR_BRUTE_FORCE) && args.is_empty() {
         return Some(Ok(Outcome::Nothing));
     }
     let step = recognise(capturing, method, args)?;
@@ -82,7 +83,12 @@ mod tests {
 
     #[tokio::test]
     async fn the_brute_force_wait_answers_nothing() {
-        let r = run(WAIT_UTILS, WAIT_FOR_BRUTE_FORCE, &[]).await;
+        let r = run(
+            WAIT_UTILS,
+            "lambda$waitForBruteForceExecutors$26a8868a$1",
+            &[],
+        )
+        .await;
         assert!(matches!(r, Some(Ok(Outcome::Nothing))));
         assert!(
             run(WAIT_UTILS, "lambda$other$26a8868a$1", &[])
