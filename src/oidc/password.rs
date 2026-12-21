@@ -22,7 +22,7 @@ use crate::realm::model::{Client, Execution};
 use crate::store::{self, Write};
 use crate::users::{self, User};
 
-mod x509;
+pub(crate) mod x509;
 
 const INVALID_CREDENTIALS: &str = "Invalid user credentials";
 

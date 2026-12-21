@@ -962,6 +962,9 @@ pub enum Page {
     /// `LoginFormsPages.SAML_POST_FORM` (`createSamlPostForm`): the SAML POST binding's self-submitting form; the
     /// caller sets `saml_post`.
     SamlPostForm,
+    /// `LoginFormsPages.X509_CONFIRM` (`createX509ConfirmPage`): the browser x509 authenticator's identity
+    /// confirmation; the caller sets `x509_form`.
+    LoginX509Info,
 }
 
 impl Page {
@@ -1001,6 +1004,7 @@ impl Page {
             Page::FrontChannelLogout => "frontchannel-logout.ftl",
             Page::LogoutConfirm => "logout-confirm.ftl",
             Page::SamlPostForm => "saml-post-form.ftl",
+            Page::LoginX509Info => "login-x509-info.ftl",
         }
     }
 }
@@ -1071,6 +1075,8 @@ pub struct LoginForms {
     pub logout_confirm: Option<(String, bool)>,
     /// `samlPost` of the SAML POST form (`FreeMarkerLoginFormsProvider.setSamlPost`).
     pub saml_post: Option<SamlPostView>,
+    /// `X509ConfirmBean.formData` of the x509 confirmation page (`subjectDN`, `username`, `isUserEnabled`).
+    pub x509_form: Option<BTreeMap<String, String>>,
 }
 
 /// The `samlPost` map of the SAML POST form: the target URL and the form's fields.
@@ -1191,6 +1197,7 @@ impl LoginForms {
             frontchannel_logout: None,
             logout_confirm: None,
             saml_post: None,
+            x509_form: None,
         }
     }
 
@@ -1437,6 +1444,19 @@ impl LoginForms {
             && let Some(logout) = &self.frontchannel_logout
         {
             data.put("logout", frontchannel_logout_model(logout));
+        }
+        if page == Page::LoginX509Info {
+            // `X509ConfirmBean(formData)`: the first value of each key.
+            let map = SimpleHash::new();
+            for (key, value) in self.x509_form.iter().flatten() {
+                map.put(key, SimpleScalar::model(value.clone()));
+            }
+            data.put(
+                "x509",
+                Bean::new("org.keycloak.forms.login.freemarker.model.X509ConfirmBean")
+                    .put("formData", Some(Rc::new(map)))
+                    .model(),
+            );
         }
         if page == Page::SamlPostForm
             && let Some(post) = &self.saml_post
@@ -1730,7 +1750,9 @@ impl LoginForms {
         };
         let mut query = self.base_query();
         let path = match page {
-            Page::Login | Page::LoginUsername => realm_path("login-actions/authenticate"),
+            Page::Login | Page::LoginUsername | Page::LoginX509Info => {
+                realm_path("login-actions/authenticate")
+            }
             Page::Register => realm_path("login-actions/registration"),
             Page::LogoutConfirm => realm_path("protocol/openid-connect/logout/logout-confirm"),
             // `Urls.loginActionsDetachedInfo` with the cookie's `renderedUrlState`.

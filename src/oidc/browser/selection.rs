@@ -313,7 +313,7 @@ struct CtxWalk<'a, 'c>(&'a Ctx<'c>, &'a TabState, bool);
 fn attempts_by_name(e: &Execution) -> bool {
     matches!(
         e.authenticator.as_deref(),
-        Some("auth-cookie" | "identity-provider-redirector" | "organization")
+        Some("auth-cookie" | "identity-provider-redirector" | "organization" | super::X509_BROWSER)
     )
 }
 

@@ -1,0 +1,473 @@
+{
+  "note": "The browser flow's auth-x509-client-username-form (X509ClientCertificateAuthenticator) over HTTPS with a client certificate (--https-client-auth=request): no certificate (attempted: the login form), a certificate that maps to a user (the confirmation page, continue, ignore), one that maps to no user, a revoked one (CRL file: error messages on the login form), an empty and an expired CRL; the realm's events.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/x509/truststore.jks",
+      "--https-trust-store-password=password",
+      "--truststore-paths=/opt/keycloak/conf/x509/root.crt"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/x509/truststore.jks": {
+      "fixture": "x509/truststore.jks"
+    },
+    "conf/x509/root.crt": {
+      "fixture": "x509/root.crt"
+    },
+    "conf/x509/inter.crl": {
+      "fixture": "x509/inter.crl"
+    },
+    "conf/x509/empty.crl": {
+      "fixture": "x509/empty.crl"
+    },
+    "conf/x509/expired.crl": {
+      "fixture": "x509/expired.crl"
+    },
+    "conf/x509/badsig.crl": {
+      "fixture": "x509/badsig.crl"
+    },
+    "conf/x509/garbage.crl": {
+      "fixture": "x509/garbage.crl"
+    },
+    "conf/x509/root.crl": {
+      "fixture": "x509/root.crl"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>-?[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "mask_content_length": true,
+  "decode_jwt": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"bx\", \"enabled\": true, \"eventsEnabled\": true, \"eventsListeners\": [\"jboss-logging\"], \"enabledEventTypes\": [\"LOGIN\", \"LOGIN_ERROR\"], \"authenticationFlows\": [{\"alias\": \"f-plain\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-plain\"}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-plain\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-plain\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-revoked\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-revoked\"}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-revoked\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-revoked\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-empty\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-empty\"}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-empty\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-empty\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-expired\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-expired\"}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-expired\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-expired\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"authenticatorConfig\": [{\"alias\": \"cfg-plain\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.confirmation-page-disallowed\": \"false\"}}, {\"alias\": \"cfg-revoked\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.confirmation-page-disallowed\": \"false\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth-crl-abort-if-non-updated\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/inter.crl\"}}, {\"alias\": \"cfg-empty\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.confirmation-page-disallowed\": \"false\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth-crl-abort-if-non-updated\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/empty.crl\"}}, {\"alias\": \"cfg-expired\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.confirmation-page-disallowed\": \"false\", \"x509-cert-auth.crl-checking-enabled\": \"true\", \"x509-cert-auth-crl-abort-if-non-updated\": \"true\", \"x509-cert-auth.crl-relative-path\": \"x509/expired.crl\"}}], \"users\": [{\"username\": \"good\", \"enabled\": true, \"email\": \"good@example.com\", \"firstName\": \"good\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}, {\"username\": \"revoked\", \"enabled\": true, \"email\": \"revoked@example.com\", \"firstName\": \"revoked\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bx/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "f_plain": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-plain\"",
+        "f_revoked": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-revoked\"",
+        "f_empty": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-empty\"",
+        "f_expired": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-expired\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-plain\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_plain}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-revoked\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_revoked}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-empty\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_empty}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bx/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-expired\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_expired}}\"}}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-plain&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-plain&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/bx/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=c-plain&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "login=Continue",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-plain&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/bx/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=c-plain&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "cancel=Ignore",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/bx/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=c-plain&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "username=good&password=pw&credentialId=",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-plain&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/stranger.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-revoked&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/revoked.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-revoked&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "POST",
+      "path": "/realms/bx/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=c-revoked&tab_id={{tab}}&client_data={{data}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+      },
+      "body": "login=Continue",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-empty&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bx/protocol/openid-connect/auth?response_type=code&client_id=c-expired&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bx/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

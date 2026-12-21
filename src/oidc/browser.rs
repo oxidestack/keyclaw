@@ -376,7 +376,13 @@ pub enum Form {
     /// The test providers' `push-button-authenticator` (`PushButtonAuthenticator`): its own hand-written
     /// page ([`crate::providers::testsuite::push_button_page`]), whose post always succeeds.
     PushButton,
+    /// `auth-x509-client-username-form` (`X509ClientCertificateAuthenticator`): the identity confirmation page,
+    /// `login-x509-info.ftl`, for the user the request's client certificate maps to (the tab's user).
+    X509,
 }
+
+/// `X509ClientCertificateAuthenticatorFactory.PROVIDER_ID`.
+pub const X509_BROWSER: &str = "auth-x509-client-username-form";
 
 /// The organization authenticator's decision for the request (computed before the walk, [`super::organization`]) and
 /// whether the walk reached it (its notes are then committed by the caller).
@@ -1168,6 +1174,14 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
             Some(walked)
         }
         Some("auth-cookie") => Some(Walked::NotSuccessful),
+        // `X509ClientCertificateAuthenticator.authenticate`: no client certificate is attempted; with one the
+        // callers decide ahead of the walk ([`crate::oidc::password::x509::browser`]): an attempted one is among
+        // `completed` as `ATTEMPTED`, any other shows the confirmation page.
+        Some(X509_BROWSER) => Some(if crate::tls::client_certificates().is_empty() {
+            Walked::NotSuccessful
+        } else {
+            Walked::Challenge(e, Form::X509)
+        }),
         Some("identity-provider-redirector") => Some(
             match ctx.redirector.and_then(|r| r.target(e, ctx.configs)) {
                 Some(_) => Walked::Challenge(e, Form::IdpRedirect),
@@ -1699,6 +1713,7 @@ pub fn form_of(flow: &[Execution], id: &str) -> Option<Form> {
                 Some("webauthn-authenticator") => Some(Form::WebAuthn),
                 Some("webauthn-authenticator-passwordless") => Some(Form::WebAuthnPasswordless),
                 Some("organization") => Some(Form::Organization),
+                Some(X509_BROWSER) => Some(Form::X509),
                 a if crate::providers::click_through::is(a) => Some(Form::ClickThrough),
                 a if crate::providers::testsuite::is_push_button(a) => Some(Form::PushButton),
                 _ => None,
@@ -2229,6 +2244,9 @@ pub struct FormState {
     /// The caller's own `context.setAuthenticationSelections` count for the try another way link (a flow other than
     /// the browser flow: the direct grant); `None` resolves the browser flow's selections.
     pub selections: Option<usize>,
+    /// The messages a failed browser x509 attempt put on the session's form provider (`createErrorResponse`), which
+    /// the next form shows joined by blanks (`MessageBean.summary`) as errors.
+    pub x509_errors: Vec<String>,
 }
 
 /// What `DefaultLocaleSelectorProvider` reads: the tab's `locale_user_requested` auth note and
@@ -2430,6 +2448,33 @@ pub async fn form_page(
         )
         .await;
     }
+    // `createSuccessResponse`: the confirmation page's `formData` for the tab's user (`context.getUser()`).
+    let mut x509_form = None;
+    if form == Form::X509 {
+        let user = match tab_state.user_id.as_deref() {
+            Some(id) => match crate::users::by_id_in(&realm.id, id).await {
+                Ok(user) => user,
+                Err(e) => {
+                    super::log_uncaught(&e);
+                    return crate::theme::resources::server_error(realm, "unknown_error");
+                }
+            },
+            None => None,
+        };
+        let mut data = BTreeMap::new();
+        data.insert(
+            "username".to_owned(),
+            user.map_or_else(|| "unknown user".to_owned(), |u| u.username),
+        );
+        if let Some(subject) = super::password::x509::browser::subject_dn() {
+            data.insert("subjectDN".to_owned(), subject);
+        }
+        data.insert("isUserEnabled".to_owned(), "true".to_owned());
+        x509_form = Some(data);
+        // `AuthenticationContextBean.showUsername`: the identity the certificate mapped to.
+        state.show_username = true;
+        state.attempted_username = tab.attempted_username.clone();
+    }
     let username_hidden_note = tab_state.note(super::organization::USERNAME_HIDDEN) == Some("true");
     if username_hidden_note && form == Form::UsernamePassword {
         state.username_hidden = true;
@@ -2603,6 +2648,7 @@ pub async fn form_page(
         Form::Organization | Form::Username => Page::LoginUsername,
         Form::Password => Page::LoginPassword,
         // Never rendered: the authorization endpoint redirects instead; the flow's error page.
+        Form::X509 => Page::LoginX509Info,
         Form::IdpRedirect | Form::CredentialSetupRequired | Form::DenyAccess | Form::PushButton => {
             Page::Login
         }
@@ -2642,6 +2688,7 @@ pub async fn form_page(
             | Page::LoginWebauthn
             | Page::LoginWebauthnError
             | Page::SelectAuthenticator
+            | Page::LoginX509Info
     ) {
         forms.auth_session_id = Some(root_id.to_owned());
     }
@@ -2709,6 +2756,15 @@ pub async fn form_page(
         forms.message_type = MessageType::Success;
     }
     forms.form_data = state.form_data;
+    forms.x509_form = x509_form;
+    if !state.x509_errors.is_empty() {
+        forms.messages = state
+            .x509_errors
+            .iter()
+            .map(|m| FormMessage::new(m))
+            .collect();
+        forms.message_type = MessageType::Error;
+    }
     if let Some((field, message)) = state.error {
         forms.messages = vec![FormMessage {
             field: Some(field),

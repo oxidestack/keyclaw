@@ -6,6 +6,7 @@
 //! The revocation and trust checks are [`validator`]'s; what it leaves out answers "unsupported direct
 //! grant flow".
 
+pub(crate) mod browser;
 mod validator;
 
 use std::collections::HashMap;
@@ -566,6 +567,62 @@ async fn find(
     })
 }
 
+/// How `CertificateValidator`'s chain of checks ended.
+enum Validation {
+    Passed,
+    /// The `GeneralSecurityException`'s message.
+    Failed(String),
+    /// A configuration the port leaves out ([`validator::Failure::Unsupported`]).
+    Unsupported,
+}
+
+/// `new CertificateValidatorBuilder()...build(certs)` then `checkRevocationStatus`, `validateTrust`, `validateKeyUsage`,
+/// `validateExtendedKeyUsage`, `validatePolicy` and `validateTimestamps`, for the direct grant and the browser flow.
+fn run_validation(
+    config: &HashMap<String, String>,
+    chain: &[Vec<u8>],
+    cert: &Cert,
+) -> Result<Validation, String> {
+    // `CertificatePolicyModeType.parse` while the validator is built: an unknown mode is `IndexOutOfBoundsException`.
+    let mode_known = config
+        .get(CERTIFICATE_POLICY_MODE)
+        .is_none_or(|m| m.eq_ignore_ascii_case("All") || m.eq_ignore_ascii_case("Any"));
+    if !mode_known {
+        return Ok(Validation::Failed("mode".to_owned()));
+    }
+    let settings = validator::Settings {
+        crl: flag(config, ENABLE_CRL),
+        crldp: flag(config, ENABLE_CRLDP),
+        crl_path: config.get(CRL_RELATIVE_PATH).map(String::as_str),
+        abort_if_non_updated: flag(config, CRL_ABORT_IF_NON_UPDATED),
+        ocsp: flag(config, ENABLE_OCSP),
+        ocsp_fail_open: flag(config, OCSP_FAIL_OPEN),
+        ocsp_responder: config.get(OCSPRESPONDER_URI).map(String::as_str),
+        ocsp_responder_cert: config.get(OCSPRESPONDER_CERTIFICATE).map(String::as_str),
+        trust: flag(config, REVALIDATE_CERTIFICATE),
+    };
+    let checked = if settings.crl || settings.ocsp || settings.trust {
+        let Some(parsed) = chain
+            .iter()
+            .map(|der| validator::Cert::parse(der))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Err("unparseable client certificate chain".into());
+        };
+        validator::check(&settings, &parsed)
+    } else {
+        Ok(())
+    };
+    Ok(match checked {
+        Ok(()) => match validate(config, chain, cert) {
+            Ok(()) => Validation::Passed,
+            Err(m) => Validation::Failed(m),
+        },
+        Err(validator::Failure::Message(m)) => Validation::Failed(m),
+        Err(validator::Failure::Unsupported) => Validation::Unsupported,
+    })
+}
+
 /// `ValidateX509CertificateUsername.authenticate`.
 pub(super) async fn authenticate(
     realm: &Realm,
@@ -608,41 +665,10 @@ pub(super) async fn authenticate(
         event.error("user_not_found");
         return Ok(failure(401, "invalid_request", "Configuration is missing."));
     };
-    // `CertificatePolicyModeType.parse` while the validator is built: an unknown mode is `IndexOutOfBoundsException`.
-    let mode_known = config
-        .get(CERTIFICATE_POLICY_MODE)
-        .is_none_or(|m| m.eq_ignore_ascii_case("All") || m.eq_ignore_ascii_case("Any"));
-    let validated = if !mode_known {
-        Err("mode".to_owned())
-    } else {
-        let settings = validator::Settings {
-            crl: flag(config, ENABLE_CRL),
-            crldp: flag(config, ENABLE_CRLDP),
-            crl_path: config.get(CRL_RELATIVE_PATH).map(String::as_str),
-            abort_if_non_updated: flag(config, CRL_ABORT_IF_NON_UPDATED),
-            ocsp: flag(config, ENABLE_OCSP),
-            ocsp_fail_open: flag(config, OCSP_FAIL_OPEN),
-            ocsp_responder: config.get(OCSPRESPONDER_URI).map(String::as_str),
-            ocsp_responder_cert: config.get(OCSPRESPONDER_CERTIFICATE).map(String::as_str),
-            trust: flag(config, REVALIDATE_CERTIFICATE),
-        };
-        let checked = if settings.crl || settings.ocsp || settings.trust {
-            let Some(parsed) = chain
-                .iter()
-                .map(|der| validator::Cert::parse(der))
-                .collect::<Option<Vec<_>>>()
-            else {
-                return Err("unparseable client certificate chain".into());
-            };
-            validator::check(&settings, &parsed)
-        } else {
-            Ok(())
-        };
-        match checked {
-            Ok(()) => validate(config, &chain, &cert),
-            Err(validator::Failure::Message(m)) => Err(m),
-            Err(validator::Failure::Unsupported) => return Ok(Step::End(Flow::Unsupported)),
-        }
+    let validated = match run_validation(config, &chain, &cert)? {
+        Validation::Passed => Ok(()),
+        Validation::Failed(message) => Err(message),
+        Validation::Unsupported => return Ok(Step::End(Flow::Unsupported)),
     };
     if let Err(message) = validated {
         log(crate::logging::Level::Error, CATEGORY, &message);

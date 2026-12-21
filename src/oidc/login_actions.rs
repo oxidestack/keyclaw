@@ -834,6 +834,14 @@ async fn process(
             })
             .await;
         }
+        Some(Form::X509) => {
+            return boxed(|| {
+                x509_confirmation(
+                    request, realm, client, root, tab, &flow, &posted, cookies, headers, event,
+                )
+            })
+            .await;
+        }
         Some(form @ (Form::Otp | Form::RecoveryCodes)) => {
             return boxed(|| {
                 second_factor(
@@ -2456,6 +2464,81 @@ async fn render(
         }
     }
     browser::form_page(request, realm, client, root_id, tab, form, state, headers).await
+}
+
+/// `X509ClientCertificateAuthenticator.action`: `cancel` clears the user and attempts the execution, so the flow goes
+/// on to its next form (the login form); anything else succeeds with the confirmed user (`CLIENT_CERT`), as a
+/// click-through's answer does.
+#[allow(clippy::too_many_arguments)]
+async fn x509_confirmation(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    mut root: auth_session::RootSession,
+    mut tab: AuthSession,
+    flow: &[crate::realm::model::Execution],
+    posted: &Params,
+    mut cookies: Cookies<'_>,
+    mut headers: Headers,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    let mut state = required_actions::state(&root.id, &tab.tab_id);
+    if posted.first("cancel").is_some() || state.user_id.is_none() {
+        // `context.clearUser(); context.attempted()`.
+        state.user_id = None;
+        required_actions::put_state(&root.id, &tab.tab_id, state);
+        let mut done = script_authenticator::scripts_done(&root.id, &tab.tab_id);
+        done.extend(
+            tab.execution
+                .iter()
+                .map(|id| format!("{}{id}", browser::ATTEMPTED)),
+        );
+        script_authenticator::save_scripts_done(&root.id, &tab.tab_id, &done);
+        let completed: Vec<&str> = done.iter().map(String::as_str).collect();
+        headers.cookies(cookies);
+        let response = match browser::first_step(flow, &completed) {
+            Some(browser::Step::Challenge(e, form)) => {
+                tab.execution = Some(e.id.clone());
+                let state = FormState {
+                    replace_history: true,
+                    ..FormState::default()
+                };
+                browser::form_page(
+                    request, realm, client, &root.id, &mut tab, form, state, headers,
+                )
+                .await
+            }
+            _ => {
+                browser::unknown_user_page(
+                    request, realm, client, &root.id, &tab, headers, true, event,
+                )
+                .await
+            }
+        };
+        save(&mut root, tab);
+        return Ok(response);
+    }
+    // `recordX509CertificateAuditDataViaContextEvent`, then `context.success(CLIENT_CERT)`.
+    super::password::x509::browser::record_details(event);
+    if let Some(name) = &tab.attempted_username {
+        event.detail("username", Some(name));
+    }
+    boxed(|| {
+        click_through(
+            request,
+            realm,
+            client,
+            root,
+            tab,
+            flow,
+            Form::X509,
+            posted,
+            cookies,
+            headers,
+            event,
+        )
+    })
+    .await
 }
 
 /// `ClickThroughAuthenticator.action` (`crate::providers::click_through`): `cancel` renders its form again; anything
