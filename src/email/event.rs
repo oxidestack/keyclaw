@@ -84,8 +84,9 @@ fn get_array(value: &str) -> Option<Vec<String>> {
     (!items.is_empty()).then_some(items)
 }
 
-/// The listener's included events for this server, resolved by [`init`] at start.
-static CONFIGURED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+/// The listener's included events for this server, resolved by [`init`] at start and changed by the testing
+/// endpoints ([`add`], [`remove`]): `EmailEventListenerProviderFactory.includedEvents`.
+static CONFIGURED: std::sync::RwLock<Option<Vec<String>>> = std::sync::RwLock::new(None);
 
 /// [`included_events`] of the server options `spi-events-listener--email--include-events` / `--exclude-events`
 /// (legacy single-dash forms too).
@@ -105,21 +106,48 @@ fn from_server_options() -> Result<Vec<String>, String> {
 /// org.keycloak.events.EventType.<NAME>`, reported as "Failed to start quarkus").
 pub fn init() -> Result<(), String> {
     let set = from_server_options()?;
-    let _ = CONFIGURED.set(set);
+    *CONFIGURED
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(set);
     Ok(())
 }
 
-/// The listener's included events for this server: what [`init`] resolved at start (resolved here when nothing
-/// called it, as in unit tests; a name the start would have refused is that failure).
-pub fn configured() -> &'static [String] {
-    CONFIGURED.get_or_init(|| {
+/// Runs `f` on the included events, resolved first when nothing called [`init`] (as in unit tests; a name the start
+/// would have refused is that failure).
+fn with_set<R>(f: impl FnOnce(&mut Vec<String>) -> R) -> R {
+    let mut guard = CONFIGURED
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let set = guard.get_or_insert_with(|| {
         from_server_options().unwrap_or_else(|e| panic!("the start refuses this option: {e}"))
-    })
+    });
+    f(set)
+}
+
+/// Whether the listener includes `event_type`: what [`init`] resolved at start, changed by [`add`] / [`remove`].
+pub fn includes(event_type: &str) -> bool {
+    with_set(|set| set.iter().any(|t| t == event_type))
+}
+
+/// `addIncludedEvents` (testing `email-event-listener-provide/add-events`): `includedEvents.addAll`.
+pub fn add(types: &[String]) {
+    with_set(|set| {
+        for t in types {
+            if !set.contains(t) {
+                set.push(t.clone());
+            }
+        }
+    });
+}
+
+/// `removeIncludedEvents` (testing `email-event-listener-provide/remove-events`): `includedEvents.removeAll`.
+pub fn remove(types: &[String]) {
+    with_set(|set| set.retain(|t| !types.contains(t)));
 }
 
 /// `sendEvent(event)` for the user in `locale` (`session.getContext().resolveLocale(user)`, the caller's): the
 /// provider's mail or its failure (a type without an `event-<type>.ftl` template fails, as on Keycloak). The caller
-/// has checked the type against [`configured`].
+/// has checked the type against [`includes`].
 pub fn render_for(
     realm: EmailRealm,
     user: EmailUser,

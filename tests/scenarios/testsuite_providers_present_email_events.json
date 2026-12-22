@@ -1,0 +1,347 @@
+{
+  "note": "`TestingResourceProvider.addEventsToEmailEventListenerProvider` / `removeEventsToEmailEventListenerProvider` (`testing/email-event-listener-provide/add-events` and `remove-events`, item 1486): they change the `email` listener's included events at run time, which BruteForceTest uses to add USER_DISABLED_BY_*_LOCKOUT. Here LOGIN_ERROR is removed (a failed login mails nothing), an empty or null list changes nothing, then it is added again (the mail comes back); then the answers to bad bodies, content types and methods. The mail comparison is email_event_listener's (same masks).",
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "options": {
+    "args": [
+      "start-dev",
+      "--proxy-headers=xforwarded"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "smtp": true,
+  "mask": [
+    "^Origin, .*, Authorization$",
+    "^EHLO (?<masked>.+)$",
+    "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+    "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+    "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+    "account on (?<masked>.*)$",
+    "^(?<masked>[0-9=A-F:P]*M) from ",
+    "you, (?<masked>[a-z ]*)=$",
+    "^(?<masked>[a-z ]*)\\.(</p>)?$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"mailev\", \"enabled\": true, \"eventsListeners\": [\"email\"], \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"auto@keycloak.org\"}, \"users\": [{\"username\": \"test\", \"enabled\": true, \"email\": \"test@local\", \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"unverified\", \"enabled\": true, \"email\": \"unverified@local\", \"emailVerified\": false, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"noemail\", \"enabled\": true, \"emailVerified\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"sslRequired\": \"none\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/remove-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"LOGIN_ERROR\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"LOGIN_ERROR\",\"LOGIN_ERROR\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/testing/email-event-listener-provide/remove-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"LOGIN_ERROR\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 0
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"LOGIN_ERROR\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/mailev/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.7"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=test&password=invalid",
+      "compare_body": true
+    },
+    {
+      "mail": 1
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"BOGUS\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"login_error\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[1]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "\"LOGIN_ERROR\""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "["
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "[\"LOGIN\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "body": "[\"LOGIN\"]"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/master/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/remove-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[\"BOGUS\"]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/remove-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/remove-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/nosuchrealm/testing/email-event-listener-provide/add-events",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/email-event-listener-provide/other",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    }
+  ]
+}
