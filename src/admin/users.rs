@@ -467,7 +467,7 @@ async fn user_resource(
                 }
                 (["configured-user-storage-credential-types"], _) => mismatch(),
                 (["unmanagedAttributes"], "GET") => {
-                    user_sessions::unmanaged_attributes(auth, target, &user)
+                    user_sessions::unmanaged_attributes(auth, target, &user).await
                 }
                 (["unmanagedAttributes"], _) => mismatch(),
                 (["federated-identity"], "GET") => {
@@ -591,8 +591,20 @@ pub(crate) fn representation(
     representation_with(p, user, kind, with_metadata, None, &profile)
 }
 
+/// [`representation`] over the profile `UserStorageManager.decorateUserProfile` decorates (a user of a user storage
+/// provider): the ui-ext brute-force user list's `profile.toRepresentation`. An `Err` is the failure message.
+pub(crate) async fn decorated_representation(
+    target: &Realm,
+    p: &Permissions<'_>,
+    user: &User,
+    kind: Kind,
+) -> Result<String, String> {
+    let profile = decorated_profile(target, user, own_attributes(user)).await?;
+    Ok(representation_with(p, user, kind, true, None, &profile))
+}
+
 /// `create(USER_API, user)`: the profile input over the user's own attributes.
-fn own_attributes(user: &User) -> Vec<(String, Vec<Option<String>>)> {
+pub(crate) fn own_attributes(user: &User) -> Vec<(String, Vec<Option<String>>)> {
     up::user_attributes(user)
         .into_iter()
         .map(|(k, v)| (k, v.into_iter().map(Some).collect()))
@@ -661,7 +673,7 @@ fn read_only_uncaught(detail: &str, user: &User) -> Response {
 }
 
 /// `create(USER_API, user)` with the linked user storage provider's decoration (`Profile::decorated`).
-async fn decorated_profile<'a>(
+pub(crate) async fn decorated_profile<'a>(
     target: &'a Realm,
     user: &'a User,
     attributes: Vec<(String, Vec<Option<String>>)>,
