@@ -599,10 +599,11 @@ fn request_url(settings: &Settings, scheme: &str, request: &Request) -> Url {
         scheme,
         host,
         parse_port(&port.unwrap_or_default(), None).map(i32::from),
-        if settings.relative_path.is_empty() {
-            "/".into()
-        } else {
+        // The context path with its closing slash: `getBaseUri` ends `/auth/` for `http-relative-path=/auth`.
+        if settings.relative_path.ends_with('/') {
             settings.relative_path.clone()
+        } else {
+            format!("{}/", settings.relative_path)
         },
     )
 }
