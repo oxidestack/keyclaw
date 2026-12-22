@@ -123,6 +123,7 @@ fn grant_provider(idp: &IdentityProvider) -> Option<Provider<'_>> {
         "oidc"
         | "keycloak-oidc"
         | crate::realm::idps::TEST_KEYCLOAK_OIDC
+        | crate::realm::idps::LEGACY_ID_IDP
         | "google"
         | "gitlab"
         | "linkedin-openid-connect" => Some(Provider::Oidc(idp)),

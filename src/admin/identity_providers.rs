@@ -1011,6 +1011,14 @@ async fn delete(
                 ("identity_provider", json!(alias)),
             ],
         });
+        // `JpaUserFederatedStorageProvider.preRemove(realm, provider)`: the links of storage users.
+        writes.push(Write::Delete {
+            table: "broker_link",
+            key: vec![
+                ("realm_id", json!(target.id)),
+                ("identity_provider", json!(alias)),
+            ],
+        });
     }
     writes.push(Write::Delete {
         table: "identity_provider_config",
@@ -1443,7 +1451,9 @@ fn parse_config(provider_id: &str, file: &str) -> Result<Vec<(String, String)>, 
             ));
             error(None, 500, SERVER_ERROR)
         }),
-        ("oidc" | "keycloak-oidc" | idps::TEST_KEYCLOAK_OIDC, _) => parse_discovery(file, true),
+        ("oidc" | "keycloak-oidc" | idps::TEST_KEYCLOAK_OIDC | idps::LEGACY_ID_IDP, _) => {
+            parse_discovery(file, true)
+        }
         ("oauth2", _) => parse_discovery(file, false),
         (_, Kind::Spiffe | Kind::Kubernetes | Kind::JwtGrant) => {
             super::log_uncaught("java.lang.UnsupportedOperationException");
@@ -1780,7 +1790,13 @@ fn mapper_type_ids(provider_id: &str) -> Option<Vec<&'static str>> {
             attribute,
             "oidc-username-idp-mapper",
         ],
-        ("keycloak-oidc" | idps::OVERWRITTEN_MAPPERS | idps::TEST_KEYCLOAK_OIDC, _) => vec![
+        (
+            "keycloak-oidc"
+            | idps::OVERWRITTEN_MAPPERS
+            | idps::TEST_KEYCLOAK_OIDC
+            | idps::LEGACY_ID_IDP,
+            _,
+        ) => vec![
             "oidc-advanced-group-idp-mapper",
             session,
             "oidc-user-attribute-idp-mapper",
