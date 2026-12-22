@@ -2971,7 +2971,9 @@ async fn validate(
     // `findUserByNameOrEmail`'s `ModelDuplicateException`, from the local store (`Err(())`, two users with the email)
     // or from an `ldap` component's import (`UserError::Duplicate`): `setDuplicateUserChallenge`.
     let found = match password::find_user(realm, username).await {
-        Ok(found) => found.map_err(|()| crate::ldap::Duplicate::Email),
+        // `JpaUserProvider.ensureEmailConstraint` throws a `ModelDuplicateException` without a field name, so the
+        // challenge is the username one.
+        Ok(found) => found.map_err(|()| crate::ldap::Duplicate::Username),
         Err(crate::users::UserError::Duplicate(d)) => {
             crate::ldap::log_model_duplicate(&d);
             Err(d.field)
