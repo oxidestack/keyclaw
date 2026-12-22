@@ -50,13 +50,8 @@ fn decode(artifact: &str) -> Result<Vec<u8>, String> {
 
 /// The redirect binding's encoding of a document: raw deflate, base64.
 pub fn deflate_base64(document: &str) -> Result<String, String> {
-    use std::io::Write;
-    let mut deflater =
-        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-    deflater
-        .write_all(document.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let deflated = deflater.finish().map_err(|e| e.to_string())?;
+    let deflated = crate::crypto::zlib::java_deflate(document.as_bytes())
+        .ok_or("zlib failed to deflate the document")?;
     Ok(crate::crypto::b64(&deflated))
 }
 

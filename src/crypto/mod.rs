@@ -8,6 +8,7 @@ pub mod eddsa;
 pub mod jwk;
 pub mod keystore;
 pub mod prime;
+pub mod zlib;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
