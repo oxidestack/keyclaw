@@ -469,6 +469,8 @@ async fn transient_session(
             notes: serde_json::Map::new(),
             action: None,
         }),
+        broker_session_id: None,
+        broker_user_id: None,
     }))
 }
 

@@ -148,7 +148,12 @@ pub async fn handle(request: &Request) -> Option<Response> {
     }
     if !matches!(
         endpoint,
-        "token" | "token/introspect" | "revoke" | "userinfo" | "logout"
+        "token"
+            | "token/introspect"
+            | "revoke"
+            | "userinfo"
+            | "logout"
+            | "logout/backchannel-logout"
     ) {
         return None;
     }
@@ -298,7 +303,10 @@ async fn other_endpoint(request: &Request, realm: &Realm, endpoint: &str) -> Res
     let method = request.method.as_str();
     let resource = matches!(
         (endpoint, method),
-        ("revoke" | "token/introspect" | "logout", "POST") | ("userinfo", "GET" | "POST")
+        (
+            "revoke" | "token/introspect" | "logout" | "logout/backchannel-logout",
+            "POST"
+        ) | ("userinfo", "GET" | "POST")
     );
     if let Some(e) = uri_failure(request, realm).filter(|_| resource) {
         log_uncaught(&e);
@@ -328,6 +336,7 @@ async fn other_endpoint(request: &Request, realm: &Realm, endpoint: &str) -> Res
         ("userinfo", "GET" | "POST") => userinfo::handle(request, realm).await,
         ("userinfo", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "GET, HEAD, OPTIONS")),
         ("logout", "POST") => logout::handle(request, realm).await,
+        ("logout/backchannel-logout", "POST") => logout::incoming::handle(request, realm).await,
         ("logout", "OPTIONS") => Ok(reply::preflight(request, Some(realm), "GET, HEAD, OPTIONS")),
         _ => Ok(json(Some(realm), 405, METHOD_NOT_ALLOWED)),
     };
