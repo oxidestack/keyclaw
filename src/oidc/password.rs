@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use super::cookies::{self, Cookies};
 use super::event::{EventBuilder, details};
 use super::jose;
+use super::login_actions::required_actions;
 use super::session::{self, NewSession};
 use super::tokens::{self, Claims, Context, Target};
 use super::{Answer, CorsMode, Params};
@@ -281,6 +282,8 @@ struct Walk {
     /// `AbstractUsernameFormAuthenticator.ATTEMPTED_USERNAME`, which `attachSession` names as the event's username
     /// instead of the user's own.
     attempted_username: Option<String>,
+    /// `AuthenticationManager.PASSWORD_VALIDATED`: `direct-grant-validate-password` accepted the password.
+    password_validated: bool,
 }
 
 impl Walk {
@@ -1084,6 +1087,7 @@ async fn authenticate(
                 )));
             }
             writes.extend(rehash);
+            walk.password_validated = true;
             Ok(Step::Success)
         }
         Some("direct-grant-validate-otp") => {
@@ -1368,101 +1372,40 @@ async fn error_page(
     crate::realm::http::security_headers(r, Some(realm), true).body(body)
 }
 
-/// `AuthenticationProcessor.evaluateRequiredActionTriggers`: the triggers of the enabled providers, in the realm's
-/// order. Returns whether the auth session gained a required action; user changes go to `writes`, cookies to
-/// `cookies`.
+/// `AuthenticationManager.evaluateRequiredActionTriggers` of the direct grant: the browser login's one evaluation
+/// ([`required_actions::evaluate_triggers`]) on a tab state of its own, with the `PASSWORD_VALIDATED` note
+/// `direct-grant-validate-password` sets. Returns whether the auth session gained a required action; user changes
+/// are stored by the evaluation, cookies go to `cookies`.
 async fn evaluate_required_actions(
     realm: &Realm,
     client: &Client,
     scope: Option<&str>,
+    password_validated: bool,
     user: &mut User,
-    writes: &mut Vec<Write>,
     cookies: &mut Cookies<'_>,
 ) -> Result<bool, String> {
-    let mut session_actions = false;
-    for provider in realm.required_actions.iter().filter(|p| p.enabled) {
-        match provider.provider_id.as_str() {
-            "VERIFY_EMAIL" => {
-                if realm.column_bool("verify_email")
-                    && !user.email_verified
-                    && !user.required_actions.iter().any(|a| a == "UPDATE_EMAIL")
-                    && !user.required_actions.iter().any(|a| a == "VERIFY_EMAIL")
-                {
-                    user.required_actions.push("VERIFY_EMAIL".into());
-                    // A federated user's required actions are `fed_user_required_action` rows.
-                    writes.extend(super::login_actions::required_actions::through_storage(
-                        user,
-                        vec![Write::Insert {
-                            table: "user_required_action",
-                            values: vec![
-                                ("user_id", json!(user.id)),
-                                ("required_action", json!("VERIFY_EMAIL")),
-                            ],
-                        }],
-                    ));
-                }
-            }
-            "UPDATE_PASSWORD" => {
-                let policy = PasswordPolicy::parse(realm.column_str("password_policy"));
-                let days = policy
-                    .terms
-                    .iter()
-                    .find(|(n, _)| n == "forceExpiredPasswordChange")
-                    .and_then(|(_, v)| v.as_deref()?.parse::<i64>().ok());
-                if let (Some(days), Some(password)) = (days, user.password()) {
-                    let expired = password
-                        .created_date
-                        .is_none_or(|c| now_millis() / 1000 * 1000 - c > days * 86_400_000);
-                    if expired && !user.required_actions.iter().any(|a| a == "UPDATE_PASSWORD") {
-                        user.required_actions.push("UPDATE_PASSWORD".into());
-                        writes.push(Write::Insert {
-                            table: "user_required_action",
-                            values: vec![
-                                ("user_id", json!(user.id)),
-                                ("required_action", json!("UPDATE_PASSWORD")),
-                            ],
-                        });
-                    }
-                }
-            }
-            "VERIFY_PROFILE" => {
-                // `requestedScopePredicate`: `getRequestedClientScopes` of the auth session's `scope` note.
-                let scopes = tokens::requested_client_scopes(realm, client, scope)
-                    .into_iter()
-                    .map(|s| match s {
-                        tokens::Scope::Scope(s) => s.name.clone(),
-                        tokens::Scope::Client(c) => c.client_id.clone(),
-                    })
-                    .collect();
-                let errors = crate::main_plane::boxed(|| {
-                    crate::user_profile::form::verify_profile_errors(realm, user, scopes)
-                })
-                .await?;
-                if errors.is_empty() {
-                    if user.required_actions.iter().any(|a| a == "VERIFY_PROFILE") {
-                        user.required_actions.retain(|a| a != "VERIFY_PROFILE");
-                        writes.push(Write::Delete {
-                            table: "user_required_action",
-                            key: vec![
-                                ("user_id", json!(user.id)),
-                                ("required_action", json!("VERIFY_PROFILE")),
-                            ],
-                        });
-                    }
-                } else {
-                    session_actions = true;
-                }
-            }
-            // `UpdateUserLocaleAction.evaluateTriggers`: no `USER_REQUEST_LOCALE` note in a direct grant, so the
-            // user's `locale` attribute, whatever the realm supports, or an expired cookie.
-            "update_user_locale" => match user.first_attribute("locale") {
-                Some(locale) => cookies.set(cookies::LOCALE, &locale),
-                None => cookies.expire(cookies::LOCALE),
-            },
-            _ => {}
+    let mut state = required_actions::TabState::default();
+    if password_validated {
+        state.set_note(required_actions::PASSWORD_VALIDATED, "true");
+    }
+    let scopes = crate::user_profile::form::requested_scope_names(realm, client, scope);
+    crate::main_plane::boxed(|| {
+        required_actions::evaluate_triggers(realm, user, &mut state, &[], scopes)
+    })
+    .await?;
+    // `UpdateUserLocaleAction.evaluateTriggers`: no `USER_REQUEST_LOCALE` note in a direct grant, so the user's
+    // `locale` attribute, whatever the realm supports, or an expired cookie.
+    if realm
+        .required_actions
+        .iter()
+        .any(|p| p.enabled && p.provider_id == "update_user_locale")
+    {
+        match user.first_attribute("locale") {
+            Some(locale) => cookies.set(cookies::LOCALE, &locale),
+            None => cookies.expire(cookies::LOCALE),
         }
     }
-    Ok(session_actions)
+    Ok(!state.required_actions.is_empty())
 }
 
 /// `ResourceOwnerPasswordCredentialsGrantType.process`.
@@ -1621,8 +1564,8 @@ async fn authenticate_and_issue<'a>(
         realm,
         client,
         params.first("scope"),
+        walk.password_validated,
         &mut user,
-        &mut writes,
         &mut cookies,
     )
     .await?;
