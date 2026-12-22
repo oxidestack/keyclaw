@@ -517,7 +517,12 @@ pub fn create_client_model(
 /// `setupClientServiceAccountsAndAuthorizationOnImport` -> `ClientManager.enableServiceAccount` for an imported client
 /// without a service account user: the user, then the `service_account` scope as a default scope. A client whose
 /// service account came with the import is left as it is.
-pub fn enable_service_account(st: &mut Staging, realm_id: &str, client: &Created) {
+pub fn enable_service_account(
+    st: &mut Staging,
+    realm_id: &str,
+    client: &Created,
+    with_scope: bool,
+) {
     if st
         .find(
             "user_entity",
@@ -541,7 +546,8 @@ pub fn enable_service_account(st: &mut Staging, realm_id: &str, client: &Created
             json!(client.id),
         );
     }
-    if let Some(scope) = client_scope_by_name(st, realm_id, "service_account") {
+    // `ClientManager.enableServiceAccount`: no `service_account` scope for a client with a client type.
+    if with_scope && let Some(scope) = client_scope_by_name(st, realm_id, "service_account") {
         if let Some(i) = st.position("client_scope_client", |r| {
             r.str("client_id") == client.id
                 && r.str("scope_id") == scope.0

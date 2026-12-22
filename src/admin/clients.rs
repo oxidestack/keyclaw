@@ -1007,6 +1007,8 @@ fn representation_nodes<'a>(
     authorization: impl Into<Authorization<'a>>,
 ) -> String {
     let authorization = authorization.into();
+    let typed = super::client_types::effective(target, c);
+    let c = typed.as_ref().unwrap_or(c);
     let col = |name: &str| c.columns.get(name).cloned().unwrap_or(Value::Null);
     let mut parts: Vec<String> = Vec::new();
     let mut put =
@@ -1026,6 +1028,10 @@ fn representation_nodes<'a>(
         if let Some(v) = s(col(column)) {
             put(field, v);
         }
+    }
+    // `ModelToRepresentation.toRepresentation`: `rep.setType(clientModel.getType())`; the attribute is not listed.
+    if let Some(t) = c.attribute("type") {
+        put("type", json_string(t));
     }
     put("surrogateAuthRequired", b(col("surrogate_auth_required")));
     put("enabled", b(col("enabled")));
@@ -1451,10 +1457,8 @@ fn unsupported(rep: &Value) -> Option<String> {
         Some(Value::Array(a)) => !a.is_empty(),
         Some(_) => true,
     };
-    for name in ["clientTemplate", "type"] {
-        if non_empty(name) {
-            return Some(name.to_owned());
-        }
+    if non_empty("clientTemplate") {
+        return Some("clientTemplate".to_owned());
     }
     match text(field(rep, "protocol")).as_deref() {
         None | Some("openid-connect" | "saml") => None,
@@ -1509,10 +1513,16 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             return r;
         }
     }
-    let rep = rep;
     if let Some(property) = unsupported(&rep) {
         return refuse(target, &property);
     }
+    // `RepresentationToModel.createClient`: the client type's say over the representation.
+    let given = rep.clone();
+    let typed = match super::client_types::check(target, &mut rep, None) {
+        Ok(typed) => typed,
+        Err(r) => return r,
+    };
+    let rep = rep;
     // `JpaRealmProvider.addClient`: `ModelValidationException`, answered by `createClientModel`.
     if text(field(&rep, "id")).is_some_and(|id| id.encode_utf16().count() > 36) {
         return error(
@@ -1524,7 +1534,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
     // `getAuthorizationServicesEnabled()`: `authorizationSettings` alone counts.
     let authorization = crate::authz::enabled()
         && crate::authz::resource_server::authorization_services_enabled(&rep);
-    let (mut st, created) = match stage_create_with(target, &rep, authorization).await {
+    let (mut st, created) = match stage_create_with(target, &rep, authorization, typed).await {
         Ok(c) => c,
         Err(Failure::Conflict(_)) => {
             if let Some(client_id) = text(field(&rep, "clientId")) {
@@ -1602,7 +1612,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         Err(r) => return r,
     }
     // `resourceRep.setId(client.getId())`.
-    let mut members = event_members(&body, &rep);
+    let mut members = event_members(&body, &given);
     members.push(("id".into(), Json::String(created.id.clone())));
     let path = format!("{}/{}", relative_path(request, target), created.id);
     let ev = event(request, auth, target, "CLIENT", Operation::Create, &path)
@@ -1640,7 +1650,7 @@ pub(crate) async fn stage_create(
     target: &Realm,
     rep: &Value,
 ) -> Result<(Staging, model_clients::Created), Failure> {
-    stage_create_with(target, rep, false).await
+    stage_create_with(target, rep, false, None).await
 }
 
 /// [`stage_create`]; with `authorization`, the realm's roles, groups and users are staged too (what a resource
@@ -1649,6 +1659,7 @@ async fn stage_create_with(
     target: &Realm,
     rep: &Value,
     authorization: bool,
+    typed: Option<super::client_types::Typed>,
 ) -> Result<(Staging, model_clients::Created), Failure> {
     // An authorization import resolves other clients by `clientId` (`authz::resource_server`): it reads them all.
     let mut tables = if authorization {
@@ -1667,13 +1678,17 @@ async fn stage_create_with(
     let created = model_clients::create_client_model(&mut st, &target.id, rep)?;
     flow_binding_overrides(&mut st, target, &created.id, rep, true).map_err(Failure::Server)?;
     match created.protocol.as_str() {
-        _ if field(rep, "protocol").is_none() => {}
+        _ if field(rep, "protocol").is_none() || typed.is_some_and(|t| t.protocol) => {}
         "openid-connect" => oidc_client_defaults(&mut st, &created, rep),
         "saml" => saml_client_defaults(&mut st, &created, rep),
         _ => {}
     }
-    if boolean(field(rep, "serviceAccountsEnabled")) == Some(true) {
-        model_clients::enable_service_account(&mut st, &target.id, &created);
+    let service_accounts = match typed {
+        Some(t) => t.service_accounts,
+        None => boolean(field(rep, "serviceAccountsEnabled")) == Some(true),
+    };
+    if service_accounts {
+        model_clients::enable_service_account(&mut st, &target.id, &created, typed.is_none());
     }
     Ok((st, created))
 }
@@ -2215,7 +2230,6 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
             return r;
         }
     }
-    let rep = rep;
     // `updateClientFromRep`: changing `fullScopeAllowed` needs `requireManage(client)`, not only configure.
     if boolean(field(&rep, "fullScopeAllowed")).is_some_and(|f| f != client.full_scope_allowed)
         && let Err(r) = p.require(p.can_manage_client(&client.id))
@@ -2225,6 +2239,12 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     if let Some(property) = unsupported(&rep) {
         return refuse(target, &property);
     }
+    // `RepresentationToModel.updateClient`: the client type's say over the representation.
+    let given = rep.clone();
+    if let Err(r) = super::client_types::check(target, &mut rep, Some(client)) {
+        return r;
+    }
+    let rep = rep;
     // Only a client that has or asks for a resource server needs its rows staged.
     let authorization = crate::authz::enabled()
         && (crate::authz::resource_server::authorization_services_enabled(&rep)
@@ -2295,7 +2315,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     let path = relative_path(request, target);
     // `updateClientFromRep`: a bearer-only or public client's representation gets `authorizationServicesEnabled`
     // false before the event records it.
-    let mut members = event_members(&body, &rep);
+    let mut members = event_members(&body, &given);
     if [
         boolean(field(&rep, "bearerOnly")),
         boolean(field(&rep, "publicClient")),
@@ -2406,6 +2426,7 @@ async fn stage_update_with(
         .iter()
         .any(|(_, n)| *n == "service_account");
     let sa = boolean(field(&rep, "serviceAccountsEnabled"));
+    let typed = super::client_types::has_type(client);
     let created = model_clients::Created {
         id: client.id.clone(),
         client_id: client.client_id.clone(),
@@ -2418,11 +2439,12 @@ async fn stage_update_with(
     if sa == Some(true) {
         if sa_user.is_none() || !scope_assigned {
             set_client(&mut st, id, "service_accounts_enabled", json!(true));
-            model_clients::enable_service_account(&mut st, &target.id, &created);
+            model_clients::enable_service_account(&mut st, &target.id, &created, !typed);
             // `addServiceAccountProtocolMappersViaScope` runs whether or not the user existed: an optional
             // `service_account` scope becomes a default one (the shared helper stops at an existing user).
-            if let Some(scope) =
-                model_clients::client_scope_by_name(&st, &target.id, "service_account")
+            if !typed
+                && let Some(scope) =
+                    model_clients::client_scope_by_name(&st, &target.id, "service_account")
             {
                 if let Some(i) = st.position("client_scope_client", |r| {
                     r.str("client_id") == id
@@ -3090,11 +3112,29 @@ async fn regenerate_secret(
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
+    let policies = match AdminPolicies::of(request, auth, target).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
     let mut st = Staging::stored(tables);
+    let current = client.secret.clone().unwrap_or_default();
     let secret = generate_secret(&mut st, &client.id);
-    // `removeClientSecretRotationInfo`.
-    for name in ROTATED_SECRET_ATTRIBUTES {
-        model_clients::set_attribute(&mut st, &client.id, name, None);
+    // `ClientSecretRotationContext`: an `UPDATED` the `secret-rotation` executor answers with the rotated secret.
+    let mut rotation = None;
+    if let Some(p) = &policies {
+        let staged = staged_target(target, &st, &client.id, false);
+        let mut t = cp::Trigger::new(cp::Event::Updated);
+        t.client = Some(&staged.facts);
+        t.target = Some(&staged);
+        t.force_rotation = Some(&current);
+        match p.run(target, t) {
+            Ok(outcome) => rotation = outcome.secret_rotation,
+            Err(r) => return r,
+        }
+    }
+    match rotation {
+        Some(r) => apply_secret_rotation(&mut st, &client.id, Some(r)),
+        None => remove_secret_rotation_info(&mut st, &client.id),
     }
     let (_, writes) = st.finish();
     let rep = credential_rep(Some(&secret));
@@ -3708,7 +3748,12 @@ async fn service_account_user(
                 .unwrap_or_else(|| "openid-connect".into()),
             service_accounts_enabled: true,
         };
-        model_clients::enable_service_account(&mut st, &target.id, &created);
+        model_clients::enable_service_account(
+            &mut st,
+            &target.id,
+            &created,
+            !super::client_types::has_type(client),
+        );
         let (_, writes) = st.finish();
         if let Err(r) = commit(target, writes, None).await {
             return r;
