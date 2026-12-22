@@ -1126,7 +1126,8 @@ fn federated_identity(
             ));
         }
     }
-    let mut identity = extract_identity(realm, idp, &token_response, &access_token, &id_token)?;
+    let mut identity =
+        extract_identity(realm, idp, &token_response, Some(&access_token), &id_token)?;
     if Some(identity.id.as_str()) != id_token.get("sub").and_then(Value::as_str) {
         return Err(exception(
             "Mismatch between the subject in the id_token and the subject from the user_info endpoint",
@@ -1403,6 +1404,17 @@ pub(super) fn validate_token(
     idp: &IdentityProvider,
     encoded: Option<&str>,
 ) -> Result<Value, Failure> {
+    validate_token_with(realm, idp, encoded, false)
+}
+
+/// `OIDCIdentityProvider.validateToken(encodedToken, ignoreAudience)`: the token exchange ignores the audience
+/// (`validateToken(subjectToken, true)`).
+pub(super) fn validate_token_with(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    encoded: Option<&str>,
+    ignore_audience: bool,
+) -> Result<Value, Failure> {
     let Some(encoded) = encoded else {
         return Err(exception("No token from server."));
     };
@@ -1421,10 +1433,11 @@ pub(super) fn validate_token(
         Some(Value::Array(a)) => a.iter().any(|v| v.as_str() == Some(client_id)),
         _ => false,
     };
-    if !audience {
+    if !ignore_audience && !audience {
         return Err(exception("Wrong audience from token."));
     }
-    if let Some(azp) = token.get("azp").and_then(Value::as_str)
+    if !ignore_audience
+        && let Some(azp) = token.get("azp").and_then(Value::as_str)
         && azp != client_id
     {
         return Err(exception("Token issued for does not match client id"));
@@ -1443,11 +1456,14 @@ pub(super) fn validate_token(
 
 /// `OIDCIdentityProvider.extractIdentity`: the ID token's claims, replaced by the user info endpoint's when it is
 /// configured and not disabled.
-fn extract_identity(
+///
+/// `token_response` is null and `access_token` none for the token exchange's identity (no user info call without an
+/// access token, no token response data).
+pub(super) fn extract_identity(
     realm: &Realm,
     idp: &IdentityProvider,
     token_response: &Value,
-    access_token: &str,
+    access_token: Option<&str>,
     id_token: &Value,
 ) -> Result<Identity, Failure> {
     let claim = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
@@ -1467,6 +1483,7 @@ fn extract_identity(
     let user_info_url = idp.config("userInfoUrl").filter(|u| !u.is_empty());
     if !config_true(idp, "disableUserInfo")
         && let Some(url) = user_info_url
+        && let Some(access_token) = access_token
     {
         let auth = format!("Bearer {access_token}");
         let answer =
@@ -1532,11 +1549,12 @@ fn extract_identity(
         user_info: user_info_node,
         // `processAccessTokenResponse`: a JWT access token's claims (`isAccessTokenJWT`).
         // `KeycloakOIDCIdentityProvider` forces it (`config.setAccessTokenJwt(true)`).
-        access_token: if crate::realm::idps::is_keycloak_oidc(&idp.provider_id)
-            || config_true(idp, "isAccessTokenJWT")
+        access_token: if !token_response.is_null()
+            && (crate::realm::idps::is_keycloak_oidc(&idp.provider_id)
+                || config_true(idp, "isAccessTokenJWT"))
         {
-            Jws::parse(access_token)
-                .ok()
+            access_token
+                .and_then(|t| Jws::parse(t).ok())
                 .and_then(|jws| serde_json::from_slice(&jws.content).ok())
         } else {
             None
@@ -1716,6 +1734,19 @@ pub(super) async fn user_by_federated_identity(
     }
 }
 
+/// `validateUser`'s refusal: a disabled user, or one the brute force protector disabled temporarily.
+pub(super) fn user_disabled_error(realm: &Realm, user: &User) -> Option<&'static str> {
+    if !user.enabled {
+        Some("user_disabled")
+    } else if crate::admin::attack_detection::brute_force_protected(realm)
+        && crate::admin::attack_detection::temporarily_disabled(realm, &user.id)
+    {
+        Some("user_temporarily_disabled")
+    } else {
+        None
+    }
+}
+
 /// `IdentityBrokerService.authenticated`: a user linked to the identity logs in (`validateUser`, then
 /// `finishBrokerAuthentication`); an unknown identity starts first broker login.
 #[allow(clippy::too_many_arguments)]
@@ -1775,16 +1806,7 @@ async fn authenticated(
     };
     tab.attempted_username = Some(user.username.clone());
     // `validateUser`: a disabled user, or one the brute force protector disabled temporarily.
-    let disabled = if !user.enabled {
-        Some("user_disabled")
-    } else if crate::admin::attack_detection::brute_force_protected(realm)
-        && crate::admin::attack_detection::temporarily_disabled(realm, &user.id)
-    {
-        Some("user_temporarily_disabled")
-    } else {
-        None
-    };
-    if let Some(error) = disabled {
+    if let Some(error) = user_disabled_error(realm, &user) {
         event.error(error);
         // `ErrorPage.error` generates no code, so the root session's timestamp stays (scenario
         // `broker_user_disabled_timestamp`).
@@ -2060,7 +2082,11 @@ fn first_broker_login(
 }
 
 /// `SerializedBrokeredIdentityContext.serialize(context)` of the brokered identity, as the tab's notes keep it.
-fn brokered_context(realm: &Realm, identity: &Identity, idp: &IdentityProvider) -> Value {
+pub(super) fn brokered_context(
+    realm: &Realm,
+    identity: &Identity,
+    idp: &IdentityProvider,
+) -> Value {
     // `context.getModelUsername()` is unset: the email for an email-as-username realm, else the provider's username.
     let model_username = if let Some(m) = &identity.model_username {
         // A username template mapper with the `LOCAL` target (`context.setModelUsername`).

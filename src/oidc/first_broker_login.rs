@@ -2211,7 +2211,42 @@ async fn user_writes(
     context: &Context,
     federation_link: Option<&str>,
 ) -> Result<Vec<Write>, String> {
-    let email = context.text("email").filter(|e| !e.is_empty());
+    let mut writes = new_user_writes(
+        realm,
+        id,
+        username,
+        context.text("email"),
+        context.text("firstName"),
+        context.text("lastName"),
+        federation_link,
+    )
+    .await?;
+    // `IdpCreateUserIfUniqueAuthenticator`: the context's attributes by key but the username.
+    let mut extras = context.extras();
+    extras.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, values) in &extras {
+        for v in values.iter().filter(|v| !v.is_empty()) {
+            writes.push(Write::Insert {
+                table: "user_attribute",
+                values: crate::admin::users::attribute_row(id, name, v),
+            });
+        }
+    }
+    Ok(writes)
+}
+
+/// `JpaUserProvider.addUser(realm, username)` with the default roles, groups and required actions, enabled, with the
+/// email, first and last name (shared with the token exchange's import of a user).
+pub(super) async fn new_user_writes(
+    realm: &Realm,
+    id: &str,
+    username: &str,
+    email: Option<String>,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    federation_link: Option<&str>,
+) -> Result<Vec<Write>, String> {
+    let email = email.filter(|e| !e.is_empty());
     let email = email.map(|e| up::java_lower(&e));
     let email_constraint = match &email {
         Some(e) if !realm.column_bool("duplicate_emails_allowed") => e.clone(),
@@ -2230,8 +2265,8 @@ async fn user_writes(
             ("email_verified", json!(false)),
             ("enabled", json!(true)),
             ("federation_link", json!(federation_link)),
-            ("first_name", opt(context.text("firstName"))),
-            ("last_name", opt(context.text("lastName"))),
+            ("first_name", opt(first_name)),
+            ("last_name", opt(last_name)),
             ("realm_id", json!(realm.id)),
             ("username", json!(username)),
             (
@@ -2242,17 +2277,6 @@ async fn user_writes(
             ("not_before", json!(0)),
         ],
     }];
-    // `IdpCreateUserIfUniqueAuthenticator`: the context's attributes by key but the username.
-    let mut extras = context.extras();
-    extras.sort_by(|a, b| a.0.cmp(&b.0));
-    for (name, values) in &extras {
-        for v in values.iter().filter(|v| !v.is_empty()) {
-            writes.push(Write::Insert {
-                table: "user_attribute",
-                values: crate::admin::users::attribute_row(id, name, v),
-            });
-        }
-    }
     for a in realm
         .required_actions
         .iter()

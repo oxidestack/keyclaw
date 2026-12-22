@@ -64,6 +64,8 @@ pub enum Setup {
     RemovedUserAttributes,
     /// `UserConsentModelTest` / `UserConsentWithUserStorageModelTest`'s `before` and `after` lambdas.
     Consent(Lifecycle),
+    /// `KcOidcBrokerTokenExchangeTest::setupRealm` (realms `consumer` and `provider`).
+    BrokerTokenExchange,
 }
 
 const fn entry(class: &'static str, method: &'static str, lambda: Setup) -> Entry<Setup> {
@@ -85,6 +87,11 @@ macro_rules! fgap {
 }
 
 pub const TABLE: &[Entry<Setup>] = &[
+    entry(
+        "org.keycloak.testsuite.broker.KcOidcBrokerTokenExchangeTest",
+        "setupRealm",
+        Setup::BrokerTokenExchange,
+    ),
     entry(
         "org.keycloak.tests.admin.AuthzCleanupTest",
         "setup",
@@ -701,6 +708,7 @@ async fn body(lambda: Setup) -> Result<(), Stop> {
         Setup::Policies => policies().await,
         Setup::Users => setup_users().await,
         Setup::TokenExchange => token_exchange().await,
+        Setup::BrokerTokenExchange => broker_token_exchange().await,
         Setup::IllegalUpgradeUsers => illegal_upgrade_users().await,
         Setup::SearchUserPagination => search_user_pagination().await,
         Setup::SearchClients(n) => search_clients(n).await,
@@ -1168,6 +1176,95 @@ async fn token_exchange() -> Result<(), Stop> {
     let permission = tx.permission(Object::Client(&admin_cli), "token-exchange")?;
     tx.associate(&permission, Some(&policy))?;
     tx.commit().await
+}
+
+/// `KcOidcBrokerTokenExchangeTest::setupRealm`: in realm `consumer` the client `test-app` (secret `secret`, direct
+/// access grants, no full scope, the redirect `<AUTH_SERVER_ROOT>/*`), the identity provider `kc-oidc-idp`'s
+/// permissions enabled with a client policy `toIdp` (`test-app` and `broker-app`) on its `token-exchange`
+/// permission; in realm `provider` the client `brokerapp` gets the test app's `/auth` redirect and its backchannel
+/// logout URL.
+async fn broker_token_exchange() -> Result<(), Stop> {
+    let root = crate::oidc::ciba::testsuite_server_root(crate::providers::server_options::get());
+    let app_root = format!("{root}/realms/master/app");
+    let mut tx = Tx::open("consumer", &[]).await?;
+    let idp = deref(
+        tx.realm
+            .identity_providers
+            .iter()
+            .find(|i| i.alias.as_deref() == Some("kc-oidc-idp")),
+    )?
+    .internal_id
+    .clone();
+    let client = tx.add_client("test-app")?;
+    tx.set_client(&client, "public_client", json!(false));
+    tx.set_client(&client, "direct_access_grants_enabled", json!(true));
+    tx.set_client(&client, "enabled", json!(true));
+    tx.set_client(&client, "secret", json!("secret"));
+    tx.set_client(&client, "protocol", json!("openid-connect"));
+    let realm_id = tx.id();
+    crate::realm::import::clients::add_default_client_scopes(
+        &mut tx.st,
+        &realm_id,
+        &client,
+        "openid-connect",
+    );
+    tx.set_client(&client, "full_scope_allowed", json!(false));
+    tx.st.insert(
+        "redirect_uris",
+        vec![
+            ("client_id", json!(client)),
+            ("value", json!(format!("{root}/*"))),
+        ],
+    );
+    let broker_app = deref(tx.client("broker-app"))?;
+    tx.enable(Object::IdentityProvider(&idp))?;
+    let rs = tx.rs()?;
+    let policy = tx.create_typed(
+        &rs,
+        "client",
+        "toIdp",
+        "clients",
+        &[client.as_str(), broker_app.as_str()],
+    )?;
+    let permission = tx.permission(Object::IdentityProvider(&idp), "token-exchange")?;
+    tx.associate(&permission, Some(&policy))?;
+    tx.commit().await?;
+
+    let provider = deref(crate::realm::realm("provider"))?;
+    let brokerapp = deref(provider.client_by_client_id("brokerapp"))?.id.clone();
+    let redirect = format!("{app_root}/auth");
+    let mut writes = Vec::new();
+    let known = store::backend()
+        .select(
+            "redirect_uris",
+            &[("client_id", json!(brokerapp)), ("value", json!(redirect))],
+        )
+        .await?;
+    if known.is_empty() {
+        writes.push(Write::Insert {
+            table: "redirect_uris",
+            values: vec![("client_id", json!(brokerapp)), ("value", json!(redirect))],
+        });
+    }
+    writes.push(Write::Delete {
+        table: "client_attributes",
+        key: vec![
+            ("client_id", json!(brokerapp)),
+            ("name", json!("backchannel.logout.url")),
+        ],
+    });
+    writes.push(Write::Insert {
+        table: "client_attributes",
+        values: vec![
+            ("client_id", json!(brokerapp)),
+            ("name", json!("backchannel.logout.url")),
+            (
+                "value",
+                json!(format!("{app_root}/admin/backchannelLogout")),
+            ),
+        ],
+    });
+    commit(writes).await
 }
 
 /// `UserStorageFailureTest.addProvidersBeforeTest`'s run-on-server lambda (captured: `OAuthClient.AUTH_SERVER_ROOT`),

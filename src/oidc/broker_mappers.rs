@@ -1209,10 +1209,23 @@ pub(crate) async fn update_brokered_user(
     user: &User,
     federated_username: Option<&str>,
 ) -> Result<Vec<Write>, Failure> {
+    update_brokered_user_with(realm, idp, context, user, federated_username, true).await
+}
+
+/// [`update_brokered_user`]; the token exchange's import of an external identity (`importUserFromExternalIdentity`)
+/// has no `setBasicUserAttributes` of FORCE (`basic` false): the idp's `updateBrokeredUser` and the mappers only.
+pub(crate) async fn update_brokered_user_with(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    context: &Value,
+    user: &User,
+    federated_username: Option<&str>,
+    basic: bool,
+) -> Result<Vec<Write>, Failure> {
     let alias = idp.alias.clone().unwrap_or_default();
     let mut edit = Edit::new(realm, user);
     let mut writes = Vec::new();
-    if idp.config("syncMode") == Some("FORCE") {
+    if basic && idp.config("syncMode") == Some("FORCE") {
         // `setBasicUserAttributes`: a new value that differs from the current one (a missing one is empty).
         let text = |k: &str| context.get(k).and_then(Value::as_str);
         if let Some(first) = text("firstName")

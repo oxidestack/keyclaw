@@ -1,0 +1,608 @@
+{
+  "note": "V1 external-to-internal token exchange (ExternalToInternal path of AbstractTokenExchangeProvider.exchangeExternalToken): the IdP token exchange permission, the subject issuer by alias and by issuer URL, an ID token validated by signature, an access token validated through the user info endpoint, the user imported with the provider's mappers, the requested token types and the refusals.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=token-exchange,admin-fine-grained-authz:v1",
+      "--hostname={{self-url}}",
+      "--hostname-strict=false"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"clients\":[{\"clientId\":\"brokerapp\",\"secret\":\"clientsecret\",\"redirectUris\":[\"*\"],\"protocolMappers\":[{\"name\":\"dept\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"dept\",\"claim.name\":\"dept\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"teams\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"teams\",\"claim.name\":\"teams\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"true\"}},{\"name\":\"tier\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"tier\",\"claim.name\":\"tier\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"city\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"city\",\"claim.name\":\"address.city\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"nick\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usermodel-attribute-mapper\",\"config\":{\"user.attribute\":\"nick\",\"claim.name\":\"nick\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\",\"multivalued\":\"false\"}},{\"name\":\"hard-coded\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-hardcoded-claim-mapper\",\"config\":{\"claim.name\":\"hard-coded\",\"claim.value\":\"hard-coded\",\"jsonType.label\":\"String\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\",\"userinfo.token.claim\":\"true\"}}],\"directAccessGrantsEnabled\":true}],\"users\":[{\"username\":\"pat\",\"enabled\":true,\"email\":\"pat@example.com\",\"emailVerified\":true,\"firstName\":\"Pat\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"pat-nick\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"sam\",\"enabled\":true,\"email\":\"sam@example.com\",\"emailVerified\":true,\"firstName\":\"Sam\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"ops\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"sam-nick\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"lee\",\"enabled\":true,\"email\":\"lee@example.com\",\"emailVerified\":true,\"firstName\":\"Lee\",\"lastName\":\"User\",\"attributes\":{\"dept\":[\"eng\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"lee-nick\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]},{\"clientId\":\"test-app\",\"secret\":\"secret\",\"publicClient\":false,\"directAccessGrantsEnabled\":true,\"fullScopeAllowed\":false,\"redirectUris\":[\"*\"]}],\"roles\":{\"realm\":[{\"name\":\"r-hard\"},{\"name\":\"r-claim\"},{\"name\":\"r-team\"},{\"name\":\"r-no\"},{\"name\":\"r-adv\"},{\"name\":\"r-regex\"},{\"name\":\"r-advno\"}],\"client\":{\"app\":[{\"name\":\"c-hard\"}]}},\"groups\":[{\"name\":\"staff\"},{\"name\":\"eng\"},{\"name\":\"sales\"}],\"identityProviders\":[{\"alias\":\"kc\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/token\",\"validateSignature\":\"true\",\"syncMode\":\"IMPORT\",\"userInfoUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/userinfo\",\"useJwksUrl\":\"true\",\"jwksUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/certs\"}},{\"alias\":\"kcu\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/token\",\"validateSignature\":\"false\",\"syncMode\":\"IMPORT\",\"userInfoUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/userinfo\",\"issuer\":\"{{self-url}}/realms/provider\"}},{\"alias\":\"kcf\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/token\",\"validateSignature\":\"false\",\"syncMode\":\"FORCE\",\"userInfoUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/userinfo\"}}],\"identityProviderMappers\":[{\"name\":\"hard\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-attribute-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"user.attribute\":\"mapped-from-claim\",\"claim\":\"hard-coded\"}},{\"name\":\"dept\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-user-attribute-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"user.attribute\":\"dept\",\"claim\":\"dept\"}},{\"name\":\"role\",\"identityProviderAlias\":\"kc\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"role\":\"r-hard\"}},{\"name\":\"hard\",\"identityProviderAlias\":\"kcu\",\"identityProviderMapper\":\"oidc-user-attribute-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"user.attribute\":\"mapped-from-claim\",\"claim\":\"hard-coded\"}},{\"name\":\"dept\",\"identityProviderAlias\":\"kcu\",\"identityProviderMapper\":\"oidc-user-attribute-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"user.attribute\":\"dept\",\"claim\":\"dept\"}},{\"name\":\"role\",\"identityProviderAlias\":\"kcu\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"role\":\"r-hard\"}},{\"name\":\"hard\",\"identityProviderAlias\":\"kcf\",\"identityProviderMapper\":\"oidc-user-attribute-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"user.attribute\":\"mapped-from-claim\",\"claim\":\"hard-coded\"}},{\"name\":\"dept\",\"identityProviderAlias\":\"kcf\",\"identityProviderMapper\":\"oidc-user-attribute-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"user.attribute\":\"dept\",\"claim\":\"dept\"}},{\"name\":\"role\",\"identityProviderAlias\":\"kcf\",\"identityProviderMapper\":\"oidc-hardcoded-role-idp-mapper\",\"config\":{\"syncMode\":\"INHERIT\",\"role\":\"r-hard\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=brokerapp&client_secret=clientsecret&username=pat&password=pw&scope=openid",
+      "capture": {
+        "pat": "\"access_token\":\"([^\"]+)\"",
+        "pid": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=brokerapp&client_secret=clientsecret&username=sam&password=pw&scope=openid",
+      "capture": {
+        "sat": "\"access_token\":\"([^\"]+)\"",
+        "sid": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=brokerapp&client_secret=clientsecret&username=lee&password=pw&scope=openid",
+      "capture": {
+        "lat": "\"access_token\":\"([^\"]+)\"",
+        "lid": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{pid}}&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=kc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{pid}}&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=nobody"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=kc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/clients?clientId=realm-management",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "rm": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/clients?clientId=test-app",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ta": "\"id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/kc",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "iid": "\"internalId\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/identity-provider/instances/kc/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}",
+      "capture": {
+        "tep": "\"token-exchange\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/clients/{{rm}}/authz/resource-server/policy/client",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"toIdp\",\"clients\":[\"{{ta}}\"]}",
+      "capture": {
+        "pol": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/clients/{{rm}}/authz/resource-server/permission/scope/{{tep}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{tep}}\",\"name\":\"token-exchange.permission.idp.{{iid}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{pol}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/kcu",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "iid": "\"internalId\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/identity-provider/instances/kcu/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}",
+      "capture": {
+        "tep": "\"token-exchange\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/clients/{{rm}}/authz/resource-server/permission/scope/{{tep}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{tep}}\",\"name\":\"token-exchange.permission.idp.{{iid}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{pol}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/kcf",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "iid": "\"internalId\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/identity-provider/instances/kcf/management/permissions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"enabled\":true}",
+      "capture": {
+        "tep": "\"token-exchange\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/clients/{{rm}}/authz/resource-server/permission/scope/{{tep}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\":\"{{tep}}\",\"name\":\"token-exchange.permission.idp.{{iid}}\",\"type\":\"scope\",\"logic\":\"POSITIVE\",\"decisionStrategy\":\"UNANIMOUS\",\"policies\":[\"{{pol}}\"]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{pid}}&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=kc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=pat&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{pid}}&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=kc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=pat&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcu"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=sam&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{pat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcu"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer={{self-url}}/realms/provider"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token=garbage&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcu"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token=garbage&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=kc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:refresh_token&subject_issuer=kcu"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcu&requested_token_type=urn:ietf:params:oauth:token-type:access_token"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcu&requested_token_type=urn:ietf:params:oauth:token-type:id_token"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcu&requested_token_type=urn:x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{sat}}&subject_token_type=urn:ietf:params:oauth:token-type:id_token&subject_issuer=kcu"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{pat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{lat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcf"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=lee&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=lee&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pidl": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/users/{{pidl}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"lee\",\"enabled\":true,\"email\":\"lee@example.com\",\"emailVerified\":true,\"firstName\":\"Changed\",\"lastName\":\"Renamed\",\"attributes\":{\"dept\":[\"sales\"],\"teams\":[\"a\",\"b\"],\"tier\":[\"gold\"],\"city\":[\"Oslo\"],\"nick\":[\"lee-nick\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=brokerapp&client_secret=clientsecret&username=lee&password=pw&scope=openid",
+      "capture": {
+        "mat": "\"access_token\":\"([^\"]+)\"",
+        "mid": "\"id_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_id=test-app&client_secret=secret&subject_token={{mat}}&subject_token_type=urn:ietf:params:oauth:token-type:access_token&subject_issuer=kcf"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=lee&exact=true&briefRepresentation=false",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cu": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/role-mappings",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cu}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

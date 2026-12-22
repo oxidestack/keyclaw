@@ -593,12 +593,20 @@ fn refuse(
     )
 }
 
-/// `TestHttpAuthenticationChannelProviderFactory.TEST_HTTP_AUTH_CHANNEL`: `ServerURLs`' scheme, host and port, then
-/// `/auth/realms/master/app/oidc-client-endpoints/request-authentication-channel`. `ServerURLs` reads JVM properties
+/// `TestHttpAuthenticationChannelProviderFactory.TEST_HTTP_AUTH_CHANNEL`: [`testsuite_server_root`], then
+/// `/realms/master/app/oidc-client-endpoints/request-authentication-channel`.
+fn testsuite_channel_uri(options: &crate::config::Config) -> String {
+    format!(
+        "{}/realms/master/app/oidc-client-endpoints/request-authentication-channel",
+        testsuite_server_root(options)
+    )
+}
+
+/// `OAuthClient.AUTH_SERVER_ROOT`: `ServerURLs`' scheme, host and port, then `/auth`. `ServerURLs` reads JVM properties
 /// (`auth.server.ssl.required`, default true: `https` and `auth.server.https.port`; else `http` and
 /// `auth.server.http.port`; `auth.server.host`, default `localhost`) that the old suite passes in `JAVA_OPTS`; the
 /// port is the server's own listener's (a JVM property naming another port is not a keycloak-rs setting).
-fn testsuite_channel_uri(options: &crate::config::Config) -> String {
+pub(crate) fn testsuite_server_root(options: &crate::config::Config) -> String {
     let property = |name: &str| {
         let flag = format!("-D{name}=");
         ["JAVA_OPTS", "JAVA_OPTS_APPEND"]
@@ -624,9 +632,7 @@ fn testsuite_channel_uri(options: &crate::config::Config) -> String {
         .and_then(|v| v.trim().parse::<u16>().ok())
         .unwrap_or(default);
     let port = crate::config::bound_port(if ssl { "https" } else { "http" }).unwrap_or(configured);
-    format!(
-        "{scheme}://{host}:{port}/auth/realms/master/app/oidc-client-endpoints/request-authentication-channel"
-    )
+    format!("{scheme}://{host}:{port}/auth")
 }
 
 /// `BackchannelAuthenticationEndpoint.processGrantRequest` as far as keyclaw takes it.

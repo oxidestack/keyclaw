@@ -8,8 +8,9 @@
 //! `token-exchange.permission.client.<id>` scope permission over the realm's permissions client).
 //!
 //! Not ported (answered `unsupported_grant_type`, `docs/divergences.md`): the standard (v2) exchange itself,
-//! impersonation (`requested_subject`), exchange to an identity provider (`requested_issuer`), external-to-internal
-//! exchange, the SAML 2.0 requested token type, and the `TOKEN_EXCHANGE_REQUEST` client-policy event.
+//! impersonation (`requested_subject`), exchange to an identity provider (`requested_issuer`), the SAML 2.0 requested token type, and the `TOKEN_EXCHANGE_REQUEST` client-policy event.
+
+mod external;
 
 use serde_json::{Value, json};
 
@@ -175,6 +176,9 @@ struct Exchanged {
     claims: Value,
     user: users::User,
     session: session::StoredSession,
+    /// The subject came from an external identity provider (`exchangeExternalToken`): no subject token, so no token
+    /// holder or audience to check and none of its scopes.
+    external: bool,
 }
 
 /// `V1TokenExchangeProvider.tokenExchange`.
@@ -210,8 +214,25 @@ async fn exchange<'a>(
             }
             None => None,
         };
-        if subject_issuer.is_some_and(|i| i != verify::realm_url(request, realm)) {
-            return Err(Stop::Unsupported);
+        if let Some(issuer) = subject_issuer.filter(|i| *i != verify::realm_url(request, realm)) {
+            // `isExternalInternalTokenExchangeRequest`; with only `token-exchange-standard` on, the v2 provider
+            // is not ported.
+            if !v1_enabled() {
+                return Err(Stop::Unsupported);
+            }
+            event.detail("subject_issuer", Some(&issuer));
+            let subject = external::exchange(
+                request,
+                realm,
+                client,
+                params,
+                event,
+                &issuer,
+                subject_token,
+            )
+            .await?;
+            return exchange_client_to_client(request, realm, client, params, event, Some(subject))
+                .await;
         }
         if subject_token_type.is_some_and(|t| t != ACCESS_TOKEN_TYPE) {
             return Err(refuse(
@@ -316,6 +337,7 @@ async fn verify_identity_token(
         claims: token.claims.clone(),
         user,
         session: stored,
+        external: false,
     }))
 }
 
@@ -372,8 +394,10 @@ async fn exchange_client_to_client<'a>(
     if targets.is_empty() {
         targets.push(client);
     }
-    let token = subject.as_ref().map(|s| &s.claims);
-    validate_audience(realm, client, event, token, &targets).await?;
+    // An external subject has no token: no holder to match (`disallowOnHolderOfTokenMismatch` false) or audience.
+    let external = subject.as_ref().is_some_and(|s| s.external);
+    let token = subject.as_ref().filter(|s| !s.external).map(|s| &s.claims);
+    validate_audience(realm, client, event, token, &targets, !external).await?;
     let target = targets[0];
     let scope = requested_scope(realm, params, token, target);
     if requested_token_type == SAML2_TOKEN_TYPE {
@@ -406,6 +430,7 @@ async fn validate_audience<'a>(
     event: &mut EventBuilder,
     token: Option<&Value>,
     targets: &[&Client],
+    disallow_on_holder_mismatch: bool,
 ) -> Result<(), Stop<'a>> {
     let holder = token
         .and_then(|t| t["azp"].as_str())
@@ -451,8 +476,8 @@ async fn validate_audience<'a>(
         }
         if target.id == client.id {
             if client.public_client {
-                // `forbiddenIfClientIsNotTokenHolder(disallowOnHolderOfTokenMismatch = true, ...)`.
-                if !is_holder {
+                // `forbiddenIfClientIsNotTokenHolder(disallowOnHolderOfTokenMismatch, ...)`.
+                if disallow_on_holder_mismatch && !is_holder {
                     return Err(not_holder(event));
                 }
             } else if !is_holder
@@ -471,7 +496,7 @@ async fn validate_audience<'a>(
                 .into());
             }
         } else {
-            if client.public_client && !is_holder {
+            if client.public_client && disallow_on_holder_mismatch && !is_holder {
                 return Err(not_holder(event));
             }
             if !can_exchange_to(realm, client, target)
@@ -513,10 +538,47 @@ fn has_audience(token: &Value, audience: &str) -> bool {
 /// `kc.client.id`). Under FGAP v2 (`ClientPermissionsV2`) the call is unsupported.
 async fn can_exchange_to(realm: &Realm, client: &Client, target: &Client) -> Result<bool, String> {
     use crate::authz::admin_permissions as ap;
-    use crate::authz::admin_permissions_v1 as v1;
     if ap::v2_enabled() && realm.attribute(ap::ENABLED_ATTRIBUTE) == Some("true") {
         return Err("java.lang.UnsupportedOperationException: Not supported in V2".into());
     }
+    permission_of_client(realm, client, |v1| {
+        v1.client_permission(
+            &target.id,
+            "token-exchange.permission.client.",
+            "token-exchange",
+        )
+    })
+    .await
+}
+
+/// `IdentityProviderPermissions.canExchangeTo(authorizedClient, idp)`: the identity provider's resource and
+/// `token-exchange.permission.idp.<internal id>` permission (with associated policies) on the realm's permissions
+/// client resource server, evaluated for the requesting client.
+async fn can_exchange_to_idp(
+    realm: &Realm,
+    client: &Client,
+    idp: &crate::realm::idps::IdentityProvider,
+) -> Result<bool, String> {
+    let writes = crate::authz::admin_permissions_v1::initialize_server(realm).await?;
+    store::backend().execute(&writes).await?;
+    permission_of_client(realm, client, |v1| {
+        v1.idp_permission(
+            &idp.internal_id,
+            "token-exchange.permission.idp.",
+            "token-exchange",
+        )
+    })
+    .await
+}
+
+/// `check` over the permissions client's resource server evaluated for `client` (`ClientModelIdentity`: its id, its
+/// service account's roles, `kc.client.id`); no resource server is no permission.
+async fn permission_of_client(
+    realm: &Realm,
+    client: &Client,
+    check: impl FnOnce(&V1) -> bool,
+) -> Result<bool, String> {
+    use crate::authz::admin_permissions_v1 as v1;
     let Some(server) = v1::permissions_client(realm) else {
         return Ok(false);
     };
@@ -558,11 +620,7 @@ async fn can_exchange_to(realm: &Realm, client: &Client, target: &Client) -> Res
         },
         model: true,
     };
-    Ok(v1.client_permission(
-        &target.id,
-        "token-exchange.permission.client.",
-        "token-exchange",
-    ))
+    Ok(check(&v1))
 }
 
 /// `V1TokenExchangeProvider.getRequestedScope`: the `scope` parameter (else the subject token's scope) kept to the
@@ -628,6 +686,7 @@ async fn issue<'a>(
         user,
         session: stored,
         claims,
+        external,
     } = subject;
     // A subject token without `sid` (a client-credentials token) runs in a transient session: nothing of it is
     // persisted, and the token answers without a session id or refresh token (`V1TokenExchangeProvider`).
@@ -815,7 +874,8 @@ async fn issue<'a>(
 
     store::backend().execute(&writes).await?;
 
-    event.session(Some(&stored.id));
+    // The session of an external subject is the exchange's own: the event does not name it.
+    event.session((!external).then_some(stored.id.as_str()));
     password::token_details(
         event,
         &access,
