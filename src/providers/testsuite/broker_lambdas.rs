@@ -81,6 +81,9 @@ enum Lambda {
     BrokerAppSessions(bool),
     /// `AccountLinkTest::checkEmptyFederatedIdentities`.
     EmptyFederatedIdentities,
+    /// `AccountLinkTest.testDeleteFederatedUserFederatedIdentityOnProviderRemoval`'s lambda (`username`): the user has
+    /// no federated identity left, and none of `test-idp-to-delete`.
+    NoFederatedIdentities(String),
     /// `configurePostBrokerLoginWithClientScopeConditionAndOTP` (`clientScopeName`, `negate`, `idpAlias`).
     PostBrokerClientScope {
         scope: String,
@@ -191,6 +194,11 @@ fn recognise(capturing: &str, method: &str, args: &[Value]) -> Option<Lambda> {
         ) => Lambda::BrokerAppSessions(false),
         // A method reference: `implMethodName` is the static method itself.
         (ACCOUNT_LINK_TEST, "checkEmptyFederatedIdentities", 0) => Lambda::EmptyFederatedIdentities,
+        (
+            ACCOUNT_LINK_TEST,
+            "lambda$testDeleteFederatedUserFederatedIdentityOnProviderRemoval$950b900a$1",
+            1,
+        ) => Lambda::NoFederatedIdentities(s(0)?),
         (
             POST_BROKER_TEST,
             "lambda$configurePostBrokerLoginWithClientScopeConditionAndOTP$313e1cf2$1",
@@ -642,6 +650,29 @@ async fn body(realm: &Realm, lambda: Lambda) -> Result<Answer, Stop> {
             junit4::assert_null(parent.then_some("org.keycloak.models.FederatedIdentityModel"))?;
             Ok(Answer::Nothing)
         }
+        Lambda::NoFederatedIdentities(username) => {
+            // `session.users().getUserByUsername` goes through the storage providers (the user may be a federated
+            // one), whose links are `broker_link` rows.
+            let user =
+                match crate::providers::custom_storage::user_by_username(&realm.id, &username)
+                    .await?
+                {
+                    Some(user) => user,
+                    None => crate::users::by_username(&realm.id, &username)
+                        .await?
+                        .ok_or(Stop::Thrown(Thrown::NullPointer))?,
+                };
+            let mut links = 0;
+            for table in ["federated_identity", "broker_link"] {
+                links += store::backend()
+                    .select(table, &[("user_id", json!(user.id))])
+                    .await?
+                    .iter()
+                    .count();
+            }
+            junit4::assert_equals(0, links as i64)?;
+            Ok(Answer::Nothing)
+        }
         Lambda::PostBrokerClientScope { scope, negate, idp } => {
             let mut f = FlowUtil::load(realm).await?;
             let flow = match f.flow_by_alias("post-broker") {
@@ -787,6 +818,18 @@ mod tests {
                 username: "brucewayne".into(),
                 alias: Some("idp".into())
             })
+        );
+    }
+
+    #[test]
+    fn the_provider_removal_lambda_is_recognised() {
+        assert_eq!(
+            recognise(
+                ACCOUNT_LINK_TEST,
+                "lambda$testDeleteFederatedUserFederatedIdentityOnProviderRemoval$950b900a$1",
+                &[s("fed-user1")]
+            ),
+            Some(Lambda::NoFederatedIdentities("fed-user1".into()))
         );
     }
 
