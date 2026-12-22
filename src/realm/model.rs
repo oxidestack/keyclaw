@@ -38,6 +38,9 @@ pub struct Component {
     pub sub_type: Option<String>,
     /// Values in stored order, per name in the order its first row came (a null value reads as empty).
     pub config: super::keys::Config,
+    /// The values of `config` whose `COMPONENT_CONFIG.VALUE` is NULL, as (name, index into that name's values): a
+    /// `MultivaluedHashMap` built in code can hold a null, which the admin representation lists as `[null]`.
+    pub nulls: Vec<(String, usize)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

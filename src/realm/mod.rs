@@ -562,15 +562,29 @@ impl Realm {
             client_rows.iter().map(|c| c.str("id")).collect();
         owners.extend(scopes.iter().map(|s| s.str("id")));
         let mut config: HashMap<String, keys::Config> = HashMap::new();
+        let mut nulls: HashMap<String, Vec<(String, usize)>> = HashMap::new();
         for component in &components {
             let cid = component.str("id");
             for c in tables.rows_where("component_config", "component_id", cid) {
                 let entry = config.entry(cid.to_owned()).or_default();
                 let name = c.str("name");
+                let null = c.opt("value").is_none();
                 let value = c.str("value").to_owned();
-                match entry.iter_mut().find(|(k, _)| k == name) {
-                    Some((_, values)) => values.push(value),
-                    None => entry.push((name.to_owned(), vec![value])),
+                let at = match entry.iter_mut().find(|(k, _)| k == name) {
+                    Some((_, values)) => {
+                        values.push(value);
+                        values.len() - 1
+                    }
+                    None => {
+                        entry.push((name.to_owned(), vec![value]));
+                        0
+                    }
+                };
+                if null {
+                    nulls
+                        .entry(cid.to_owned())
+                        .or_default()
+                        .push((name.to_owned(), at));
                 }
             }
         }
@@ -720,6 +734,7 @@ impl Realm {
                     provider_type: text(c, "provider_type"),
                     parent_id: text(c, "parent_id"),
                     sub_type: text(c, "sub_type"),
+                    nulls: nulls.remove(c.str("id")).unwrap_or_default(),
                     config: config.remove(c.str("id")).unwrap_or_default(),
                 })
                 .collect(),

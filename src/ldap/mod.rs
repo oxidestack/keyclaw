@@ -152,11 +152,16 @@ impl<'a> Provider<'a> {
         first(self.config(), key)
     }
 
-    /// `get` for an attribute name whose null value (`LDAPRule`'s `usernameLDAPAttribute`, `rdnLDAPAttribute`: a
-    /// `COMPONENT_CONFIG` row with a NULL `VALUE`) the realm model reads as `""`: Keycloak's
-    /// `config.getFirst(..) == null` default applies, and an empty attribute name is never a usable one.
+    /// `get` for an attribute name whose value may be null (`LDAPRule`'s `usernameLDAPAttribute`, `rdnLDAPAttribute`: a
+    /// `COMPONENT_CONFIG` row with a NULL `VALUE`): Keycloak's `config.getFirst(..) == null` default applies to it,
+    /// while an empty value is a set one.
     fn get_set(&self, key: &str) -> Option<&str> {
-        self.get(key).filter(|v| !v.is_empty())
+        let null = self
+            .component
+            .nulls
+            .iter()
+            .any(|(name, at)| name == key && *at == 0);
+        self.get(key).filter(|_| !null)
     }
 
     fn name(&self) -> &str {
