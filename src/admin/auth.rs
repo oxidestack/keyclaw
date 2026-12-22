@@ -591,6 +591,10 @@ fn verify_token(
     if token["iat"].as_i64().unwrap_or(0) < realm.not_before {
         return None;
     }
+    // `TokenManager.TokenRevocationCheck`: a revoked access token is no bearer.
+    if crate::oidc::verify::is_revoked(token["jti"].as_str(), now) {
+        return None;
+    }
     Some(())
 }
 

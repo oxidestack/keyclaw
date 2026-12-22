@@ -95,9 +95,33 @@ async fn in_transaction(request: &Request) -> (Response, bool) {
     answer
 }
 
+/// `InvalidQueryParameterFilter` (a pre-matching JAX-RS filter): a query parameter value with a NUL character is a
+/// `BadRequestException`, before any resource is matched.
+fn invalid_query_parameter(request: &Request) -> Option<Response> {
+    let (_, query) = request.target.split_once('?')?;
+    let blocked = query
+        .split(crate::realm::http::QUERY_SEPARATORS)
+        .filter_map(|pair| pair.split_once('=').map(|(_, v)| v))
+        .any(|value| crate::realm::http::percent_decode(value).contains('\0'));
+    if !blocked {
+        return None;
+    }
+    let body = r#"{"error":"Blocking invalid query parameter value"}"#;
+    Some(
+        Response::new(400)
+            .reason("Bad Request")
+            .header("content-length", body.len().to_string())
+            .header("Content-Type", "application/json")
+            .body(body),
+    )
+}
+
 /// The answer, and whether it is a static resource Vert.x serves byte for byte (not written by Jackson).
 async fn serve(request: &Request) -> (Response, bool) {
     realm_mdc(request);
+    if let Some(response) = invalid_query_parameter(request) {
+        return (response, false);
+    }
     // An HTML request under an unknown realm: every `{realm}` resource fails with `Realm does not exist` before it
     // reads anything else, and `KeycloakErrorHandler` renders the admin realm's error page. Only
     // `getVersionPreflight` (`OPTIONS {realm}/.well-known/{provider}`) and `getWellKnown`'s `@Produces` mismatch (406) never resolve the realm.
