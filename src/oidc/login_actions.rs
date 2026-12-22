@@ -2303,6 +2303,11 @@ pub(crate) async fn authenticated(
     .await
 }
 
+/// `AuthenticationManager.logSuccess`: the user's previous login failures are cleared.
+pub(crate) fn log_success(realm: &Realm, user_id: &str) {
+    attack_detection::successful_login(realm, user_id);
+}
+
 /// How [`authenticated_with`] ends the login: the security headers its answers carry and the `LOGIN` event's details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Ending {
@@ -2351,7 +2356,6 @@ pub(crate) async fn authenticated_with(
     required_actions::put_state(&root.id, &tab.tab_id, state.clone());
     browser::update_user_locale(request, realm, client, &tab, &mut user, &mut cookies).await?;
     locale::forget_requested(&tab.tab_id);
-    attack_detection::successful_login(realm, &user.id);
     let mut tab = tab;
     let kc_action = tab.note(required_actions::KC_ACTION).is_some()
         && required_actions::next_with_kc_action(realm, &user, &state, &mut tab).is_some();

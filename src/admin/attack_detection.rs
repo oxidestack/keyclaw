@@ -89,7 +89,7 @@ fn store() -> MutexGuard<'static, Store> {
         .get_or_init(|| Mutex::new(Store::default()))
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let now = crate::clock::system_millis();
+    let now = crate::clock::cache_time_millis();
     guard
         .failures
         .retain(|_, f| f.expires.is_none_or(|t| now < t));
@@ -116,7 +116,7 @@ fn settings_changed(store: &mut Store, realm: &Realm) {
             f.expires = expiry(realm, f);
         }
     }
-    let now = crate::clock::system_millis();
+    let now = crate::clock::cache_time_millis();
     store
         .failures
         .retain(|_, f| f.expires.is_none_or(|t| now < t));
@@ -140,7 +140,7 @@ pub(crate) fn brute_force_protected(realm: &Realm) -> bool {
 /// `SessionTimeouts.getLoginFailuresLifespanMs`, as an expiry: a reset entry goes at once, a permanent-only realm keeps
 /// it, others keep it for the failure reset time after the last failure.
 fn expiry(realm: &Realm, f: &LoginFailure) -> Option<i64> {
-    let system = crate::clock::system_millis();
+    let system = crate::clock::cache_time_millis();
     if f.last_failure == 0 {
         return Some(system);
     }

@@ -3514,6 +3514,10 @@ pub async fn finish_with(
         remember,
     )?;
     headers.cookies(cookies);
+    // `AuthenticationManager.redirectAfterSuccessfulFlow`: the user has logged in (after the required actions, the
+    // consent and the SSO cookie too), so `logSuccess` clears the previous login failures before
+    // `protocol.authenticated`.
+    super::login_actions::log_success(realm, &user.id);
 
     if let Some(notes) = saml_notes {
         let Some(notes) = notes else {
