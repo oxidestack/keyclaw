@@ -167,25 +167,57 @@ async fn process<'a>(
         event.detail(details::REASON, Some(description));
         return fail(event, "user_session_not_found", description);
     }
-    // `PkceUtils`: a code issued with a challenge needs its verifier.
-    if let Some(challenge) = &data.code_challenge {
-        let Some(verifier) = params.first("code_verifier") else {
+    // `PkceUtils.checkParamsForPkceEnforcedClient` / `checkParamsForPkceNotEnforcedClient`.
+    {
+        let verifier = params.first("code_verifier");
+        let method = data.code_challenge_method.as_deref();
+        let enforced = method.is_some_and(|m| !m.is_empty());
+        let pkce_error =
+            |event: &mut EventBuilder, error: &str, reason: &str, description: &str| {
+                event.detail(details::REASON, Some(reason));
+                event.error(error);
+                Ok::<_, String>(Answer::error(400, "invalid_grant", description, cors))
+            };
+        if (enforced || data.code_challenge.is_some()) && verifier.is_none() {
             let description = "PKCE code verifier not specified";
-            event.detail(details::REASON, Some(description));
-            event.error("code_verifier_missing");
-            return Ok(Answer::error(400, "invalid_grant", description, cors));
-        };
-        let method = data.code_challenge_method.as_deref().unwrap_or("plain");
-        let computed = if method == "S256" {
-            crypto::b64url(&crypto::sha256(verifier.as_bytes()))
-        } else {
-            verifier.to_owned()
-        };
-        if &computed != challenge {
-            let description = "PKCE verification failed";
-            event.detail(details::REASON, Some(description));
-            event.error("invalid_code_verifier");
-            return Ok(Answer::error(400, "invalid_grant", description, cors));
+            return pkce_error(event, "code_verifier_missing", description, description);
+        }
+        match (&data.code_challenge, verifier) {
+            (None, Some(_)) => {
+                let description =
+                    "PKCE code verifier specified but challenge not present in authorization";
+                return pkce_error(event, "invalid_code_verifier", description, description);
+            }
+            (Some(challenge), Some(verifier)) => {
+                // `isValidPkceCodeVerifier`: 43 to 128 characters of `[0-9a-zA-Z\-.~_]`.
+                let n = verifier.encode_utf16().count();
+                if !(43..=128).contains(&n)
+                    || !verifier
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '~' | '_'))
+                {
+                    return pkce_error(
+                        event,
+                        "invalid_code_verifier",
+                        "Invalid code verifier",
+                        "PKCE verification failed: Invalid code verifier",
+                    );
+                }
+                let computed = if method == Some("S256") {
+                    crypto::b64url(&crypto::sha256(verifier.as_bytes()))
+                } else {
+                    verifier.to_owned()
+                };
+                if &computed != challenge {
+                    return pkce_error(
+                        event,
+                        "pkce_verification_failed",
+                        "Code mismatch",
+                        "PKCE verification failed: Code mismatch",
+                    );
+                }
+            }
+            _ => {}
         }
     }
     // `DPoPUtil.validateDPoPJkt` (RFC 9449 section 10).
