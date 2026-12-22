@@ -1162,7 +1162,11 @@ pub(super) fn authenticate_token_request(
     params: &mut Vec<(&'static str, String)>,
 ) -> Result<(), Failure> {
     let client_id = idp.config("clientId").unwrap_or_default().to_owned();
-    let secret = idp.config("clientSecret").unwrap_or_default().to_owned();
+    // `session.vault().getStringSecret(getConfig().getClientSecret())`, `.orElse` the value itself.
+    let secret = crate::realm::keys::vault_secret(
+        idp.config("clientSecret").unwrap_or_default(),
+        &realm.name,
+    );
     let method = idp
         .config("clientAuthMethod")
         .unwrap_or("client_secret_post");
