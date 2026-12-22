@@ -255,6 +255,10 @@ fn detached_info(request: &Request, realm: &Realm) -> Response {
                 parameters: cookie.message_parameters.clone().unwrap_or_default(),
                 skip_link,
                 user_requested,
+                attributes: Vec::new(),
+                execution: None,
+                no_message: false,
+                header: None,
             }
         }
     };

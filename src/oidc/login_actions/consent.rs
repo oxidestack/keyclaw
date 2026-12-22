@@ -175,17 +175,24 @@ async fn to_approve(
     tab: &AuthSession,
     user: &User,
 ) -> Result<(Vec<Requested>, bool), String> {
-    let grant = if has_prompt(tab, "consent") {
+    // The device grant's verification flow always asks: "so we ignore existing persistent consent to display the
+    // consent screen always" (`getEffectiveGrantedConsent`).
+    let device = crate::oidc::device::is_verification_flow(tab);
+    let grant = if device || has_prompt(tab, "consent") {
         None
     } else {
         granted(user, client).await?
     };
     // A dynamic scope with its parameter is asked for every time ("for now", upstream says).
-    let scopes = considered(realm, client, tab)
+    let mut scopes: Vec<Requested> = considered(realm, client, tab)
         .into_iter()
         .filter(|r| r.display)
         .filter(|r| r.parameter.is_some() || grant.as_ref().is_none_or(|(_, g)| !g.contains(&r.id)))
         .collect();
+    // "force consent when running a verification flow of OAuth 2.0 Device Authorization Grant": the client itself.
+    if scopes.is_empty() && device {
+        scopes.push(requested_of(Scope::Client(client), None).1);
+    }
     Ok((scopes, grant.is_some()))
 }
 
@@ -198,7 +205,7 @@ pub async fn required(
     user: &User,
     event: &mut EventBuilder,
 ) -> Result<bool, String> {
-    if !client.consent_required {
+    if !client.consent_required && !crate::oidc::device::is_verification_flow(tab) {
         event.detail("consent", Some(NO_CONSENT_REQUIRED));
         return Ok(false);
     }
@@ -509,6 +516,18 @@ async fn process_consent(
     headers.push("Cache-Control", NO_BACK_BUTTON);
     let mut cookies = Cookies::new(request, realm);
     let posted = Params(form(request));
+    let cancelled = posted.0.iter().any(|(k, _)| k == "cancel");
+    if crate::oidc::device::is_verification_flow(&tab)
+        && (cancelled || crate::oidc::device::is_denied(realm, &tab))
+    {
+        // `OIDCLoginProtocol.sendError(CONSENT_DENIED)` of the device grant's verification flow, or a user code that
+        // was denied meanwhile (`isDeviceCodeDeniedForDeviceVerificationFlow`): the user code is denied and the
+        // answer is the redirect to the status page; the tab stays.
+        headers.cookies(cookies);
+        let answer = crate::oidc::device::deny(request, realm, &tab, true, headers);
+        event.error("rejected_by_user");
+        return Ok(answer);
+    }
     if posted.0.iter().any(|(k, _)| k == "cancel") && tab.protocol() == "saml" {
         // `SamlProtocol.sendError(CONSENT_DENIED)`: the answer is built first, then the tab goes
         // (`removeTabIdInAuthenticationSession`: with its last tab the root goes and the restart cookie expires).

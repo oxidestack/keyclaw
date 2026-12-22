@@ -649,6 +649,15 @@ pub struct DetachedPage<'a> {
     pub skip_link: bool,
     /// The `locale_user_requested` session attribute (`LocaleUtil.processLocaleParam` without authentication session).
     pub user_requested: Option<String>,
+    /// More template attributes (`forms.setAttribute`).
+    pub attributes: Vec<(String, AttributeValue)>,
+    /// `forms.setExecution`.
+    pub execution: Option<String>,
+    /// A page without a message (the device grant's user code form before an error).
+    pub no_message: bool,
+    /// The `messageHeader` attribute: a message key, set as its text in the page's locale
+    /// (`forms.getMessage(key)`).
+    pub header: Option<String>,
 }
 
 impl DetachedPage<'_> {
@@ -663,6 +672,10 @@ impl DetachedPage<'_> {
             parameters,
             skip_link: false,
             user_requested: None,
+            attributes: Vec::new(),
+            execution: None,
+            no_message: false,
+            header: None,
         }
     }
 }
@@ -717,9 +730,13 @@ fn page_response(
     });
     let mut form_message = FormMessage::new(&page.message);
     form_message.parameters = page.parameters.clone();
-    forms.messages = vec![form_message];
+    if !page.no_message {
+        forms.messages = vec![form_message];
+    }
     forms.message_type = page.message_type;
     forms.status = page.status;
+    forms.attributes.extend(page.attributes.iter().cloned());
+    forms.execution.clone_from(&page.execution);
     if page.skip_link {
         forms
             .attributes
@@ -732,6 +749,17 @@ fn page_response(
         ..LocaleInputs::default()
     };
     forms.request_path = Some(request.path().to_owned());
+    if let Some(key) = &page.header {
+        match forms.get_message(key, &[]) {
+            Ok(text) => forms
+                .attributes
+                .push(("messageHeader".to_owned(), AttributeValue::Str(text))),
+            Err(e) => {
+                crate::oidc::log_uncaught(&e);
+                return server_error(realm, &page.message);
+            }
+        }
+    }
     // `createErrorPage` answers a JSON request before `createResponse`: no page, no state cookie.
     if page.page == Page::Error && is_json_request(request) {
         let parameters: Vec<&str> = page.parameters.iter().map(String::as_str).collect();
