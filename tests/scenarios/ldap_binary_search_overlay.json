@@ -1,0 +1,230 @@
+{
+ "note": "1652 pass 2: binary conditions in LDAP user searches (condition.setBinary of a binary user-attribute mapper), and the always-read overlay applied per request: a mapper added or removed while the user is cached shows at once. The userProfileMetadata of an imported user is masked (the oracle lists its attributes in Java set order, a known divergence).",
+ "ldap": "ldap/default-users.ldif",
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"session_state\":\"[^\"]*\"",
+  "\"createdTimestamp\":[0-9]+",
+  "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+  ",?\"userProfileMetadata\":\\{.*\\}\\}"
+ ],
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"realm\": \"ldap\", \"enabled\": true}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ldap/components",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"ldap-writable\", \"name\": \"ldap-writable\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-ffff-4fff-bfff-ffffffffffff\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ldap/users/profile",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\": [{\"name\": \"username\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${email}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${firstName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"displayName\": \"${lastName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"jpegPhoto\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"length\": {\"min\": \"0\", \"max\": 10176}}}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}], \"unmanagedAttributePolicy\": \"ENABLED\"}",
+   "note": "unmanaged attributes, long jpegPhoto allowed"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/ldap/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=jbrown&password=password",
+   "capture": {
+    "jt": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false,
+   "note": "login imports jbrown"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?username=jbrown&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "uid": "\"id\":\"([^\"]+)\""
+   },
+   "note": "uid of the imported user (the metadata lists the timestamp attributes in Java's set order)",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users/{{uid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "jbrown cached with no mapper: no postalCode attribute"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ldap/components",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "note": "mapper added WITHOUT clearing the user cache: the proxy is applied per request",
+   "body": "{\"id\": \"postal-mapper\", \"name\": \"postal-mapper\", \"providerId\": \"user-attribute-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-writable\", \"config\": {\"user.model.attribute\": [\"postalCode\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users/{{uid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "cached user read after the mapper was added"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/ldap/components/postal-mapper",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "mapper removed without clearing the cache"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users/{{uid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "cached user read after the mapper was removed"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ldap/components",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "note": "binary mapper on a text attribute: its conditions are octet strings",
+   "body": "{\"id\": \"postal-mapper\", \"name\": \"postal-mapper\", \"providerId\": \"user-attribute-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-writable\", \"config\": {\"user.model.attribute\": [\"postalCode\"], \"ldap.attribute\": [\"postalCode\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"], \"is.binary.attribute\": [\"true\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?q=postalCode:88441",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "attribute search through the binary mapper: postalCode:88441; body not compared (attribute order of a searched user), checked by id below",
+   "compare_body": false,
+   "capture": {
+    "bw": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users/{{bw}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "bwilson as the search imported him: postalCode read as binary (base64)"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?q=postalCode:884",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "attribute search through the binary mapper: postalCode:884"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?q=postalCode:88*1",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "attribute search through the binary mapper: postalCode:88*1"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?q=postalCode:a%28b",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "attribute search through the binary mapper: postalCode:a%28b"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?q=postalCode:88441&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "exact"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/ldap/components",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "note": "binary jpegPhoto mapper",
+   "body": "{\"id\": \"jpeg-mapper\", \"name\": \"jpeg-mapper\", \"providerId\": \"user-attribute-ldap-mapper\", \"providerType\": \"org.keycloak.storage.ldap.mappers.LDAPStorageMapper\", \"parentId\": \"ldap-writable\", \"config\": {\"user.model.attribute\": [\"jpegPhoto\"], \"ldap.attribute\": [\"jpegPhoto\"], \"read.only\": [\"false\"], \"always.read.value.from.ldap\": [\"true\"], \"is.mandatory.in.ldap\": [\"false\"], \"is.binary.attribute\": [\"true\"]}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ldap/users?q=jpegPhoto:abc",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "note": "attribute search on a binary attribute nobody has"
+  }
+ ]
+}
