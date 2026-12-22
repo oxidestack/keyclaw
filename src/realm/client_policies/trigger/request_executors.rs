@@ -17,7 +17,7 @@ pub struct RequestObjectFacts<'a> {
     pub object: Option<&'a Map<String, Value>>,
     /// The request object was a JWE.
     pub encrypted: bool,
-    /// `isParRequest()`: the `request_uri` is a pushed authorization request's.
+    /// `isParRequest()`: the request parameters contain `request_uri`, whatever its origin (`containsKey`).
     pub par: bool,
     /// `Urls.realmIssuer`.
     pub issuer: &'a str,

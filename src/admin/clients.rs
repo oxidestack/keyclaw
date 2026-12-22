@@ -2356,6 +2356,14 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     for user in &removed_users {
         super::attack_detection::user_removed(target, user);
     }
+    // `InfinispanPublicKeyStorageProviderFactory`: every `ClientUpdatedEvent` drops the client's cached SIG and
+    // ENCRYPTION keys, even when the update changed nothing the keys come from.
+    for usage in ["SIG", "ENCRYPTION"] {
+        crate::oidc::key_storage::invalidate(&format!(
+            "{}::client::{}::keyuse::{usage}",
+            target.id, client.id
+        ));
+    }
     super::no_content(request, Some(target))
 }
 

@@ -411,6 +411,24 @@ pub(super) async fn issue_for_session<'a>(
     } else {
         None
     };
+    // `triggerOnEvent(new TokenResponseContext(formParams, parseResult, responseBuilder))`.
+    {
+        let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::TokenResponse,
+        );
+        trigger.client = Some(&facts);
+        trigger.scope_param = stored.client.as_ref().and_then(|c| c.note("scope"));
+        match crate::realm::client_policies::run(realm, &mut trigger) {
+            Ok(_) => {}
+            Err(crate::realm::client_policies::Refusal::Runtime(m)) => return Err(m),
+            Err(crate::realm::client_policies::Refusal::Policy { error, detail }) => {
+                return Ok(super::password::client_policy_error(
+                    event, &error, &detail, cors,
+                ));
+            }
+        }
+    }
     let mut writes = stored.refresh_writes(now, notes_changed.then_some(&client_session.notes));
     writes.extend(offline_writes);
     store::backend().execute(&writes).await?;

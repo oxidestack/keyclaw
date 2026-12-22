@@ -42,6 +42,10 @@ pub enum Event {
     TokenRequest,
     /// `TOKEN_REFRESH`: the refresh token grant (`TokenRefreshContext`).
     TokenRefresh,
+    /// `TOKEN_RESPONSE` (`TokenResponseContext`): the authorization code grant's tokens, built.
+    TokenResponse,
+    /// `TOKEN_REFRESH_RESPONSE` (`TokenRefreshResponseContext`): the refresh token grant's tokens, built.
+    TokenRefreshResponse,
     /// `USERINFO_REQUEST` (`UserInfoRequestContext`): triggered before the session's client is set.
     UserinfoRequest,
     /// `TOKEN_REVOKE` (`TokenRevokeContext`).
@@ -86,6 +90,8 @@ impl Event {
             Event::AuthorizationRequest => "AUTHORIZATION_REQUEST",
             Event::TokenRequest => "TOKEN_REQUEST",
             Event::TokenRefresh => "TOKEN_REFRESH",
+            Event::TokenResponse => "TOKEN_RESPONSE",
+            Event::TokenRefreshResponse => "TOKEN_REFRESH_RESPONSE",
             Event::UserinfoRequest => "USERINFO_REQUEST",
             Event::TokenRevoke => "TOKEN_REVOKE",
             Event::PushedAuthorizationRequest => "PUSHED_AUTHORIZATION_REQUEST",
@@ -112,6 +118,8 @@ impl Event {
                 | Event::AuthorizationRequest
                 | Event::TokenRequest
                 | Event::TokenRefresh
+                | Event::TokenResponse
+                | Event::TokenRefreshResponse
                 | Event::UserinfoRequest
                 | Event::TokenRevoke
                 | Event::PushedAuthorizationRequest
@@ -413,6 +421,8 @@ pub struct Outcome {
     /// `DPOP_BINDING_ONLY_REFRESH_TOKEN_SESSION_ATTRIBUTE` (`dpop-bind-enforcer`, `allow-only-refresh-token-binding`):
     /// the request's proof binds the refresh token only.
     pub bind_only_refresh: bool,
+    /// `suppress-refresh-token-rotation` on `TOKEN_REFRESH_RESPONSE`: the response carries no refresh token.
+    pub suppress_refresh_token: bool,
     /// `auth-flow-enforcer` on `AUTHORIZATION_REQUEST`: the `auth-flow-alias` to set as the authentication session's
     /// `REQUESTED_AUTHENTICATION_FLOW` and the `auth-flow-loa` for its `AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION`
     /// (the last executor that ran wins).
@@ -865,7 +875,9 @@ impl Model {
                     t.auth.and_then(|a| a.scope),
                     t.client,
                 )?),
-                Event::TokenRequest => yes(scopes_matched(self, t.scope_param, t.client)?),
+                Event::TokenRequest | Event::TokenResponse => {
+                    yes(scopes_matched(self, t.scope_param, t.client)?)
+                }
                 Event::ServiceAccountTokenRequest
                 | Event::ServiceAccountTokenResponse
                 | Event::JwtAuthorizationGrant => {
@@ -1293,6 +1305,9 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             outcome.lightweight = true;
         }
         "registration-access-token-rotation-disabled" => outcome.rotation_disabled = true,
+        "suppress-refresh-token-rotation" if event == Event::TokenRefreshResponse => {
+            outcome.suppress_refresh_token = true;
+        }
         "secure-signature-algorithm-signed-jwt"
             if matches!(
                 event,
