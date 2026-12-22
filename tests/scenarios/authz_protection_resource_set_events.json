@@ -1,0 +1,170 @@
+{
+  "note": "admin events of the UMA protection API's resource_set (ResourceSetService.audit with an AdminAuth of the resource server's service account): create, update, delete; refused and unknown calls write none. The client_credentials token answers' length follows the clientHost/clientAddress the server sees (the harness's Docker bridge or loopback): `^1[0-9]{3}$` masks those content-lengths. The admin-events answer's length follows the event's ipAddress: `^4[0-9]{3}$` masks it.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"(sid|jti|session_state)\":\"[^\"]*\"",
+    "\"scope\":\"[^\"]*\"",
+    "\"not-before-policy\":[0-9]+",
+    "^1[0-9]{3}$",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "^4[0-9]{3}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"u\",\"enabled\":true,\"users\":[{\"username\":\"alice\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"L\",\"email\":\"alice@x.y\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}]},{\"username\":\"bob\",\"enabled\":true,\"firstName\":\"F\",\"lastName\":\"L\",\"email\":\"bob@x.y\",\"credentials\":[{\"type\":\"password\",\"value\":\"p\"}]}],\"clients\":[{\"clientId\":\"rs\",\"enabled\":true,\"serviceAccountsEnabled\":true,\"authorizationServicesEnabled\":true,\"publicClient\":false,\"secret\":\"s\",\"directAccessGrantsEnabled\":true},{\"clientId\":\"rs2\",\"enabled\":true,\"serviceAccountsEnabled\":true,\"authorizationServicesEnabled\":true,\"publicClient\":false,\"secret\":\"s\",\"authorizationSettings\":{\"allowRemoteResourceManagement\":false}},{\"clientId\":\"other\",\"enabled\":true,\"publicClient\":false,\"secret\":\"s\",\"directAccessGrantsEnabled\":true}],\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=rs&client_secret=s",
+      "capture": {
+        "pat": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=rs2&client_secret=s",
+      "capture": {
+        "pat2": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/authz/protection/resource_set",
+      "headers": {
+        "Authorization": "Bearer {{pat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r1\",\"resource_scopes\":[\"view\"],\"uris\":[\"/a/*\"],\"type\":\"t\",\"owner\":\"alice\",\"ownerManagedAccess\":true,\"attributes\":{\"x\":[\"1\"]}}",
+      "capture": {
+        "r1": "\"_id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/authz/protection/resource_set",
+      "headers": {
+        "Authorization": "Bearer {{pat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r2\"}",
+      "capture": {
+        "r2": "\"_id\":\"([0-9a-f-]{36})\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/authz/protection/resource_set",
+      "headers": {
+        "Authorization": "Bearer {{pat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r2\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/u/authz/protection/resource_set/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{pat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r1\",\"resource_scopes\":[\"view\",\"edit\"],\"uris\":[\"/b/*\"],\"type\":\"t2\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/realms/u/authz/protection/resource_set/{{r2}}",
+      "headers": {
+        "Authorization": "Bearer {{pat}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"r2x\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/u/authz/protection/resource_set/{{r2}}",
+      "headers": {
+        "Authorization": "Bearer {{pat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/u/authz/protection/resource_set",
+      "headers": {
+        "Authorization": "Bearer {{pat2}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\":\"nope\"}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/u/authz/protection/resource_set/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{pat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/realms/u/authz/protection/resource_set/{{r1}}",
+      "headers": {
+        "Authorization": "Bearer {{pat}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/u/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}

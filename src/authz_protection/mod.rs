@@ -68,8 +68,16 @@ impl Protection<'_> {
 
     /// Writes the staged rows, then reloads the realm's read model where it reads them.
     pub async fn commit(self) -> Result<(), Response> {
+        self.commit_with(None).await
+    }
+
+    /// [`Self::commit`] with the admin event the request sends (`ResourceSetService.audit`).
+    pub async fn commit_with(
+        self,
+        event: Option<crate::admin::events::AdminEventBuilder>,
+    ) -> Result<(), Response> {
         let (_, writes) = self.st.finish();
-        crate::admin::clients::commit(self.realm, writes, None).await
+        crate::admin::clients::commit(self.realm, writes, event.as_ref()).await
     }
 }
 
