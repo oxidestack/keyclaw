@@ -1047,15 +1047,26 @@ async fn stored_components(
     for r in rows.iter() {
         let id = r.str("id").to_owned();
         let mut config = Config::new();
+        let mut nulls = Vec::new();
         for c in backend
             .select("component_config", &[("component_id", json!(id))])
             .await?
             .iter()
         {
             let (name, value) = (c.str("name").to_owned(), c.str("value").to_owned());
-            match config.iter_mut().find(|(k, _)| *k == name) {
-                Some((_, values)) => values.push(value),
-                None => config.push((name, vec![value])),
+            let null = c.opt("value").is_none();
+            let at = match config.iter_mut().find(|(k, _)| *k == name) {
+                Some((_, values)) => {
+                    values.push(value);
+                    values.len() - 1
+                }
+                None => {
+                    config.push((name.clone(), vec![value]));
+                    0
+                }
+            };
+            if null {
+                nulls.push((name, at));
             }
         }
         let text = |column: &str| r.opt(column).map(str::to_owned);
@@ -1066,6 +1077,7 @@ async fn stored_components(
             parent_id: text("parent_id"),
             sub_type: text("sub_type"),
             config,
+            nulls,
             id,
         });
     }
@@ -1233,10 +1245,21 @@ fn is_vault(v: &str) -> bool {
         .is_some_and(|inner| !inner.is_empty())
 }
 
-fn some_values(config: &Config) -> Vec<(String, Vec<Option<String>>)> {
-    config
+/// A component's configuration with its null values (`Component::nulls`) restored.
+fn some_values(c: &Component) -> Vec<(String, Vec<Option<String>>)> {
+    c.config
         .iter()
-        .map(|(k, v)| (k.clone(), v.iter().cloned().map(Some).collect()))
+        .map(|(k, v)| {
+            let values = v
+                .iter()
+                .enumerate()
+                .map(|(i, value)| {
+                    let null = c.nulls.iter().any(|(n, at)| n == k && *at == i);
+                    (!null).then(|| value.clone())
+                })
+                .collect();
+            (k.clone(), values)
+        })
         .collect()
 }
 
@@ -1258,13 +1281,13 @@ fn optional_config_json(config: &[(String, Vec<Option<String>>)]) -> String {
 /// component's factory (Keycloak's `getComponentConfigProperties` would find it).
 fn representation(c: &Component) -> Option<String> {
     let properties = config_properties(c.provider_type.as_deref()?, c.provider_id.as_deref()?)?;
-    Some(represent(c, strip(&some_values(&c.config), properties)))
+    Some(represent(c, strip(&some_values(c), properties)))
 }
 
 /// `ModelToRepresentation.toRepresentationWithoutConfig`, which `ComponentResource.getComponents` falls back on when
 /// `toRepresentation` throws (no factory behind the component, `BrokenUserStorageTest`): the config as stored.
 fn representation_as_stored(c: &Component) -> String {
-    represent(c, some_values(&c.config))
+    represent(c, some_values(c))
 }
 
 fn represent(c: &Component, config: Vec<(String, Vec<Option<String>>)>) -> String {
@@ -1299,7 +1322,7 @@ pub async fn internal_representation(target: &Realm, id: &str) -> Result<Option<
         optional("subType", &c.sub_type),
         Some(format!(
             "\"config\":{}",
-            optional_config_json(&some_values(&c.config))
+            optional_config_json(&some_values(&c))
         )),
     ]
     .into_iter()
@@ -1829,6 +1852,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
             parent_id: Some(parent_id.clone()),
             sub_type: text(&rep, "subType"),
             config: config.clone(),
+            nulls: Vec::new(),
         });
         user_storage_sync::fire(&model, false).await;
     }

@@ -1,0 +1,122 @@
+{
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "class_server": [
+    "class-server/integration-arquillian-tests-base-26.5.3-tests.jar",
+    "class-server/keycloak-tests-utils-shared-26.5.3.jar",
+    "class-server/commons-configuration-1.10.jar",
+    "class-server/commons-lang-2.6.jar",
+    "class-server/integration-arquillian-tests-base-26.5.3.jar",
+    "class-server/keycloak-admin-client-tests-26.5.3.jar",
+    "class-server/junit-4.13.2.jar",
+    "class-server/hamcrest-2.2.jar"
+  ],
+  "java_exceptions": true,
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"expires_in\":(?P<masked>[0-9]+)",
+    "\"scope\":\"(?P<masked>[^\"]*)\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(createTimestamp|modifyTimestamp)\":\\[\"[0-9]{14}(\\.[0-9]+)?Z\"\\]",
+    "\"(id|parentId)\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "^[A-Za-z0-9_-]{22}$",
+    "\"currentTime\":\"(?P<masked>[0-9]+)\"",
+    "\"createdDate\":(?P<masked>[0-9]{13})",
+    "^\"some-(?P<masked>[A-Za-z0-9]+)\"$",
+    "f:(?P<masked>[A-Za-z0-9_-]{22}):",
+    "\"(federationLink|origin)\":\"(?P<masked>[A-Za-z0-9_-]{22})\""
+  ],
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "note": "Component configuration values that are null: LDAPRule's usernameLDAPAttribute, rdnLDAPAttribute and userObjectClasses are null in the MultivaluedHashMap TestLDAPResource.createLDAPProvider stores, so their COMPONENT_CONFIG.VALUE is NULL and the admin components listings show [null], not [\"\"]. The listings of several components (all, or the mappers) come in the oracle's random-id order, which is not contract: they are not steps.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"test\", \"realm\": \"test\", \"enabled\": true, \"sslRequired\": \"none\", \"registrationAllowed\": true, \"editUsernameAllowed\": true, \"roles\": {\"realm\": [{\"name\": \"user\"}]}, \"clients\": [{\"clientId\": \"test-app\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}, {\"clientId\": \"third-party\", \"enabled\": true, \"publicClient\": true, \"consentRequired\": true, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"*\"]}]}",
+      "note": "import the test realm (once per class)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/ldap/test/create-ldap-provider?import=true",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"connectionUrl\": \"ldap://localhost:10389\", \"baseDn\": \"dc=keycloak,dc=org\", \"usersDn\": \"ou=People,dc=keycloak,dc=org\", \"bindDn\": \"uid=admin,ou=system\", \"bindCredential\": \"secret\", \"vendor\": \"other\", \"connectionPooling\": \"true\", \"pagination\": \"true\", \"batchSizeForSync\": \"3\", \"usernameLDAPAttribute\": null, \"rdnLDAPAttribute\": null, \"userObjectClasses\": null, \"editMode\": \"READ_ONLY\", \"allowKerberosAuthentication\": \"false\", \"authType\": \"simple\", \"startTls\": \"false\"}",
+      "capture": {
+        "ldap": "^([A-Za-z0-9_-]{22})$"
+      },
+      "note": "createLDAPProvider with null values"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/components?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "user storage components"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/components/{{ldap}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the component by id"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/test/components/{{ldap}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{ldap}}\", \"name\": \"ldap\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"test\", \"config\": {\"connectionUrl\": [\"ldap://localhost:10389\"], \"baseDn\": [\"dc=keycloak,dc=org\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"vendor\": [\"other\"], \"connectionPooling\": [\"true\"], \"pagination\": [\"true\"], \"batchSizeForSync\": [\"3\"], \"editMode\": [\"READ_ONLY\"], \"allowKerberosAuthentication\": [\"false\"], \"authType\": [\"simple\"], \"startTls\": [\"false\"], \"usernameLDAPAttribute\": [null], \"rdnLDAPAttribute\": [null], \"userObjectClasses\": [null]}}",
+      "note": "an update with null values"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/test/components/{{ldap}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "the component after the update"
+    }
+  ]
+}
