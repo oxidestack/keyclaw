@@ -260,7 +260,7 @@ async fn logout_federated_user(
 }
 
 /// `getUserSessionByBrokerSessionId`: the online user session of a broker session id.
-async fn online_by_broker_session_id(
+pub(crate) async fn online_by_broker_session_id(
     realm: &Realm,
     broker_session_id: &str,
 ) -> Result<Option<session::StoredSession>, String> {
@@ -282,7 +282,7 @@ async fn online_by_broker_session_id(
 
 /// `getUserSessionByBrokerUserIdStream` / `getOfflineUserSessionByBrokerUserIdStream`: the sessions of the user the
 /// provider `alias` links to the federated id of `broker_user_id` (`alias.id`) whose own broker user id it is.
-async fn sessions_of_broker_user(
+pub(crate) async fn sessions_of_broker_user(
     realm: &Realm,
     alias: &str,
     broker_user_id: &str,

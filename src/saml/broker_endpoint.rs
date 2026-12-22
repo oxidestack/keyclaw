@@ -783,8 +783,8 @@ async fn execute(
         ev.error("invalid_request");
         return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
     }
-    if saml_request.is_some() {
-        return Err("SAML requests at the identity provider endpoint (IdP-initiated logout) are not supported".into());
+    if let Some(message) = saml_request {
+        return handle_saml_request(request, realm, idp, params, post, message, ev).await;
     }
     let artifact_params;
     let (params, post, artifact, verified) = match saml_art {
@@ -962,6 +962,223 @@ async fn handle_saml_art(
         }
     }
     Ok(Ok((crate::crypto::b64(embedded.as_bytes()), verified)))
+}
+
+/// What `logoutRequest` reads of a `LogoutRequestType`.
+struct LogoutRequest {
+    id: String,
+    /// `getNameID()`'s value.
+    name_id: Option<String>,
+    /// A `BaseID` or an `EncryptedID` instead of the `NameID`.
+    other_id: bool,
+    session_indexes: Vec<String>,
+}
+
+/// `handleSamlRequest` (`PostBinding` and `RedirectBinding`): the provider's `LogoutRequest` at the endpoint. Its
+/// destination and signature are checked, the user sessions of the `NameID` (or the `SessionIndex`es) logged out
+/// without asking the provider again, and the `LogoutResponse` answered over the provider's logout binding.
+async fn handle_saml_request(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    params: &Params,
+    post: bool,
+    message: &str,
+    ev: &mut EventBuilder,
+) -> Result<Response, String> {
+    let alias = idp.alias.clone().unwrap_or_default();
+    let bytes = super::request::mime_base64(message)?;
+    let xml = if post {
+        String::from_utf8(bytes).map_err(|e| e.to_string())?
+    } else {
+        let mut out = Vec::new();
+        flate2::read::DeflateDecoder::new(bytes.as_slice())
+            .read_to_end(&mut out)
+            .map_err(|e| e.to_string())?;
+        String::from_utf8(out).map_err(|e| e.to_string())?
+    };
+    let doc = Document::parse(&xml).map_err(|e| e.to_string())?;
+    let root = doc.root_element();
+    if root.tag_name().namespace() != Some(PROTOCOL_NS)
+        || !root.tag_name().name().ends_with("Request")
+    {
+        return Err("java.lang.ClassCastException: the message is not a request".into());
+    }
+    let destination = attr(root, "Destination");
+    let has_signature = if post {
+        doc.descendants().any(|n| {
+            n.is_element()
+                && n.tag_name().namespace() == Some(DSIG_NS)
+                && n.tag_name().name() == "Signature"
+        })
+    } else {
+        let q = super::query(request);
+        q.first("SigAlg").is_some() && q.first("Signature").is_some()
+    };
+    let invalid_request = |ev: &mut EventBuilder, reason: Option<&str>, error: &str| {
+        ev.event("IDENTITY_PROVIDER_RESPONSE");
+        if reason.is_some() {
+            ev.detail("reason", reason);
+        }
+        ev.error(error);
+        Ok(error_page(request, realm, 400, "invalidRequestMessage"))
+    };
+    if destination.is_none() && has_signature {
+        return invalid_request(ev, Some("missing_required_destination"), "invalid_request");
+    }
+    if !destination_valid(
+        &idb::endpoint_url(request, realm, &alias),
+        destination.as_deref(),
+    ) {
+        return invalid_request(ev, Some("invalid_destination"), "invalid_saml_response");
+    }
+    if idp_config_true(idp, "validateSignature") {
+        let locator = idp_locator(&realm.id, idp)?;
+        let valid = if post {
+            match super::signature::verify_document(&xml, &locator) {
+                Ok(()) => true,
+                Err(super::signature::Failure::Invalid(_)) => false,
+                Err(super::signature::Failure::Load(cause)) => {
+                    return Err(format!("java.lang.RuntimeException: {cause}"));
+                }
+            }
+        } else {
+            let raw = request.target.split_once('?').map_or("", |(_, q)| q);
+            super::signature::verify_redirect_param(raw, "SAMLRequest", Some(&xml), &locator)
+                .is_ok()
+        };
+        if !valid {
+            log_error("validation failed");
+            ev.event("IDENTITY_PROVIDER_RESPONSE");
+            ev.error("invalid_signature");
+            return Ok(error_page(request, realm, 400, "invalidRequesterMessage"));
+        }
+    }
+    if root.tag_name().name() != "LogoutRequest" {
+        ev.event("LOGIN");
+        ev.error("invalid_token");
+        return Ok(error_page(request, realm, 400, "invalidRequestMessage"));
+    }
+    ev.event("LOGOUT");
+    let name_id = child(root, ASSERTION_NS, "NameID");
+    let logout = LogoutRequest {
+        id: attr(root, "ID").unwrap_or_default(),
+        name_id: name_id.map(node_text),
+        other_id: child(root, ASSERTION_NS, "BaseID").is_some()
+            || child(root, ASSERTION_NS, "EncryptedID").is_some(),
+        session_indexes: children(root, PROTOCOL_NS, "SessionIndex")
+            .map(node_text)
+            .collect(),
+    };
+    logout_request(request, realm, idp, params, post, &logout, ev).await
+}
+
+/// `logoutRequest`.
+async fn logout_request(
+    request: &Request,
+    realm: &Realm,
+    idp: &IdentityProvider,
+    params: &Params,
+    post: bool,
+    logout: &LogoutRequest,
+    ev: &mut EventBuilder,
+) -> Result<Response, String> {
+    use crate::oidc::logout::{browser, incoming};
+    let alias = idp.alias.clone().unwrap_or_default();
+    if logout.name_id.is_none() && !logout.other_id {
+        log_error(
+            "SAML IdP Logout request must contain at least one of BaseID, NameID and EncryptedID",
+        );
+        ev.error("invalid_logout_request");
+        return Ok(error_page(
+            request,
+            realm,
+            400,
+            "identityProviderLogoutFailure",
+        ));
+    }
+    let mut sessions = Vec::new();
+    if logout.session_indexes.is_empty() {
+        let Some(name_id) = &logout.name_id else {
+            log_error(
+                "SAML IdP Logout request contains BaseID or EncryptedID without Session Index",
+            );
+            ev.error("invalid_logout_request");
+            return Ok(error_page(
+                request,
+                realm,
+                501,
+                "identityProviderLogoutFailure",
+            ));
+        };
+        let broker_user_id = format!("{alias}.{name_id}");
+        sessions = incoming::sessions_of_broker_user(realm, &alias, &broker_user_id, false).await?;
+    } else {
+        for index in &logout.session_indexes {
+            if let Some(s) =
+                incoming::online_by_broker_session_id(realm, &format!("{alias}.{index}")).await?
+            {
+                sessions.push(s);
+            }
+        }
+    }
+    for s in sessions.iter().filter(|s| !idb::is_logging_out(&s.id)) {
+        // `backchannelLogout(..., logoutBroker = false)`; a failure is the WARN line and the next session.
+        if let Err(e) = browser::backchannel_logout_session_local(request, realm, s).await {
+            log_warn(&format!(
+                "failed to do backchannel logout for userSession: {e}"
+            ));
+        }
+    }
+    let destination = idp
+        .config("singleLogoutServiceUrl")
+        .filter(|u| !u.is_empty())
+        .ok_or("java.lang.NullPointerException: no single logout service URL")?;
+    let issuer = super::broker::entity_id(request, realm, idp);
+    let post_binding = super::broker::post_binding_logout(idp);
+    let signing = idp_config_true(idp, "wantAuthnRequestsSigned").then(|| {
+        let transformer = idp
+            .config("xmlSigKeyInfoKeyNameTransformer")
+            .unwrap_or("NONE")
+            .to_owned();
+        super::idp_logout::Signing {
+            algorithm: idp
+                .config("signatureAlgorithm")
+                .unwrap_or("RSA_SHA256")
+                .to_owned(),
+            key_name: super::idp_logout::KeyName::Transformer(transformer.clone()),
+            extension: (!post_binding && idp_config_true(idp, "addExtensionsElementWithKeyInfo"))
+                .then_some(super::idp_logout::KeyName::Transformer(transformer)),
+        }
+    });
+    let document = super::idp_logout::logout_response(&logout.id, Some(destination), &issuer);
+    let tab = crate::oidc::auth_session::AuthSession {
+        tab_id: String::new(),
+        client_uuid: String::new(),
+        client_id: String::new(),
+        redirect_uri: String::new(),
+        action: String::new(),
+        client_notes: Vec::new(),
+        active_code: None,
+        execution: None,
+        attempted_username: None,
+        client_data: String::new(),
+    };
+    super::idp_logout::answer_document(
+        request,
+        realm,
+        None,
+        &tab,
+        document,
+        destination,
+        params.first("RelayState"),
+        post_binding,
+        signing.as_ref(),
+        crate::oidc::browser::Headers::default(),
+        None,
+        None,
+    )
+    .await
 }
 
 /// `handleLogoutResponse`: the `RelayState` names the user session the browser logout sent to the
