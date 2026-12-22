@@ -1520,10 +1520,11 @@ mod tests {
 
     #[test]
     fn every_entry_is_a_method_of_the_tests_jar_without_captured_arguments() {
-        assert_eq!(TABLE.len(), 23);
+        assert_eq!(TABLE.len(), 24);
         for e in TABLE {
             assert!(
                 e.class.starts_with("org.keycloak.tests.admin.")
+                    || e.class == "org.keycloak.testsuite.broker.KcOidcBrokerTokenExchangeTest"
                     || [SESSIONS, CONSENT, CONSENT_STORAGE].contains(&e.class),
                 "{}",
                 e.class

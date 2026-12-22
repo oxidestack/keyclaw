@@ -883,6 +883,11 @@ async fn run_known(
     {
         return Some(outcome);
     }
+    if let Some((l, _)) = recognise(super::super::java_setup::TABLE, capturing, method, args) {
+        return super::super::java_setup::run(*l)
+            .await
+            .map(|answer| answer.map(Outcome::of));
+    }
     let (l, captured) = recognise(TABLE, capturing, method, args)?;
     let answer = match *l {
         OldLambda::InternalRealm => {
