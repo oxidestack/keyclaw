@@ -572,12 +572,17 @@ struct Binding<'a> {
     request: &'a Request,
     /// The message came out of an `ArtifactResponse` (`ArtifactBinding`), whose signatures were checked with it.
     artifact: bool,
+    /// `ArtifactBinding.unencryptedSignaturesVerified`: the `ArtifactResponse`'s signatures were verified.
+    verified: bool,
 }
 
 impl Binding<'_> {
     /// `containsUnencryptedSignature`: a `ds:Signature` in the POST document; `SigAlg` and `Signature` in the
     /// redirect query.
     fn contains_unencrypted_signature(&self, doc: &SamlResponse) -> bool {
+        if self.verified {
+            return true;
+        }
         if self.post {
             doc.has_signature
         } else {
@@ -782,22 +787,22 @@ async fn execute(
         return Err("SAML requests at the identity provider endpoint (IdP-initiated logout) are not supported".into());
     }
     let artifact_params;
-    let (params, post, artifact) = match saml_art {
+    let (params, post, artifact, verified) = match saml_art {
         Some(art) => {
             match handle_saml_art(request, realm, idp, params, art, ev).await? {
-                Ok(embedded) => {
+                Ok((embedded, verified)) => {
                     // `execute(null, embeddedResponseAsBase64, null, relayState, clientId)`: the POST binding.
                     let mut list = vec![("SAMLResponse".to_owned(), embedded)];
                     if let Some(relay) = params.first("RelayState") {
                         list.push(("RelayState".to_owned(), relay.to_owned()));
                     }
                     artifact_params = Params(list);
-                    (&artifact_params, true, true)
+                    (&artifact_params, true, true, verified)
                 }
                 Err(answer) => return Ok(answer),
             }
         }
-        None => (params, post, false),
+        None => (params, post, false, false),
     };
     let saml_response = params.first("SAMLResponse");
     let saml_response = saml_response.unwrap_or_default();
@@ -807,6 +812,7 @@ async fn execute(
         params,
         request,
         artifact,
+        verified,
     };
     // `handleSamlResponse`.
     let Some(doc) = decode(post, saml_response) else {
@@ -879,7 +885,7 @@ async fn handle_saml_art(
     params: &Params,
     art: &str,
     ev: &mut EventBuilder,
-) -> Result<Result<String, Response>, String> {
+) -> Result<Result<(String, bool), Response>, String> {
     let refuse = |ev: &mut EventBuilder, reason: &str, error: &str, message: &str| {
         ev.event("IDENTITY_PROVIDER_RESPONSE");
         if !reason.is_empty() {
@@ -929,6 +935,7 @@ async fn handle_saml_art(
     };
     // `verifySignature` of the `ArtifactResponse`: an unsigned one whose response has assertions is checked on them.
     let embedded_doc = parse(&embedded);
+    let mut verified = false;
     if idp_config_true(idp, "validateSignature") {
         let assertions = embedded_doc.as_ref().is_some_and(|d| d.assertion_count > 0);
         if parsed.has_signature || !assertions {
@@ -938,6 +945,7 @@ async fn handle_saml_art(
                 params,
                 request,
                 artifact: false,
+                verified: false,
             };
             let mut signed = parsed;
             signed.is_login_response = false;
@@ -950,9 +958,10 @@ async fn handle_saml_art(
                     "identityProviderInvalidSignatureMessage",
                 ));
             }
+            verified = true;
         }
     }
-    Ok(Ok(crate::crypto::b64(embedded.as_bytes())))
+    Ok(Ok((crate::crypto::b64(embedded.as_bytes()), verified)))
 }
 
 /// `handleLogoutResponse`: the `RelayState` names the user session the browser logout sent to the
