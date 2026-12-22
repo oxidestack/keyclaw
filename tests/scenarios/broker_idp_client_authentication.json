@@ -1,0 +1,499 @@
+{
+  "options": {
+    "args": [
+      "start-dev",
+      "--vault=file",
+      "--vault-dir=/opt/keycloak/conf/vault"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(n|x|y|x5c)\"\\s*:\\s*\"(?<masked>[^\"]+)\""
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    },
+    "conf/vault/consumer_oidc__idp": "clientsecret"
+  },
+  "note": "OIDC identity provider client authentication to the provider on the token request: a `${vault.oidc_idp}` client secret (AbstractOAuth2IdentityProvider.authenticateTokenRequest, `session.vault().getStringSecret`), `private_key_jwt` signed ES384 with the consumer realm's ecdsa key, the provider client reading its JWKS from the testsuite's `missing-use-jwks` realm resource (KcOidcBrokerPrivateKeyJwtMissingUseTest) and from `unsupported-key-jwks` (KcOidcBrokerPrivateKeyJwtUnsupportedKeyTest), and a client whose flow authenticator is `testsuite-client-id-required` (KcOidcBrokerPrivateKeyJwtClientIdRequiredTest). Each IdP logs a new user in by first broker login.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"provider\", \"enabled\": true, \"authenticationFlows\": [{\"alias\": \"cid-required\", \"providerId\": \"client-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"client-secret\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"client-jwt\", \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticator\": \"testsuite-client-id-required\", \"requirement\": \"ALTERNATIVE\", \"priority\": 30, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"clientAuthenticationFlow\": \"cid-required\", \"clients\": [{\"clientId\": \"brokerapp-vault\", \"redirectUris\": [\"*\"], \"secret\": \"clientsecret\"}, {\"clientId\": \"brokerapp-missing\", \"redirectUris\": [\"*\"], \"clientAuthenticatorType\": \"client-jwt\", \"attributes\": {\"use.jwks.url\": \"true\", \"jwks.url\": \"{{self-url}}/realms/consumer/missing-use-jwks/jwks\"}}, {\"clientId\": \"brokerapp-unsupported\", \"redirectUris\": [\"*\"], \"clientAuthenticatorType\": \"client-jwt\", \"attributes\": {\"use.jwks.url\": \"true\", \"jwks.url\": \"{{self-url}}/realms/consumer/unsupported-key-jwks/jwks\"}}, {\"clientId\": \"brokerapp-cid\", \"redirectUris\": [\"*\"], \"clientAuthenticatorType\": \"testsuite-client-id-required\", \"attributes\": {\"use.jwks.url\": \"true\", \"jwks.url\": \"{{self-url}}/realms/consumer/missing-use-jwks/jwks\"}}], \"users\": [{\"username\": \"uvault\", \"enabled\": true, \"email\": \"u0@example.com\", \"emailVerified\": true, \"firstName\": \"P\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}, {\"username\": \"upkj-missing\", \"enabled\": true, \"email\": \"u1@example.com\", \"emailVerified\": true, \"firstName\": \"P\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}, {\"username\": \"upkj-unsupported\", \"enabled\": true, \"email\": \"u2@example.com\", \"emailVerified\": true, \"firstName\": \"P\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}, {\"username\": \"upkj-cid\", \"enabled\": true, \"email\": \"u3@example.com\", \"emailVerified\": true, \"firstName\": \"P\", \"lastName\": \"U\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"consumer\", \"enabled\": true, \"eventsEnabled\": true, \"components\": {\"org.keycloak.keys.KeyProvider\": [{\"name\": \"ecdsa-generated\", \"providerId\": \"ecdsa-generated\", \"config\": {\"priority\": [\"100\"], \"ecdsaEllipticCurveKey\": [\"P-384\"]}}]}, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}], \"identityProviders\": [{\"alias\": \"vault\", \"providerId\": \"keycloak-oidc\", \"enabled\": true, \"config\": {\"clientId\": \"brokerapp-vault\", \"authorizationUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\", \"tokenUrl\": \"{{self-url}}/realms/provider/protocol/openid-connect/token\", \"validateSignature\": \"false\", \"syncMode\": \"IMPORT\", \"clientSecret\": \"${vault.oidc_idp}\", \"clientAuthMethod\": \"client_secret_post\"}}, {\"alias\": \"pkj-missing\", \"providerId\": \"keycloak-oidc\", \"enabled\": true, \"config\": {\"clientId\": \"brokerapp-missing\", \"authorizationUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\", \"tokenUrl\": \"{{self-url}}/realms/provider/protocol/openid-connect/token\", \"validateSignature\": \"false\", \"syncMode\": \"IMPORT\", \"clientAuthMethod\": \"private_key_jwt\", \"clientAssertionSigningAlg\": \"ES384\"}}, {\"alias\": \"pkj-unsupported\", \"providerId\": \"keycloak-oidc\", \"enabled\": true, \"config\": {\"clientId\": \"brokerapp-unsupported\", \"authorizationUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\", \"tokenUrl\": \"{{self-url}}/realms/provider/protocol/openid-connect/token\", \"validateSignature\": \"false\", \"syncMode\": \"IMPORT\", \"clientAuthMethod\": \"private_key_jwt\", \"clientAssertionSigningAlg\": \"ES384\"}}, {\"alias\": \"pkj-cid\", \"providerId\": \"keycloak-oidc\", \"enabled\": true, \"config\": {\"clientId\": \"brokerapp-cid\", \"authorizationUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\", \"tokenUrl\": \"{{self-url}}/realms/provider/protocol/openid-connect/token\", \"validateSignature\": \"false\", \"syncMode\": \"IMPORT\", \"clientAuthMethod\": \"private_key_jwt\", \"clientAssertionSigningAlg\": \"ES384\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/vault/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp-vault&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=uvault&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/vault/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/pkj-missing/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp-missing&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=upkj-missing&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/pkj-missing/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/pkj-unsupported/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp-unsupported&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=upkj-unsupported&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/pkj-unsupported/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/pkj-cid/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp-cid&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=upkj-cid&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/pkj-cid/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "compare_body": false
+    }
+  ]
+}

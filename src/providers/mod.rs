@@ -31,6 +31,7 @@
 mod app_callbacks;
 mod app_oidc;
 mod app_page;
+mod broker_jwks;
 pub mod click_through;
 pub mod custom_storage;
 mod dummy_federation;
@@ -434,6 +435,11 @@ pub async fn handle(request: &Request) -> Option<Response> {
         }
         example_realm::ID if enabled(Known::TestsuiteProviders) => {
             example_realm::handle(request, realm, sub).await
+        }
+        broker_jwks::MISSING_USE | broker_jwks::UNSUPPORTED_KEY
+            if enabled(Known::TestsuiteProviders) =>
+        {
+            broker_jwks::handle(request, id, realm, sub)
         }
         app_page::ID if enabled(Known::TestsuiteProviders) => {
             app_page::handle(request, realm, sub).await?

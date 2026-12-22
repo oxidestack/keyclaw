@@ -1,0 +1,135 @@
+{
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\"",
+    "\"(kid|n|x|y|x5t|x5t#S256)\":\"(?<masked>[^\"]+)\"",
+    "\"x5c\":\\[\"(?<masked>[^\"]+)\"\\]"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "note": "the test providers' broker JWKS realm resources (MissingUseJwksRestResource: missing-use-jwks, UnsupportedKeyJwksRestResource: unsupported-key-jwks) and ClientIdRequiredJWTClientAuthenticator (testsuite-client-id-required).",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"jwksres\", \"enabled\": true, \"components\": {\"org.keycloak.keys.KeyProvider\": [{\"name\": \"ecdsa-generated\", \"providerId\": \"ecdsa-generated\", \"config\": {\"priority\": [\"100\"], \"ecdsaEllipticCurveKey\": [\"P-384\"]}}]}, \"authenticationFlows\": [{\"alias\": \"cid-required\", \"providerId\": \"client-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-client-id-required\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"clientAuthenticationFlow\": \"cid-required\", \"clients\": [{\"clientId\": \"jwt-client\", \"publicClient\": false, \"serviceAccountsEnabled\": true, \"clientAuthenticatorType\": \"testsuite-client-id-required\", \"attributes\": {\"use.jwks.url\": \"true\", \"jwks.url\": \"http://localhost:1/none\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jwksres/missing-use-jwks/jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jwksres/unsupported-key-jwks/jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jwksres/missing-use-jwks/jwks/",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jwksres/missing-use-jwks/other",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/jwksres/missing-use-jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/missing-use-jwks/jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nosuch/unsupported-key-jwks/jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jwksres/unsupported-key-jwks/jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/jwksres/missing-use-jwks/jwks",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jwksres/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=a.b.c"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jwksres/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=jwt-client&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=a.b.c"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/jwksres/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=jwt-client"
+    }
+  ]
+}

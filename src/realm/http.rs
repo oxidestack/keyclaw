@@ -1235,15 +1235,38 @@ fn well_known_settings(alias: WellKnownAlias) -> &'static WellKnownSettings {
 /// `JWKBuilder.rsa` / `JWKBuilder.ec` / `JWKBuilder.okp`: `kid`, `kty`, `alg`, `use`, then the certificate chain and its
 /// thumbprints, then `n`, `e` (RSA) or `crv`, `x`, `y` (EC); `crv`, `x` (OKP).
 fn jwk(key: &Key) -> Option<String> {
+    jwk_with(key, JwkShape::default())
+}
+
+/// How a testsuite realm resource differs from the standard `JWKBuilder` call: the `use` it clears
+/// (`setPublicKeyUse(null)`) and whether an EC key carries its certificate (`ec(key, use)` adds none).
+#[derive(Clone, Copy)]
+pub(crate) struct JwkShape {
+    pub(crate) with_use: bool,
+    pub(crate) ec_certificate: bool,
+}
+
+impl Default for JwkShape {
+    fn default() -> Self {
+        Self {
+            with_use: true,
+            ec_certificate: true,
+        }
+    }
+}
+
+pub(crate) fn jwk_with(key: &Key, shape: JwkShape) -> Option<String> {
     let mut fields = vec![
         format!(r#""kid":{}"#, json_string(&key.kid)),
         format!(r#""kty":{}"#, json_string(key.key_type)),
         format!(r#""alg":{}"#, json_string(&key.algorithm)),
-        format!(
+    ];
+    if shape.with_use {
+        fields.push(format!(
             r#""use":{}"#,
             json_string(&key.key_use.to_ascii_lowercase())
-        ),
-    ];
+        ));
+    }
     // `EdECUtilsImpl.okp`: `crv` and `x`, no certificate.
     if let Some(okp) = crate::realm::keys::okp_public(key) {
         fields.push(format!(r#""crv":{}"#, json_string(okp.curve)));
@@ -1257,7 +1280,8 @@ fn jwk(key: &Key) -> Option<String> {
         Material::Rsa { certificate, .. } | Material::Ec { certificate, .. } => certificate,
         Material::Okp { .. } | Material::Secret(_) => return None,
     };
-    if let Some(cert) = certificate {
+    let ec = matches!(key.material, Material::Ec { .. });
+    if let Some(cert) = certificate.as_ref().filter(|_| !ec || shape.ec_certificate) {
         fields.push(format!(r#""x5c":[{}]"#, json_string(&cert.stored())));
         fields.push(format!(r#""x5t":{}"#, json_string(&cert.x5t())));
         fields.push(format!(r#""x5t#S256":{}"#, json_string(&cert.x5t_s256())));
@@ -1283,6 +1307,29 @@ fn jwk(key: &Key) -> Option<String> {
         Material::Okp { .. } | Material::Secret(_) => return None,
     }
     Some(format!("{{{}}}", fields.join(",")))
+}
+
+/// The realm's enabled keys as the testsuite's `MissingUseJwksRestResource` / `UnsupportedKeyJwksRestResource` list them
+/// (`session.keys().getKeysStream(realm)`, `ec(key, use)` without a certificate), with the `use` of RSA and EC keys
+/// cleared when `with_use` is false (OKP keys keep theirs), and `extra` entries appended.
+pub(crate) fn jwks_body_shaped(realm: &Realm, with_use: bool, extra: &[&str]) -> String {
+    let mut keys: Vec<String> = realm
+        .keys
+        .iter()
+        .filter(|k| k.status().enabled())
+        .filter_map(|k| {
+            let okp = matches!(k.material, Material::Okp { .. });
+            jwk_with(
+                k,
+                JwkShape {
+                    with_use: with_use || okp,
+                    ec_certificate: false,
+                },
+            )
+        })
+        .collect();
+    keys.extend(extra.iter().map(|e| e.to_string()));
+    format!(r#"{{"keys":[{}]}}"#, keys.join(","))
 }
 
 /// `JWKSServerUtils.getRealmJwks`: every enabled key with a public key, in key manager order.

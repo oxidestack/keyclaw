@@ -25,6 +25,9 @@ const INVALID_CLIENT: &str = "Invalid client or Invalid client credentials";
 
 /// The test providers' `PassThroughClientAuthenticator.PROVIDER_ID`.
 const PASSTHROUGH: &str = "testsuite-client-passthrough";
+/// The test providers' `ClientIdRequiredJWTClientAuthenticator.PROVIDER_ID`: `client-jwt` that first wants the
+/// optional `client_id` form parameter.
+const JWT_CLIENT_ID_REQUIRED: &str = "testsuite-client-id-required";
 /// `PassThroughClientAuthenticator.TEST_ERROR_PARAM`: present in the request's form, the authenticator throws a
 /// `RuntimeException` with its value.
 const PASSTHROUGH_TEST_ERROR_PARAM: &str = "test_error_param";
@@ -198,6 +201,8 @@ enum Authenticator {
     Federated,
     /// The test providers' `PassThroughClientAuthenticator`.
     PassThrough,
+    /// The test providers' `ClientIdRequiredJWTClientAuthenticator`.
+    JwtClientIdRequired,
 }
 
 impl Authenticator {
@@ -209,6 +214,7 @@ impl Authenticator {
             Authenticator::X509 => "client-x509",
             Authenticator::Federated => "federated-jwt",
             Authenticator::PassThrough => PASSTHROUGH,
+            Authenticator::JwtClientIdRequired => JWT_CLIENT_ID_REQUIRED,
         }
     }
 
@@ -225,6 +231,9 @@ impl Authenticator {
             }
             PASSTHROUGH if super::password::test_providers_deployed() => {
                 Some(Authenticator::PassThrough)
+            }
+            JWT_CLIENT_ID_REQUIRED if super::password::test_providers_deployed() => {
+                Some(Authenticator::JwtClientIdRequired)
             }
             _ => None,
         }
@@ -274,6 +283,7 @@ impl<'r, 'a> Flow<'r, 'a> {
                 Authenticator::X509 => self.x509(),
                 Authenticator::Federated => Ok(self.federated()),
                 Authenticator::PassThrough => self.pass_through(),
+                Authenticator::JwtClientIdRequired => Ok(self.jwt_client_id_required()),
             };
             let status = match status {
                 Ok(s) => s,
@@ -342,6 +352,19 @@ impl<'r, 'a> Flow<'r, 'a> {
         self.event.client(Some(&client.client_id));
         self.client = Some(client);
         Ok(Status::Success)
+    }
+
+    /// `ClientIdRequiredJWTClientAuthenticator.authenticateClient`: without a `client_id` form parameter a 400
+    /// `invalid_client` challenge (no client is identified, so the flow moves on); else `JWTClientAuthenticator`.
+    fn jwt_client_id_required(&mut self) -> Status<'a> {
+        if self.form_client_id().is_none() {
+            return Status::Challenge(error_response(
+                400,
+                "invalid_client",
+                "Missing client_id parameter",
+            ));
+        }
+        self.signed_jwt(Authenticator::JwtClientIdRequired)
     }
 
     fn form_client_id(&self) -> Option<&'r str> {
@@ -469,7 +492,7 @@ impl<'r, 'a> Flow<'r, 'a> {
     /// `JWTClientAuthenticator` and `JWTClientSecretAuthenticator.authenticateClient`.
     fn signed_jwt(&mut self, which: Authenticator) -> Status<'a> {
         let (error, prefix) = match which {
-            Authenticator::Jwt => (
+            Authenticator::Jwt | Authenticator::JwtClientIdRequired => (
                 "invalid_client",
                 "Client authentication with signed JWT failed: ",
             ),
@@ -558,7 +581,9 @@ impl<'r, 'a> Flow<'r, 'a> {
         if jws.header_null {
             // A JSON `null` header: `jws.getHeader().getAlgorithm()` throws, and the authenticator reports the message.
             let prefix = match which {
-                Authenticator::Jwt => "Client authentication with signed JWT failed: ",
+                Authenticator::Jwt | Authenticator::JwtClientIdRequired => {
+                    "Client authentication with signed JWT failed: "
+                }
                 _ => "Client authentication with client secret signed JWT failed: ",
             };
             return Err(fail(&format!(
@@ -576,7 +601,9 @@ impl<'r, 'a> Flow<'r, 'a> {
         }
         // validateSignature
         match which {
-            Authenticator::Jwt => verify_client_jwt(&realm.id, client, &jws, &alg)?,
+            Authenticator::Jwt | Authenticator::JwtClientIdRequired => {
+                verify_client_jwt(&realm.id, client, &jws, &alg)?
+            }
             _ => verify_client_secret_jwt(client, &jws, &alg)?,
         }
         // validateTokenAudience
