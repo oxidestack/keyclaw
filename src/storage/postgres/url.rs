@@ -37,6 +37,13 @@ pub struct Datasource {
     pub ssl_password: Option<String>,
     /// `sslfactory`: the class pgjdbc builds its TLS sockets with; `None` is `LibPQFactory`.
     pub ssl_factory: Option<String>,
+    /// `sslfactoryarg`: the argument of `SingleCertValidatingFactory` (`file:`, `classpath:`, `env:`, `sys:` or an inline PEM
+    /// certificate).
+    pub ssl_factory_arg: Option<String>,
+    /// `sslhostnameverifier`: the class `verify-full` checks the host name with; `None` is `PgjdbcHostnameVerifier`.
+    pub ssl_hostname_verifier: Option<String>,
+    /// `sslpasswordcallback`: the class `LibPQFactory` asks for a key's password.
+    pub ssl_password_callback: Option<String>,
     /// `sslnegotiation=direct` (exactly that value; anything else is pgjdbc's `postgres`): TLS from the first byte,
     /// without PostgreSQL's SSLRequest.
     pub ssl_direct: bool,
@@ -311,6 +318,9 @@ fn parse(url: &str) -> Result<Parsed, String> {
         ssl_key: None,
         ssl_password: None,
         ssl_factory: None,
+        ssl_factory_arg: None,
+        ssl_hostname_verifier: None,
+        ssl_password_callback: None,
         ssl_direct: false,
         pool: PoolSizes::default(),
     };
@@ -339,6 +349,9 @@ fn parse(url: &str) -> Result<Parsed, String> {
             "sslkey" => ds.ssl_key = Some(v),
             "sslpassword" => ds.ssl_password = Some(v),
             "sslfactory" => ds.ssl_factory = Some(v),
+            "sslfactoryarg" => ds.ssl_factory_arg = Some(v),
+            "sslhostnameverifier" => ds.ssl_hostname_verifier = Some(v),
+            "sslpasswordcallback" => ds.ssl_password_callback = Some(v),
             "sslnegotiation" => ds.ssl_direct = v == "direct",
             _ => {}
         }

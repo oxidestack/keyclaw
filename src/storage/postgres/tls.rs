@@ -12,9 +12,15 @@
 //!   asks for a certificate, as `LazyKeyManager` does, and sent only when the server names their issuer; a failure
 //!   reading them fails the connection once the handshake is done (`LibPQFactory.throwKeyManagerException`), and a
 //!   missing default file is no failure;
+//! - a client key whose `sslkey` ends in `.p12` or `.pfx` (any case) is read by `PKCS12KeyManager`: `sslcert` is
+//!   ignored, the keystore is opened with `sslpassword` and the key and chain under the alias `user` are sent (no such
+//!   alias, no certificate);
 //! - `sslfactory` names `LibPQFactory` (the default), `NonValidatingFactory` (any server certificate, no client
-//!   certificate) or a class pgjdbc cannot build; `sslnegotiation=direct` starts TLS without the SSLRequest, with the
-//!   ALPN protocol `postgresql`.
+//!   certificate), `DefaultJavaSSLFactory` (the JVM's trust roots for every `sslmode` but `disable`),
+//!   `SingleCertValidatingFactory` (only the certificate of `sslfactoryarg` is trusted) or a class pgjdbc cannot build;
+//!   `sslhostnameverifier` and `sslpasswordcallback` name classes pgjdbc builds only for `verify-full` and for
+//!   `LibPQFactory` respectively, of which keyclaw knows the ones that ship with the oracle;
+//!   `sslnegotiation=direct` starts TLS without the SSLRequest, with the ALPN protocol `postgresql`.
 //!
 //! The failures carry pgjdbc's lines as the oracle's `ExecutionExceptionHandler` prints them under `Failed to obtain
 //! JDBC connection`, including the JDK's PKIX text for a chain no root vouches for.
@@ -53,6 +59,85 @@ const LIBPQ_FACTORIES: [&str; 2] = [
 
 /// `sslfactory`'s factory that trusts any server certificate and sends no client certificate.
 const NON_VALIDATING_FACTORY: &str = "org.postgresql.ssl.NonValidatingFactory";
+
+/// `sslfactory`'s factory that trusts the JVM's trust roots and sends no client certificate.
+const DEFAULT_JAVA_FACTORY: &str = "org.postgresql.ssl.DefaultJavaSSLFactory";
+
+/// `sslfactory`'s factory that trusts only the certificate `sslfactoryarg` names.
+const SINGLE_CERT_FACTORY: &str = "org.postgresql.ssl.SingleCertValidatingFactory";
+
+/// The `sslhostnameverifier` classes the oracle can build: pgjdbc's own, httpclient's two.
+const PGJDBC_VERIFIER: &str = "org.postgresql.ssl.PGjdbcHostnameVerifier";
+const APACHE_VERIFIER: &str = "org.apache.http.conn.ssl.DefaultHostnameVerifier";
+const NOOP_VERIFIER: &str = "org.apache.http.conn.ssl.NoopHostnameVerifier";
+
+/// Classes that exist in the oracle but are not what a property asks for: the `Class.forName` succeeds and the cast
+/// fails, so the cause line is `class <name>` where an unknown class's is the bare name. Every `java.` class is taken
+/// to exist.
+const KNOWN_CLASSES: [&str; 8] = [
+    "org.postgresql.ssl.jdbc4.LibPQFactory",
+    "org.postgresql.ssl.LibPQFactory",
+    NON_VALIDATING_FACTORY,
+    DEFAULT_JAVA_FACTORY,
+    SINGLE_CERT_FACTORY,
+    PGJDBC_VERIFIER,
+    APACHE_VERIFIER,
+    NOOP_VERIFIER,
+];
+
+/// pgjdbc's refusal of a class it cannot build for a property, with the cause line `ObjectFactory` carries.
+fn not_instantiated(what: &str, class: &str) -> Vec<String> {
+    let cause = if class.starts_with("java.") || KNOWN_CLASSES.contains(&class) {
+        format!("class {class}")
+    } else {
+        class.to_owned()
+    };
+    vec![
+        format!("The {what} class provided {class} could not be instantiated."),
+        cause,
+    ]
+}
+
+/// What `sslhostnameverifier` makes of the host name check of `verify-full`.
+#[derive(Clone, Debug)]
+enum NameCheck {
+    /// `PgjdbcHostnameVerifier` (the default; named so in the failure), `PGjdbcHostnameVerifier` and httpclient's
+    /// `DefaultHostnameVerifier` (named by class): the name must be among the certificate's.
+    Matching(&'static str),
+    /// `NoopHostnameVerifier`: any name.
+    Any,
+    /// A class pgjdbc cannot build: the check fails, once the certificate chain is trusted.
+    Refused(Vec<String>),
+}
+
+fn name_check(ds: &Datasource) -> NameCheck {
+    match ds.ssl_hostname_verifier.as_deref() {
+        None => NameCheck::Matching("PgjdbcHostnameVerifier"),
+        Some(PGJDBC_VERIFIER) => NameCheck::Matching(PGJDBC_VERIFIER),
+        Some(APACHE_VERIFIER) => NameCheck::Matching(APACHE_VERIFIER),
+        Some(NOOP_VERIFIER) => NameCheck::Any,
+        Some(other) => NameCheck::Refused(not_instantiated("HostnameVerifier", other)),
+    }
+}
+
+/// The host name step of `verify-full`.
+fn check_name(
+    check: &NameCheck,
+    end_entity: &CertificateDer<'_>,
+    server_name: &ServerName<'_>,
+) -> Result<(), Error> {
+    match check {
+        NameCheck::Any => Ok(()),
+        NameCheck::Refused(lines) => Err(lines_error(lines)),
+        NameCheck::Matching(verifier) => {
+            let parsed = rustls::server::ParsedCertificate::try_from(end_entity)?;
+            match rustls::client::verify_server_name(&parsed, server_name) {
+                Ok(()) => Ok(()),
+                Err(_) => Err(host_name_error(server_name, verifier)),
+            }
+        }
+    }
+}
 
 /// The client key material's failure of one connection (`LazyKeyManager.error`), thrown once its handshake is done.
 type KeyError = Arc<Mutex<Option<Vec<String>>>>;
@@ -131,59 +216,75 @@ where
 /// The TLS set-up of one connection, as `SocketFactoryFactory` and `LibPQFactory` make it.
 fn client_config(ds: &Datasource, key_error: &KeyError) -> rustls::ClientConfig {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let verify_full = ds.ssl_mode == "verify-full";
-    let factory = ds
-        .ssl_factory
-        .as_deref()
-        .filter(|f| !LIBPQ_FACTORIES.contains(f));
+    let host_name = (ds.ssl_mode == "verify-full").then(|| name_check(ds));
+    let refusing = |lines: Vec<String>| -> Arc<dyn ServerCertVerifier> {
+        Arc::new(Refusing {
+            lines,
+            provider: provider.clone(),
+        })
+    };
+    let verifying = |roots: Vec<CertificateDer<'static>>,
+                     anchor: Option<CertificateDer<'static>>|
+     -> Arc<dyn ServerCertVerifier> {
+        let mut store = rustls::RootCertStore::empty();
+        let mut subjects = Vec::new();
+        for root in roots {
+            subjects.extend(subject_der(&root));
+            let _ = store.add(root);
+        }
+        if store.is_empty() {
+            return refusing(vec![
+                "SSL error: (internal_error) Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
+                "(internal_error) Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
+                "Unexpected error: java.security.InvalidAlgorithmParameterException: the trustAnchors parameter must be non-empty".into(),
+                "the trustAnchors parameter must be non-empty".into(),
+            ]);
+        }
+        match WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone()).build()
+        {
+            Ok(inner) => Arc::new(Verifying {
+                inner,
+                host_name: host_name.clone(),
+                anchor,
+                subjects,
+            }),
+            Err(e) => refusing(vec![format!("SSL error: {e}")]),
+        }
+    };
+    let factory = ds.ssl_factory.as_deref();
+    let libpq = factory.is_none_or(|f| LIBPQ_FACTORIES.contains(&f));
     let verifier: Arc<dyn ServerCertVerifier> = match factory {
-        Some(NON_VALIDATING_FACTORY) => Arc::new(Trusting {
-            provider: provider.clone(),
-            host_name: verify_full,
-        }),
-        Some(other) => Arc::new(Refusing {
-            lines: vec![
-                format!("The SSLSocketFactory class provided {other} could not be instantiated."),
-                other.to_owned(),
-            ],
-            provider: provider.clone(),
-        }),
-        None => match ds.ssl_mode.as_str() {
-            "verify-ca" | "verify-full" => match trust_anchors(ds) {
-                Ok(roots) => {
-                    match WebPkiServerVerifier::builder_with_provider(
-                        Arc::new(roots),
-                        provider.clone(),
-                    )
-                    .build()
-                    {
-                        Ok(inner) => Arc::new(Verifying {
-                            inner,
-                            host_name: verify_full,
-                        }),
-                        Err(e) => Arc::new(Refusing {
-                            lines: vec![format!("SSL error: {e}")],
-                            provider: provider.clone(),
-                        }),
-                    }
-                }
-                Err(lines) => Arc::new(Refusing {
-                    lines,
-                    provider: provider.clone(),
-                }),
+        _ if libpq => match (&ds.ssl_password_callback, ds.ssl_mode.as_str()) {
+            (Some(callback), _) => refusing(not_instantiated("password callback", callback)),
+            (None, "verify-ca" | "verify-full") => match trust_anchors(ds) {
+                Ok(roots) => verifying(roots, None),
+                Err(lines) => refusing(lines),
             },
-            _ => Arc::new(Trusting {
+            (None, _) => Arc::new(Trusting {
                 provider: provider.clone(),
-                host_name: false,
+                host_name: None,
             }),
         },
+        Some(NON_VALIDATING_FACTORY) => Arc::new(Trusting {
+            provider: provider.clone(),
+            host_name,
+        }),
+        Some(DEFAULT_JAVA_FACTORY) => verifying(java_trust_roots(), None),
+        Some(SINGLE_CERT_FACTORY) => match single_certificate(ds.ssl_factory_arg.as_deref()) {
+            Ok(cert) => verifying(vec![cert.clone()], Some(cert)),
+            Err(lines) => refusing(lines),
+        },
+        other => refusing(not_instantiated(
+            "SSLSocketFactory",
+            other.unwrap_or_default(),
+        )),
     };
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .expect("ring supports the default protocol versions")
         .dangerous()
         .with_custom_certificate_verifier(verifier);
-    let mut config = if factory.is_none() {
+    let mut config = if libpq {
         builder.with_client_cert_resolver(Arc::new(LazyKeyManager::new(ds, provider, key_error)))
     } else {
         builder.with_no_client_auth()
@@ -223,37 +324,46 @@ pub(crate) fn failure_lines(e: &tokio_postgres::Error) -> Option<Vec<String>> {
 fn rustls_lines(e: &Error) -> Vec<String> {
     match e {
         Error::General(text) if text.starts_with(LINES) => {
-            text[LINES.len()..].lines().map(str::to_owned).collect()
+            text[LINES.len()..].split('\n').map(str::to_owned).collect()
         }
         Error::InvalidCertificate(CertificateError::UnknownIssuer) => {
             PKIX_LINES.iter().map(|l| (*l).to_owned()).collect()
         }
         Error::InvalidCertificate(CertificateError::ExpiredContext { not_after, .. }) => {
-            expired_lines(Some(*not_after))
+            validity_lines("certificate_expired", "NotAfter", Some(*not_after))
         }
-        Error::InvalidCertificate(CertificateError::Expired) => expired_lines(None),
+        Error::InvalidCertificate(CertificateError::Expired) => {
+            validity_lines("certificate_expired", "NotAfter", None)
+        }
+        Error::InvalidCertificate(CertificateError::NotValidYetContext { not_before, .. }) => {
+            validity_lines("bad_certificate", "NotBefore", Some(*not_before))
+        }
+        Error::InvalidCertificate(CertificateError::NotValidYet) => {
+            validity_lines("bad_certificate", "NotBefore", None)
+        }
         e => vec![format!("SSL error: {e}")],
     }
 }
 
-/// The JDK's text for a server certificate past its validity, with the certificate's `NotAfter` as `Date.toString()`
-/// prints it in the image's zone.
-fn expired_lines(not_after: Option<UnixTime>) -> Vec<String> {
+/// The JDK's text for a server certificate outside its validity (`alert` is the TLS alert it sends: `certificate_expired`
+/// past `NotAfter`, `bad_certificate` before `NotBefore`), with that bound as `Date.toString()` prints it in the image's
+/// zone.
+fn validity_lines(alert: &str, bound: &str, at: Option<UnixTime>) -> Vec<String> {
     let failed = "PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed";
     let mut lines = vec![
-        format!("SSL error: (certificate_expired) {failed}"),
-        format!("(certificate_expired) {failed}"),
+        format!("SSL error: ({alert}) {failed}"),
+        format!("({alert}) {failed}"),
         failed.to_owned(),
         "validity check failed".to_owned(),
     ];
-    if let Some(not_after) = not_after {
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(not_after.as_secs());
+    if let Some(at) = at {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.as_secs());
         // `Thu, 02 Jan 2020 00:00:00 GMT` -> `Thu Jan 02 00:00:00 GMT 2020`.
         let http = httpdate::fmt_http_date(at);
         let parts: Vec<&str> = http.split(' ').collect();
         if let [day, date, month, year, time, zone] = parts[..] {
             lines.push(format!(
-                "NotAfter: {} {month} {date} {time} {zone} {year}",
+                "{bound}: {} {month} {date} {time} {zone} {year}",
                 day.trim_end_matches(',')
             ));
         }
@@ -265,9 +375,52 @@ fn lines_error(lines: &[String]) -> Error {
     Error::General(format!("{LINES}{}", lines.join("\n")))
 }
 
-/// `sslrootcert`'s certificates (PEM, or one DER certificate), with `LibPQFactory`'s failure when the file cannot be
-/// opened or holds none.
-fn trust_anchors(ds: &Datasource) -> Result<rustls::RootCertStore, Vec<String>> {
+/// Why a file holds no certificates the JDK's `CertificateFactory` can read.
+enum CertsError {
+    /// No PEM block and no DER certificate (`No certificate data found`).
+    NoData,
+    /// A PEM block that is no certificate.
+    Malformed,
+}
+
+/// The certificates of a PEM file (every block), or one DER certificate; an empty file holds none, as the JDK reads it.
+fn read_certificates(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>, CertsError> {
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut certs = Vec::new();
+    for item in CertificateDer::pem_slice_iter(bytes) {
+        let cert = item.map_err(|_| CertsError::Malformed)?;
+        if rustls::server::ParsedCertificate::try_from(&cert).is_err() {
+            return Err(CertsError::Malformed);
+        }
+        certs.push(cert);
+    }
+    if certs.is_empty() {
+        let der = CertificateDer::from(bytes.to_vec());
+        if rustls::server::ParsedCertificate::try_from(&der).is_err() {
+            return Err(CertsError::NoData);
+        }
+        certs.push(der);
+    }
+    Ok(certs)
+}
+
+/// The JDK's lines for a certificate file `read_certificates` refused, after `first`.
+fn certs_error_lines(first: String, e: CertsError) -> Vec<String> {
+    match e {
+        CertsError::NoData => vec![first, "No certificate data found".into()],
+        CertsError::Malformed => vec![
+            first,
+            "Unable to initialize, java.io.IOException: extra data at the end".into(),
+            "extra data at the end".into(),
+        ],
+    }
+}
+
+/// `sslrootcert`'s certificates, with `LibPQFactory`'s failure when the file cannot be opened or read. An empty file
+/// holds none, which fails the handshake.
+fn trust_anchors(ds: &Datasource) -> Result<Vec<CertificateDer<'static>>, Vec<String>> {
     let path = ds
         .ssl_root_cert
         .clone()
@@ -278,20 +431,94 @@ fn trust_anchors(ds: &Datasource) -> Result<rustls::RootCertStore, Vec<String>> 
             format!("{path} ({})", java_io_reason(&e)),
         ]
     })?;
-    let mut certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&bytes)
-        .filter_map(Result::ok)
-        .collect();
-    if certs.is_empty() {
-        certs.push(CertificateDer::from(bytes));
+    read_certificates(&bytes).map_err(|e| {
+        certs_error_lines(
+            format!("Loading the SSL root certificate {path} into a TrustManager failed."),
+            e,
+        )
+    })
+}
+
+/// `DefaultJavaSSLFactory`'s trust: the JVM's default trust store, here the system's roots.
+fn java_trust_roots() -> Vec<CertificateDer<'static>> {
+    static ROOTS: std::sync::OnceLock<Vec<CertificateDer<'static>>> = std::sync::OnceLock::new();
+    ROOTS
+        .get_or_init(|| rustls_native_certs::load_native_certs().certs)
+        .clone()
+}
+
+/// `SingleCertValidatingFactory`'s certificate, from `sslfactoryarg`: `file:<path>`, `classpath:<resource>`,
+/// `env:<variable>`, `sys:<property>`, or the PEM text itself; the first certificate of the data is the one.
+fn single_certificate(arg: Option<&str>) -> Result<CertificateDer<'static>, Vec<String>> {
+    let first = format!(
+        "The SSLSocketFactory class provided {SINGLE_CERT_FACTORY} could not be instantiated."
+    );
+    let fail = |lines: &[&str]| -> Vec<String> {
+        std::iter::once(first.clone())
+            .chain(lines.iter().map(|l| (*l).to_owned()))
+            .collect()
+    };
+    let text = |pem: Vec<u8>| -> Result<CertificateDer<'static>, Vec<String>> {
+        match CertificateDer::pem_slice_iter(&pem).next() {
+            Some(Ok(cert)) if rustls::server::ParsedCertificate::try_from(&cert).is_ok() => {
+                Ok(cert)
+            }
+            Some(_) => Err(fail(&[
+                "Unable to initialize, java.io.IOException: extra data at the end",
+                "extra data at the end",
+            ])),
+            None => {
+                let der = CertificateDer::from(pem);
+                if rustls::server::ParsedCertificate::try_from(&der).is_ok() {
+                    Ok(der)
+                } else {
+                    Err(fail(&[
+                        "Could not parse certificate: java.io.IOException: Empty input",
+                        "Empty input",
+                    ]))
+                }
+            }
+        }
+    };
+    let arg = match arg {
+        None | Some("") => return Err(fail(&["The sslfactoryarg property may not be empty."])),
+        Some(arg) => arg,
+    };
+    if let Some(path) = arg.strip_prefix("file:") {
+        match std::fs::read(path) {
+            Ok(bytes) => text(bytes),
+            Err(e) => {
+                let reason = format!("{path} ({})", java_io_reason(&e));
+                Err(fail(&[
+                    "An error occurred reading the certificate",
+                    &reason,
+                ]))
+            }
+        }
+    } else if let Some(resource) = arg.strip_prefix("classpath:") {
+        let reason = format!(
+            "Unable to find resource {resource} via Thread contextClassLoader io.quarkus.bootstrap.runner.RunnerClassLoader@1"
+        );
+        Err(fail(&[&reason]))
+    } else if let Some(variable) = arg.strip_prefix("env:") {
+        match std::env::var(variable) {
+            Ok(value) if !value.is_empty() => text(value.into_bytes()),
+            _ => Err(fail(&[
+                "The environment variable containing the servers SSL certificate must not be empty.",
+            ])),
+        }
+    } else if arg.starts_with("sys:") {
+        // The JVM's system properties are not keyclaw's: none is set.
+        Err(fail(&[
+            "The system property containing the servers SSL certificate must not be empty.",
+        ]))
+    } else if arg.starts_with("-----BEGIN CERTIFICATE-----") {
+        text(arg.as_bytes().to_vec())
+    } else {
+        Err(fail(&[
+            "The sslfactoryarg property must start with the prefix file:, classpath:, env:, sys:, or -----BEGIN CERTIFICATE-----.",
+        ]))
     }
-    let mut roots = rustls::RootCertStore::empty();
-    let (added, _) = roots.add_parsable_certificates(certs);
-    if added == 0 {
-        return Err(vec![format!(
-            "Could not read SSL root certificate file {path}."
-        )]);
-    }
-    Ok(roots)
 }
 
 /// The reason Java's `FileNotFoundException` puts in parentheses after the path.
@@ -338,7 +565,7 @@ fn verify_tls13(
 #[derive(Debug)]
 struct Trusting {
     provider: Arc<CryptoProvider>,
-    host_name: bool,
+    host_name: Option<NameCheck>,
 }
 
 impl ServerCertVerifier for Trusting {
@@ -350,11 +577,8 @@ impl ServerCertVerifier for Trusting {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        if self.host_name {
-            let parsed = rustls::server::ParsedCertificate::try_from(end_entity)?;
-            if rustls::client::verify_server_name(&parsed, server_name).is_err() {
-                return Err(host_name_error(server_name));
-            }
+        if let Some(check) = &self.host_name {
+            check_name(check, end_entity, server_name)?;
         }
         Ok(ServerCertVerified::assertion())
     }
@@ -384,23 +608,79 @@ impl ServerCertVerifier for Trusting {
     }
 }
 
-/// `PgjdbcHostnameVerifier`'s refusal of `server_name`.
-fn host_name_error(server_name: &ServerName<'_>) -> Error {
+/// The host name verifier `verifier`'s refusal of `server_name`.
+fn host_name_error(server_name: &ServerName<'_>, verifier: &str) -> Error {
     let host = match server_name {
         ServerName::DnsName(name) => name.as_ref().to_owned(),
         ServerName::IpAddress(ip) => std::net::IpAddr::from(*ip).to_string(),
         _ => String::new(),
     };
     lines_error(&[format!(
-        "The hostname {host} could not be verified by hostnameverifier PgjdbcHostnameVerifier."
+        "The hostname {host} could not be verified by hostnameverifier {verifier}."
     )])
 }
 
-/// `verify-ca` and `verify-full`: the chain against `sslrootcert`; the host name with `verify-full` only.
+/// `verify-ca` and `verify-full` (and the verifying factories): the chain against the trust anchors; the host name
+/// with `verify-full` only. A trusted `anchor` that is the server's certificate itself needs no issuer, as the JDK's
+/// PKIX accepts a trusted end-entity certificate.
 #[derive(Debug)]
 struct Verifying {
     inner: Arc<WebPkiServerVerifier>,
-    host_name: bool,
+    host_name: Option<NameCheck>,
+    anchor: Option<CertificateDer<'static>>,
+    /// The subjects of the trust anchors, DER: the JDK builds the path first, so a certificate nobody vouches for is an
+    /// unknown issuer whatever its validity (WebPKI checks the validity first).
+    subjects: Vec<Vec<u8>>,
+}
+
+impl Verifying {
+    /// Whether a trust anchor is the issuer of `top`, the last certificate the server sent.
+    fn issuer_trusted(&self, top: &CertificateDer<'_>) -> bool {
+        issuer_der(top).is_some_and(|issuer| self.subjects.contains(&issuer))
+    }
+
+    /// The host name step, once the chain is trusted.
+    fn name_step(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        server_name: &ServerName<'_>,
+    ) -> Result<ServerCertVerified, Error> {
+        if let Some(check) = &self.host_name {
+            check_name(check, end_entity, server_name)?;
+        }
+        Ok(ServerCertVerified::assertion())
+    }
+
+    /// The validity period of the trusted end-entity certificate itself.
+    fn anchor_validity(end_entity: &CertificateDer<'_>, now: UnixTime) -> Result<(), Error> {
+        use x509_cert::der::Decode;
+        let Ok(parsed) = x509_cert::Certificate::from_der(end_entity.as_ref()) else {
+            return Ok(());
+        };
+        let validity = &parsed.tbs_certificate.validity;
+        let secs = |t: &x509_cert::time::Time| t.to_unix_duration().as_secs();
+        if now.as_secs() < secs(&validity.not_before) {
+            return Err(Error::InvalidCertificate(
+                CertificateError::NotValidYetContext {
+                    time: now,
+                    not_before: UnixTime::since_unix_epoch(std::time::Duration::from_secs(secs(
+                        &validity.not_before,
+                    ))),
+                },
+            ));
+        }
+        if now.as_secs() > secs(&validity.not_after) {
+            return Err(Error::InvalidCertificate(
+                CertificateError::ExpiredContext {
+                    time: now,
+                    not_after: UnixTime::since_unix_epoch(std::time::Duration::from_secs(secs(
+                        &validity.not_after,
+                    ))),
+                },
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl ServerCertVerifier for Verifying {
@@ -412,6 +692,14 @@ impl ServerCertVerifier for Verifying {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
+        if self
+            .anchor
+            .as_ref()
+            .is_some_and(|a| a.as_ref() == end_entity.as_ref())
+        {
+            Self::anchor_validity(end_entity, now)?;
+            return self.name_step(end_entity, server_name);
+        }
         match self.inner.verify_server_cert(
             end_entity,
             intermediates,
@@ -419,14 +707,17 @@ impl ServerCertVerifier for Verifying {
             ocsp_response,
             now,
         ) {
-            Err(Error::InvalidCertificate(
+            Ok(_)
+            | Err(Error::InvalidCertificate(
                 CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
-            )) => {
-                if self.host_name {
-                    Err(host_name_error(server_name))
-                } else {
-                    Ok(ServerCertVerified::assertion())
-                }
+            )) => self.name_step(end_entity, server_name),
+            Err(Error::InvalidCertificate(
+                CertificateError::Expired
+                | CertificateError::ExpiredContext { .. }
+                | CertificateError::NotValidYet
+                | CertificateError::NotValidYetContext { .. },
+            )) if !self.issuer_trusted(intermediates.last().unwrap_or(end_entity)) => {
+                Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
             }
             other => other,
         }
@@ -552,19 +843,23 @@ impl LazyKeyManager {
                 return None;
             }
         };
-        let mut certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&bytes)
-            .filter_map(Result::ok)
-            .collect();
+        let certs = match read_certificates(&bytes) {
+            Ok(certs) => certs,
+            Err(e) => {
+                self.fail(certs_error_lines(
+                    format!("Loading the SSL certificate {path} into a KeyManager failed."),
+                    e,
+                ));
+                return None;
+            }
+        };
         if certs.is_empty() {
-            certs.push(CertificateDer::from(bytes));
-        }
-        if certs
-            .iter()
-            .any(|c| rustls::server::ParsedCertificate::try_from(c).is_err())
-        {
-            self.fail(vec![format!(
-                "Loading the SSL certificate {path} into a KeyManager failed."
-            )]);
+            // The JDK's key manager finds no last certificate to name the issuer of.
+            self.fail(vec![
+                "SSL error: (internal_error) Index -1 out of bounds for length 0".into(),
+                "(internal_error) Index -1 out of bounds for length 0".into(),
+                "Index -1 out of bounds for length 0".into(),
+            ]);
             return None;
         }
         Some(certs)
@@ -628,9 +923,11 @@ impl LazyKeyManager {
 /// The JDK's `BadPaddingException` text for a key decrypted with the wrong password.
 const BAD_PADDING: &str = "Given final block not properly padded. Such issues can arise if a bad key is used during decryption.";
 
-/// The cause line the JDK's `EncryptedPrivateKeyInfo` gives for bytes whose first DER element ends before the file
-/// does (a PEM file, whose `-----` reads as a short element): `extra data at the end`. Other malformed bytes get no
-/// cause line here (the JDK's texts for them are not ported).
+/// The cause line the JDK's `EncryptedPrivateKeyInfo` gives for a key file that is neither a PKCS#8 key nor an
+/// encrypted one: the first DER element ends after the file does (`not enough content`, as for text or a truncated
+/// file) or before it (`extra data at the end`, as for a PEM file, whose `-----` reads as a short element), or the
+/// file is one element that holds too little (`Too short`, as for an empty file). Other malformed bytes get no cause
+/// line here (the JDK's texts for them are not ported).
 fn der_failure(data: &[u8]) -> Vec<String> {
     let element_end = match data.get(1) {
         Some(&len) if len < 0x80 => Some(2 + usize::from(len)),
@@ -647,7 +944,129 @@ fn der_failure(data: &[u8]) -> Vec<String> {
     };
     match element_end {
         Some(end) if end < data.len() => vec!["extra data at the end".into()],
-        _ => Vec::new(),
+        Some(end) if end > data.len() => vec!["not enough content".into()],
+        Some(_) => vec!["Too short".into()],
+        None if data.len() < 2 => vec!["Too short".into()],
+        None => Vec::new(),
+    }
+}
+
+/// `PKCS12KeyManager`'s name for the key and chain it reads from a key store.
+const PKCS12_ALIAS: &str = "user";
+
+/// The first line of every failure of `PKCS12KeyManager` reading its key store.
+const PKCS12_FAILED: &str =
+    "Could not find a java cryptographic algorithm: X.509 CertificateFactory not available.";
+
+/// How far a key store file looks like a version 3 PFX (`PKCS12KeyStore.engineLoad`'s first checks).
+enum Pfx {
+    /// No DER SEQUENCE that starts with an INTEGER.
+    Garbage,
+    /// A SEQUENCE whose version is not 3.
+    WrongVersion,
+    Plausible,
+}
+
+fn pfx_shape(data: &[u8]) -> Pfx {
+    let header = match data {
+        [0x30, len, rest @ ..] if *len < 0x80 => Some(rest),
+        [0x30, len, rest @ ..] => rest.get(usize::from(len & 0x7f)..),
+        _ => None,
+    };
+    match header {
+        Some([0x02, 0x01, version, ..]) if *version == 3 => Pfx::Plausible,
+        Some([0x02, 0x01, ..]) => Pfx::WrongVersion,
+        _ => Pfx::Garbage,
+    }
+}
+
+impl LazyKeyManager {
+    /// `sslkey` names a PKCS #12 key store (`.p12` or `.pfx`, any case): `PKCS12KeyManager` reads it, and `sslcert` is
+    /// not used.
+    fn is_pkcs12(&self) -> bool {
+        self.key_file.as_ref().is_some_and(|f| {
+            let f = f.to_ascii_lowercase();
+            f.ends_with(".p12") || f.ends_with(".pfx")
+        })
+    }
+
+    /// `PKCS12KeyManager`: the key store is read when the server asks for a certificate (a file that cannot be read,
+    /// then a password, then the key store itself); the key and chain stored under the alias `user` are offered when
+    /// the server names the chain's last issuer, or none.
+    fn resolve_pkcs12(
+        &self,
+        root_hint_subjects: &[&[u8]],
+        sigschemes: &[SignatureScheme],
+    ) -> Option<Arc<CertifiedKey>> {
+        let path = self.key_file.as_ref()?;
+        let data = match std::fs::read(path) {
+            Ok(data) => data,
+            Err(e) => {
+                self.fail(vec![
+                    PKCS12_FAILED.into(),
+                    format!("{path} ({})", java_io_reason(&e)),
+                ]);
+                return None;
+            }
+        };
+        match pfx_shape(&data) {
+            Pfx::Garbage => {
+                self.fail(vec![PKCS12_FAILED.into()]);
+                return None;
+            }
+            Pfx::WrongVersion => {
+                self.fail(vec![
+                    PKCS12_FAILED.into(),
+                    "PKCS12 keystore not in version 3 format".into(),
+                ]);
+                return None;
+            }
+            Pfx::Plausible => {}
+        }
+        let Some(password) = &self.password else {
+            self.fail(vec![
+                "Could not read password for SSL key file, console is not available.".into(),
+                "Console is not available".into(),
+            ]);
+            return None;
+        };
+        let store = match p12_keystore::KeyStore::from_pkcs12(
+            &data,
+            password,
+            p12_keystore::Pkcs12ImportPolicy::Strict,
+        ) {
+            Ok(store) => store,
+            Err(_) => {
+                self.fail(vec![
+                    PKCS12_FAILED.into(),
+                    "keystore password was incorrect".into(),
+                    format!("failed to decrypt safe contents entry: javax.crypto.BadPaddingException: {BAD_PADDING}"),
+                ]);
+                return None;
+            }
+        };
+        let Some(p12_keystore::KeyStoreEntry::PrivateKeyChain(entry)) = store.entry(PKCS12_ALIAS)
+        else {
+            return None;
+        };
+        let chain: Vec<CertificateDer<'static>> = entry
+            .certs()
+            .iter()
+            .map(|c| CertificateDer::from(c.as_der().to_vec()))
+            .collect();
+        if !root_hint_subjects.is_empty() {
+            let issuer = issuer_der(chain.last()?)?;
+            if !root_hint_subjects
+                .iter()
+                .any(|hint| *hint == issuer.as_slice())
+            {
+                return None;
+            }
+        }
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(entry.key().as_der().to_vec()));
+        let signing = self.provider.key_provider.load_private_key(key).ok()?;
+        signing.choose_scheme(sigschemes)?;
+        Some(Arc::new(CertifiedKey::new(chain, signing)))
     }
 }
 
@@ -657,6 +1076,9 @@ impl ResolvesClientCert for LazyKeyManager {
         root_hint_subjects: &[&[u8]],
         sigschemes: &[SignatureScheme],
     ) -> Option<Arc<CertifiedKey>> {
+        if self.is_pkcs12() {
+            return self.resolve_pkcs12(root_hint_subjects, sigschemes);
+        }
         // `chooseClientAlias`: the certificate is read (and may fail) first.
         self.cert_file.as_ref()?;
         let chain = self.chain()?;
@@ -679,6 +1101,13 @@ impl ResolvesClientCert for LazyKeyManager {
     fn has_certs(&self) -> bool {
         true
     }
+}
+
+/// The subject name of `cert`, DER-encoded as a TLS `CertificateRequest` names certificate authorities.
+fn subject_der(cert: &CertificateDer<'_>) -> Option<Vec<u8>> {
+    use x509_cert::der::{Decode, Encode};
+    let parsed = x509_cert::Certificate::from_der(cert.as_ref()).ok()?;
+    parsed.tbs_certificate.subject.to_der().ok()
 }
 
 /// The issuer name of `cert`, DER-encoded as a TLS `CertificateRequest` names certificate authorities.
