@@ -467,6 +467,7 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         }
         ("GET" | "HEAD", "reenable-truststore-spi") => reenable_truststore(request, realm),
         ("GET" | "HEAD", "set-system-property") => set_system_property(request, realm),
+        ("PUT", "set-krb5-conf-file") => set_krb5_conf_file(request, realm),
         ("GET" | "HEAD", "clear-expired-events") => {
             event_store::clear_expired(request, realm).await
         }
@@ -862,6 +863,21 @@ fn set_system_property(request: &Request, realm: &Realm) -> Response {
     }
     crate::admin::no_content_with(request, Some(realm), true)
 }
+
+/// `setKrb5ConfFile` (`PUT /testing/set-krb5-conf-file?krb5-conf-file=`, void; the oracle takes any content type): sets the
+/// `java.security.krb5.conf` system property; `KerberosRule.setKrb5ConfPath` calls it in the setup of every Kerberos
+/// class (TestingResourceProvider.java:721). The path is read by the Kerberos federation, not by anything here.
+fn set_krb5_conf_file(request: &Request, realm: &Realm) -> Response {
+    let Some(path) = crate::admin::realms::query_param(request, "krb5-conf-file") else {
+        // `System.setProperty(key, null)`: `Hashtable.put` refuses a null value.
+        return uncaught(realm, "java.lang.NullPointerException");
+    };
+    *KRB5_CONF.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+    crate::admin::no_content(request, Some(realm))
+}
+
+/// The `java.security.krb5.conf` system property as `set-krb5-conf-file` left it.
+static KRB5_CONF: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// `removeUserSessions`: every user session of the named realm, online and offline.
 async fn remove_user_sessions(request: &Request, realm: &Realm) -> Response {
