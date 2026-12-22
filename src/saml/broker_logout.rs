@@ -285,7 +285,7 @@ pub fn browser_logout(
     }
     let element = logout_request(request, realm, idp, session, url);
     let signing = signing(realm, idp)?;
-    if config_true(idp, "postBindingLogout") {
+    if super::broker::post_binding_logout(idp) {
         return Ok(Logout::Browser(Pending::Post {
             destination: url.to_owned(),
             document: post_document(idp, element, signing.as_ref())?,

@@ -1,0 +1,353 @@
+{
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "[?&]Signature=(?<masked>[^&\"]+)"
+  ],
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "note": "SAMLIdentityProvider.performLogin of a tab the SAML endpoint created: ForceAuthn=true in the SAML AuthnRequest of the client makes the AuthnRequest to the identity provider carry ForceAuthn=true whatever the provider's forceAuthn setting (SamlProtocol.requireReauthentication reads the SAML_LOGIN_REQUEST_FORCEAUTHN note); ForceAuthn=false or absent leaves the provider's setting.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"consumer\", \"enabled\": true, \"clients\": [{\"clientId\": \"sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"true\", \"saml_assertion_consumer_url_post\": \"http://sp.example/acs\"}}], \"identityProviders\": [{\"alias\": \"saml-redirect\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/saml\", \"syncMode\": \"IMPORT\"}}, {\"alias\": \"saml-forced\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/saml\", \"syncMode\": \"IMPORT\", \"forceAuthn\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "sp.example"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9jb25zdW1lci9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjEiIEZvcmNlQXV0aG49InRydWUiIElzc3VlSW5zdGFudD0iMjAyNi0wMS0wMVQwMDowMDowMFoiIFByb3RvY29sQmluZGluZz0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmJpbmRpbmdzOkhUVFAtUE9TVCIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2Bc3A8L3NhbWw6SXNzdWVyPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D&RelayState=rs-r1",
+      "capture": {
+        "r1tab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "r1cd": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "r1auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "ForceAuthn true AuthnRequest of sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?client_id=sp&tab_id={{r1tab}}&client_data={{r1cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{r1auth}}"
+      },
+      "capture": {
+        "r1sc": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/login?client_id=sp&tab_id={{r1tab}}&client_data={{r1cd}}&session_code={{r1sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{r1auth}}",
+        "Host": "sp.example"
+      },
+      "note": "broker login to saml-redirect: the request's ForceAuthn is forwarded (SamlProtocol.requireReauthentication)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "sp.example"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9jb25zdW1lci9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjIiIEZvcmNlQXV0aG49InRydWUiIElzc3VlSW5zdGFudD0iMjAyNi0wMS0wMVQwMDowMDowMFoiIFByb3RvY29sQmluZGluZz0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmJpbmRpbmdzOkhUVFAtUE9TVCIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2Bc3A8L3NhbWw6SXNzdWVyPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D&RelayState=rs-r2",
+      "capture": {
+        "r2tab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "r2cd": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "r2auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "ForceAuthn true AuthnRequest of sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?client_id=sp&tab_id={{r2tab}}&client_data={{r2cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{r2auth}}"
+      },
+      "capture": {
+        "r2sc": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-forced/login?client_id=sp&tab_id={{r2tab}}&client_data={{r2cd}}&session_code={{r2sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{r2auth}}",
+        "Host": "sp.example"
+      },
+      "note": "broker login to saml-forced: the request's ForceAuthn is forwarded (SamlProtocol.requireReauthentication)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "sp.example"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9jb25zdW1lci9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjMiIEZvcmNlQXV0aG49ImZhbHNlIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNwPC9zYW1sOklzc3Vlcj48L3NhbWxwOkF1dGhuUmVxdWVzdD4%3D&RelayState=rs-r3",
+      "capture": {
+        "r3tab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "r3cd": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "r3auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "ForceAuthn false AuthnRequest of sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?client_id=sp&tab_id={{r3tab}}&client_data={{r3cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{r3auth}}"
+      },
+      "capture": {
+        "r3sc": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/login?client_id=sp&tab_id={{r3tab}}&client_data={{r3cd}}&session_code={{r3sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{r3auth}}",
+        "Host": "sp.example"
+      },
+      "note": "broker login to saml-redirect: the request's ForceAuthn is forwarded (SamlProtocol.requireReauthentication)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "sp.example"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9jb25zdW1lci9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjQiIEZvcmNlQXV0aG49ImZhbHNlIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiBQcm90b2NvbEJpbmRpbmc9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpiaW5kaW5nczpIVFRQLVBPU1QiIFZlcnNpb249IjIuMCI%2BPHNhbWw6SXNzdWVyIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iPnNwPC9zYW1sOklzc3Vlcj48L3NhbWxwOkF1dGhuUmVxdWVzdD4%3D&RelayState=rs-r4",
+      "capture": {
+        "r4tab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "r4cd": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "r4auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "ForceAuthn false AuthnRequest of sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?client_id=sp&tab_id={{r4tab}}&client_data={{r4cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{r4auth}}"
+      },
+      "capture": {
+        "r4sc": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-forced/login?client_id=sp&tab_id={{r4tab}}&client_data={{r4cd}}&session_code={{r4sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{r4auth}}",
+        "Host": "sp.example"
+      },
+      "note": "broker login to saml-forced: the request's ForceAuthn is forwarded (SamlProtocol.requireReauthentication)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "sp.example"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9jb25zdW1lci9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjUiIElzc3VlSW5zdGFudD0iMjAyNi0wMS0wMVQwMDowMDowMFoiIFByb3RvY29sQmluZGluZz0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmJpbmRpbmdzOkhUVFAtUE9TVCIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2Bc3A8L3NhbWw6SXNzdWVyPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D&RelayState=rs-r5",
+      "capture": {
+        "r5tab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "r5cd": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "r5auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "no ForceAuthn AuthnRequest of sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?client_id=sp&tab_id={{r5tab}}&client_data={{r5cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{r5auth}}"
+      },
+      "capture": {
+        "r5sc": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-redirect/login?client_id=sp&tab_id={{r5tab}}&client_data={{r5cd}}&session_code={{r5sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{r5auth}}",
+        "Host": "sp.example"
+      },
+      "note": "broker login to saml-redirect: the request's ForceAuthn is forwarded (SamlProtocol.requireReauthentication)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/saml",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "sp.example"
+      },
+      "body": "SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdCB4bWxuczpzYW1scD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOnByb3RvY29sIiBBc3NlcnRpb25Db25zdW1lclNlcnZpY2VVUkw9Imh0dHA6Ly9zcC5leGFtcGxlL2FjcyIgRGVzdGluYXRpb249Imh0dHA6Ly9zcC5leGFtcGxlL3JlYWxtcy9jb25zdW1lci9wcm90b2NvbC9zYW1sIiBJRD0iSURfcjYiIElzc3VlSW5zdGFudD0iMjAyNi0wMS0wMVQwMDowMDowMFoiIFByb3RvY29sQmluZGluZz0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmJpbmRpbmdzOkhUVFAtUE9TVCIgVmVyc2lvbj0iMi4wIj48c2FtbDpJc3N1ZXIgeG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiI%2Bc3A8L3NhbWw6SXNzdWVyPjwvc2FtbHA6QXV0aG5SZXF1ZXN0Pg%3D%3D&RelayState=rs-r6",
+      "capture": {
+        "r6tab": {
+          "header": "Location",
+          "regex": "tab_id=([A-Za-z0-9_-]+)"
+        },
+        "r6cd": {
+          "header": "Location",
+          "regex": "client_data=([A-Za-z0-9_-]+)"
+        },
+        "r6auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "no ForceAuthn AuthnRequest of sp"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/authenticate?client_id=sp&tab_id={{r6tab}}&client_data={{r6cd}}",
+      "headers": {
+        "Host": "sp.example",
+        "Cookie": "AUTH_SESSION_ID={{r6auth}}"
+      },
+      "capture": {
+        "r6sc": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "note": "the login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-forced/login?client_id=sp&tab_id={{r6tab}}&client_data={{r6cd}}&session_code={{r6sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{r6auth}}",
+        "Host": "sp.example"
+      },
+      "note": "broker login to saml-forced: the request's ForceAuthn is forwarded (SamlProtocol.requireReauthentication)"
+    }
+  ]
+}
