@@ -1438,6 +1438,15 @@ async fn route(request: &Request, realm: &Realm, rest: &str) -> Response {
         "HEAD" => "GET",
         m => m,
     };
+    // A registration reads an initial access token's remaining count, creates the client and lowers the count. Keycloak's
+    // concurrent registrations on one token end with exactly `count` clients (`ClientRegistrationTest.registerMultipleClients`);
+    // creating one at a time, each reading the count the last one wrote, gives the same.
+    static CREATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one_at_a_time = if method == "POST" {
+        Some(CREATE.lock().await)
+    } else {
+        None
+    };
     let mut cx = Cx::new(realm, request, endpoint);
     let answer = match endpoint {
         "openid-connect" => oidc::route(&mut cx, &segments, method).await,
