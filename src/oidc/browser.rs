@@ -1772,6 +1772,9 @@ pub struct PassThrough {
     pub user: Option<User>,
     /// The pass-through executions as [`ATTEMPTED`] entries of [`Ctx::completed`], when it fails.
     pub attempted: Vec<String>,
+    /// The `ModelDuplicateException` (as Java prints it) the pass-through's lookup threw for an `ldap` duplicate: it
+    /// escapes the flow to `handleBrowserException` ([`thrown_page`]).
+    pub thrown: Option<String>,
 }
 
 /// [`PassThrough`] for `flow` and the flow's user so far (`current`, its id): nothing when the flow holds no
@@ -1794,14 +1797,25 @@ pub async fn pass_through(
     if ids.is_empty() || !super::password::test_providers_deployed() {
         return Ok(PassThrough::default());
     }
-    Ok(match pass_through_user(realm, current).await? {
+    let found = match pass_through_user(realm, current).await {
+        Ok(found) => found,
+        Err(crate::users::UserError::Duplicate(d)) => {
+            crate::ldap::log_model_duplicate(&d);
+            return Ok(PassThrough {
+                thrown: Some(d.to_string()),
+                ..PassThrough::default()
+            });
+        }
+        Err(crate::users::UserError::Failed(e)) => return Err(e),
+    };
+    Ok(match found {
         Some(user) => PassThrough {
             user: Some(user),
-            attempted: Vec::new(),
+            ..PassThrough::default()
         },
         None => PassThrough {
-            user: None,
             attempted: ids.iter().map(|id| format!("{ATTEMPTED}{id}")).collect(),
+            ..PassThrough::default()
         },
     })
 }
@@ -1811,7 +1825,7 @@ pub async fn pass_through(
 pub async fn pass_through_user(
     realm: &Realm,
     current: Option<&str>,
-) -> Result<Option<User>, String> {
+) -> Result<Option<User>, crate::users::UserError> {
     let username = super::password::passthrough_username();
     let found = super::password::find_user(realm, &username)
         .await?

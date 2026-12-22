@@ -1,0 +1,191 @@
+{
+  "note": "the testsuite-dummy-passthrough authenticator names an LDAP duplicate (case-duplicate.ldif).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/case-duplicate.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "execution=(?<masked>[0-9a-f-]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee6\", \"realm\": \"dpt\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}], \"browserFlow\": \"dummy\", \"authenticationFlows\": [{\"alias\": \"dummy\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"testsuite-dummy-passthrough\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dpt/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true}",
+      "note": "the local user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dpt/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dpt\", \"name\": \"ldap-dpt\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee6\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpt/components?parent=ldap-dpt&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdpt": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dpt/components/{{cdldapdpt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpt/components?parent=ldap-dpt&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdpt": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dpt/components/{{mdldapdpt}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpt/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpt/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"mary-duplicatemail\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "note": "pass-through: an entry whose email a local user holds (Email)",
+      "path": "/realms/dpt/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=a"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"mary1@email.org\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "note": "pass-through: an entry found by email, its username a local user's (Username)",
+      "path": "/realms/dpt/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=a"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/update-pass-through-auth-state",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"nobody-here\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "note": "pass-through: an unknown user, for comparison",
+      "path": "/realms/dpt/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=a"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dpt/events?max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "events"
+    }
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  }
+}

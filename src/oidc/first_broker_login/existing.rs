@@ -615,6 +615,7 @@ async fn login_page(
     execution: &str,
     existing: Option<&User>,
     error: Option<(&str, &str)>,
+    typed: Option<String>,
 ) -> Result<Response, String> {
     let alias = run.context.alias();
     let display = super::provider(run.realm, &alias)
@@ -643,7 +644,8 @@ async fn login_page(
         });
     run.state
         .remove_note(crate::oidc::broker::NESTED_FIRST_BROKER_CONTEXT);
-    let username = existing.map(|u| u.username.clone());
+    // A duplicate's challenge is `context.form()`'s, which carries the posted form: the typed username stays.
+    let username = typed.or_else(|| existing.map(|u| u.username.clone()));
     Ok(super::form_page(run, execution, Page::Login, |forms| {
         if let Some(u) = username {
             forms.form_data.insert("username".into(), u);
@@ -694,7 +696,7 @@ async fn login_page(
 pub(super) async fn password_form(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     let existing = existing_user(run).await?.ok();
     // `removeAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH)`: never set on this path.
-    let response = login_page(run, &e.id, existing.as_ref(), None).await?;
+    let response = login_page(run, &e.id, existing.as_ref(), None, None).await?;
     Ok(Walked::Challenge(Challenge {
         execution: e.id.clone(),
         response,
@@ -726,7 +728,10 @@ pub(super) async fn password_action(
         }
         Err(failed) => failed,
     };
-    let response = login_page(run, &e.id, existing.as_ref(), Some((field, message))).await?;
+    let typed = (field == "global" && message.ends_with("ExistsMessage"))
+        .then(|| posted.first("username").unwrap_or_default().to_owned());
+    run.challenge_once = typed.is_some();
+    let response = login_page(run, &e.id, existing.as_ref(), Some((field, message)), typed).await?;
     Ok(Some(Challenge {
         execution: e.id.clone(),
         response,
@@ -990,6 +995,14 @@ async fn validate(
         }
         Err(crate::users::Duplicate::Username) => {
             run.event.error("username_in_use");
+            // `failureChallenge`: `logFailure` looks the attempted username up again, in a brute-force realm, and the
+            // duplicate escapes to `handleBrowserException` (`AuthenticationManager.lookupUserForBruteForceLog`).
+            if attack_detection::brute_force_protected(realm)
+                && let Err(crate::users::UserError::Duplicate(d)) =
+                    crate::oidc::password::find_user(realm, username).await
+            {
+                return Err(super::plain_exception(&d.to_string()));
+            }
             return Ok(Err(("global", "usernameExistsMessage")));
         }
     };
