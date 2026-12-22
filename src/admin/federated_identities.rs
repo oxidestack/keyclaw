@@ -185,9 +185,20 @@ pub(super) async fn add(
     };
     let mut writes = Vec::new();
     if let Some((provider, _)) = crate::providers::custom_storage::storage_id(&user.id) {
-        // The `federated_user` index row first, as `first_broker_login` writes it.
-        match crate::providers::custom_storage::index_write(&target.id, &user.id).await {
-            Ok(w) => writes.extend(w),
+        // `JpaUserFederatedStorageProvider.createIndex`: the `federated_user` row of the user, once, first.
+        match store::backend()
+            .select("federated_user", &[("id", json!(user.id))])
+            .await
+        {
+            Ok(rows) if rows.is_empty() => writes.push(Write::Insert {
+                table: "federated_user",
+                values: vec![
+                    ("id", json!(user.id)),
+                    ("storage_provider_id", json!(provider)),
+                    ("realm_id", json!(target.id)),
+                ],
+            }),
+            Ok(_) => {}
             Err(e) => return server_error(&e),
         }
         writes.push(Write::Insert {
