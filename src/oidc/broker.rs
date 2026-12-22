@@ -1824,7 +1824,18 @@ async fn authenticated(
         if writes.is_empty() {
             user
         } else {
+            // The mappers' role grants and revocations, group joins and leaves reach the workflows' event listener.
+            let workflow_events =
+                match crate::workflows::engine::prepare(realm, &writes, Vec::new()).await {
+                    Ok(events) => events,
+                    Err(response) => return Ok(response),
+                };
             crate::store::backend().execute(&writes).await?;
+            if let Err(response) =
+                crate::workflows::engine::submit_or_timeout(&realm.id, workflow_events).await
+            {
+                return Ok(response);
+            }
             crate::users::by_id(&user.id).await?.unwrap_or(user)
         }
     };

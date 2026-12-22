@@ -1,0 +1,207 @@
+{
+  "note": "admin events of identity provider mapper changes (IdentityProviderResource.addMapper, update, delete: resource type IDENTITY_PROVIDER_MAPPER, representation, resource path) with details enabled, the failed requests (duplicate name, unknown type, alias mismatch, unknown provider or mapper) leave no event, and the provider's deletion with its mappers.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(createdTimestamp|time)\":[0-9]+",
+    "\"ipAddress\":\"[^\"]*\"",
+    "\"lastIPFailure\":\"[0-9.:a-f]+\"",
+    "\"lastFailure\":1[0-9]{12}",
+    "\"failedLoginNotBefore\":1[0-9]{9}[,}]",
+    "\"not_before\":\"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?\"",
+    "^[0-9]{3}$",
+    "^[0-9]{4,5}$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"realm\":\"ev\",\"enabled\":true,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"alias\":\"ext\",\"providerId\":\"oidc\",\"config\":{\"authorizationUrl\":\"http://127.0.0.1:8500/auth\",\"tokenUrl\":\"http://127.0.0.1:8500/token\",\"clientId\":\"c\",\"clientSecret\":\"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"alias\":\"ext2\",\"providerId\":\"oidc\",\"config\":{\"authorizationUrl\":\"http://127.0.0.1:8500/auth\",\"tokenUrl\":\"http://127.0.0.1:8500/token\",\"clientId\":\"c\",\"clientSecret\":\"s\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"name\":\"m1\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000002\",\"name\":\"m2\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"b\",\"attribute.value\":\"w\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000003\",\"name\":\"m1\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000004\",\"name\":\"m4\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"no-such-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000005\",\"name\":\"m5\",\"identityProviderAlias\":\"ext2\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ev/identity-provider/instances/nosuch/mappers",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000006\",\"name\":\"m6\",\"identityProviderAlias\":\"nosuch\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers/00000000-0000-0000-0000-000000000001",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"name\":\"m1\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"changed\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers/00000000-0000-0000-0000-000000000001",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"name\":\"m2\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers/00000000-0000-0000-0000-000000000099",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body": "{\"id\":\"00000000-0000-0000-0000-000000000099\",\"name\":\"nomapper\",\"identityProviderAlias\":\"ext\",\"identityProviderMapper\":\"hardcoded-attribute-idp-mapper\",\"config\":{\"attribute\":\"a\",\"attribute.value\":\"v\",\"syncMode\":\"FORCE\"}}"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers/00000000-0000-0000-0000-000000000002",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers/00000000-0000-0000-0000-000000000002",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ev/identity-provider/instances/ext/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ev/identity-provider/instances/ext",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ev/admin-events?max=100",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ev/admin-events?max=100&resourceTypes=IDENTITY_PROVIDER_MAPPER&operationTypes=CREATE&operationTypes=DELETE",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}
