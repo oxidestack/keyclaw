@@ -965,6 +965,9 @@ pub enum Page {
     /// `LoginFormsPages.X509_CONFIRM` (`createX509ConfirmPage`): the browser x509 authenticator's identity
     /// confirmation; the caller sets `x509_form`.
     LoginX509Info,
+    /// `LoginFormsPages.LOGIN_OAUTH2_DEVICE_VERIFY_USER_CODE` (`createOAuth2DeviceVerifyUserCodePage`): the device
+    /// grant's user code form.
+    LoginOAuth2DeviceVerifyUserCode,
 }
 
 impl Page {
@@ -1005,6 +1008,7 @@ impl Page {
             Page::LogoutConfirm => "logout-confirm.ftl",
             Page::SamlPostForm => "saml-post-form.ftl",
             Page::LoginX509Info => "login-x509-info.ftl",
+            Page::LoginOAuth2DeviceVerifyUserCode => "login-oauth2-device-verify-user-code.ftl",
         }
     }
 }
@@ -1792,6 +1796,7 @@ impl LoginForms {
             | Page::LoginIdpLinkEmail
             | Page::SelectAuthenticator
             | Page::SamlPostForm
+            | Page::LoginOAuth2DeviceVerifyUserCode
             | Page::FrontChannelLogout => match &self.action_uri {
                 Some(action) => uri_path(action).to_owned(),
                 None => format!(

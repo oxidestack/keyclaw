@@ -3523,6 +3523,29 @@ pub async fn finish_with(
     // `protocol.authenticated`.
     super::login_actions::log_success(realm, &user.id);
 
+    if super::device::is_verification_flow(tab) {
+        // `OIDCLoginProtocol.authenticated`: the verification flow of the device grant approves its user code
+        // instead of answering the client.
+        auth_session::after_success(realm, root_id, &tab.tab_id);
+        event
+            .event("LOGIN")
+            .user(Some(&user.id))
+            .session(Some(&sid));
+        if flow_details {
+            event.detail(details::AUTH_METHOD, Some("openid-connect"));
+        }
+        if !event.has_detail("consent") {
+            event.detail("consent", Some("no_consent_required"));
+        }
+        event.detail("code_id", Some(&sid)).detail(
+            details::USERNAME,
+            Some(tab.attempted_username.as_deref().unwrap_or(&user.username)),
+        );
+        let response = super::device::approve(request, realm, tab, &sid, headers);
+        event.success();
+        return Ok(response);
+    }
+
     if let Some(notes) = saml_notes {
         let Some(notes) = notes else {
             auth_session::after_success(realm, root_id, &tab.tab_id);

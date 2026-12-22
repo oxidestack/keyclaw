@@ -20,6 +20,7 @@ pub mod client_registration;
 pub mod code_grant;
 pub mod conditional_otp;
 pub mod cookies;
+pub mod device;
 pub mod discovery;
 pub mod dpop;
 pub mod evaluate;
@@ -124,6 +125,9 @@ pub async fn handle(request: &Request) -> Option<Response> {
         return Some(response);
     }
     if let Some(response) = boxed(|| ciba::handle(request)).await {
+        return Some(response);
+    }
+    if let Some(response) = boxed(|| device::handle(request)).await {
         return Some(response);
     }
     let rest = request.path().strip_prefix("/realms/")?;
@@ -567,6 +571,7 @@ fn grant_event_type(grant_type: &str) -> &'static str {
         "authorization_code" => "CODE_TO_TOKEN",
         token_exchange::GRANT_TYPE => "TOKEN_EXCHANGE",
         ciba::GRANT_TYPE => "AUTHREQID_TO_TOKEN",
+        device::GRANT_TYPE => "OAUTH2_DEVICE_CODE_TO_TOKEN",
         uma_grant::GRANT_TYPE => "PERMISSION_TOKEN",
         _ => "LOGIN",
     }
@@ -608,6 +613,7 @@ async fn token<'a>(
     ) || grant_type == jwt_grant::GRANT_TYPE && jwt_grant::supported()
         || grant_type == token_exchange::GRANT_TYPE && token_exchange::supported()
         || grant_type == ciba::GRANT_TYPE && ciba::supported()
+        || grant_type == device::GRANT_TYPE && device::supported()
         || grant_type == uma_grant::GRANT_TYPE && crate::authz::enabled();
     if !served {
         return Answer::error(
@@ -676,6 +682,7 @@ async fn token<'a>(
                     token_exchange::grant(request, realm, client, &params, event).await
                 }
                 ciba::GRANT_TYPE => ciba::grant(request, realm, client, &params, event).await,
+                device::GRANT_TYPE => device::grant(request, realm, client, &params, event).await,
                 _ => password::grant(request, realm, client, &params, event).await,
             }
         }),

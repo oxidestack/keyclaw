@@ -254,6 +254,10 @@ async fn already_logged_in(
         parameters: Vec::new(),
         skip_link: client.is_none(),
         user_requested: None,
+        attributes: Vec::new(),
+        execution: None,
+        no_message: false,
+        header: None,
     };
     let mut r = crate::theme::resources::detached_page(realm, request, cookies, &page);
     r.headers

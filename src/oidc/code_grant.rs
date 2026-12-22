@@ -224,6 +224,45 @@ async fn process<'a>(
             }
         }
     }
+    issue_for_session(
+        request,
+        realm,
+        client,
+        params,
+        event,
+        stored,
+        user,
+        data.scope.as_deref(),
+        data.nonce.as_deref(),
+        policy_lightweight,
+        "ac",
+    )
+    .await
+}
+
+/// The tokens of an existing user session for `client` (the end of `AuthorizationCodeGrantType.process` and of
+/// `DeviceGrantType.process`: `createTokenResponse`); `shortcut` is the grant's `ClientSessionContext` shortcut.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn issue_for_session<'a>(
+    request: &Request,
+    realm: &'a Realm,
+    client: &'a Client,
+    params: &Params,
+    event: &mut EventBuilder,
+    stored: session::StoredSession,
+    user: users::User,
+    scope: Option<&str>,
+    nonce: Option<&str>,
+    policy_lightweight: bool,
+    shortcut: &'static str,
+) -> Result<Answer<'a>, String> {
+    let cors = CorsMode::Client(client);
+    let fail = |event: &mut EventBuilder, error: &str, description: &str| {
+        event.error(error);
+        Ok(Answer::error(400, "invalid_grant", description, cors))
+    };
+    let now_ms = now_millis();
+    let now = crate::clock::seconds(now_ms);
     let Some(mut client_session) = stored.client.clone() else {
         return fail(event, "user_session_not_found", "User session not found");
     };
@@ -232,8 +271,7 @@ async fn process<'a>(
 
     // `createClientAccessToken` from the client session and the code's scope.
     let role_ids = verify::user_role_ids(&user).await?;
-    let scope = data.scope.as_deref();
-    let mut ctx = Context::new(realm, client, &user, &role_ids, scope, "ac");
+    let mut ctx = Context::new(realm, client, &user, &role_ids, scope, shortcut);
     ctx.lightweight |= policy_lightweight;
     // "Check if user still has them granted" (`AuthorizationCodeGrantType.java:205`): `getRequestedClientScopes` of the
     // code's scope (not the context's scopes: a dynamic `dyn:5` resolves to nothing there) must still be consented.
@@ -362,7 +400,7 @@ async fn process<'a>(
         return Ok(password::mtls_missing(event, cors));
     }
     let id_token = if tokens::is_oidc_request(scope) {
-        match password::id_token(&ctx, &access, &access_token, now, data.nonce.as_deref()) {
+        match password::id_token(&ctx, &access, &access_token, now, nonce) {
             Ok(t) => Some(t),
             // `createTokenResponse(.., code = true)`: the missing encryption key is a 400.
             Err(e) if e == super::authorize::response_jwe::KEK_MISSING => {

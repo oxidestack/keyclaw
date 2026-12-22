@@ -1316,7 +1316,7 @@ pub(crate) fn escape_attribute(value: &str) -> String {
 
 /// `DefaultSecurityHeadersProvider.isHtml`: a response without a media type (a redirect) gets the HTML security
 /// headers when the request is a form (`buildPost`).
-fn form_request(request: &Request) -> bool {
+pub(super) fn form_request(request: &Request) -> bool {
     request.header("Content-Type").is_some_and(|c| {
         c.split(';')
             .next()
@@ -2955,7 +2955,7 @@ pub async fn current_root(request: &Request, realm: &Realm) -> Result<Option<Roo
 /// the identity cookie (`getUserSessionFromIdentityCookie`: `authenticateIdentityCookie(session, realm, true)`, which
 /// expires a cookie that does not authenticate). A valid one makes the new root session take the user session's id.
 /// (Its disabled-user branch cannot be reached: an identity cookie of a disabled user does not authenticate.)
-async fn user_session_from_identity_cookie(
+pub(super) async fn user_session_from_identity_cookie(
     request: &Request,
     realm: &Realm,
     cookies: &mut Cookies<'_>,
