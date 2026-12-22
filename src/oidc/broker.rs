@@ -86,9 +86,12 @@ pub async fn handle(request: &Request) -> Option<Response> {
             event.flush().await;
             Some(answer)
         }
+        ("endpoint", "POST") if realm.identity_provider(&alias).is_none() => {
+            Some(provider_not_found(request, &realm, &alias))
+        }
         ("endpoint", "GET") => {
             let Some(idp) = code_endpoint_provider(&realm, &alias) else {
-                return Some(provider_not_found(&realm, &alias));
+                return Some(provider_not_found(request, &realm, &alias));
             };
             let mut event = EventBuilder::new(&realm, request);
             event.event(IDENTITY_PROVIDER_LOGIN);
@@ -118,12 +121,12 @@ pub async fn handle(request: &Request) -> Option<Response> {
         ),
         ("endpoint/descriptor", "GET") if realm.identity_provider(&alias).is_none() => {
             // `getEndpoint` before `SAMLEndpoint.getSPDescriptor`.
-            Some(provider_not_found(&realm, &alias))
+            Some(provider_not_found(request, &realm, &alias))
         }
         ("endpoint/logout_response", "GET") => {
             // `getEndpoint`, then `OIDCEndpoint.logoutResponse`.
             if oidc_provider(&realm, &alias).is_none() {
-                return Some(provider_not_found(&realm, &alias));
+                return Some(provider_not_found(request, &realm, &alias));
             }
             Some(boxed(|| super::logout::browser::logout_response(request, &realm)).await)
         }
@@ -204,8 +207,12 @@ fn saml_descriptor(request: &Request, realm: &Realm, idp: &IdentityProvider) -> 
     }
 }
 
-/// `getEndpoint` for a provider that is not there: the `NotFoundException` with its message.
-fn provider_not_found(realm: &Realm, alias: &str) -> Response {
+/// `getEndpoint` for a provider that is not there: the `NotFoundException` with its message, which an HTML request
+/// gets as the error page (`KeycloakErrorHandler`, "Page not found").
+fn provider_not_found(request: &Request, realm: &Realm, alias: &str) -> Response {
+    if let Some(page) = crate::theme::resources::error_handler_page(request, realm, 404) {
+        return page;
+    }
     let body = format!(
         r#"{{"error":{}}}"#,
         crate::json::json_string(&format!("Identity Provider [{alias}] not found."))
@@ -584,8 +591,15 @@ fn authorization_url(
         params.push(format!("login_hint={}", qp(hint)));
     }
     if config_true(idp, "uiLocales") {
-        let locale = crate::theme::messages::locale::requested(&tab.tab_id)
-            .unwrap_or_else(|| "en".to_owned());
+        // `session.getContext().resolveLocale(null).toLanguageTag()`: the whole selector, `ui_locales` of the
+        // authorization request (the client note) included.
+        let i18n = crate::theme::messages::locale::RealmI18n {
+            internationalization_enabled: realm.column_bool("internationalization_enabled"),
+            default_locale: realm.column_str("default_locale").map(str::to_owned),
+            supported_locales: realm.supported_locales(),
+        };
+        let inputs = super::browser::locale_inputs(request, Some(tab), None);
+        let locale = crate::theme::messages::locale::resolve(&i18n, &inputs).to_language_tag();
         params.push(format!("ui_locales={}", qp(&locale)));
     }
     let prompt = idp
@@ -1095,6 +1109,23 @@ fn federated_identity(
         )));
     };
     let id_token = validate_token(realm, idp, text(&token_response, "id_token").as_deref())?;
+    // `isAuthTimeExpired`: with `passMaxAge`, an ID token whose `auth_time` plus the client's `max_age` is past was
+    // not a re-authentication.
+    if config_true(idp, "passMaxAge")
+        && let Some(max_age) = tab.note("max_age")
+    {
+        let auth_time = id_token
+            .get("auth_time")
+            .map_or(0, |v| java_string(v).parse::<i64>().unwrap_or(0));
+        let max_age = max_age
+            .parse::<i64>()
+            .map_err(|e| Failure::Exception(e.to_string()))?;
+        if auth_time + max_age < crate::clock::current_time() {
+            return Err(exception(
+                "User not re-authenticated by the target OpenID Provider",
+            ));
+        }
+    }
     let mut identity = extract_identity(realm, idp, &token_response, &access_token, &id_token)?;
     if Some(identity.id.as_str()) != id_token.get("sub").and_then(Value::as_str) {
         return Err(exception(
