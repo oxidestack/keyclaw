@@ -975,12 +975,13 @@ impl Outgoing {
             .map_err(|_| illegal_uri(&self.url))?;
         *request.headers_mut() = headers;
         request.extensions_mut().extend(header_case(spelled).await);
+        let withheld = gate.as_ref().map(|g| (g.withheld.clone(), g.open.clone()));
         if let Some(gate) = gate {
             // `HttpRequestExecutor.doSendRequest`: the entity follows a `100 Continue`, or the wait for one
             // (`http.protocol.wait-for-continue`, 3 s) running out.
             hyper::ext::on_informational(&mut request, move |answer| {
                 if answer.status() == http::StatusCode::CONTINUE {
-                    gate.notify_one();
+                    gate.open.notify_one();
                 }
             });
         }
@@ -989,6 +990,12 @@ impl Outgoing {
         let answer = within(socket_timeout, engine.pool.request(request))
             .await?
             .map_err(|e| client_error(&e, &target))?;
+        if let Some((withheld, open)) = withheld {
+            // A final status while the entity waits for `100 Continue`: `HttpRequestExecutor.doSendRequest`
+            // never sends it (the oracle, 2026-12-22: a `417` is the last the listener sees of the request).
+            withheld.store(true, std::sync::atomic::Ordering::Release);
+            open.notify_one();
+        }
         let status = answer.status().as_u16();
         let reason = answer
             .extensions()
@@ -1345,6 +1352,14 @@ const WAIT_FOR_CONTINUE: Duration = Duration::from_secs(3);
 struct Entity {
     data: Option<Bytes>,
     gate: Option<Pin<Box<dyn Future<Output = ()> + Send + Sync>>>,
+    /// Set when a final answer came before the gate opened: the entity is never sent.
+    withheld: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// What lets a held entity go, and what keeps it back.
+struct Gate {
+    open: Arc<tokio::sync::Notify>,
+    withheld: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Entity {
@@ -1352,13 +1367,15 @@ impl Entity {
         Entity {
             data: (!data.is_empty()).then_some(data),
             gate: None,
+            withheld: Arc::default(),
         }
     }
 
     /// The entity and what opens its gate.
-    fn after_continue(data: Bytes) -> (Entity, Option<Arc<tokio::sync::Notify>>) {
+    fn after_continue(data: Bytes) -> (Entity, Option<Gate>) {
         let notify = Arc::new(tokio::sync::Notify::new());
         let opened = notify.clone();
+        let withheld = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let gate = async move {
             tokio::select! {
                 () = opened.notified() => {}
@@ -1369,15 +1386,19 @@ impl Entity {
             Entity {
                 data: Some(data),
                 gate: Some(Box::pin(gate)),
+                withheld: withheld.clone(),
             },
-            Some(notify),
+            Some(Gate {
+                open: notify,
+                withheld,
+            }),
         )
     }
 }
 
 impl hyper::body::Body for Entity {
     type Data = Bytes;
-    type Error = std::convert::Infallible;
+    type Error = std::io::Error;
 
     fn poll_frame(
         mut self: Pin<&mut Self>,
@@ -1388,6 +1409,10 @@ impl hyper::body::Body for Entity {
                 return Poll::Pending;
             }
             self.gate = None;
+        }
+        if self.data.is_some() && self.withheld.load(std::sync::atomic::Ordering::Acquire) {
+            self.data = None;
+            return Poll::Ready(Some(Err(std::io::Error::other("entity withheld"))));
         }
         Poll::Ready(self.data.take().map(|d| Ok(hyper::body::Frame::data(d))))
     }
@@ -3061,6 +3086,46 @@ mod tests {
                 .expect_continue
         );
         assert!(!Options::default().expect_continue);
+    }
+
+    /// A final status answering `Expect: 100-continue` (a `417`) and the entity is never sent
+    /// (the oracle, 2026-12-22: the listener sees the head, and no body ever).
+    #[test]
+    fn expect_continue_final_status_withholds_the_entity() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                tcp.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            tcp.write_all(b"HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+            tcp.set_read_timeout(Some(Duration::from_millis(4500)))
+                .unwrap();
+            let mut rest = Vec::new();
+            let _ = tcp.read_to_end(&mut rest);
+            rest
+        });
+        let options = Options {
+            expect_continue: true,
+            ..Options::default()
+        };
+        let answer = exchange(
+            engine_with(local_trust(), options),
+            Outgoing::new(
+                "POST",
+                &format!("http://127.0.0.1:{port}/c417"),
+                &[],
+                Some(("application/x-www-form-urlencoded", b"a=b".to_vec())),
+            ),
+        )
+        .unwrap();
+        assert_eq!(answer.status, 417);
+        assert_eq!(server.join().unwrap(), b"");
     }
 
     /// `disable-cookies=false` replayed from the oracle's capture (2026-10-11): `Set-Cookie` headers of GETs to `cap`,
