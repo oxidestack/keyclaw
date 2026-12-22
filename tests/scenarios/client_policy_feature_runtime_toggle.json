@@ -1,0 +1,106 @@
+{
+  "note": "The old suite's testsuite providers JAR with `client-policies` disabled at run time (`@DisableFeature(skipRestart = true)`: testing/disable-feature, FeatureDeployerUtil.undeployFactoriesAfterFeatureDisabled): the server info still lists the client-policy executor and condition SPIs (the condition one with no providers), where a start with the feature disabled does not list the condition SPI; then enable-feature brings the factories back.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"request_uri\":\"urn:ietf:params:oauth:request_uri:(?<masked>[^\"]+)\"",
+    "\"(code_id)\":\"?(?<masked>[^,\"]+)\"?",
+    "\"(id|sessionId)\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]+)$",
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time|nbf)\":[0-9]+",
+    "\"(sid|session_state|at_hash|jti)\":\"[^\"]*\"",
+    "\"(?:refresh_)?expires_in\":(?P<masked>[0-9]+)",
+    "\"(clientAddress|clientHost)\":\"(?<masked>[^\"]*)\"",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(not-before-policy|refresh_expires_in)\":(?<masked>[0-9]+)",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(serverTime|uptime|javaHome|osName|osArchitecture|osVersion|userName|userDir|userTimezone|userLocale)\":\"(?P<masked>[^\"]*)\"",
+    "\"(uptimeMillis|processorCount|total|used|free|freePercentage)\":(?P<masked>[0-9]+)",
+    "\"(totalFormated|usedFormated|freeFormated)\":\"(?P<masked>[^\"]*)\"",
+    "\"databaseUrl\":\"(?P<masked>[^\"]*)\""
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/disable-feature/client-policies",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body_select": [
+        "/providers/client-policy-executor",
+        "/providers/client-policy-condition",
+        "/componentTypes/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider",
+        "/componentTypes/org.keycloak.services.clientpolicy.condition.ClientPolicyConditionProvider"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/testing/enable-feature/client-policies",
+      "headers": {
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "body_select": [
+        "/providers/client-policy-executor",
+        "/providers/client-policy-condition",
+        "/componentTypes/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider",
+        "/componentTypes/org.keycloak.services.clientpolicy.condition.ClientPolicyConditionProvider"
+      ]
+    }
+  ]
+}

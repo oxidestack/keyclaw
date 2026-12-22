@@ -102,6 +102,10 @@
 //!   another status after the timeout is a difference as any other).
 //! - A step with `"compare_body": false` records its body as `<not compared>`, for repeats of a body an earlier step
 //!   already compares.
+//! - A step with `"body_select": ["<JSON pointer>", ...]` compares only those parts of a JSON body: the body becomes
+//!   one object keyed by the pointers (a missing one is `null`), before the `mask`es run, and the answer's
+//!   `Content-Length` follows. For an answer that is mostly something else than the step is about (the server info with
+//!   the testsuite providers JAR installed lists the JAR's hundred other providers).
 //! - `files` (scenario): `{ "<path relative to /opt/keycloak>": "<content>" }`, copied into the oracle container before
 //!   it starts (one tar stream, `common::copy_files`, so nested paths such as folder themes `themes/<name>/login/...`
 //!   get their directories) and written into keyclaw's home; `/opt/keycloak` in `options.args` names
@@ -1654,6 +1658,9 @@ async fn run(
         if let Some(url) = &own_url {
             self_url_readback(&mut result, url);
         }
+        if let Some(pointers) = step["body_select"].as_array() {
+            select_body(&mut result, pointers);
+        }
         let raw_body = result["body"].as_str().map(str::to_owned);
         normalise(&mut result, target, scenario);
         if scenario["mask_content_length"].as_bool() == Some(true)
@@ -1673,6 +1680,29 @@ async fn run(
         stalls,
         sync_states,
     }
+}
+
+/// A step's `body_select`: the answer's JSON body reduced to an object of the values at the JSON pointers (`null` for
+/// a missing one), its `Content-Length` following. A body that is not JSON is left as it is.
+fn select_body(result: &mut Value, pointers: &[Value]) {
+    let Some(body) = result["body"]
+        .as_str()
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+    else {
+        return;
+    };
+    let selected: serde_json::Map<String, Value> = pointers
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|p| {
+            (
+                p.to_owned(),
+                body.pointer(p).cloned().unwrap_or(Value::Null),
+            )
+        })
+        .collect();
+    result["body"] = Value::String(Value::Object(selected).to_string());
+    follow_body_length(result);
 }
 
 /// `ldap`: the directory's address as this target spells it (`host.docker.internal:<port>` from the oracle's
@@ -2538,6 +2568,17 @@ fn follow_body_length_sets_the_masked_body_length() {
     let mut result = json!({ "headers": [["X", "1"]], "body": "abc" });
     follow_body_length(&mut result);
     assert_eq!(result, json!({ "headers": [["X", "1"]], "body": "abc" }));
+}
+
+#[test]
+fn select_body_keeps_the_pointed_values() {
+    let mut result = json!({
+        "headers": [["content-length", "99"]],
+        "body": "{\"a\":{\"b\":[1,2]},\"c\":3,\"d\":4}",
+    });
+    select_body(&mut result, &[json!("/a/b"), json!("/missing")]);
+    assert_eq!(result["body"], json!("{\"/a/b\":[1,2],\"/missing\":null}"));
+    assert_eq!(result["headers"][0], json!(["content-length", "30"]));
 }
 
 #[test]

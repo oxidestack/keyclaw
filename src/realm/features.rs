@@ -434,6 +434,8 @@ struct Features {
     /// `Profile.CURRENT`: replaced at run time only by the old suite's testing feature endpoints (`Profile.init` in
     /// `TestingResourceProvider.updateFeature`).
     profile: std::sync::RwLock<Profile>,
+    /// The profile the server started with: `set_enabled` changes only the run-time one.
+    startup: Profile,
     blacklists: Option<std::path::PathBuf>,
     blacklist_fpp: f64,
 }
@@ -463,6 +465,7 @@ pub fn init(config: &Config) {
         .unwrap_or(crate::credential::password_blacklist::DEFAULT_FALSE_POSITIVE_PROBABILITY);
     let profile = configure(config).unwrap_or_else(|_| Profile::defaults());
     let _ = FEATURES.set(Features {
+        startup: profile.clone(),
         profile: std::sync::RwLock::new(profile),
         blacklists: Some(blacklists.into()),
         blacklist_fpp: fpp,
@@ -490,6 +493,7 @@ fn with_profile<T>(f: impl FnOnce(&Profile) -> T) -> T {
 /// defaults are installed first.
 pub fn set_enabled(indexes: &[usize], on: bool) {
     let features = FEATURES.get_or_init(|| Features {
+        startup: Profile::defaults(),
         profile: std::sync::RwLock::new(Profile::defaults()),
         blacklists: None,
         blacklist_fpp: crate::credential::password_blacklist::DEFAULT_FALSE_POSITIVE_PROBABILITY,
@@ -523,6 +527,17 @@ pub fn password_blacklist_fpp() -> f64 {
 /// single-version feature, `isAnyVersionOfFeatureEnabled` otherwise).
 pub fn enabled(name: &str) -> bool {
     with_profile(|p| p.enabled_version(name).is_some())
+}
+
+/// Whether the feature was on when the server started (`Profile.init` at run time, as the old suite's
+/// `@DisableFeature(skipRestart = true)` does, changes [`enabled`] only): the provider factories an
+/// `EnvironmentDependentProviderFactory` drops at startup are not loaded at all, and those undeployed later leave their
+/// SPI listed.
+pub fn enabled_at_startup(name: &str) -> bool {
+    match FEATURES.get() {
+        Some(x) => x.startup.enabled_version(name).is_some(),
+        None => Profile::defaults().enabled_version(name).is_some(),
+    }
 }
 
 /// [`enabled`] for a feature that is on by default (`client-policies`, `dpop`): the profile decides both alike.

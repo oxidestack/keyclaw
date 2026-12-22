@@ -423,6 +423,9 @@ pub struct Outcome {
     pub bind_only_refresh: bool,
     /// `suppress-refresh-token-rotation` on `TOKEN_REFRESH_RESPONSE`: the response carries no refresh token.
     pub suppress_refresh_token: bool,
+    /// `test-enhanced-token-mgr` on `TOKEN_RESPONSE` (`TestEnhancedPluggableTokenManagerExecutor`): the access token
+    /// loses its `sub` before the response is built.
+    pub drop_subject: bool,
     /// `auth-flow-enforcer` on `AUTHORIZATION_REQUEST`: the `auth-flow-alias` to set as the authentication session's
     /// `REQUESTED_AUTHENTICATION_FLOW` and the `auth-flow-loa` for its `AUTHENTICATION_FLOW_LEVEL_OF_AUTHENTICATION`
     /// (the last executor that ran wins).
@@ -1305,6 +1308,7 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
             outcome.lightweight = true;
         }
         "registration-access-token-rotation-disabled" => outcome.rotation_disabled = true,
+        "test-enhanced-token-mgr" if event == Event::TokenResponse => outcome.drop_subject = true,
         "suppress-refresh-token-rotation" if event == Event::TokenRefreshResponse => {
             outcome.suppress_refresh_token = true;
         }

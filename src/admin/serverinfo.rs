@@ -190,7 +190,12 @@ async fn info(system: bool, s: &Settings) -> String {
         rest
     };
     let rest = if crate::realm::features::enabled("oid4vc-vci") {
-        with_oid4vc(&rest)
+        with_delta(&rest, OID4VC_DELTA)
+    } else {
+        rest
+    };
+    let rest = if crate::realm::client_policies::testsuite_jar() {
+        with_testsuite_client_authenticators(&with_delta(&rest, &testsuite_client_policies_delta()))
     } else {
         rest
     };
@@ -211,15 +216,22 @@ const EXECUTORS_WITHOUT_CLIENT_POLICIES: [&str; 3] = [
 /// [`STATIC`] for the server's profile: with the `client-policies` feature disabled no condition factory is listed
 /// (neither the `client-policy-condition` SPI nor its component type) and only [`EXECUTORS_WITHOUT_CLIENT_POLICIES`]
 /// of the executors.
+///
+/// A feature disabled at run time (the old suite's `@DisableFeature(skipRestart = true)`) leaves the `client-policy-condition`
+/// SPI listed with no providers: only a start without the feature never loads the SPI.
 fn static_info() -> &'static str {
     static WITHOUT_CLIENT_POLICIES: OnceLock<String> = OnceLock::new();
+    static DISABLED_AT_RUN_TIME: OnceLock<String> = OnceLock::new();
     if crate::realm::features::default_enabled("client-policies") {
         return STATIC;
     }
-    WITHOUT_CLIENT_POLICIES.get_or_init(|| without_client_policies(STATIC))
+    if crate::realm::features::enabled_at_startup("client-policies") {
+        return DISABLED_AT_RUN_TIME.get_or_init(|| without_client_policies(STATIC, true));
+    }
+    WITHOUT_CLIENT_POLICIES.get_or_init(|| without_client_policies(STATIC, false))
 }
 
-fn without_client_policies(info: &str) -> String {
+fn without_client_policies(info: &str, keep_condition_spi: bool) -> String {
     use crate::json::Json;
     let Some(Json::Object(mut top)) = crate::json::parse(info) else {
         return info.to_owned();
@@ -231,7 +243,18 @@ fn without_client_policies(info: &str) -> String {
         };
         match key.as_str() {
             "providers" => {
-                members.retain(|(spi, _)| spi != "client-policy-condition");
+                if keep_condition_spi {
+                    if let Some((_, Json::Object(spi))) = members
+                        .iter_mut()
+                        .find(|(k, _)| k == "client-policy-condition")
+                        && let Some((_, Json::Object(providers))) =
+                            spi.iter_mut().find(|(k, _)| k == "providers")
+                    {
+                        providers.clear();
+                    }
+                } else {
+                    members.retain(|(spi, _)| spi != "client-policy-condition");
+                }
                 if let Some((_, Json::Object(spi))) = members
                     .iter_mut()
                     .find(|(k, _)| k == "client-policy-executor")
@@ -368,10 +391,85 @@ fn without_disabled_features(rest: &str) -> String {
 /// types the client registration policy `allowed-protocol-mappers` offers.
 const OID4VC_DELTA: &str = include_str!("golden/serverinfo_oid4vc.json");
 
-fn with_oid4vc(info: &str) -> String {
+/// What the old suite's testsuite providers JAR adds to the client-policy SPIs, recorded from 26.5.3 with the JAR in
+/// `providers/` (`TestRaiseExceptionExecutorFactory` and `TestRaiseExceptionConditionFactory`, always supported, and
+/// `TestEnhancedPluggableTokenManagerExecutorFactory`, which like the built-in executors is listed only while the
+/// `client-policies` feature is on).
+fn testsuite_client_policies_delta() -> String {
+    let enhanced = crate::realm::features::enabled("client-policies");
+    let executors = if enhanced {
+        r#""test-enhanced-token-mgr":{"order":0},"test-raise-exception":{"order":0}"#
+    } else {
+        r#""test-raise-exception":{"order":0}"#
+    };
+    let executor_types = if enhanced {
+        r#"{"id":"test-enhanced-token-mgr","helpText":"NA","properties":[],"metadata":{}},{"id":"test-raise-exception","helpText":"NA","properties":[],"metadata":{}}"#
+    } else {
+        r#"{"id":"test-raise-exception","helpText":"NA","properties":[],"metadata":{}}"#
+    };
+    format!(
+        r#"{{"providers":{{"client-policy-executor":{{"internal":true,"providers":{{{executors}}}}},"client-policy-condition":{{"internal":true,"providers":{{"test-raise-exception":{{"order":0}}}}}}}},"componentTypes":{{"org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider":[{executor_types}],"org.keycloak.services.clientpolicy.condition.ClientPolicyConditionProvider":[{{"id":"test-raise-exception","properties":[],"metadata":{{}}}}]}}}}"#
+    )
+}
+
+/// The `secure-client-authenticator` executor's `allowed-client-authenticators` and `default-client-authenticator`
+/// offer every `ClientAuthenticatorFactory`: the JAR's three go between `client-secret` and `client-x509`, where their
+/// ids fall in the `HashMap` they are listed from (a String-keyed one: the same on every JVM).
+fn with_testsuite_client_authenticators(info: &str) -> String {
+    use crate::json::{Json, parse};
+    let Some(Json::Object(mut top)) = parse(&format!("{{{info}")) else {
+        return info.to_owned();
+    };
+    let added = [
+        "testsuite-client-id-required",
+        "testsuite-client-passthrough",
+        "testsuite-client-dummy",
+    ];
+    if let Some((_, Json::Object(types))) = top.iter_mut().find(|(k, _)| k == "componentTypes")
+        && let Some((_, Json::Array(executors))) = types.iter_mut().find(|(k, _)| {
+            k == "org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProvider"
+        })
+    {
+        for executor in executors.iter_mut() {
+            let Json::Object(members) = executor else {
+                continue;
+            };
+            if !members.iter().any(|(k, v)| {
+                k == "id" && matches!(v, Json::String(s) if s == "secure-client-authenticator")
+            }) {
+                continue;
+            }
+            let Some((_, Json::Array(props))) = members.iter_mut().find(|(k, _)| k == "properties")
+            else {
+                continue;
+            };
+            for prop in props.iter_mut() {
+                let Json::Object(pm) = prop else { continue };
+                let Some((_, Json::Array(options))) = pm.iter_mut().find(|(k, _)| k == "options")
+                else {
+                    continue;
+                };
+                let at = options
+                    .iter()
+                    .position(|o| matches!(o, Json::String(s) if s == "client-secret"));
+                if let Some(at) = at {
+                    for (i, id) in added.iter().enumerate() {
+                        options.insert(at + 1 + i, Json::String((*id).to_owned()));
+                    }
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    Json::Object(top).write(&mut out);
+    out[1..].to_owned()
+}
+
+/// `info` (the text after the opening brace) with a delta of the same shape merged in: see [`OID4VC_DELTA`].
+fn with_delta(info: &str, delta: &str) -> String {
     use crate::json::{Json, parse};
     let (Some(Json::Object(mut top)), Some(Json::Object(delta))) =
-        (parse(&format!("{{{info}")), parse(OID4VC_DELTA))
+        (parse(&format!("{{{info}")), parse(delta))
     else {
         return info.to_owned();
     };
@@ -1122,7 +1220,7 @@ mod tests {
 
     #[test]
     fn client_policy_factories_without_the_feature() {
-        let info = without_client_policies(STATIC);
+        let info = without_client_policies(STATIC, false);
         assert!(info.contains(ORACLE_JPA));
         assert!(info.contains(POLICY_PROVIDERS));
         assert!(!info.contains("\"client-policy-condition\""));

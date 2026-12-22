@@ -2136,14 +2136,23 @@ fn access_token_of(
         access.cnf_x5t = Some(x5t.to_owned());
         access.cnf_jkt = None;
     }
+    let encoded = sign_access(realm, client, &access)?;
+    Ok((access, encoded, token_type))
+}
+
+/// `session.tokens().encode(accessToken)`: the access token's claims signed with the client's access token algorithm.
+pub(super) fn sign_access(
+    realm: &Realm,
+    client: &Client,
+    access: &Claims,
+) -> Result<String, String> {
     let access_alg = signature_algorithm(realm, client, "access.token.signed.response.alg");
     let header_typ = if client.attribute_true("access.token.header.type.rfc9068") {
         "at+jwt"
     } else {
         "JWT"
     };
-    let encoded = sign(realm, &access_alg, header_typ, &access.to_json())?;
-    Ok((access, encoded, token_type))
+    sign(realm, &access_alg, header_typ, &access.to_json())
 }
 
 /// `initToken`'s backwards-compatible `acr` without `step-up-authentication` (no `AcrProtocolMapper` then):

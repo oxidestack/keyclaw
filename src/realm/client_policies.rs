@@ -170,11 +170,15 @@ const EXECUTORS: &[(&str, &[(&str, Ty)], Option<&str>)] = &[
     ),
 ];
 
-/// The executors the old suite's testsuite providers JAR adds (`TestRaiseExceptionExecutorFactory`, always supported):
+/// The executors the old suite's testsuite providers JAR adds (`TestRaiseExceptionExecutorFactory`, always supported, and
+/// `TestEnhancedPluggableTokenManagerExecutorFactory`):
 /// listed only while that JAR is installed. `events` is a `List<ClientPolicyEvent>`; an unknown constant name would fail
 /// Jackson's enum binding on the oracle (not modelled: the names are bound as strings).
-const TESTSUITE_EXECUTORS: &[(&str, &[(&str, Ty)])] =
-    &[("test-raise-exception", &[("events", Ty::StrList)])];
+const TESTSUITE_EXECUTORS: &[(&str, &[(&str, Ty)])] = &[
+    ("test-raise-exception", &[("events", Ty::StrList)]),
+    // `TestEnhancedPluggableTokenManagerExecutorFactory`: no properties.
+    ("test-enhanced-token-mgr", &[]),
+];
 
 /// The conditions the same JAR adds (`TestRaiseExceptionConditionFactory`).
 const TESTSUITE_CONDITIONS: [&str; 1] = ["test-raise-exception"];
