@@ -1,0 +1,137 @@
+{
+  "note": "the saml-organization-membership-mapper (OrganizationMembershipMapper of the saml protocol): an `organization` attribute (friendly name organization, basic format) with the alias of each organization the user is a member of; none for a user of no organization. Through the default saml_organization client scope and through the mapper on the client itself (the old suite's OrganizationSAMLProtocolMapperTest). Logged in through the ECP profile;.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "MessageSigningKeyId"
+    ]
+  },
+  "mask_content_length": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "[?&]Signature=(?<masked>[^&\"]+)",
+    "\"id\":\"(?<masked>[A-Za-z0-9_-]{24})\"",
+    "SessionIndex(=\"|>)(?<masked>[^\"<:]+)::",
+    "(IssueInstant|NotBefore|NotOnOrAfter|AuthnInstant|SessionNotOnOrAfter)=\"(?<masked>[^\"]+)\"",
+    "<(?:ds|dsig):(?:SignatureValue|DigestValue|X509Certificate|KeyName)>(?<masked>[^<]*)<",
+    "MessageSigningKeyId=\"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgs\", \"enabled\": true, \"organizationsEnabled\": true, \"users\": [{\"id\": \"20000000-0000-4000-8000-000000000001\", \"username\": \"u1\", \"enabled\": true, \"email\": \"u1@orga.org\", \"emailVerified\": true, \"firstName\": \"U1\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}, {\"id\": \"20000000-0000-4000-8000-000000000002\", \"username\": \"u2\", \"enabled\": true, \"email\": \"u2@orga.org\", \"emailVerified\": true, \"firstName\": \"U2\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}, {\"id\": \"20000000-0000-4000-8000-000000000003\", \"username\": \"u3\", \"enabled\": true, \"email\": \"u3@orga.org\", \"emailVerified\": true, \"firstName\": \"U3\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}], \"clients\": [{\"id\": \"10000000-0000-4000-8000-000000000001\", \"clientId\": \"default-sp\", \"protocol\": \"saml\", \"enabled\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://sp.example/*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.server.signature.keyinfo.ext\": \"false\", \"saml.assertion.signature\": \"false\", \"saml.force.post.binding\": \"false\", \"saml.authnstatement\": \"false\", \"saml.allow.ecp.flow\": \"true\"}}, {\"id\": \"10000000-0000-4000-8000-000000000002\", \"clientId\": \"mapper-sp\", \"protocol\": \"saml\", \"enabled\": true, \"frontchannelLogout\": false, \"redirectUris\": [\"http://sp.example/*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.server.signature.keyinfo.ext\": \"false\", \"saml.assertion.signature\": \"false\", \"saml.force.post.binding\": \"false\", \"saml.authnstatement\": \"false\", \"saml.allow.ecp.flow\": \"true\"}, \"defaultClientScopes\": [], \"protocolMappers\": [{\"name\": \"organization\", \"protocol\": \"saml\", \"protocolMapper\": \"saml-organization-membership-mapper\", \"config\": {}}]}], \"organizations\": [{\"name\": \"Org A\", \"alias\": \"orga\", \"domains\": [{\"name\": \"orga.org\"}], \"members\": [{\"username\": \"u1\"}]}, {\"name\": \"Org B\", \"alias\": \"orgb\", \"domains\": [{\"name\": \"orgb.org\"}], \"members\": [{\"username\": \"u2\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/orgs/protocol/saml\" ID=\"ID_e1\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">default-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp u1 default-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTE6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/orgs/protocol/saml\" ID=\"ID_e2\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">mapper-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp u1 mapper-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTI6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/orgs/protocol/saml\" ID=\"ID_e3\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">default-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp u2 default-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTI6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/orgs/protocol/saml\" ID=\"ID_e4\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">mapper-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp u2 mapper-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTM6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/orgs/protocol/saml\" ID=\"ID_e5\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">default-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp u3 default-sp"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgs/protocol/saml",
+      "headers": {
+        "Host": "sp.example",
+        "Content-Type": "text/xml",
+        "Authorization": "Basic dTM6cHc="
+      },
+      "body": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" AssertionConsumerServiceURL=\"http://sp.example/acs\" Destination=\"http://sp.example/realms/orgs/protocol/saml\" ID=\"ID_e6\" IssueInstant=\"2026-01-01T00:00:00Z\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Version=\"2.0\"><saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">mapper-sp</saml:Issuer></samlp:AuthnRequest></soap:Body></soap:Envelope>",
+      "note": "ecp u3 mapper-sp"
+    }
+  ]
+}

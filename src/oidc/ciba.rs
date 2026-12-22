@@ -470,7 +470,7 @@ async fn store_consent(
     let mut updated = false;
     for requested in super::tokens::requested_client_scopes(realm, client, Some(scope)) {
         let (id_of, display) = match requested {
-            super::tokens::Scope::Scope(cs) => (
+            super::tokens::Scope::Scope(cs) | super::tokens::Scope::Dynamic(cs, _) => (
                 cs.id.clone(),
                 cs.attributes
                     .get("display.on.consent.screen")

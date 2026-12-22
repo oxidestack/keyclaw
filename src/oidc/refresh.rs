@@ -253,7 +253,7 @@ async fn process<'a>(
             }
         }
     }
-    if !tokens::is_valid_scope(realm, client, scope_param) {
+    if !super::organization::is_valid_scope(realm, client, scope_param).await? {
         let description = format!("Invalid scopes: {}", scope_param.unwrap_or_default());
         event.detail(details::REASON, Some(&description));
         event.error("invalid_request");
@@ -284,7 +284,14 @@ async fn process<'a>(
         .detail(details::REFRESH_TOKEN_SUB, token.sub.as_deref());
     let offline = token.typ.as_deref() == Some("Offline");
     let old_scope = token.scope.clone();
-    let mut context_scope = old_scope.as_deref().map(|s| narrowed_scope(s, scope_param));
+    let mut context_scope =
+        old_scope
+            .as_deref()
+            .map(|s| match scope_param.filter(|p| !p.is_empty()) {
+                // `transformScopes`, with the organization scopes' name resolver.
+                Some(p) => super::organization::transform_refresh_scope(realm, client, s, p),
+                None => narrowed_scope(s, None),
+            });
 
     // `validateToken`.
     // A token with neither `sid` nor `session_state` hands the session lookup a null id (`getUserSession(realm, null)`,

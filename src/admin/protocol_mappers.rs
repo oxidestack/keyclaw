@@ -57,6 +57,8 @@ enum Kind {
     AccessDefault,
     /// `ProtocolMapper.getEffectiveModel`: the model as stored.
     Plain,
+    /// `OrganizationMembershipMapper.getEffectiveModel`.
+    Organization,
 }
 
 /// The protocol mapper providers the server registers (the oracle's `serverinfo` `protocolMapperTypes`), with the
@@ -81,7 +83,7 @@ const PROVIDERS: [(&str, Kind); 36] = [
     ("oidc-usersessionmodel-note-mapper", Kind::Oidc),
     ("oidc-sub-mapper", Kind::Oidc),
     ("oidc-address-mapper", Kind::Oidc),
-    ("oidc-organization-membership-mapper", Kind::Oidc),
+    ("oidc-organization-membership-mapper", Kind::Organization),
     ("oidc-usermodel-client-role-mapper", Kind::Oidc),
     ("oidc-role-name-mapper", Kind::Oidc),
     ("oidc-usermodel-property-mapper", Kind::Oidc),
@@ -166,6 +168,10 @@ pub fn effective_rep(m: &ProtocolMapper) -> Option<String> {
                 };
                 put(&mut config, "introspection.token.claim", value);
             }
+        }
+        // `OrganizationMembershipMapper.getEffectiveModel`.
+        Kind::Organization => {
+            config = clients::stored_config(&crate::oidc::tokens::organization_model(m));
         }
         Kind::AccessDefault => {
             let access = get(&config, "access.token.claim");

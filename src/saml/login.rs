@@ -87,7 +87,9 @@ fn saml_mappers<'a>(ctx: &crate::oidc::tokens::Context<'a>) -> Vec<&'a ProtocolM
     let mut mappers: Vec<&ProtocolMapper> = Vec::new();
     for scope in &ctx.allowed {
         let own = match scope {
-            crate::oidc::tokens::Scope::Scope(s) => &s.mappers,
+            crate::oidc::tokens::Scope::Scope(s) | crate::oidc::tokens::Scope::Dynamic(s, _) => {
+                &s.mappers
+            }
             crate::oidc::tokens::Scope::Client(c) => &c.mappers,
         };
         for m in own {
@@ -359,6 +361,29 @@ async fn attributes(
                     }
                 }
                 out.extend(one);
+            }
+            // `OrganizationMembershipMapper.transformAttributeStatement` (saml): one `organization` attribute with the
+            // alias of every enabled organization the user is a member of, none without one.
+            "saml-organization-membership-mapper"
+                if crate::realm::features::enabled("organization") =>
+            {
+                let values: Vec<String> =
+                    crate::oidc::tokens::member_organizations(realm, &user.id)
+                        .await?
+                        .into_iter()
+                        .filter(|o| o.enabled)
+                        .map(|o| o.alias)
+                        .collect();
+                if values.is_empty() {
+                    continue;
+                }
+                out.push(Attribute {
+                    name: "organization".into(),
+                    friendly_name: Some("organization".into()),
+                    name_format: response::ATTRIBUTE_FORMAT_BASIC,
+                    values,
+                    null_value: false,
+                });
             }
             id if crate::providers::scripts::saml_mapper(id).is_some() => {
                 script_attributes(id, m, &ctx, &mut out);

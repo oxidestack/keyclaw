@@ -1071,6 +1071,8 @@ pub struct LoginForms {
     pub email_value: Option<String>,
     /// `ProfileBean.getOrganizations` of the organization selection page's `user`: (alias, name) in membership order.
     pub user_organizations: Option<Vec<(String, String)>>,
+    /// `OrganizationBean` of `org`: the organization the page signs in to (`Organizations.resolveOrganization`).
+    pub organization: Option<OrganizationView>,
     /// `ProfileBean` (`UserUpdateProfileContext`) of the verify email page's `user`: the user's email.
     pub user_email: Option<Option<String>>,
     /// `FrontChannelLogoutBean` of the front-channel logout page.
@@ -1159,6 +1161,43 @@ pub struct TotpLoginView {
     pub selected: Option<String>,
 }
 
+/// `OrganizationBean`: the organization a login page signs in to.
+#[derive(Clone, Debug)]
+pub struct OrganizationView {
+    pub name: String,
+    pub alias: String,
+    pub domains: Vec<String>,
+    /// `getAttributes`, in stored order.
+    pub attributes: Vec<(String, Vec<String>)>,
+    /// `isMember`: whether the page's user is a member.
+    pub member: bool,
+}
+
+impl OrganizationView {
+    fn model(&self) -> Model {
+        let attributes = SimpleHash::new();
+        for (name, values) in &self.attributes {
+            let items: Vec<Option<Model>> = values
+                .iter()
+                .map(|v| Some(SimpleScalar::model(v.clone())))
+                .collect();
+            attributes.put(name, SimpleSequence::model(items));
+        }
+        let domains: Vec<Option<Model>> = self
+            .domains
+            .iter()
+            .map(|d| Some(SimpleScalar::model(d.clone())))
+            .collect();
+        Bean::new("org.keycloak.forms.login.freemarker.model.OrganizationBean")
+            .string("name", Some(&self.name))
+            .string("alias", Some(&self.alias))
+            .put("domains", Some(SimpleSequence::model(domains)))
+            .put("attributes", Some(Rc::new(attributes)))
+            .boolean("member", self.member)
+            .model()
+    }
+}
+
 impl LoginForms {
     pub fn new(realm: RealmView) -> LoginForms {
         let base_path = if realm.base_path.is_empty() {
@@ -1197,6 +1236,7 @@ impl LoginForms {
             detached_state: None,
             email_value: None,
             user_organizations: None,
+            organization: None,
             user_email: None,
             frontchannel_logout: None,
             logout_confirm: None,
@@ -1423,6 +1463,9 @@ impl LoginForms {
                     .string("email", email.as_deref())
                     .model(),
             );
+        }
+        if let Some(org) = &self.organization {
+            data.put("org", org.model());
         }
         if let Some(orgs) = &self.user_organizations {
             // `ProfileBean` with its `OrganizationBean`s.

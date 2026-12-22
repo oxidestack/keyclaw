@@ -512,7 +512,8 @@ pub async fn evaluate(
                 crate::oidc::tokens::Scope::Client(c) => {
                     Owner::Client(c).in_scope(target, &c.scope_mappings).await
                 }
-                crate::oidc::tokens::Scope::Scope(s) => {
+                crate::oidc::tokens::Scope::Scope(s)
+                | crate::oidc::tokens::Scope::Dynamic(s, _) => {
                     Ok(Some(roles::closure(target, &s.scope_mappings)))
                 }
             };

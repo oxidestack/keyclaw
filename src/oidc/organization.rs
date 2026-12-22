@@ -304,6 +304,230 @@ pub fn valid_dynamic_scope(
     }
 }
 
+/// `TokenManager.isValidScope` of the token endpoint's grants (`OAuth2GrantTypeBase.getRequestedScope`, no user): the
+/// scope parameter against the client's scopes, with the organization scopes' `organization:<value>` accepted as at
+/// the authorization endpoint.
+pub async fn is_valid_scope(
+    realm: &Realm,
+    client: &crate::realm::model::Client,
+    scope: Option<&str>,
+) -> Result<bool, String> {
+    let aliases = enabled_aliases(realm).await?;
+    let dynamic = |s: &str| valid_dynamic_scope(realm, client, s, &aliases);
+    Ok(super::tokens::is_valid_scope_with(
+        realm, client, scope, &dynamic,
+    ))
+}
+
+/// `OrganizationBean` of the login page of `tab` for `user` (`FreeMarkerLoginFormsProvider.prepareBaseAttributes`):
+/// the organization `Organizations.resolveOrganization(session, user)` finds, `current` being the one the
+/// authenticator already put in the context.
+pub async fn login_view(
+    realm: &Realm,
+    tab: &Tab,
+    current: Option<&str>,
+    user: Option<&User>,
+) -> Result<Option<crate::theme::login_forms::OrganizationView>, String> {
+    if !enabled(realm) {
+        return Ok(None);
+    }
+    let current = match current {
+        Some(id) => by_id(realm, id).await?,
+        None => None,
+    };
+    let Some(org) = resolve_organization(realm, tab, current.as_ref(), user, None).await? else {
+        return Ok(None);
+    };
+    let member = match user {
+        Some(user) => is_member(&org, user).await?,
+        None => false,
+    };
+    let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
+    for r in store::backend()
+        .select("group_attribute", &[("group_id", json!(org.group_id))])
+        .await?
+        .iter()
+    {
+        let (name, value) = (
+            r.str("name").to_owned(),
+            r.opt("value").unwrap_or("").to_owned(),
+        );
+        match attributes.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, vs)) => vs.push(value),
+            None => attributes.push((name, vec![value])),
+        }
+    }
+    Ok(Some(crate::theme::login_forms::OrganizationView {
+        name: org.name.clone(),
+        alias: org.alias.clone(),
+        domains: domains(&org).await?,
+        attributes,
+        member,
+    }))
+}
+
+/// `OrganizationScope`'s three kinds: `*` (every organization of the user), `<alias>` (that organization) and the bare
+/// scope name (the user's single organization).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    All,
+    Single,
+    Any,
+}
+
+/// `OrganizationScope.parseScopeValue`: `""` for the scope's own name, the value after the last `:` otherwise.
+fn scope_value(realm: &Realm, client: &crate::realm::model::Client, scope: &str) -> Option<String> {
+    let name = organization_client_scope(realm, client, scope)?;
+    if name == scope {
+        return Some(String::new());
+    }
+    scope.rsplit_once(':').map(|(_, v)| v.to_owned())
+}
+
+/// `OrganizationScope.valueOfScope(session, raw)`: the kind of the first organization scope in `raw`.
+pub(crate) fn kind_of(
+    realm: &Realm,
+    client: &crate::realm::model::Client,
+    raw: &str,
+) -> Option<Kind> {
+    super::tokens::parse_scope_parameter(raw)
+        .into_iter()
+        .filter_map(|s| scope_value(realm, client, s))
+        .find_map(|v| {
+            if v == "*" {
+                Some(Kind::All)
+            } else if !v.trim().is_empty() {
+                Some(Kind::Single)
+            } else if v.is_empty() {
+                Some(Kind::Any)
+            } else {
+                None
+            }
+        })
+}
+
+/// `OrganizationScope.resolveOrganizations(user, scopes, session)` of `kind` over the user's `member` organizations
+/// (enabled ones only): `All` every one, `Single` the one the first alias of `scopes` names, `Any` the single one
+/// (or the one the client session's `kc.org` note names).
+pub(crate) fn resolve<'m>(
+    realm: &Realm,
+    client: &crate::realm::model::Client,
+    kind: Kind,
+    scopes: &str,
+    member: &'m [super::tokens::MemberOrganization],
+    selected: Option<&str>,
+) -> Vec<&'m super::tokens::MemberOrganization> {
+    let enabled = member.iter().filter(|o| o.enabled);
+    match kind {
+        Kind::All => enabled.collect(),
+        Kind::Single => {
+            let aliases: Vec<String> = super::tokens::parse_scope_parameter(scopes)
+                .into_iter()
+                .filter_map(|s| scope_value(realm, client, s))
+                .collect();
+            aliases
+                .iter()
+                .find_map(|a| enabled.clone().find(|o| o.alias == *a))
+                .into_iter()
+                .collect()
+        }
+        Kind::Any => {
+            let all: Vec<_> = enabled.collect();
+            if member.len() == 1 {
+                return all;
+            }
+            match selected {
+                Some(id) => all.into_iter().filter(|o| o.id == id).collect(),
+                None => Vec::new(),
+            }
+        }
+    }
+}
+
+/// The realm's client scope `scope` (`name` or `name:value`) names, when it has an organization membership mapper
+/// (`OrganizationScope.resolveClientScope`).
+pub(crate) fn scope_ref<'a>(
+    realm: &'a Realm,
+    client: &'a crate::realm::model::Client,
+    scope: &str,
+) -> Option<&'a crate::realm::ClientScope> {
+    if scope.trim().is_empty() {
+        return None;
+    }
+    let base = scope.rsplit_once(':').map_or(scope, |(name, _)| name);
+    let found = super::tokens::client_scopes(realm, client, false)
+        .remove(base)
+        .or_else(|| super::tokens::client_scopes(realm, client, true).remove(base))?;
+    found
+        .mappers
+        .iter()
+        .any(|m| m.mapper == "oidc-organization-membership-mapper")
+        .then_some(found)
+}
+
+/// The scope string a refresh keeps (`TokenManager.transformScopes`): each scope of the old token's scope that is among
+/// the requested ones, or that its organization scope's name resolver maps to one of them.
+pub(crate) fn transform_refresh_scope(
+    realm: &Realm,
+    client: &crate::realm::model::Client,
+    old: &str,
+    requested: &str,
+) -> String {
+    let requested: Vec<&str> = java_set_order(requested.split(' ').collect());
+    old.split(' ')
+        .filter_map(|scope| {
+            if requested.contains(&scope) {
+                return Some(scope.to_owned());
+            }
+            if !crate::realm::features::enabled("organization") {
+                return None;
+            }
+            let previous = kind_of(realm, client, scope)?;
+            requested.iter().find_map(|current| {
+                let current_kind = kind_of(realm, client, current);
+                match previous {
+                    Kind::All => Some(if current_kind.is_none() {
+                        scope.to_owned()
+                    } else {
+                        (*current).to_owned()
+                    }),
+                    Kind::Single | Kind::Any => {
+                        if *current == scope {
+                            Some(scope.to_owned())
+                        } else if current_kind == Some(Kind::All) {
+                            Some(scope.to_owned())
+                        } else {
+                            None
+                        }
+                    }
+                }
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The iteration order of a `java.util.HashSet<String>` filled with `items` in this order (default capacity,
+/// growing at the 0.75 load factor): by bucket, insertion order within one.
+fn java_set_order(items: Vec<&str>) -> Vec<&str> {
+    let mut distinct: Vec<&str> = Vec::new();
+    for i in items {
+        if !distinct.contains(&i) {
+            distinct.push(i);
+        }
+    }
+    let mut capacity = 16usize;
+    while distinct.len() * 4 > capacity * 3 {
+        capacity *= 2;
+    }
+    let bucket = |s: &str| {
+        let h = java_compat::lang::string_hash(s) as u32;
+        ((h ^ (h >> 16)) as usize) & (capacity - 1)
+    };
+    distinct.sort_by_key(|s| bucket(s));
+    distinct
+}
+
 /// `OrganizationScope.valueOfScope(session)`: the first requested organization scope's kind.
 fn scope_of(realm: &Realm, tab: &AuthSession) -> Option<Scope> {
     let client = realm.any_client_by_id(&tab.client_uuid)?;
