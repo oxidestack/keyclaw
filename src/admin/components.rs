@@ -1832,6 +1832,7 @@ async fn create(request: &Request, auth: &AdminAuth, target: &Realm) -> Response
         });
         user_storage_sync::fire(&model, false).await;
     }
+    evict_mapped_users(&provider_type, Some(&parent_id));
     let location = super::location::below(request, &id);
     super::security_headers_only(Response::new(201).header("Location", location), request)
 }
@@ -2100,6 +2101,7 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
             user_storage_sync::fire(&actual, false).await;
         }
     }
+    evict_mapped_users(&provider_type, c.parent_id.as_deref());
     super::no_content(request, Some(target))
 }
 
@@ -2214,7 +2216,21 @@ async fn delete(request: &Request, auth: &AdminAuth, target: &Realm, id: &str) -
     if let Err(r) = commit(target, writes, Some(&ev)).await {
         return r;
     }
+    evict_mapped_users(
+        c.provider_type.as_deref().unwrap_or_default(),
+        c.parent_id.as_deref(),
+    );
     super::no_content(request, Some(target))
+}
+
+/// A mapper created, updated or removed under an `ldap` provider: the users the provider has cached are loaded and
+/// proxied again by their next read, as the oracle's cached users show the mapper's `proxy` (or lack of it) at once.
+fn evict_mapped_users(provider_type: &str, parent_id: Option<&str>) {
+    if provider_type == LDAP_MAPPER
+        && let Some(parent) = parent_id
+    {
+        crate::ldap::session::evict_link(parent);
+    }
 }
 
 #[cfg(test)]
