@@ -2183,6 +2183,10 @@ impl<'a> Profile<'a> {
 
     /// `isAllowUnmanagedAttribute`: any policy in an admin context, `ENABLED` only elsewhere.
     fn allow_unmanaged(&self) -> bool {
+        // `ServiceAccountAttributes.isAllowUnmanagedAttribute`: the admin API only, whatever the policy.
+        if self.service_account() {
+            return self.context == Context::UserApi;
+        }
         match self.context {
             Context::UserApi => self.policy().is_some(),
             Context::Account
@@ -2194,6 +2198,9 @@ impl<'a> Profile<'a> {
     }
 
     fn allow_edit_unmanaged(&self) -> bool {
+        if self.service_account() {
+            return self.context == Context::UserApi;
+        }
         match self.context {
             Context::UserApi => matches!(
                 self.policy(),
