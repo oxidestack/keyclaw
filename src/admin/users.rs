@@ -4068,6 +4068,15 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, user: &User
         Some(&without_binary(target, &before)),
         &without_binary(target, &state),
     );
+    // `UserCredentialManager.updateCredential`: a service account's credentials are not managed.
+    if user.service_account_client_link.is_some() && !rep.credentials().is_empty() {
+        const MESSAGE: &str = "You can not manage credentials for this user";
+        return error(
+            Some(target),
+            400,
+            format!(r#"{{"error":"{MESSAGE}","error_description":"{MESSAGE}"}}"#),
+        );
+    }
     let values = match credential_updates(target, state.federation_link.as_deref()).await {
         Ok(r) => r,
         Err(e) => return server_error(&e),
