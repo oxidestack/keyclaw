@@ -529,6 +529,7 @@ async fn answer(
         signing,
         headers,
         None,
+        None,
     )
     .await
 }
@@ -547,6 +548,7 @@ pub(super) async fn answer_document(
     signing: Option<&Signing>,
     headers: crate::oidc::browser::Headers,
     root_id: Option<&str>,
+    message: Option<&str>,
 ) -> Result<Response, String> {
     let key = match signing {
         // `session.keys().getActiveRsaKey(realm)`.
@@ -600,6 +602,7 @@ pub(super) async fn answer_document(
             false,
             false,
             root_id,
+            message,
         )
         .await;
     }

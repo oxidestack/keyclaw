@@ -1,0 +1,281 @@
+{
+ "note": "SAML identity provider (both bindings POST): the browser's Back from the account-exists page to the provider's login form URL. The provider has no authentication session and an identity cookie, so the SAML client gets an AuthnFailed/authentication_expired response, which the consumer shows as the page expired.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "SessionIndex=\"(?<masked>[^\":]+)::",
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "(?<masked>ID_[0-9a-f-]{36})",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+  "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+  "\"(time|createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "\"(id|sessionId|code_id|userId)\":\"(?<masked>[^\"]+)\"",
+  "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "X509Certificate>(?<masked>[^<]+)<",
+  "KeyName>(?<masked>[^<]+)<",
+  "^(?<masked>[0-9]{3,5})$",
+  "SAML(Request|Response)=(?<masked>[^&\"\\s]+)",
+  "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+  "\"createdTimestamp\":(?<masked>[0-9]+)",
+  "\"(time)\":(?<masked>[0-9]+)",
+  "\"session_state\":\"(?<masked>[^\"]+)\"",
+  "name=\"totpSecret\" value=\"(?<masked>[^\"]+)\"",
+  "kc-totp-secret-key\">(?<masked>[^<]+)<",
+  "base64, (?<masked>[^\"]+)\"",
+  "secret=(?<masked>[A-Z2-7]+)",
+  "<li>(?<masked>FreeOTP|Google Authenticator|Microsoft Authenticator)</li>",
+  "^Origin, .*, Authorization$",
+  "^EHLO (?<masked>.+)$",
+  "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+  "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+  "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+  "action-token\\?key=(?<masked>[A-Za-z0-9_.-]+)",
+  "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q6[A-Za-z0-9_-]+)",
+  "wait (?<masked>[0-9]+) seconds",
+  "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+  "\"(code_id|sessionId|token_id)\":\"(?<masked>[^\"]+)\"",
+  "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"provider\", \"enabled\": true, \"users\": [{\"username\": \"pat\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}], \"clients\": [{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"http://localhost:{{http-port}}/realms/consumer/broker/saml/endpoint\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml_assertion_consumer_url_post\": \"http://localhost:{{http-port}}/realms/consumer/broker/saml/endpoint\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"consumer\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}], \"users\": [{\"username\": \"consumer\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}], \"identityProviders\": [{\"alias\": \"saml\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"postBindingAuthnRequest\": \"true\", \"postBindingResponse\": \"true\"}, \"firstBrokerLoginFlowAlias\": \"first broker login\"}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+   "capture": {
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "cd": "client_data=([A-Za-z0-9_-]+)",
+    "sc": "session_code=([A-Za-z0-9_-]+)",
+    "auth": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/consumer/broker/saml/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{auth}}"
+   },
+   "capture": {
+    "sreq": {
+     "regex": "name=\"SAMLRequest\" value=\"([^\"]+)\"",
+     "encode": "form"
+    },
+    "srs": {
+     "regex": "name=\"RelayState\" value=\"([^\"]+)\"",
+     "encode": "form"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/provider/protocol/saml",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "SAMLRequest={{sreq}}&RelayState={{srs}}",
+   "capture": {
+    "pform": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/.*)$"
+    },
+    "pauth": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "phash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "prestart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{pform}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{pauth}}; KC_AUTH_SESSION_HASH={{phash}}; KC_RESTART={{prestart}}"
+   },
+   "capture": {
+    "ptab": "tab_id=([A-Za-z0-9_-]+)",
+    "pcd": "client_data=([A-Za-z0-9_-]+)",
+    "psc": "session_code=([A-Za-z0-9_-]+)",
+    "pex": "execution=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{pauth}}; KC_AUTH_SESSION_HASH={{phash}}; KC_RESTART={{prestart}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=invalid&password=pw&credentialId=",
+   "capture": {
+    "psc2": "session_code=([A-Za-z0-9_-]+)"
+   },
+   "note": "the forced failure"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/provider/login-actions/authenticate?session_code={{psc2}}&execution={{pex}}&client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{pauth}}; KC_AUTH_SESSION_HASH={{phash}}; KC_RESTART={{prestart}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=pat&password=pw&credentialId=",
+   "capture": {
+    "sresp": {
+     "regex": "name=\"SAMLResponse\" value=\"([^\"]+)\"",
+     "encode": "form"
+    },
+    "srs2": {
+     "regex": "name=\"RelayState\" value=\"([^\"]+)\"",
+     "encode": "form"
+    },
+    "pid": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "psess": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/consumer/broker/saml/endpoint",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{auth}}"
+   },
+   "body": "SAMLResponse={{sresp}}&RelayState={{srs2}}",
+   "capture": {
+    "n1": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{n1}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{auth}}"
+   },
+   "capture": {
+    "c1": "session_code=([A-Za-z0-9_-]+)",
+    "x1": "execution=([A-Za-z0-9_-]+)",
+    "t1": "tab_id=([A-Za-z0-9_-]+)",
+    "d1": "client_data=([A-Za-z0-9_-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/provider/login-actions/authenticate?client_id=consumer-sp&tab_id={{ptab}}&client_data={{pcd}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{pauth}}; KC_AUTH_SESSION_HASH={{phash}}; KEYCLOAK_IDENTITY={{pid}}; KEYCLOAK_SESSION={{psess}}"
+   },
+   "note": "the browser Back to the provider's form URL after the login (the restart cookie is gone): the SSO session answers the client with authentication_expired",
+   "capture": {
+    "sresp2": {
+     "regex": "name=\"SAMLResponse\" value=\"([^\"]+)\"",
+     "encode": "form"
+    },
+    "srs3": {
+     "regex": "name=\"RelayState\" value=\"([^\"]+)\"",
+     "encode": "form"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/consumer/broker/saml/endpoint",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{auth}}"
+   },
+   "body": "SAMLResponse={{sresp2}}&RelayState={{srs3}}",
+   "note": "the error response posted back to the consumer"
+  }
+ ],
+ "decode_saml": {
+  "mask": [
+   "X509Certificate",
+   "KeyName"
+  ]
+ }
+}

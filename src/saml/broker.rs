@@ -335,6 +335,7 @@ pub async fn perform_login(
             false,
             true,
             Some(root_id),
+            None,
         )
         .await
         .map(|mut page| {
