@@ -95,6 +95,32 @@ async fn in_transaction(request: &Request) -> (Response, bool) {
     answer
 }
 
+/// `KeycloakErrorHandler` without a session realm: an HTML request gets master's error page with the entity headers
+/// only; HEAD carries just the content type.
+fn realmless_error_page(request: &Request, status: u16) -> Option<Response> {
+    error_page_of(request, status, None)
+}
+
+/// [`realmless_error_page`] for the realm the session context holds (`realm`), master without one.
+fn error_page_of(
+    request: &Request,
+    status: u16,
+    realm: Option<std::sync::Arc<crate::realm::Realm>>,
+) -> Option<Response> {
+    let realm = match realm {
+        Some(r) => r,
+        None => crate::realm::realm(crate::realm::seed::ADMIN_REALM)?,
+    };
+    let mut page = crate::theme::resources::error_handler_page(request, &realm, status)?;
+    page.headers
+        .retain(|(name, _)| matches!(*name, "content-length" | "Content-Type"));
+    if request.method == "HEAD" {
+        page.headers.retain(|(name, _)| *name == "Content-Type");
+        page.body = Vec::new();
+    }
+    Some(page)
+}
+
 /// `InvalidQueryParameterFilter` (a pre-matching JAX-RS filter): a query parameter value with a NUL character is a
 /// `BadRequestException`, before any resource is matched.
 fn invalid_query_parameter(request: &Request) -> Option<Response> {
@@ -105,6 +131,15 @@ fn invalid_query_parameter(request: &Request) -> Option<Response> {
         .any(|value| crate::realm::http::percent_decode(value).contains('\0'));
     if !blocked {
         return None;
+    }
+    // The realm of a `/realms/{realm}` path is in the context by then (`RealmsResource.init`), unlike master's default.
+    let path_realm = request
+        .path()
+        .strip_prefix("/realms/")
+        .map(|rest| rest.split('/').next().unwrap_or(rest))
+        .and_then(|name| crate::realm::realm(&crate::realm::http::percent_decode(name)));
+    if let Some(page) = error_page_of(request, 400, path_realm) {
+        return Some(page);
     }
     let body = r#"{"error":"Blocking invalid query parameter value"}"#;
     Some(
@@ -187,17 +222,7 @@ async fn serve(request: &Request) -> (Response, bool) {
     let realms_root = matches!(request.path(), "/realms" | "/realms/");
     // `KeycloakErrorHandler` without a session realm: an HTML request gets master's error page with the entity
     // headers only; HEAD carries just the content type.
-    let html = |status| {
-        let master = crate::realm::realm(crate::realm::seed::ADMIN_REALM)?;
-        let mut page = crate::theme::resources::error_handler_page(request, &master, status)?;
-        page.headers
-            .retain(|(name, _)| matches!(*name, "content-length" | "Content-Type"));
-        if request.method == "HEAD" {
-            page.headers.retain(|(name, _)| *name == "Content-Type");
-            page.body = Vec::new();
-        }
-        Some(page)
-    };
+    let html = |status| realmless_error_page(request, status);
     let response = match request.method.as_str() {
         // RESTEasy's default OPTIONS answer.
         "OPTIONS" if !realms_root => Response::new(200)
