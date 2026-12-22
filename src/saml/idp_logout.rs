@@ -752,7 +752,7 @@ async fn auth_method(session_id: &str) -> Result<Option<String>, String> {
 }
 
 /// `SAML2LogoutResponseBuilder.buildModel` as `SAMLResponseWriter` writes the `LogoutResponse`.
-fn logout_response(in_response_to: &str, destination: Option<&str>, issuer: &str) -> El {
+pub(super) fn logout_response(in_response_to: &str, destination: Option<&str>, issuer: &str) -> El {
     let mut root = El {
         ns: PROTOCOL_NS,
         ..el("samlp", "LogoutResponse")

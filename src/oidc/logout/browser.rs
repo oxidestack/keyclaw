@@ -895,7 +895,7 @@ async fn do_browser_logout(
         // The hint's session without the browser's: `backchannelLogout(..., logoutBroker = true)`.
         let now_ms = crate::clock::current_time_millis();
         event.event("LOGOUT");
-        backchannel_logout_at(request, realm, &us, crate::clock::seconds(now_ms)).await?;
+        backchannel_logout_at(request, realm, &us, crate::clock::seconds(now_ms), true).await?;
         event
             .detail(REDIRECT_URI, logout.redirect.as_deref())
             .user(Some(&us.user_id))
@@ -915,7 +915,17 @@ pub(crate) async fn backchannel_logout_session(
     realm: &Realm,
     us: &StoredSession,
 ) -> Result<(), String> {
-    backchannel_logout_at(request, realm, us, crate::clock::current_time()).await
+    backchannel_logout_at(request, realm, us, crate::clock::current_time(), true).await
+}
+
+/// [`backchannel_logout_session`] with `logoutBroker = false`: the brokering provider is not asked to log out (the
+/// SAML broker endpoint answers the provider's own `LogoutRequest` with it).
+pub(crate) async fn backchannel_logout_session_local(
+    request: &Request,
+    realm: &Realm,
+    us: &StoredSession,
+) -> Result<(), String> {
+    backchannel_logout_at(request, realm, us, crate::clock::current_time(), false).await
 }
 
 async fn backchannel_logout_at(
@@ -923,11 +933,14 @@ async fn backchannel_logout_at(
     realm: &Realm,
     us: &StoredSession,
     now: i64,
+    logout_broker: bool,
 ) -> Result<(), String> {
     for logout in backchannel_logout_requests(request, realm, us, now).await? {
         logout.send();
     }
-    super::super::broker::backchannel_logout(request, realm, us);
+    if logout_broker {
+        super::super::broker::backchannel_logout(request, realm, us);
+    }
     let mut writes = session::remove_user_session_writes(&us.id, us.offline);
     if us.offline {
         // The online session of the same id goes too.
