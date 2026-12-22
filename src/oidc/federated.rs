@@ -78,10 +78,14 @@ fn hardcoded(kid: Option<String>, pem: &str, alg: Option<&str>) -> Loaded {
         }
         return loaded;
     }
-    let wanted = match &alg_s.get(..2).unwrap_or("") {
-        &"RS" | &"PS" => "RSA",
-        &"ES" => "EC",
-        _ => return loaded,
+    // `JavaAlgorithm.isEddsaJavaAlgorithm`: `EdDSA`, `Ed25519`, `Ed448`.
+    let wanted = match alg_s {
+        "EdDSA" | "Ed25519" | "Ed448" => "OKP",
+        _ => match &alg_s.get(..2).unwrap_or("") {
+            &"RS" | &"PS" => "RSA",
+            &"ES" => "EC",
+            _ => return loaded,
+        },
     };
     if let Some(mut key) = client_jws::pem_public_key(pem).filter(|k| k.key_type == wanted) {
         key.kid = kid;

@@ -1,0 +1,133 @@
+{
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)"
+  ],
+  "note": "`IdentityBrokerService.getIdentityProvider` for an unknown alias on the endpoint (KcOidcBrokerTest.testIdPNotFound): a browser request gets the `Page not found` error page, a plain client a JSON `Identity Provider [..] not found.`; with `/login`, `/endpoint` and a logout path.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"prov\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint",
+      "headers": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/login",
+      "headers": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/login",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint/logout_response",
+      "headers": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint/logout_response",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint/logout_response",
+      "headers": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint/logout_response",
+      "headers": {}
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/prov/broker/not-exists/endpoint",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=b"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/prov/broker/not-exists/endpoint",
+      "headers": {
+        "Accept": "application/json"
+      }
+    }
+  ]
+}
