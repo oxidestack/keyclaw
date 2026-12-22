@@ -2402,7 +2402,6 @@ pub(crate) async fn authenticated_with(
     required_actions::evaluate_triggers(realm, &mut user, &mut state, &[], scopes).await?;
     required_actions::put_state(&root.id, &tab.tab_id, state.clone());
     browser::update_user_locale(request, realm, client, &tab, &mut user, &mut cookies).await?;
-    locale::forget_requested(&tab.tab_id);
     let mut tab = tab;
     let kc_action = tab.note(required_actions::KC_ACTION).is_some()
         && required_actions::next_with_kc_action(realm, &user, &state, &mut tab).is_some();
@@ -2441,6 +2440,9 @@ pub(crate) async fn authenticated_with(
             !ending.generic_headers,
         ));
     }
+    // The tab's auth notes live until the login finishes: with required actions or consent pending the next page
+    // still reads `locale_user_requested`.
+    locale::forget_requested(&tab.tab_id);
     // `updateAuthenticationSessionAfterSuccessfulAuthentication`: the restart cookie goes with the root session.
     if auth_session::success_removes_root(realm, &root.id, &tab.tab_id) {
         cookies.expire(cookies::AUTH_RESTART);

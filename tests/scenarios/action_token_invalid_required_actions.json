@@ -1,0 +1,151 @@
+{
+ "note": "(RequiredActionEmailVerificationTest.actionTokenWithInvalidRequiredActions): an execute-actions link for UPDATE_EMAIL opened after the update-email feature was disabled over the testsuite endpoint (ExecuteActionsActionTokenHandler.verifyRequiredActions, RequiredActionsValidator.validRequiredActions: the factory of a disabled feature is not registered, so the token's required action is invalid): the error page invalidTokenRequiredActions; the feature is enabled again after.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "smtp": true,
+ "mask": [
+  "^Origin, .*, Authorization$",
+  "^EHLO (?<masked>.+)$",
+  "^Date: (?<masked>(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [1-9][0-9]? (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}) \\+0000 \\(GMT\\)$",
+  "^Message-ID: <(?<masked>[0-9]+\\.[0-9]+\\.[0-9]+)@",
+  "=_Part_(?<masked>[0-9]+_[0-9]+\\.[0-9]+)",
+  "(key|token)(=3D|&#61;)(?<masked>.*)$",
+  "action-token\\?key=(?<masked>[A-Za-z0-9_.-]+)",
+  "^(?<masked>[A-Za-z0-9_.-]{8,})=$",
+  "^(?<masked>[A-Za-z0-9_.-]+)\"(=$| rel=3D)",
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "client_data=(?<masked>[A-Za-z0-9_-]+)",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(createdTimestamp|time)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"[^\"]*\"",
+  "\"(code_id|token_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+  "^[0-9]{3,5}$",
+  "%3A(?<masked>[0-9]+)%2Frealms"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"ra\", \"enabled\": true, \"sslRequired\": \"none\", \"eventsEnabled\": true, \"smtpServer\": {\"host\": \"{{smtp-host}}\", \"port\": \"{{smtp-port}}\", \"from\": \"kc@example.org\"}, \"users\": [{\"username\": \"anna\", \"enabled\": true, \"email\": \"anna@example.org\", \"firstName\": \"Anna\", \"lastName\": \"A\", \"credentials\": [{\"type\": \"password\", \"value\": \"old\"}]}, {\"username\": \"bob\", \"enabled\": true, \"email\": \"bob@example.org\", \"firstName\": \"Bob\", \"lastName\": \"B\"}, {\"username\": \"cid\", \"enabled\": true, \"email\": \"cid@example.org\", \"firstName\": \"Cid\", \"lastName\": \"C\"}], \"clients\": [{\"clientId\": \"myclient\", \"enabled\": true, \"redirectUris\": [\"http://myclient.com/*\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ra/users?username=anna&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "anna": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/ra/users/{{anna}}/execute-actions-email?client_id=myclient&redirect_uri=http%3A%2F%2Fmyclient.com%2Fhome.html",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "[\"UPDATE_EMAIL\"]"
+  },
+  {
+   "mail": 1,
+   "capture": {
+    "link_a": "http://[^/\\s]+(/realms/ra/login-actions/action-token\\?key=[A-Za-z0-9_.-]+)"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/testing/disable-feature/update-email",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{link_a}}",
+   "note": "the required action of the link has no provider"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/testing/enable-feature/update-email",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{link_a}}",
+   "note": "enabled again: the confirmation page"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/ra/events?type=EXECUTE_ACTION_TOKEN_ERROR",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ],
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "mail_mask": [
+  "(key|token)(=3D|&#61;|=)(?<masked>[A-Za-z0-9_.-]*(=\n[A-Za-z0-9_.-]*)*)",
+  "tab_id(=3D|=)(?<masked>[A-Za-z0-9_-]*(=\n[A-Za-z0-9_-]*)*)",
+  "localhost:(?<masked>[0-9]+(=\n[0-9]+)*)/realms"
+ ]
+}
