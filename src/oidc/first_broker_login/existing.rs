@@ -967,16 +967,30 @@ async fn validate(
     let username = username.trim();
     run.event.detail("username", Some(username));
     run.tab.attempted_username = Some(username.to_owned());
-    let mut user = match crate::oidc::password::find_user(realm, username).await? {
+    // `getUserFromForm`'s `catch (ModelDuplicateException)`: two local users with the email, or an `ldap` import's
+    // duplicate (logged), then `setDuplicateUserChallenge` by the exception's field.
+    let found = match crate::oidc::password::find_user(realm, username).await {
+        Ok(found) => found.map_err(|()| crate::users::Duplicate::Email),
+        Err(crate::users::UserError::Duplicate(d)) => {
+            crate::ldap::log_model_duplicate(&d);
+            Err(d.field)
+        }
+        Err(crate::users::UserError::Failed(e)) => return Err(e),
+    };
+    let mut user = match found {
         Ok(Some(u)) => u,
         Ok(None) => {
             crate::oidc::password::dummy_hash(realm);
             run.event.error("user_not_found");
             return Ok(Err(("username", INVALID_USER)));
         }
-        Err(()) => {
+        Err(crate::users::Duplicate::Email) => {
             run.event.error("email_in_use");
             return Ok(Err(("global", "emailExistsMessage")));
+        }
+        Err(crate::users::Duplicate::Username) => {
+            run.event.error("username_in_use");
+            return Ok(Err(("global", "usernameExistsMessage")));
         }
     };
     if crate::admin::users::read_only(realm, &user).await? {

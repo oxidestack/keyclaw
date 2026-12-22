@@ -698,6 +698,16 @@ async fn authenticate(
     let user = if resolvable {
         match super::password::find_user(realm, hint).await {
             Ok(Ok(user)) => user,
+            // `KeycloakErrorHandler`: an `ldap` import's `ModelDuplicateException` that `resolveUser` does not catch is
+            // the generic 409 `conflict` with the exception's message (recorded: `ldap_duplicate_other_flows`).
+            Err(crate::users::UserError::Duplicate(d)) => {
+                let body = serde_json::json!({"error": "conflict", "error_description": d.message});
+                let body = body.to_string();
+                let answer = crate::http1::Response::new(409)
+                    .header("content-length", body.len().to_string())
+                    .header("Content-Type", "application/json");
+                return Some(security_headers(answer, Some(realm), true).body(body));
+            }
             Ok(Err(())) | Err(_) => {
                 super::log_uncaught("org.keycloak.models.ModelDuplicateException: Duplicate user");
                 return Some(json(

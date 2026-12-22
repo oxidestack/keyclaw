@@ -28,6 +28,9 @@ enum Rejected {
     /// `setDuplicateUserChallenge` (a `ModelDuplicateException` from `getUser`): the global message key
     /// on `createLoginUsernamePassword`, the username/password page (`login.ftl`), not the username form.
     Duplicate(&'static str),
+    /// `failureChallenge`'s `logFailure` looked the attempted username up again and its `ModelDuplicateException`
+    /// escaped: `handleBrowserException`'s 400 page.
+    Thrown(String),
 }
 
 impl From<Failure> for Rejected {
@@ -69,6 +72,15 @@ pub(super) async fn username_form(
             let (form, field, message) = match rejected {
                 Rejected::Form((field, message)) => (Form::Username, field, message),
                 Rejected::Duplicate(message) => (Form::UsernamePassword, None, message),
+                Rejected::Thrown(exception) => {
+                    headers.cookies(cookies);
+                    let response = browser::thrown_page(
+                        request, realm, client, &root.id, &tab, headers, true, event, &exception,
+                    )
+                    .await;
+                    save(&mut root, tab);
+                    return Ok(response);
+                }
             };
             // `UsernameForm.challenge`: the posted form's data.
             let form_data: BTreeMap<String, String> = posted
@@ -211,13 +223,23 @@ async fn validate_user(
             event.error("user_not_found");
             return Ok(Err((Some("username"), invalid).into()));
         }
+        // `logFailure` of an email conflict finds the user the failed import left behind (`addUser` before the mapper's
+        // `ModelDuplicateException`, committed with the challenge), so nothing escapes; keyclaw leaves no such user
+        // (`docs/divergences.md`), and counts no failure.
         Err(Duplicate::Email) => {
             event.error("email_in_use");
             return Ok(Err(Rejected::Duplicate("emailExistsMessage")));
         }
         Err(Duplicate::Username) => {
             event.error("username_in_use");
-            return Ok(Err(Rejected::Duplicate("usernameExistsMessage")));
+            // `failureChallenge`: `logFailure` looks the attempted username up again.
+            return Ok(Err(
+                match super::log_failure(request, realm, root_id, tab, event).await {
+                    Err(UserError::Duplicate(d)) => Rejected::Thrown(d.to_string()),
+                    Err(UserError::Failed(e)) => return Err(e),
+                    Ok(()) => Rejected::Duplicate("usernameExistsMessage"),
+                },
+            ));
         }
     };
     if crate::admin::users::read_only(realm, &user).await? {

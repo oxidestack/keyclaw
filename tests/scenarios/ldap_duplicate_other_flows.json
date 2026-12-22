@@ -1,0 +1,952 @@
+{
+  "note": "An LDAP entry that duplicates a local user (fixture ldap/case-duplicate.ldif) met by the callers of find_user other than the username forms: ciba, reset-credentials, organization, passkeys, and logFailure after a username conflict in a brute-force realm.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "ldap": "ldap/case-duplicate.ldif",
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|KEYCLOAK_IDENTITY_LEGACY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time|time|createdTimestamp|createdDate)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash|code_id|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "challenge : \"(?<masked>[^\"]+)\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee1\", \"realm\": \"dc\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}, {\"clientId\": \"cb\", \"secret\": \"s3\", \"publicClient\": false, \"defaultClientScopes\": [\"profile\"], \"attributes\": {\"oidc.ciba.grant.enabled\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dc/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true}",
+      "note": "the local user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dc/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dc\", \"name\": \"ldap-dc\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee1\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/components?parent=ldap-dc&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cddc": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dc/components/{{cddc}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/components?parent=ldap-dc&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mddc": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dc/components/{{mddc}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/protocol/openid-connect/ext/ciba/auth",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y2I6czM="
+      },
+      "body": "login_hint=mary-duplicatemail&scope=openid",
+      "note": "ciba: an entry whose email a local user holds (Email)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/protocol/openid-connect/ext/ciba/auth",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y2I6czM="
+      },
+      "body": "login_hint=mary1%40email.org&scope=openid",
+      "note": "ciba: an entry found by email, its username a local user's (Username)"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dc/protocol/openid-connect/ext/ciba/auth",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": "Basic Y2I6czM="
+      },
+      "body": "login_hint=nobody-here&scope=openid",
+      "note": "ciba: an unknown user, for comparison"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dc/events?max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "events of dc"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee2\", \"realm\": \"dr\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}], \"resetPasswordAllowed\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dr/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true}",
+      "note": "the local user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dr/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dr\", \"name\": \"ldap-dr\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee2\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dr/components?parent=ldap-dr&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dr/components/{{cdldapdr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dr/components?parent=ldap-dr&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdr": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dr/components/{{mdldapdr}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dr/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dr/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "coder0": "session_code=([A-Za-z0-9_-]+)",
+        "execr0": "execution=([0-9a-f-]+)",
+        "tabr0": "tab_id=([A-Za-z0-9_-]+)",
+        "datar0": "client_data=([A-Za-z0-9_-]+)",
+        "sessr0": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashr0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartr0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "rtabr0": "reset-credentials\\?client_id=test-app&amp;tab_id=([A-Za-z0-9_-]+)",
+        "rdatar0": "reset-credentials\\?client_id=test-app&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "reset: login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dr/login-actions/reset-credentials?client_id=test-app&tab_id={{rtabr0}}&client_data={{rdatar0}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessr0}}; KC_AUTH_SESSION_HASH={{hashr0}}"
+      },
+      "capture": {
+        "rcr0": "session_code=([A-Za-z0-9_-]+)",
+        "rer0": "execution=([0-9a-f-]+)",
+        "rtr0": "tab_id=([A-Za-z0-9_-]+)",
+        "rdr0": "client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "reset: the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dr/login-actions/reset-credentials?session_code={{rcr0}}&execution={{rer0}}&client_id=test-app&tab_id={{rtr0}}&client_data={{rdr0}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessr0}}; KC_AUTH_SESSION_HASH={{hashr0}}; KC_RESTART={{restartr0}}"
+      },
+      "body": "username=mary-duplicatemail",
+      "note": "reset: an entry whose email a local user holds (Email)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "coder1": "session_code=([A-Za-z0-9_-]+)",
+        "execr1": "execution=([0-9a-f-]+)",
+        "tabr1": "tab_id=([A-Za-z0-9_-]+)",
+        "datar1": "client_data=([A-Za-z0-9_-]+)",
+        "sessr1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashr1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartr1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "rtabr1": "reset-credentials\\?client_id=test-app&amp;tab_id=([A-Za-z0-9_-]+)",
+        "rdatar1": "reset-credentials\\?client_id=test-app&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "reset: login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dr/login-actions/reset-credentials?client_id=test-app&tab_id={{rtabr1}}&client_data={{rdatar1}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessr1}}; KC_AUTH_SESSION_HASH={{hashr1}}"
+      },
+      "capture": {
+        "rcr1": "session_code=([A-Za-z0-9_-]+)",
+        "rer1": "execution=([0-9a-f-]+)",
+        "rtr1": "tab_id=([A-Za-z0-9_-]+)",
+        "rdr1": "client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "reset: the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dr/login-actions/reset-credentials?session_code={{rcr1}}&execution={{rer1}}&client_id=test-app&tab_id={{rtr1}}&client_data={{rdr1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessr1}}; KC_AUTH_SESSION_HASH={{hashr1}}; KC_RESTART={{restartr1}}"
+      },
+      "body": "username=mary1%40email.org",
+      "note": "reset: an entry found by email, its username a local user's (Username)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dr/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "coder2": "session_code=([A-Za-z0-9_-]+)",
+        "execr2": "execution=([0-9a-f-]+)",
+        "tabr2": "tab_id=([A-Za-z0-9_-]+)",
+        "datar2": "client_data=([A-Za-z0-9_-]+)",
+        "sessr2": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashr2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartr2": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "rtabr2": "reset-credentials\\?client_id=test-app&amp;tab_id=([A-Za-z0-9_-]+)",
+        "rdatar2": "reset-credentials\\?client_id=test-app&amp;tab_id=[A-Za-z0-9_-]+&amp;client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "reset: login page"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dr/login-actions/reset-credentials?client_id=test-app&tab_id={{rtabr2}}&client_data={{rdatar2}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{sessr2}}; KC_AUTH_SESSION_HASH={{hashr2}}"
+      },
+      "capture": {
+        "rcr2": "session_code=([A-Za-z0-9_-]+)",
+        "rer2": "execution=([0-9a-f-]+)",
+        "rtr2": "tab_id=([A-Za-z0-9_-]+)",
+        "rdr2": "client_data=([A-Za-z0-9_-]+)"
+      },
+      "note": "reset: the form"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dr/login-actions/reset-credentials?session_code={{rcr2}}&execution={{rer2}}&client_id=test-app&tab_id={{rtr2}}&client_data={{rdr2}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessr2}}; KC_AUTH_SESSION_HASH={{hashr2}}; KC_RESTART={{restartr2}}"
+      },
+      "body": "username=nobody-here",
+      "note": "reset: an unknown user"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dr/events?max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "events of dr"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee3\", \"realm\": \"do\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}], \"organizationsEnabled\": true, \"organizations\": [{\"name\": \"New Org\", \"alias\": \"neworg\", \"domains\": [{\"name\": \"neworg.org\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/do/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true}",
+      "note": "the local user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/do/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-do\", \"name\": \"ldap-do\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee3\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/do/components?parent=ldap-do&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdo": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/do/components/{{cdldapdo}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/do/components?parent=ldap-do&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdo": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/do/components/{{mdldapdo}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/do/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/do/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/do/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codeo0": "session_code=([A-Za-z0-9_-]+)",
+        "execo0": "execution=([0-9a-f-]+)",
+        "tabo0": "tab_id=([A-Za-z0-9_-]+)",
+        "datao0": "client_data=([A-Za-z0-9_-]+)",
+        "sesso0": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hasho0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restarto0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "org: login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/do/login-actions/authenticate?session_code={{codeo0}}&execution={{execo0}}&client_id=test-app&tab_id={{tabo0}}&client_data={{datao0}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sesso0}}; KC_AUTH_SESSION_HASH={{hasho0}}; KC_RESTART={{restarto0}}"
+      },
+      "body": "username=mary-duplicatemail",
+      "note": "org: the identity-first username: an entry whose email a local user holds (Email)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/do/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codeo1": "session_code=([A-Za-z0-9_-]+)",
+        "execo1": "execution=([0-9a-f-]+)",
+        "tabo1": "tab_id=([A-Za-z0-9_-]+)",
+        "datao1": "client_data=([A-Za-z0-9_-]+)",
+        "sesso1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hasho1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restarto1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "org: login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/do/login-actions/authenticate?session_code={{codeo1}}&execution={{execo1}}&client_id=test-app&tab_id={{tabo1}}&client_data={{datao1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sesso1}}; KC_AUTH_SESSION_HASH={{hasho1}}; KC_RESTART={{restarto1}}"
+      },
+      "body": "username=mary1%40email.org",
+      "note": "org: the identity-first username: an entry found by email, its username a local user's (Username)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/do/events?max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "events of do"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee4\", \"realm\": \"db\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}], \"bruteForceProtected\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/db/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true}",
+      "note": "the local user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/db/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-db\", \"name\": \"ldap-db\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee4\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/db/components?parent=ldap-db&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cdldapdb": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/db/components/{{cdldapdb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/db/components?parent=ldap-db&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mdldapdb": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/db/components/{{mdldapdb}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/db/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/db/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/db/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codeb0": "session_code=([A-Za-z0-9_-]+)",
+        "execb0": "execution=([0-9a-f-]+)",
+        "tabb0": "tab_id=([A-Za-z0-9_-]+)",
+        "datab0": "client_data=([A-Za-z0-9_-]+)",
+        "sessb0": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashb0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartb0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "brute force: login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/db/login-actions/authenticate?session_code={{codeb0}}&execution={{execb0}}&client_id=test-app&tab_id={{tabb0}}&client_data={{datab0}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessb0}}; KC_AUTH_SESSION_HASH={{hashb0}}; KC_RESTART={{restartb0}}"
+      },
+      "body": "username=mary-duplicatemail&password=wrong",
+      "note": "brute force: password form: an entry whose email a local user holds (Email)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/db/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codeb1": "session_code=([A-Za-z0-9_-]+)",
+        "execb1": "execution=([0-9a-f-]+)",
+        "tabb1": "tab_id=([A-Za-z0-9_-]+)",
+        "datab1": "client_data=([A-Za-z0-9_-]+)",
+        "sessb1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashb1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartb1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "note": "brute force: login page"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/db/login-actions/authenticate?session_code={{codeb1}}&execution={{execb1}}&client_id=test-app&tab_id={{tabb1}}&client_data={{datab1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessb1}}; KC_AUTH_SESSION_HASH={{hashb1}}; KC_RESTART={{restartb1}}"
+      },
+      "body": "username=mary1%40email.org&password=wrong",
+      "note": "brute force: password form: an entry found by email, its username a local user's (Username)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/db/events?max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "events of db"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"dp\", \"enabled\": true, \"eventsEnabled\": true, \"loginWithEmailAllowed\": true, \"webAuthnPolicyPasswordlessPasskeysEnabled\": true, \"users\": [{\"id\": \"3a3a3a3a-1161-4161-8161-000000000021\", \"username\": \"pat\", \"enabled\": true, \"email\": \"pat@localhost\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"Webauthn\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}, {\"type\": \"webauthn-passwordless\", \"userLabel\": \"Laptop\", \"secretData\": \"{}\", \"credentialData\": \"{\\\"aaguid\\\":\\\"00000000-0000-0000-0000-000000000000\\\",\\\"credentialId\\\":\\\"cGFzc2tleS1jcmVkZW50aWFsLWlk\\\",\\\"counter\\\":0,\\\"credentialPublicKey\\\":\\\"pQECAyYgASFYIAITQ6yTaTf3QEeLnE7e06WdbLdv2T2ynRvb9L5ztf2XIlgg2b0qhiqKtM1BxV8F0LpHGCNilNpVPfeBTVyHbGswoEE\\\",\\\"attestationStatementFormat\\\":\\\"none\\\",\\\"transports\\\":[\\\"internal\\\"]}\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"publicClient\": true, \"redirectUris\": [\"http://localhost/cb\"]}], \"id\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee5\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dp/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"marykeycloak\", \"email\": \"mary@test.com\", \"firstName\": \"Mary\", \"lastName\": \"Kelly\", \"enabled\": true}",
+      "note": "the local user"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/dp/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"ldap-dp\", \"name\": \"ldap-dp\", \"providerId\": \"ldap\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"parentId\": \"ffffffff-eeee-4eee-beee-eeeeeeeeeee5\", \"config\": {\"enabled\": [\"true\"], \"priority\": [\"0\"], \"vendor\": [\"other\"], \"connectionUrl\": [\"ldap://{{ldap-host}}:{{ldap-port}}\"], \"usersDn\": [\"ou=People,dc=keycloak,dc=org\"], \"authType\": [\"simple\"], \"bindDn\": [\"uid=admin,ou=system\"], \"bindCredential\": [\"secret\"], \"usernameLDAPAttribute\": [\"uid\"], \"rdnLDAPAttribute\": [\"uid\"], \"uuidLDAPAttribute\": [\"entryUUID\"], \"userObjectClasses\": [\"inetOrgPerson, organizationalPerson\"], \"searchScope\": [\"1\"], \"editMode\": [\"WRITABLE\"], \"importEnabled\": [\"true\"], \"syncRegistrations\": [\"true\"], \"pagination\": [\"true\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dp/components?parent=ldap-dp&name=creation%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cddp": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dp/components/{{cddp}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dp/components?parent=ldap-dp&name=modify%20date",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "mddp": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/dp/components/{{mddp}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dp/users?username=nobody&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dp/users?username=JBrown8&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codep0": "session_code=([A-Za-z0-9_-]+)",
+        "execp0": "execution=([0-9a-f-]+)",
+        "tabp0": "tab_id=([A-Za-z0-9_-]+)",
+        "datap0": "client_data=([A-Za-z0-9_-]+)",
+        "sessp0": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashp0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartp0": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "chp0": "challenge : \"([^\"]+)\""
+      },
+      "note": "passkeys: login page"
+    },
+    {
+      "webauthn": {
+        "kind": "get",
+        "jwk": "dpop/key.jwk.json",
+        "challenge": "{{chp0}}",
+        "origin": "http://localhost:{{http-port}}",
+        "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+        "into": "asp0",
+        "user_handle": "3a3a3a3a-1161-4161-8161-000000000021"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dp/login-actions/authenticate?session_code={{codep0}}&execution={{execp0}}&client_id=test-app&tab_id={{tabp0}}&client_data={{datap0}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessp0}}; KC_AUTH_SESSION_HASH={{hashp0}}; KC_RESTART={{restartp0}}"
+      },
+      "body": "username=mary-duplicatemail&clientDataJSON={{asp0-client-data}}&authenticatorData={{asp0-authenticator-data}}&signature={{asp0-signature}}&credentialId={{asp0-id}}&userHandle={{asp0-user-handle}}&error=",
+      "note": "passkeys: a typed username next to an assertion: an entry whose email a local user holds (Email)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/dp/protocol/openid-connect/auth?response_type=code&client_id=test-app&redirect_uri=http%3A%2F%2Flocalhost%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "codep1": "session_code=([A-Za-z0-9_-]+)",
+        "execp1": "execution=([0-9a-f-]+)",
+        "tabp1": "tab_id=([A-Za-z0-9_-]+)",
+        "datap1": "client_data=([A-Za-z0-9_-]+)",
+        "sessp1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hashp1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restartp1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        },
+        "chp1": "challenge : \"([^\"]+)\""
+      },
+      "note": "passkeys: login page"
+    },
+    {
+      "webauthn": {
+        "kind": "get",
+        "jwk": "dpop/key.jwk.json",
+        "challenge": "{{chp1}}",
+        "origin": "http://localhost:{{http-port}}",
+        "credential_id": "cGFzc2tleS1jcmVkZW50aWFsLWlk",
+        "into": "asp1",
+        "user_handle": "3a3a3a3a-1161-4161-8161-000000000021"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/dp/login-actions/authenticate?session_code={{codep1}}&execution={{execp1}}&client_id=test-app&tab_id={{tabp1}}&client_data={{datap1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sessp1}}; KC_AUTH_SESSION_HASH={{hashp1}}; KC_RESTART={{restartp1}}"
+      },
+      "body": "username=mary1%40email.org&clientDataJSON={{asp1-client-data}}&authenticatorData={{asp1-authenticator-data}}&signature={{asp1-signature}}&credentialId={{asp1-id}}&userHandle={{asp1-user-handle}}&error=",
+      "note": "passkeys: a typed username next to an assertion: an entry found by email, its username a local user's (Username)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/dp/events?max=50",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "note": "events of dp"
+    }
+  ]
+}

@@ -2871,6 +2871,46 @@ pub async fn unknown_user_page(
     .await
 }
 
+/// `AuthenticationProcessor.handleBrowserException` of an exception that is not an `AuthenticationFlowException` (a
+/// `ModelDuplicateException` an `ldap` import threw outside the catches of the username forms): `failedAuthentication`
+/// (`KC-SERVICES0013`), the error event `invalid_user_credentials`, and the 400 error page
+/// `unexpectedErrorHandlingRequestMessage` of the tab as it stands.
+#[allow(clippy::too_many_arguments)]
+pub async fn thrown_page(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    root_id: &str,
+    tab: &AuthSession,
+    headers: Headers,
+    replace_history: bool,
+    event: &mut super::event::EventBuilder,
+    exception: &str,
+) -> Response {
+    crate::logging::log(&crate::logging::Record {
+        level: crate::logging::Level::Warn,
+        category: "org.keycloak.services",
+        logger_class: "org.jboss.logging.Logger",
+        thread: "executor-thread-1",
+        thread_id: 0,
+        message: &format!("KC-SERVICES0013: Failed authentication: {exception}"),
+    });
+    event.error("invalid_user_credentials");
+    tab_error_page(
+        request,
+        realm,
+        client,
+        root_id,
+        tab,
+        headers,
+        replace_history,
+        400,
+        "unexpectedErrorHandlingRequestMessage",
+        &[],
+    )
+    .await
+}
+
 /// `ErrorPage.error(session, authSession, status, message, parameters)`: `error.ftl` for the tab of an authentication
 /// session (its restart URLs and session checker).
 #[allow(clippy::too_many_arguments)]

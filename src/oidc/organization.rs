@@ -599,6 +599,8 @@ pub enum Outcome {
     Success,
     /// `context.failure(INVALID_USER)`: a disabled user.
     InvalidUser,
+    /// An exception (its `Throwable.toString`) the authenticator did not catch: `handleBrowserException`'s 400 page.
+    Thrown(String),
     /// `shouldUserSelectOrganization`: `select-organization.ftl` with the user's organizations (alias, name) and the
     /// username shown.
     SelectOrganization {
@@ -742,7 +744,13 @@ async fn action_with(
     inputs: &Inputs<'_>,
     username: Option<&str>,
 ) -> Result<Outcome, String> {
-    let user = crate::users::boxed(|| resolve_user(realm, tab, username)).await?;
+    // `findUserByNameOrEmail` is not caught here: an `ldap` import's `ModelDuplicateException` ends the flow in
+    // `handleBrowserException` (recorded: `ldap_duplicate_other_flows`).
+    let user = match crate::users::boxed(|| resolve_user(realm, tab, username)).await {
+        Ok(user) => user,
+        Err(crate::users::UserError::Duplicate(d)) => return Ok(Outcome::Thrown(d.to_string())),
+        Err(crate::users::UserError::Failed(e)) => return Err(e),
+    };
     let domain = email_domain(username);
     let organization = match inputs.selected {
         Some(alias) => {
@@ -823,9 +831,9 @@ async fn resolve_user(
     realm: &Realm,
     tab: &mut Tab,
     username: Option<&str>,
-) -> Result<Option<User>, String> {
+) -> Result<Option<User>, crate::users::UserError> {
     if let Some(id) = tab.state.user_id.clone() {
-        return crate::users::by_id(&id).await;
+        return Ok(crate::users::by_id(&id).await?);
     }
     let Some(username) = username else {
         return Ok(None);
@@ -1169,6 +1177,20 @@ pub async fn respond(
                 400,
                 "invalidUserMessage",
                 &[],
+            )
+            .await
+        }
+        Outcome::Thrown(exception) => {
+            browser::thrown_page(
+                request,
+                realm,
+                client,
+                root_id,
+                tab,
+                headers,
+                replace_history,
+                event,
+                exception,
             )
             .await
         }
