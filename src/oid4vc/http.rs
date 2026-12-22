@@ -7,7 +7,7 @@
 use crate::clock::current_time;
 use crate::http1::{Request, Response};
 use crate::json::{Json, json_string};
-use crate::oid4vc::signing;
+use crate::oid4vc::{issuer_metadata, signing};
 use crate::realm::Realm;
 use crate::realm::http::{path_segment, percent_decode, security_headers};
 
@@ -43,6 +43,12 @@ pub async fn handle(request: &Request) -> Option<Response> {
     {
         return jwt_vc_issuer(request, name, false);
     }
+    if let Some(name) = path
+        .strip_prefix("/.well-known/openid-credential-issuer/realms/")
+        .filter(|n| !n.is_empty() && !n.contains('/'))
+    {
+        return credential_issuer(request, name, false).await;
+    }
     let rest = path.strip_prefix("/realms/")?;
     let (name, tail) = rest.split_once('/')?;
     if name.is_empty() {
@@ -56,9 +62,94 @@ pub async fn handle(request: &Request) -> Option<Response> {
             }
             jwt_vc_issuer(request, name, true)
         }
+        ".well-known/openid-credential-issuer" => {
+            if crate::realm::http::well_known_unacceptable(request) {
+                return None;
+            }
+            credential_issuer(request, name, true).await
+        }
         "protocol/oid4vc/nonce" if request.method == "POST" => nonce(request, name).await,
         _ => None,
     }
+}
+
+/// `Cors.builder().allowAllOrigins().auth()`.
+fn cors(r: Response, request: &Request) -> Response {
+    match request.header("Origin") {
+        Some(origin) => r
+            .header("Access-Control-Allow-Origin", origin)
+            .header("Access-Control-Allow-Credentials", "true"),
+        None => r,
+    }
+}
+
+/// The deprecation headers `addDeprecationHeadersIfOldRoute` and `JWTVCIssuerWellKnownProvider` add on the realm route.
+fn deprecated(r: Response, request: &Request, realm: &Realm, provider: &str) -> Response {
+    let successor =
+        crate::hostname::try_base(request, Some(realm), crate::hostname::UrlType::Frontend)
+            .map(|b| {
+                b.join(&format!(
+                    "/.well-known/{provider}/realms/{}",
+                    path_segment(&realm.name)
+                ))
+            })
+            .unwrap_or_default();
+    r.header(
+        "Warning",
+        format!("299 - \"Deprecated endpoint; use {successor}\""),
+    )
+    .header("Deprecation", "true")
+    .header("Link", format!("<{successor}>; rel=\"successor-version\""))
+}
+
+/// `OID4VCIssuerWellKnownProvider.getConfig`: the issuer metadata, JSON or (when the realm signs it and `Accept` asks)
+/// `application/jwt`; `GET`/`HEAD` only.
+async fn credential_issuer(request: &Request, name: &str, old_route: bool) -> Option<Response> {
+    if !matches!(request.method.as_str(), "GET" | "HEAD") {
+        return None;
+    }
+    let name = percent_decode(name);
+    let Some(realm) = crate::realm::realm(&name) else {
+        return Some(error(None, 404, REALM_NOT_FOUND));
+    };
+    let realm = &*realm;
+    let issuer = match crate::hostname::try_realm_issuer(request, realm) {
+        Ok(b) => b.to_string(),
+        Err(e) => {
+            crate::oidc::log_uncaught(&e.exception());
+            return Some(error(Some(realm), 500, UNKNOWN_ERROR));
+        }
+    };
+    let (body, jwt) =
+        match issuer_metadata::response(realm, &issuer, request.header("Accept")).await {
+            Ok(r) => r,
+            Err(e) => {
+                crate::oidc::log_uncaught(&e);
+                return Some(error(Some(realm), 500, UNKNOWN_ERROR));
+            }
+        };
+    let mut r = Response::new(200);
+    if old_route {
+        r = deprecated(r, request, realm, "openid-credential-issuer");
+    }
+    r = cors(r, request);
+    if request.method != "HEAD" {
+        r = r.header("content-length", body.len().to_string());
+    }
+    r = r
+        .header(
+            "Cache-Control",
+            "no-cache, must-revalidate, no-transform, no-store",
+        )
+        .header(
+            "Content-Type",
+            if jwt {
+                "application/jwt"
+            } else {
+                "application/json"
+            },
+        );
+    Some(security_headers(r, Some(realm), !jwt).body(body))
 }
 
 /// `JWTVCIssuerWellKnownProvider.getConfig`: `{issuer, jwks}`, `GET`/`HEAD` only (the other methods are not handled
@@ -86,24 +177,9 @@ fn jwt_vc_issuer(request: &Request, name: &str, old_route: bool) -> Option<Respo
     );
     let mut r = Response::new(200);
     if old_route {
-        // `addDeprecationHeadersIfOldRoute`.
-        let successor =
-            crate::hostname::try_base(request, Some(realm), crate::hostname::UrlType::Frontend)
-                .map(|b| {
-                    b.join(&format!(
-                        "/.well-known/{JWT_VC_ISSUER}/realms/{}",
-                        path_segment(&realm.name)
-                    ))
-                })
-                .unwrap_or_default();
-        r = r
-            .header(
-                "Warning",
-                format!("299 - \"Deprecated endpoint; use {successor}\""),
-            )
-            .header("Deprecation", "true")
-            .header("Link", format!("<{successor}>; rel=\"successor-version\""));
+        r = deprecated(r, request, realm, JWT_VC_ISSUER);
     }
+    r = cors(r, request);
     if request.method != "HEAD" {
         r = r.header("content-length", body.len().to_string());
     }
@@ -113,12 +189,6 @@ fn jwt_vc_issuer(request: &Request, name: &str, old_route: bool) -> Option<Respo
             "no-cache, must-revalidate, no-transform, no-store",
         )
         .header("Content-Type", "application/json");
-    // `Cors.builder().allowAllOrigins().auth()`.
-    if let Some(origin) = request.header("Origin") {
-        r = r
-            .header("Access-Control-Allow-Origin", origin)
-            .header("Access-Control-Allow-Credentials", "true");
-    }
     Some(security_headers(r, Some(realm), true).body(body))
 }
 

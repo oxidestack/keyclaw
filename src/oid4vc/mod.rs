@@ -6,6 +6,7 @@
 //! run-on-server lambdas are the only callers.
 
 pub mod http;
+pub mod issuer_metadata;
 pub mod ld;
 pub mod role_mapper;
 pub mod sdjwt;

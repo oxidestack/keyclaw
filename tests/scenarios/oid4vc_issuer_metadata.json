@@ -1,0 +1,580 @@
+{
+  "note": "with oid4vc-vci, OID4VCIssuerWellKnownProvider answers the credential issuer metadata on /.well-known/openid-credential-issuer/realms/{realm} and on the deprecated realm route (Warning/Deprecation/Link): the realm's oid4vc client scopes as credential_configurations_supported (format, vct, definition, proof types, key attestation, display and claims of the metadata-visible mappers; a broken display is dropped), batch size, response/request encryption from the realm's ENC keys and attributes, and the application/jwt form when the realm signs its metadata (invalid lifespan, unsupported algorithm or a missing key fall back to JSON). Key material, key ids and tokens are random: masked.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=oid4vc-vci"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"time\":[0-9]+",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(kid|n|x5t|x5t#S256)\":\"(?<masked>[^\"]+)\"",
+    "\"x5c\":\\[\"(?<masked>[^\"]+)\"\\]",
+    "\"issuer\":\"[^\"]*\",\"jwks\":(?<masked>\\{\"keys\":\\[.*\\]\\})\\}$",
+    "^(?<masked>eyJ[A-Za-z0-9_.-]+)$",
+    "^(?<masked>\\[\\{.*)$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"vcm\", \"enabled\": true, \"verifiableCredentialsEnabled\": true, \"attributes\": {\"batch_credential_issuance.batch_size\": \"10\", \"oid4vci.encryption.required\": \"true\", \"oid4vci.request.zip.algorithms\": \"DEF, X\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "natural": "\"id\":\"([^\"]+)\",\"name\":\"oid4vc_natural_person\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/vcm/client-scopes/{{natural}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01\", \"name\": \"sc-sd\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.format\": \"dc+sd-jwt\", \"vc.verifiable_credential_type\": \"urn:vct:person\", \"vc.credential_signing_alg\": \"ES256\", \"vc.display\": \"[{\\\"name\\\": \\\"Person\\\", \\\"locale\\\": \\\"en\\\", \\\"logo\\\": {\\\"uri\\\": \\\"https://x.example/logo.png\\\", \\\"alt_text\\\": \\\"logo\\\"}, \\\"description\\\": \\\"d\\\", \\\"background_color\\\": \\\"#fff\\\", \\\"text_color\\\": \\\"#000\\\", \\\"background_image\\\": {\\\"uri\\\": \\\"https://x.example/bg.png\\\"}}, {\\\"name\\\": \\\"Personne\\\", \\\"locale\\\": \\\"fr\\\"}]\"}, \"protocolMappers\": [{\"name\": \"email\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"email\", \"userAttribute\": \"email\", \"vc.mandatory\": \"true\", \"vc.display\": \"[{\\\"name\\\": \\\"E-Mail\\\", \\\"locale\\\": \\\"en\\\"}, {\\\"name\\\": \\\"Courriel\\\"}]\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02\", \"name\": \"sc-jwt\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.format\": \"jwt_vc\", \"vc.credential_configuration_id\": \"jwt-cfg\", \"vc.supported_credential_types\": \"VerifiableCredential,Person\", \"vc.credential_contexts\": \"https://www.w3.org/2018/credentials/v1\", \"vc.key_attestations_required\": \"true\", \"vc.key_attestations_required.key_storage\": \"iso_18045_high,iso_18045_moderate\", \"vc.key_attestations_required.user_authentication\": \"iso_18045_high\"}, \"protocolMappers\": [{\"name\": \"sid\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-subject-id-mapper\", \"config\": {\"claim.name\": \"did:example:1\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03\", \"name\": \"sc-ldp\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.format\": \"ldp_vc\", \"vc.supported_credential_types\": \",VerifiableCredential,,Person,,\", \"vc.credential_contexts\": \"\"}, \"protocolMappers\": [{\"name\": \"static\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-static-claim-mapper\", \"config\": {\"claim.name\": \"degree\", \"staticValue\": \"bsc\"}}, {\"name\": \"hidden\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"secret\", \"userAttribute\": \"secret\", \"vc.include_in_metadata\": \"false\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb04\", \"name\": \"sc-bad-display\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.display\": \"[{\\\"name\\\":\\\"A\\\",\\\"unknown\\\":1}]\"}, \"protocolMappers\": [{\"name\": \"id\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-generated-id-mapper\", \"config\": {\"claim.name\": \"jti\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb05\", \"name\": \"sc-ka-bare\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.key_attestations_required\": \"true\", \"vc.display\": \"{\\\"name\\\":\\\"not a list\\\"}\"}, \"protocolMappers\": [{\"name\": \"type\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-vc-type-mapper\", \"config\": {\"vc.include_in_metadata\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/vcm/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb06\", \"name\": \"sc-broken-display\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.display\": \"not json\", \"vc.key_attestations_required\": \"false\", \"vc.key_attestations_required.key_storage\": \"ignored\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer"
+    },
+    {
+      "port": "http",
+      "method": "HEAD",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt",
+        "Origin": "https://wallet.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer",
+      "headers": {
+        "Accept": "application/json",
+        "Origin": "https://wallet.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Origin": "https://wallet.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer",
+      "headers": {
+        "Origin": "https://wallet.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/.well-known/jwt-vc-issuer/realms/vcm",
+      "headers": {
+        "Origin": "https://wallet.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/.well-known/jwt-vc-issuer/realms/vcm"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/vcm/.well-known/jwt-vc-issuer",
+      "headers": {
+        "Origin": "https://wallet.example",
+        "Access-Control-Request-Method": "GET"
+      }
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/vcm/.well-known/jwt-vc-issuer"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/jwt-vc-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/json",
+        "Origin": "https://wallet.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vcm/.well-known/jwt-vc-issuer",
+      "headers": {
+        "Accept": "application/json",
+        "Origin": "https://wallet.example"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/nope",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/nope/.well-known/openid-credential-issuer",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm/extra",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.signed_metadata.enabled\": \"true\", \"oid4vci.signed_metadata.alg\": \"RS256\", \"oid4vci.signed_metadata.lifespan\": \"3600\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer",
+      "headers": {
+        "Accept": "application/json, application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/vcm/.well-known/openid-credential-issuer",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.signed_metadata.lifespan\": \"soon\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.signed_metadata.lifespan\": \"3600\", \"oid4vci.signed_metadata.alg\": \"HS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.signed_metadata.alg\": \"ES256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.signed_metadata.alg\": \"PS256\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcm",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.signed_metadata.enabled\": \"false\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcm",
+      "headers": {
+        "Accept": "application/jwt"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"vcn\", \"enabled\": true, \"verifiableCredentialsEnabled\": true, \"attributes\": {\"batch_credential_issuance.batch_size\": \"1\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vcn/components?type=org.keycloak.keys.KeyProvider&name=rsa-enc-generated",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "enc": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/vcn/components/{{enc}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/vcn/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "nat": "\"id\":\"([^\"]+)\",\"name\":\"oid4vc_natural_person\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/vcn/client-scopes/{{nat}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcn",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/vcn",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\": {\"oid4vci.encryption.required\": \"true\", \"batch_credential_issuance.batch_size\": \"abc\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/.well-known/openid-credential-issuer/realms/vcn",
+      "headers": {
+        "Accept": "application/json"
+      }
+    }
+  ]
+}
