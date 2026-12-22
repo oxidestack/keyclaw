@@ -2002,7 +2002,7 @@ pub async fn evaluate_triggers(
 }
 
 /// `AuthenticationManager.PASSWORD_VALIDATED`: the auth note the password forms set once the password is valid.
-const PASSWORD_VALIDATED: &str = "PASSWORD_VALIDATED";
+pub(crate) const PASSWORD_VALIDATED: &str = "PASSWORD_VALIDATED";
 
 /// `AbstractUsernameFormAuthenticator.validatePassword`: `setAuthNote(PASSWORD_VALIDATED, "true")` on the tab.
 pub fn set_password_validated(root_id: &str, tab_id: &str) {
