@@ -2362,13 +2362,19 @@ impl<'a> Profile<'a> {
         }
         let email = new.get(&EMAIL.to_owned()).cloned().unwrap_or_default();
         if !email.is_empty() && self.email_as_username() {
-            new.insert(USERNAME.to_owned(), email.clone());
+            // `ServiceAccountAttributes.setUserName`: a service account's username is never set from its email.
+            let sets_username = !self.service_account();
+            if sets_username {
+                new.insert(USERNAME.to_owned(), email.clone());
+            }
             if let Some(user) = self.user
                 && self.is_read_only(EMAIL)
             {
                 let e: Vec<String> = user.email.iter().cloned().collect();
                 new.insert(EMAIL.to_owned(), e.clone());
-                new.insert(USERNAME.to_owned(), e);
+                if sets_username {
+                    new.insert(USERNAME.to_owned(), e);
+                }
             }
         }
         let unmanaged = unmanaged.into_vec();
