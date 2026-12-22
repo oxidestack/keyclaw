@@ -18,6 +18,7 @@
 //! - `AppInitiatedActionResetPasswordTest.resetPassword`: the root authentication session of an
 //!   `AUTH_SESSION_ID` cookie value is there (`$1`) or gone (`$2`).
 //! - `PasswordHashingTest.fetchCredentials`: the user's first stored password credential, or null.
+//! - `BruteForceTest.testCacheExpiryForTemporaryLockout`: the user's login failure is gone (expired from the cache).
 //!
 //! A body that throws a test class's exception (`FlowUtil.FlowUtilException`) or a Keycloak one answers 500 here (no
 //! serialized form is kept for them), where Keycloak serializes the exception.
@@ -60,6 +61,7 @@ const LOA_TEST: &str = "org.keycloak.testsuite.forms.LevelOfAssuranceFlowTest";
 const SUBFLOWS_TEST: &str = "org.keycloak.testsuite.forms.AuthenticatorSubflowsTest";
 const SUBFLOWS_TEST2: &str = "org.keycloak.testsuite.forms.AuthenticatorSubflowsTest2";
 const FLOW_OVERRIDE_TEST: &str = "org.keycloak.testsuite.forms.FlowOverrideTest";
+const BRUTE_FORCE_TEST: &str = "org.keycloak.testsuite.forms.BruteForceTest";
 const PASSWORD_HASHING_TEST: &str = "org.keycloak.testsuite.forms.PasswordHashingTest";
 const APP_INITIATED_RESET_TEST: &str =
     "org.keycloak.testsuite.actions.AppInitiatedActionResetPasswordTest";
@@ -167,6 +169,9 @@ enum Lambda {
     },
     /// `PasswordHashingTest.fetchCredentials(username)`.
     FetchCredentials(String),
+    /// `BruteForceTest.testCacheExpiryForTemporaryLockout` (captured realm id): `assertNull` of the login failure of
+    /// `test-user@localhost`, whose cache entry has expired.
+    LoginFailureExpired(String),
     /// `PasswordHashingTest.testPasswordRehashedOnAlgorithmChangedWithMigratedSalt` (captured credential id): the
     /// credential's legacy `salt` column set to `dummy`, which `JpaUserCredentialStore.toModel` migrates (a secret data
     /// without `__SALT__` stays as it is) and the user cache dropped.
@@ -1111,6 +1116,9 @@ fn recognise(capturing: &str, impl_class: &str, method: &str, args: &[Value]) ->
         (LOGIN_TEST, "lambda$testAuthSessionIdCookieFormat$ce82ee4f$1", 1) => {
             Lambda::RootAuthSessionById(s(0)?)
         }
+        (BRUTE_FORCE_TEST, "lambda$testCacheExpiryForTemporaryLockout$761078ee$1", 1) => {
+            Lambda::LoginFailureExpired(s(0)?)
+        }
         (PASSWORD_HASHING_TEST, "lambda$fetchCredentials$d40e74c9$1", 1) => {
             Lambda::FetchCredentials(s(0)?)
         }
@@ -1419,6 +1427,19 @@ async fn body(realm: &Realm, lambda: Lambda) -> Result<Answer, Stop> {
                 Some(Err(e)) => Err(Stop::Server(e)),
                 None => Err(Stop::Server("fetchCredentials not run".into())),
             }
+        }
+        Lambda::LoginFailureExpired(realm_id) => {
+            // `session.realms().getRealm(realmId)`, `session.users().getUserByEmail(realm, ...)`: a missing one is
+            // the NPE of its next call.
+            let target = crate::realm::realm_by_id(&realm_id).ok_or(Thrown::NullPointer)?;
+            let user = crate::users::by_email(&target.id, "test-user@localhost")
+                .await?
+                .ok()
+                .flatten()
+                .ok_or(Thrown::NullPointer)?;
+            let failure = crate::admin::attack_detection::get(&target, &user.id);
+            super::junit4::assert_null(failure.as_ref().map(|_| "UserLoginFailureModel"))?;
+            Ok(Answer::Nothing)
         }
         Lambda::DummySalt(id) => {
             // `em.find(CredentialEntity.class, id).setSalt(...)`: a missing credential is the NPE.

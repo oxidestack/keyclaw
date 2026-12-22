@@ -751,6 +751,20 @@ fn representation_with(
             final_attrs.insert(special.to_owned(), values);
         }
     }
+    // `DefaultUserProfile.toRepresentation`: a user that brute force detection locked out permanently is `enabled:
+    // false` with `disabledReason: permanentLockout`, though the stored user is still enabled (the failures say so).
+    let mut enabled = user.enabled;
+    let realm = p.target();
+    if super::attack_detection::brute_force_protected(realm)
+        && !final_attrs.contains_key(&DISABLED_REASON.to_owned())
+        && super::attack_detection::permanently_locked_out(realm, user)
+    {
+        enabled = false;
+        final_attrs.insert(
+            DISABLED_REASON.to_owned(),
+            vec!["permanentLockout".to_owned()],
+        );
+    }
     let attributes = final_attrs.into_vec();
 
     let mut parts: Vec<String> = Vec::new();
@@ -772,7 +786,7 @@ fn representation_with(
     if with_metadata {
         put("userProfileMetadata", profile.metadata_json());
     }
-    put("enabled", user.enabled.to_string());
+    put("enabled", enabled.to_string());
     // `UserRepresentation.getOrigin()` (deprecated) answers the federation link; Jackson writes it after `enabled`.
     if let Some(f) = &user.federation_link {
         put("origin", json_string(f));
