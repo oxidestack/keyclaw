@@ -878,6 +878,20 @@ pub const SET_VALUED: &[SetRule] = &[
     SetRule {
         path: "",
         kind: SetKind::GroupedBy(&["type"]),
+        only_in: &[
+            "logout_sessions_required_actions",
+            "logout_sessions_update_email_token",
+        ],
+        upstream: "GET .../events: JpaEventQuery orders by `time` descending only (model/jpa/.../events/JpaEventQuery.java), \
+                   and AuthenticatorUtil.logoutOtherSessions (services/.../authentication/AuthenticatorUtil.java:179-200) \
+                   writes one LOGOUT per removed session within the milliseconds of the request's own success event, a tie \
+                   the database resolves either way (two recordings ordered the LOGOUT and UPDATE_EMAIL events differently). \
+                   The `time` member is masked, so the list is stably sorted by `type`; the LOGOUT events of one request differ \
+                   only in their masked ids.",
+    },
+    SetRule {
+        path: "",
+        kind: SetKind::GroupedBy(&["type"]),
         only_in: &["old_suite_script_providers"],
         upstream: "GET .../authz/resource-server/policy/providers: PolicyService.findPolicyProviders streams \
                    AuthorizationProvider.getProviderFactoriesStream (services/.../authorization/admin/\

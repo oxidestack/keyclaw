@@ -1,0 +1,782 @@
+{
+  "note": "logout-sessions on the UPDATE_PASSWORD and UPDATE_EMAIL required actions (AuthenticatorUtil.logoutOtherSessions): each user holds an offline token (an offline session plus a regular one) and a second SSO session before the browser login to the action; the form is posted with logout-sessions=on (pwon, emon) and without it (pwoff, emoff); the regular and offline sessions left, the offline token refreshed, the LOGOUT events. Masked: ids, tokens, times, cookies.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--hostname={{self-url}}"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "\"(exp|iat|expiration|time)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|id|sessionId|code_id|realmId)\":\"(?<masked>[^\"]+)\"",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "execution=(?<masked>[0-9a-f-]{36})",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "executions/(?<masked>[0-9a-f-]{36})/config",
+    "/config/(?<masked>[0-9a-f-]{36})",
+    "[?&]iss=(?<masked>[^&\"]+)",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(access_token|refresh_token|id_token|session_state)\":\"(?<masked>[^\"]+)\"",
+    "\"(createdTimestamp|time|lastAccess|start)\":(?<masked>[0-9]+)",
+    "\"(clientId|clients)\":\\{\"(?<masked>[0-9a-f-]{36})\""
+  ],
+  "steps": [
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ls\",\"enabled\":true,\"eventsEnabled\":true,\"enabledEventTypes\":[\"LOGOUT\",\"UPDATE_PASSWORD\",\"UPDATE_EMAIL\"],\"clients\":[{\"clientId\":\"app\",\"enabled\":true,\"publicClient\":true,\"directAccessGrantsEnabled\":true,\"frontchannelLogout\":false},{\"clientId\":\"web\",\"enabled\":true,\"publicClient\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://127.0.0.1:8500/*\"]}],\"users\":[{\"id\":\"33333333-3333-4333-8333-000000000001\",\"username\":\"pwon\",\"enabled\":true,\"email\":\"pwon@example.org\",\"emailVerified\":true,\"firstName\":\"pwon\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-ls\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"33333333-3333-4333-8333-000000000002\",\"username\":\"pwoff\",\"enabled\":true,\"email\":\"pwoff@example.org\",\"emailVerified\":true,\"firstName\":\"pwoff\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-ls\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"33333333-3333-4333-8333-000000000003\",\"username\":\"emon\",\"enabled\":true,\"email\":\"emon@example.org\",\"emailVerified\":true,\"firstName\":\"emon\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-ls\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]},{\"id\":\"33333333-3333-4333-8333-000000000004\",\"username\":\"emoff\",\"enabled\":true,\"email\":\"emoff@example.org\",\"emailVerified\":true,\"firstName\":\"emoff\",\"lastName\":\"L\",\"realmRoles\":[\"default-roles-ls\"],\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}]}",
+      "port": "http"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/ls/authentication/required-actions/UPDATE_EMAIL",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"UPDATE_EMAIL\",\"name\":\"Update Email\",\"providerId\":\"UPDATE_EMAIL\",\"enabled\":true,\"defaultAction\":false,\"priority\":70}",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "appid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients?clientId=web",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "webid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users?username=pwon&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "pwon": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=pwon&password=pw&scope=openid%20offline_access",
+      "capture": {
+        "pwon_off": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "note": "pwon: an offline token (an offline and a regular session)",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=pwon&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "pwon: a second SSO session",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/ls/users/{{pwon}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredActions\": [\"UPDATE_PASSWORD\"]}",
+      "note": "pwon: UPDATE_PASSWORD set after the grants (a user with a required action cannot use the direct grant)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "lcode": "session_code=([A-Za-z0-9_-]+)",
+        "lexec": "execution=([0-9a-f-]+)",
+        "ltab": "tab_id=([A-Za-z0-9_-]+)",
+        "ldata": "client_data=([A-Za-z0-9_-]+)",
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "pwon: the login page",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/authenticate?session_code={{lcode}}&execution={{lexec}}&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "username=pwon&password=pw&credentialId=",
+      "compare_body": false,
+      "note": "pwon: to UPDATE_PASSWORD",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "capture": {
+        "pcode": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "pwon: the form",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/required-action?session_code={{pcode}}&execution=UPDATE_PASSWORD&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "password-new=npw&password-confirm=npw&logout-sessions=on",
+      "compare_body": false,
+      "note": "pwon: UPDATE_PASSWORD posted with logout-sessions=on",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users/{{pwon}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwon: the regular sessions left (the browser one)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users/{{pwon}}/offline-sessions/{{appid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwon: the offline sessions left",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwon: regular sessions of app in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{webid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwon: regular sessions of web in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/offline-session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwon: offline sessions of app in the realm so far",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=app&refresh_token={{pwon_off}}",
+      "note": "pwon: the offline token",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/events?user={{pwon}}&type=LOGOUT&max=50",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwon: the LOGOUT events",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users?username=pwoff&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "pwoff": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=pwoff&password=pw&scope=openid%20offline_access",
+      "capture": {
+        "pwoff_off": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "note": "pwoff: an offline token (an offline and a regular session)",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=pwoff&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "pwoff: a second SSO session",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/ls/users/{{pwoff}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredActions\": [\"UPDATE_PASSWORD\"]}",
+      "note": "pwoff: UPDATE_PASSWORD set after the grants (a user with a required action cannot use the direct grant)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "lcode": "session_code=([A-Za-z0-9_-]+)",
+        "lexec": "execution=([0-9a-f-]+)",
+        "ltab": "tab_id=([A-Za-z0-9_-]+)",
+        "ldata": "client_data=([A-Za-z0-9_-]+)",
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "pwoff: the login page",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/authenticate?session_code={{lcode}}&execution={{lexec}}&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "username=pwoff&password=pw&credentialId=",
+      "compare_body": false,
+      "note": "pwoff: to UPDATE_PASSWORD",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/login-actions/required-action?execution=UPDATE_PASSWORD&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "capture": {
+        "pcode": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "pwoff: the form",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/required-action?session_code={{pcode}}&execution=UPDATE_PASSWORD&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "password-new=npw&password-confirm=npw",
+      "compare_body": false,
+      "note": "pwoff: UPDATE_PASSWORD posted without the box",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwoff: regular sessions of app in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{webid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwoff: regular sessions of web in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/offline-session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwoff: offline sessions of app in the realm so far",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=app&refresh_token={{pwoff_off}}",
+      "note": "pwoff: the offline token",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/events?user={{pwoff}}&type=LOGOUT&max=50",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "pwoff: the LOGOUT events",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users?username=emon&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "emon": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=emon&password=pw&scope=openid%20offline_access",
+      "capture": {
+        "emon_off": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "note": "emon: an offline token (an offline and a regular session)",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=emon&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "emon: a second SSO session",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/ls/users/{{emon}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredActions\": [\"UPDATE_EMAIL\"]}",
+      "note": "emon: UPDATE_EMAIL set after the grants (a user with a required action cannot use the direct grant)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "lcode": "session_code=([A-Za-z0-9_-]+)",
+        "lexec": "execution=([0-9a-f-]+)",
+        "ltab": "tab_id=([A-Za-z0-9_-]+)",
+        "ldata": "client_data=([A-Za-z0-9_-]+)",
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "emon: the login page",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/authenticate?session_code={{lcode}}&execution={{lexec}}&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "username=emon&password=pw&credentialId=",
+      "compare_body": false,
+      "note": "emon: to UPDATE_EMAIL",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/login-actions/required-action?execution=UPDATE_EMAIL&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "capture": {
+        "pcode": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "emon: the form",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/required-action?session_code={{pcode}}&execution=UPDATE_EMAIL&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "email=emon.new%40example.org&logout-sessions=on",
+      "compare_body": false,
+      "note": "emon: UPDATE_EMAIL posted with logout-sessions=on",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users/{{emon}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emon: the regular sessions left (the browser one)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users/{{emon}}/offline-sessions/{{appid}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emon: the offline sessions left",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emon: regular sessions of app in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{webid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emon: regular sessions of web in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/offline-session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emon: offline sessions of app in the realm so far",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=app&refresh_token={{emon_off}}",
+      "note": "emon: the offline token",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/events?user={{emon}}&type=LOGOUT&max=50",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emon: the LOGOUT events",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/users?username=emoff&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "capture": {
+        "emoff": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=emoff&password=pw&scope=openid%20offline_access",
+      "capture": {
+        "emoff_off": "\"refresh_token\":\"([^\"]+)\""
+      },
+      "note": "emoff: an offline token (an offline and a regular session)",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=app&username=emoff&password=pw&scope=openid",
+      "compare_body": false,
+      "note": "emoff: a second SSO session",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false,
+      "port": "http"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/realms/ls/users/{{emoff}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"requiredActions\": [\"UPDATE_EMAIL\"]}",
+      "note": "emoff: UPDATE_EMAIL set after the grants (a user with a required action cannot use the direct grant)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/protocol/openid-connect/auth?response_type=code&client_id=web&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=st1",
+      "capture": {
+        "lcode": "session_code=([A-Za-z0-9_-]+)",
+        "lexec": "execution=([0-9a-f-]+)",
+        "ltab": "tab_id=([A-Za-z0-9_-]+)",
+        "ldata": "client_data=([A-Za-z0-9_-]+)",
+        "as": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "ah": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        }
+      },
+      "compare_body": false,
+      "note": "emoff: the login page",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/authenticate?session_code={{lcode}}&execution={{lexec}}&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "username=emoff&password=pw&credentialId=",
+      "compare_body": false,
+      "note": "emoff: to UPDATE_EMAIL",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/ls/login-actions/required-action?execution=UPDATE_EMAIL&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "capture": {
+        "pcode": "session_code=([A-Za-z0-9_-]+)"
+      },
+      "compare_body": false,
+      "note": "emoff: the form",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/login-actions/required-action?session_code={{pcode}}&execution=UPDATE_EMAIL&client_id=web&tab_id={{ltab}}&client_data={{ldata}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{as}}; KC_AUTH_SESSION_HASH={{ah}}"
+      },
+      "body": "email=emoff.new%40example.org",
+      "compare_body": false,
+      "note": "emoff: UPDATE_EMAIL posted without the box",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emoff: regular sessions of app in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{webid}}/session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emoff: regular sessions of web in the realm so far (the list order of several is not contract)",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/clients/{{appid}}/offline-session-count",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emoff: offline sessions of app in the realm so far",
+      "port": "http"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/ls/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=app&refresh_token={{emoff_off}}",
+      "note": "emoff: the offline token",
+      "port": "http"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/realms/ls/events?user={{emoff}}&type=LOGOUT&max=50",
+      "headers": {
+        "Authorization": "Bearer {{admin}}"
+      },
+      "note": "emoff: the LOGOUT events",
+      "port": "http"
+    }
+  ]
+}
