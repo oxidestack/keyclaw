@@ -1,0 +1,366 @@
+{
+  "note": "The artifact binding between two realms of one server (SAMLEndpoint.handleSamlArt, SamlService artifact resolution): the consumer resolves the artifact at the provider's resolve endpoint over the realm's own SOAP; the ArtifactResponse signature is verified once, the embedded login response then takes the signature check as already done (ArtifactBinding.unencryptedSignaturesVerified): a signature at the response level is enough, one at the assertion level is enough, none is an invalid signature.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "CipherValue"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[^\":]+)::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId)\":\"(?<masked>[^\"]+)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]SAMLart=(?<masked>[A-Za-z0-9%+/=_-]+)",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"provider\", \"enabled\": true, \"users\": [{\"username\": \"pat\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}], \"clients\": [{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/keys",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "psig": "\"algorithm\":\"RS256\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/clients?clientId=consumer-sp",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"consumer\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/keys",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cenc": "\"algorithm\":\"RSA-OAEP\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\"",
+        "c15": "\"algorithm\":\"RSA1_5\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\"",
+        "csig": "\"algorithm\":\"RS256\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"art\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"validateSignature\": \"true\", \"signingCertificate\": \"{{psig}}\", \"artifactBindingResponse\": \"true\", \"artifactResolutionServiceUrl\": \"{{self-url}}/realms/provider/protocol/saml/resolve\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"true\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.artifact.binding\": \"true\"}}",
+      "note": "signature at the response level"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f1tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f1cd": "client_data=([A-Za-z0-9_-]+)",
+        "f1sc": "session_code=([A-Za-z0-9_-]+)",
+        "f1auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art/login?client_id=app&tab_id={{f1tab}}&client_data={{f1cd}}&session_code={{f1sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f1auth}}"
+      },
+      "capture": {
+        "f1q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f1q}}",
+      "capture": {
+        "f1ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f1pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f1psc": "session_code=([A-Za-z0-9_-]+)",
+        "f1pex": "execution=([A-Za-z0-9_-]+)",
+        "f1pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f1psc}}&execution={{f1pex}}&client_id=consumer-sp&tab_id={{f1ptab}}&client_data={{f1pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f1pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f1eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art/endpoint?{{f1eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f1auth}}"
+      },
+      "note": "signature at the response level"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"true\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.artifact.binding\": \"true\"}}",
+      "note": "signature at the assertion level"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f2tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f2cd": "client_data=([A-Za-z0-9_-]+)",
+        "f2sc": "session_code=([A-Za-z0-9_-]+)",
+        "f2auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art/login?client_id=app&tab_id={{f2tab}}&client_data={{f2cd}}&session_code={{f2sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f2auth}}"
+      },
+      "capture": {
+        "f2q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f2q}}",
+      "capture": {
+        "f2ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f2pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f2psc": "session_code=([A-Za-z0-9_-]+)",
+        "f2pex": "execution=([A-Za-z0-9_-]+)",
+        "f2pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f2psc}}&execution={{f2pex}}&client_id=consumer-sp&tab_id={{f2ptab}}&client_data={{f2pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f2pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f2eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art/endpoint?{{f2eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f2auth}}"
+      },
+      "note": "signature at the assertion level"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.artifact.binding\": \"true\"}}",
+      "note": "no signature at all"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f3tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f3cd": "client_data=([A-Za-z0-9_-]+)",
+        "f3sc": "session_code=([A-Za-z0-9_-]+)",
+        "f3auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art/login?client_id=app&tab_id={{f3tab}}&client_data={{f3cd}}&session_code={{f3sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f3auth}}"
+      },
+      "capture": {
+        "f3q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f3q}}",
+      "capture": {
+        "f3ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f3pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f3psc": "session_code=([A-Za-z0-9_-]+)",
+        "f3pex": "execution=([A-Za-z0-9_-]+)",
+        "f3pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f3psc}}&execution={{f3pex}}&client_id=consumer-sp&tab_id={{f3ptab}}&client_data={{f3pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f3pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f3eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/art/endpoint?{{f3eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f3auth}}"
+      },
+      "note": "no signature at all"
+    }
+  ]
+}
