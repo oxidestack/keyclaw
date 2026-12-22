@@ -13,7 +13,9 @@ use crate::oidc::browser::Headers;
 use crate::realm::Realm;
 use crate::realm::model::{Client, ProtocolMapper};
 use crate::realm::saml_metadata::SignatureAlgorithm;
-use crate::theme::login_forms::{LoginForms, Page, RealmView, SamlPostView};
+use crate::theme::login_forms::{
+    FormMessage, LoginForms, MessageType, Page, RealmView, SamlPostView,
+};
 use crate::users::User;
 
 /// `SamlProtocol.SAML_NAME_ID`, `SAML_NAME_ID_FORMAT` (client session notes).
@@ -622,6 +624,7 @@ pub async fn authenticated(
             html,
             false,
             None,
+            None,
         )
         .await
     } else if let Some((algorithm, rsa)) = query_signer {
@@ -778,6 +781,7 @@ pub async fn post_form(
     html: bool,
     is_request: bool,
     root_id: Option<&str>,
+    message: Option<&str>,
 ) -> Result<Response, String> {
     use base64::Engine;
     let mut forms = LoginForms::new(RealmView::of(realm));
@@ -798,6 +802,11 @@ pub async fn post_form(
         saml_response: (!is_request).then_some(encoded),
         relay_state: relay_state.map(str::to_owned),
     });
+    if let Some(message) = message {
+        // An error the login forms provider still holds from a page it rendered before this one.
+        forms.messages = vec![FormMessage::new(message)];
+        forms.message_type = MessageType::Error;
+    }
     let locale = forms.locale();
     match forms.render(Page::SamlPostForm) {
         Ok(mut page) => {

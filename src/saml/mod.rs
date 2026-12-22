@@ -1134,8 +1134,10 @@ async fn passive_error(
         relay_state,
         post,
         STATUS_NO_PASSIVE,
+        None,
         headers,
         true,
+        None,
     )
     .await
     .map(Some)
@@ -1144,6 +1146,61 @@ async fn passive_error(
 /// `JBossSAMLURIConstants.STATUS_NO_PASSIVE` / `STATUS_REQUEST_DENIED`.
 const STATUS_NO_PASSIVE: &str = "urn:oasis:names:tc:SAML:2.0:status:NoPassive";
 const STATUS_REQUEST_DENIED: &str = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied";
+
+/// `SamlProtocol.sendError(client, clientData, ALREADY_LOGGED_IN)` (`SessionCodeChecks.initialVerifyAuthSession`): the
+/// login form's URL asked for after the login finished, with the identity cookie still valid. `AuthnFailed` with the
+/// message `authentication_expired` goes to `redirect` (already verified) over POST when the client forces it or the
+/// client data's response mode is `post`, with the client data's state as `RelayState`. No authentication session:
+/// the page has no `checkAuthSession` script. The login forms provider still holds the status and the error
+/// (`message`) of the page `restartAuthenticationSessionFromCookie` rendered first, so the form's status is 400 and
+/// it shows that error.
+pub async fn already_logged_in(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    redirect: &str,
+    response_mode: Option<&str>,
+    state: Option<&str>,
+    message: &str,
+) -> Result<Response, String> {
+    let post =
+        client_flag(client, "saml.force.post.binding") || response_mode == Some(POST_BINDING);
+    let tab = AuthSession {
+        tab_id: String::new(),
+        client_uuid: client.id.clone(),
+        client_id: client.client_id.clone(),
+        redirect_uri: redirect.to_owned(),
+        action: String::new(),
+        client_notes: Vec::new(),
+        active_code: None,
+        execution: None,
+        attempted_username: None,
+        client_data: String::new(),
+    };
+    let mut response = error_message(
+        request,
+        realm,
+        client,
+        redirect,
+        "",
+        &tab,
+        state,
+        post,
+        STATUS_AUTHN_FAILED,
+        Some("authentication_expired"),
+        Headers::default(),
+        false,
+        Some(message),
+    )
+    .await?;
+    if post {
+        response.status = 400;
+    }
+    Ok(response)
+}
+
+/// `JBossSAMLURIConstants.STATUS_AUTHNFAILED`.
+const STATUS_AUTHN_FAILED: &str = "urn:oasis:names:tc:SAML:2.0:status:AuthnFailed";
 
 /// `SamlProtocol.sendError(authSession, CONSENT_DENIED, null)`, the consent screen's cancel for a SAML client:
 /// `translateErrorToSAMLStatus` gives `RequestDenied` with no message, sent in a `Response` to the tab's redirect URI
@@ -1185,8 +1242,10 @@ pub async fn consent_denied(
         tab.note(RELAY_STATE),
         post,
         STATUS_REQUEST_DENIED,
+        None,
         headers,
         true,
+        None,
     )
     .await
 }
@@ -1214,8 +1273,10 @@ pub async fn invalid_name_id_policy(
         tab.note(RELAY_STATE),
         post,
         STATUS_INVALID_NAME_ID_POLICY,
+        None,
         headers,
         false,
+        None,
     )
     .await?;
     // The login form's POST: `BrowserHistoryHelper` adds its `history.replaceState` script to the page.
@@ -1252,8 +1313,10 @@ async fn error_message(
     relay_state: Option<&str>,
     post: bool,
     status: &str,
+    status_message: Option<&str>,
     headers: Headers,
     page_root: bool,
+    message: Option<&str>,
 ) -> Result<Response, String> {
     use xml::el;
     let issuer = crate::oidc::verify::realm_url(request, realm);
@@ -1265,13 +1328,17 @@ async fn error_message(
         .attr("IssueInstant", instant(crate::clock::current_time_millis()))
         .attr("Version", "2.0")
         .child(el("saml", "Issuer").text(issuer))
-        .child(
-            el("samlp", "Status").child(
+        .child({
+            let status = el("samlp", "Status").child(
                 el("samlp", "StatusCode")
                     .attr("Value", "urn:oasis:names:tc:SAML:2.0:status:Responder")
                     .child(el("samlp", "StatusCode").attr("Value", status)),
-            ),
-        );
+            );
+            match status_message {
+                Some(message) => status.child(el("samlp", "StatusMessage").text(message)),
+                None => status,
+            }
+        });
     if soap::active() {
         // The profile service's `buildErrorResponse`: the unsigned document in the SOAP body, the cookies set so far.
         let body = {
@@ -1298,6 +1365,7 @@ async fn error_message(
         // The authentication session still exists when the page is rendered (`checkAuthSession`), unless
         // `samlErrorMessage` was called without it.
         page_root.then_some(root_id),
+        message,
     )
     .await
 }

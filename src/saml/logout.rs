@@ -466,6 +466,7 @@ pub async fn frontchannel_logout(
             false,
             true,
             None,
+            None,
         )
         .await?;
         // The logout endpoint's `@NoCache`: `Cache-Control: no-cache` follows the length.

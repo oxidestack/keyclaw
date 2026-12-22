@@ -140,7 +140,7 @@ pub async fn auth_session(
         .await?
         .is_some()
     {
-        already_logged_in(request, realm, client, client_data, &mut cookies, event)
+        already_logged_in(request, realm, client, client_data, &mut cookies, event).await?
     } else {
         event.error("cookie_not_found");
         let message =
@@ -220,23 +220,28 @@ pub async fn found_tab(
 /// `initialVerifyAuthSession` with a valid identity cookie and no authentication session: with a client and a
 /// `client_data` parameter the client gets `ALREADY_LOGGED_IN` (`OIDCLoginProtocol.sendError`), else the
 /// `alreadyLoggedIn` info page (no link back without a client).
-fn already_logged_in(
+async fn already_logged_in(
     request: &Request,
     realm: &Realm,
     client: Option<&Client>,
     client_data: Option<ClientData>,
     cookies: &mut Cookies<'_>,
     event: &mut EventBuilder,
-) -> Response {
+) -> Result<Response, String> {
     if let (Some(client), Some(data)) = (client, client_data) {
-        return match send_already_logged_in(request, realm, client, &data, event) {
-            Ok(r) => {
-                event.detail("redirected_to_client", Some("true"));
-                event.error("already_logged_in");
-                r
-            }
-            Err(page) => page,
-        };
+        if client.protocol.as_deref() == Some("saml") {
+            return send_saml_already_logged_in(request, realm, client, &data, event).await;
+        }
+        return Ok(
+            match send_already_logged_in(request, realm, client, &data, event) {
+                Ok(r) => {
+                    event.detail("redirected_to_client", Some("true"));
+                    event.error("already_logged_in");
+                    r
+                }
+                Err(page) => page,
+            },
+        );
     }
     // The provider still holds the status of the cookie-not-found page it rendered first.
     let client = client.map(|c| with_auth_base(request, realm, c));
@@ -255,7 +260,62 @@ fn already_logged_in(
         .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
     event.detail("redirected_to_client", Some("false"));
     event.error("already_logged_in");
-    r
+    Ok(r)
+}
+
+/// `SamlProtocol.sendError(client, clientData, ALREADY_LOGGED_IN)`: the client data's redirect URI verified against the
+/// client (`RedirectUtils.verifyRedirectUri`; a failure is the `invalidRedirectUriMessage` error page), then
+/// [`crate::saml::already_logged_in`]'s response to it.
+async fn send_saml_already_logged_in(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    data: &ClientData,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    event.detail("redirect_uri", data.redirect_uri.as_deref());
+    let Some(verified) = crate::oidc::authorize::verify_redirect(
+        request,
+        realm,
+        client,
+        data.redirect_uri.as_deref(),
+        false,
+    ) else {
+        event.error("invalid_redirect_uri");
+        let client = with_auth_base(request, realm, client);
+        let mut r = crate::theme::resources::error_page_with(
+            realm,
+            request,
+            Some(&client),
+            400,
+            "invalidRedirectUriMessage",
+            &[],
+        );
+        r.headers
+            .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
+        return Ok(r);
+    };
+    let mut r = crate::saml::already_logged_in(
+        request,
+        realm,
+        client,
+        &verified,
+        data.response_mode.as_deref(),
+        data.state.as_deref(),
+        // `restartAuthenticationSessionFromCookie`: the invalid-code page when a restart cookie was there, else
+        // the cookie-not-found page.
+        if crate::oidc::identity::request_cookie(request, cookies::AUTH_RESTART).is_some() {
+            "invalidCodeMessage"
+        } else {
+            "cookieNotFoundMessage"
+        },
+    )
+    .await?;
+    r.headers
+        .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
+    event.detail("redirected_to_client", Some("true"));
+    event.error("already_logged_in");
+    Ok(r)
 }
 
 /// `OIDCLoginProtocol.sendError(client, clientData, ALREADY_LOGGED_IN)`: the client data's response type and
