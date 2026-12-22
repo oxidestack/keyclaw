@@ -524,7 +524,7 @@ pub async fn authenticated(
     }
     // `SamlProtocolUtils.setupEncryption`: an unusable encryption certificate or algorithm is the error
     // page (`ErrorPage.error(..., FAILED_TO_PROCESS_RESPONSE)`), the user session already established.
-    let encryption = match super::encrypt::setup(client) {
+    let encryption = match super::encrypt::setup(&realm.id, client) {
         Ok(e) => e,
         Err(e) => {
             log_failed(&e);

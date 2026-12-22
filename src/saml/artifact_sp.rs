@@ -5,8 +5,8 @@
 //! `saml_artifact_resolution_service_url`, reads the `ArtifactResponse` and handles the message in it as if the SP had
 //! sent it over the endpoint's binding: a `Response` as `handleSamlResponse`, a request as `handleSamlRequest`.
 //!
-//! The POST is a plain HTTP/1.1 request here (`post_soap`): `crate::outgoing` is not extended with a SOAP post in this
-//! ticket, so the `https` scheme, proxies, `max-retries` and redirects of the shared client are not applied ).
+//! The POST of an `http` URL is a plain HTTP/1.1 request here (`post_soap`); an `https` one goes through the shared
+//! client (`crate::outgoing`), so proxies, `max-retries` and redirects are not applied to `http` ones.
 
 use super::xml::{self, ASSERTION_NS, PROTOCOL_NS, el};
 use crate::http1::{Request, Response};
@@ -340,6 +340,17 @@ fn standalone(node: &roxmltree::Node, text: &str) -> String {
 pub(super) async fn post_soap(url: &str, body: &str) -> Result<(u16, Vec<u8>), String> {
     use http_body_util::{BodyExt, Full};
     use hyper_util::rt::TokioIo;
+    // `https` goes through the shared client (`crate::outgoing`: trust store, proxies, retries).
+    if url.starts_with("https://") {
+        return crate::outgoing::blocking(|| {
+            crate::outgoing::post_bytes(
+                url,
+                "text/xml; charset=ISO-8859-1",
+                body.as_bytes().to_vec(),
+            )
+        })
+        .map(|r| (r.status, r.body));
+    }
     let rest = url
         .strip_prefix("http://")
         .ok_or_else(|| format!("Target host is not specified: {url}"))?;

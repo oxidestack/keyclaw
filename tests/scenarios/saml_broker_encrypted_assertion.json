@@ -1,0 +1,564 @@
+{
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[^\":]+)::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "[?&]RelayState=(?<masked>[A-Za-z0-9_.%-]+)",
+    "name=\"RelayState\" value=\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp|start|lastAccess)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id|userId)\":\"(?<masked>[^\"]+)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>[A-Za-z0-9_-]+)",
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName",
+      "CipherValue"
+    ]
+  },
+  "note": "SAMLEndpoint.handleLoginResponse of an encrypted assertion: SAMLDecryptionKeysLocator picks the realm's ENC keys (by the provider's encryptionAlgorithm, the EncryptedKey's algorithm and the KeyName), the assertion is decrypted (rsa-oaep-mgf1p and xmlenc11 rsa-oaep, rsa-1_5; aes-cbc and aes-gcm) and read as a plain one, its signature checked on the decrypted element; a key that cannot decrypt is a 400.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"provider\", \"enabled\": true, \"users\": [{\"username\": \"pat\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}], \"clients\": [{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/keys",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "psig": "\"algorithm\":\"RS256\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/clients?clientId=consumer-sp",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"consumer\", \"enabled\": true, \"eventsEnabled\": true, \"clients\": [{\"clientId\": \"app\", \"publicClient\": true, \"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/components",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"rsa15\", \"providerId\": \"rsa-enc-generated\", \"providerType\": \"org.keycloak.keys.KeyProvider\", \"config\": {\"priority\": [\"50\"], \"algorithm\": [\"RSA1_5\"], \"keySize\": [\"2048\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/keys",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cenc": "\"algorithm\":\"RSA-OAEP\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\"",
+        "c15": "\"algorithm\":\"RSA1_5\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\"",
+        "csig": "\"algorithm\":\"RS256\",\"publicKey\":\"[^\"]+\",\"certificate\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"enc\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"wantAssertionsEncrypted\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"enc-signed\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"wantAssertionsEncrypted\": \"true\", \"validateSignature\": \"true\", \"wantAssertionsSigned\": \"true\", \"signingCertificate\": \"{{psig}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"enc-rsa15\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"wantAssertionsEncrypted\": \"true\", \"encryptionAlgorithm\": \"RSA1_5\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"plain\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"nameIDPolicyFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.encrypt\": \"true\", \"saml.encryption.certificate\": \"{{cenc}}\"}}",
+      "note": "encrypted with the default algorithms (xmlenc11 rsa-oaep, SHA-256, MGF1 SHA-256, aes256-gcm)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f1tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f1cd": "client_data=([A-Za-z0-9_-]+)",
+        "f1sc": "session_code=([A-Za-z0-9_-]+)",
+        "f1auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/login?client_id=app&tab_id={{f1tab}}&client_data={{f1cd}}&session_code={{f1sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f1auth}}"
+      },
+      "capture": {
+        "f1q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f1q}}",
+      "capture": {
+        "f1ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f1pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f1psc": "session_code=([A-Za-z0-9_-]+)",
+        "f1pex": "execution=([A-Za-z0-9_-]+)",
+        "f1pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f1psc}}&execution={{f1pex}}&client_id=consumer-sp&tab_id={{f1ptab}}&client_data={{f1pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f1pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f1eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/endpoint?{{f1eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f1auth}}"
+      },
+      "note": "encrypted with the default algorithms (xmlenc11 rsa-oaep, SHA-256, MGF1 SHA-256, aes256-gcm)"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.encrypt\": \"true\", \"saml.encryption.certificate\": \"{{cenc}}\", \"saml.encryption.keyAlgorithm\": \"http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p\", \"saml.encryption.algorithm\": \"http://www.w3.org/2001/04/xmlenc#aes128-cbc\"}}",
+      "note": "rsa-oaep-mgf1p (SHA-1) with aes128-cbc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f2tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f2cd": "client_data=([A-Za-z0-9_-]+)",
+        "f2sc": "session_code=([A-Za-z0-9_-]+)",
+        "f2auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/login?client_id=app&tab_id={{f2tab}}&client_data={{f2cd}}&session_code={{f2sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f2auth}}"
+      },
+      "capture": {
+        "f2q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f2q}}",
+      "capture": {
+        "f2ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f2pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f2psc": "session_code=([A-Za-z0-9_-]+)",
+        "f2pex": "execution=([A-Za-z0-9_-]+)",
+        "f2pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f2psc}}&execution={{f2pex}}&client_id=consumer-sp&tab_id={{f2ptab}}&client_data={{f2pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f2pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f2eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/endpoint?{{f2eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f2auth}}"
+      },
+      "note": "rsa-oaep-mgf1p (SHA-1) with aes128-cbc"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.encrypt\": \"true\", \"saml.encryption.certificate\": \"{{cenc}}\", \"saml.encryption.keyAlgorithm\": \"http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p\", \"saml.encryption.algorithm\": \"http://www.w3.org/2001/04/xmlenc#aes192-cbc\"}}",
+      "note": "rsa-oaep-mgf1p with aes192-cbc"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f3tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f3cd": "client_data=([A-Za-z0-9_-]+)",
+        "f3sc": "session_code=([A-Za-z0-9_-]+)",
+        "f3auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/login?client_id=app&tab_id={{f3tab}}&client_data={{f3cd}}&session_code={{f3sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f3auth}}"
+      },
+      "capture": {
+        "f3q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f3q}}",
+      "capture": {
+        "f3ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f3pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f3psc": "session_code=([A-Za-z0-9_-]+)",
+        "f3pex": "execution=([A-Za-z0-9_-]+)",
+        "f3pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f3psc}}&execution={{f3pex}}&client_id=consumer-sp&tab_id={{f3ptab}}&client_data={{f3pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f3pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f3eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/endpoint?{{f3eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f3auth}}"
+      },
+      "note": "rsa-oaep-mgf1p with aes192-cbc"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.encrypt\": \"true\", \"saml.encryption.certificate\": \"{{cenc}}\"}}",
+      "note": "an encrypted assertion where encryption is not required is read as well"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f8tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f8cd": "client_data=([A-Za-z0-9_-]+)",
+        "f8sc": "session_code=([A-Za-z0-9_-]+)",
+        "f8auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/plain/login?client_id=app&tab_id={{f8tab}}&client_data={{f8cd}}&session_code={{f8sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f8auth}}"
+      },
+      "capture": {
+        "f8q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f8q}}",
+      "capture": {
+        "f8ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f8pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f8psc": "session_code=([A-Za-z0-9_-]+)",
+        "f8pex": "execution=([A-Za-z0-9_-]+)",
+        "f8pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f8psc}}&execution={{f8pex}}&client_id=consumer-sp&tab_id={{f8ptab}}&client_data={{f8pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f8pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f8eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/plain/endpoint?{{f8eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f8auth}}"
+      },
+      "note": "an encrypted assertion where encryption is not required is read as well"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/provider/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"consumer-sp\", \"protocol\": \"saml\", \"enabled\": true, \"redirectUris\": [\"*\"], \"attributes\": {\"saml.client.signature\": \"false\", \"saml.server.signature\": \"false\", \"saml.assertion.signature\": \"false\", \"saml_force_post_binding\": \"false\", \"saml.authnstatement\": \"true\", \"saml.encrypt\": \"true\", \"saml.encryption.certificate\": \"{{csig}}\"}}",
+      "note": "encrypted for the realm's signing key: it is no decryption key"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "f6tab": "tab_id=([A-Za-z0-9_-]+)",
+        "f6cd": "client_data=([A-Za-z0-9_-]+)",
+        "f6sc": "session_code=([A-Za-z0-9_-]+)",
+        "f6auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/login?client_id=app&tab_id={{f6tab}}&client_data={{f6cd}}&session_code={{f6sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f6auth}}"
+      },
+      "capture": {
+        "f6q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/saml?{{f6q}}",
+      "capture": {
+        "f6ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "f6pcd": "client_data=([A-Za-z0-9_-]+)",
+        "f6psc": "session_code=([A-Za-z0-9_-]+)",
+        "f6pex": "execution=([A-Za-z0-9_-]+)",
+        "f6pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{f6psc}}&execution={{f6pex}}&client_id=consumer-sp&tab_id={{f6ptab}}&client_data={{f6pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f6pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "f6eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      },
+      "note": "the provider's response, encrypted"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/enc/endpoint?{{f6eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{f6auth}}"
+      },
+      "note": "encrypted for the realm's signing key: it is no decryption key"
+    }
+  ]
+}

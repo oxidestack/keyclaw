@@ -21,6 +21,7 @@ pub mod backchannel;
 pub mod broker;
 pub mod broker_endpoint;
 pub mod broker_logout;
+pub mod decrypt;
 pub mod encrypt;
 pub mod idp_logout;
 pub mod login;
