@@ -1,0 +1,75 @@
+{
+  "note": "ErrorEventOnCustomRegistrationFlowTest: a reset credentials flow with the testsuite JAR's test-suite-fire-error-event first (priority 5): the choose-user page is shown and a RESET_PASSWORD_ERROR event of user fake-userid, error fire-error-event, is stored.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"expires_in\":(?<masked>[0-9]+)",
+    "(client_data)=(?<masked>[^&\"']+)"
+  ],
+  "files": {
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"cr\", \"enabled\": true, \"eventsEnabled\": true, \"resetCredentialsFlow\": \"cr-reset\", \"authenticationFlows\": [{\"alias\": \"cr-reset\", \"description\": \"\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"test-suite-fire-error-event\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 5, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-credentials-choose-user\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 10, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-credential-email\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 20, \"userSetupAllowed\": false}, {\"authenticator\": \"reset-password\", \"authenticatorFlow\": false, \"requirement\": \"REQUIRED\", \"priority\": 30, \"userSetupAllowed\": false}]}], \"users\": [{\"username\": \"test-user@localhost\", \"enabled\": true, \"email\": \"test-user@localhost\", \"firstName\": \"Test\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"test-app\", \"secret\": \"secret\", \"publicClient\": false, \"redirectUris\": [\"http://127.0.0.1:8500/callback/oauth\"]}], \"resetPasswordAllowed\": true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/cr/login-actions/reset-credentials?client_id=test-app"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/cr/events?type=RESET_PASSWORD_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -1143,10 +1143,10 @@ async fn continue_flow(
         pass_through: None,
     };
     let (walked, top) = walk_with_loa(&root.id, &tab, &flow, &ctx, &user);
-    if let Err(details) = top {
+    if let Err(details) = &top {
         return boxed(|| {
             acr_not_fulfilled(
-                request, realm, client, root, tab, cookies, headers, event, &details,
+                request, realm, client, root, tab, cookies, headers, event, details,
             )
         })
         .await;
@@ -1567,6 +1567,10 @@ async fn limits_page(
     response
 }
 
+/// A top flow's `onTopFlowSuccess` callback failed: the event's `authentication_error_detail` and the error page's
+/// message.
+type TopFailure = (String, &'static str);
+
 /// `processFlow` on with the authentication's step-up state (`AcrStore`): the walk, the store saved into the tab's
 /// state, and `onTopFlowSuccess` when the flow is successful (`Err`: `ACR_NOT_FULFILLED` with its event details).
 fn walk_with_loa<'f>(
@@ -1575,7 +1579,7 @@ fn walk_with_loa<'f>(
     flow: &'f [crate::realm::model::Execution],
     ctx: &browser::Ctx<'_>,
     user: &User,
-) -> (Option<Walked<'f>>, Result<(), String>) {
+) -> (Option<Walked<'f>>, Result<(), TopFailure>) {
     let mut store = browser::acr_store(root_id, tab);
     // `getRequestedLevelOfAuthentication` with the flow's user set: the `kc_action`'s level too.
     store.kc_action = Some(super::acr::kc_action_level(tab, user, flow, ctx.configs));
@@ -1583,7 +1587,19 @@ fn walk_with_loa<'f>(
     let walked = browser::walk_flow_loa(flow, ctx, &loa);
     let mut store = loa.into_inner();
     let top = match walked {
-        Some(Walked::Successful) => store.on_top_flow_success(),
+        // `executeTopFlowSuccessCallbacks`: in the order the callbacks registered (the step-up conditions' sub-flows
+        // succeed before the flow the custom callback sits in, where the old suite puts it).
+        Some(Walked::Successful) => store
+            .on_top_flow_success()
+            .map_err(|d| (d, "acrNotFulfilled"))
+            .and_then(|()| {
+                if browser::custom_callback_reached() {
+                    // `AuthenticationFlowException(GENERIC_AUTHENTICATION_ERROR, "detail", message)`.
+                    Err(("detail".to_owned(), browser::CUSTOM_CALLBACK_MESSAGE))
+                } else {
+                    Ok(())
+                }
+            }),
         _ => Ok(()),
     };
     browser::save_acr_store(root_id, &tab.tab_id, &store);
@@ -1602,7 +1618,7 @@ async fn acr_not_fulfilled(
     cookies: Cookies<'_>,
     mut headers: Headers,
     event: &mut EventBuilder,
-    details: &str,
+    (details, message): &TopFailure,
 ) -> Result<Response, String> {
     // `continueAuthenticationAfterSuccessfulAction` removed `CURRENT_AUTHENTICATION_EXECUTION` before the top flow's
     // callbacks ran: the page's history URL names no execution.
@@ -1619,7 +1635,7 @@ async fn acr_not_fulfilled(
         headers,
         true,
         400,
-        "acrNotFulfilled",
+        message,
         &[],
     )
     .await;
@@ -1810,9 +1826,9 @@ async fn second_factor(
                 pass_through: None,
             };
             let (walked, top) = walk_with_loa(&root.id, &tab, flow, &ctx, &user);
-            if let Err(details) = top {
+            if let Err(details) = &top {
                 return acr_not_fulfilled(
-                    request, realm, client, root, tab, cookies, headers, event, &details,
+                    request, realm, client, root, tab, cookies, headers, event, details,
                 )
                 .await;
             }
@@ -2094,9 +2110,9 @@ async fn webauthn(
         pass_through: None,
     };
     let (walked, top) = walk_with_loa(&root.id, &tab, flow, &ctx, &user);
-    if let Err(details) = top {
+    if let Err(details) = &top {
         return acr_not_fulfilled(
-            request, realm, client, root, tab, cookies, headers, event, &details,
+            request, realm, client, root, tab, cookies, headers, event, details,
         )
         .await;
     }
@@ -2684,9 +2700,9 @@ async fn click_through(
             pass_through: None,
         };
         let (walked, top) = walk_with_loa(&root.id, &tab, flow, &ctx, &user);
-        if let Err(details) = top {
+        if let Err(details) = &top {
             return acr_not_fulfilled(
-                request, realm, client, root, tab, cookies, headers, event, &details,
+                request, realm, client, root, tab, cookies, headers, event, details,
             )
             .await;
         }

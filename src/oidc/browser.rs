@@ -938,6 +938,15 @@ thread_local! {
     /// The top-level flow of the walk in progress, for `conditional-sub-flow-executed`, which looks for the sub-flow it
     /// checks in the whole top-level flow (`context.getTopLevelFlow()`); set only for a flow that holds such a condition.
     static TOP_FLOW: RefCell<Option<Vec<Execution>>> = const { RefCell::new(None) };
+    /// The test providers' `custom-callback-authenticator` ran successfully in the walk in progress: its
+    /// `onTopFlowSuccess` runs when the top flow is successful ([`custom_callback_reached`]).
+    static CALLBACK_REACHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the last [`walk`] on this thread reached a successful `custom-callback-authenticator` (its factory id is
+/// among `AuthenticatorUtil.getAuthCallbacksFactoryIds`, so `onTopFlowSuccess` runs).
+pub fn custom_callback_reached() -> bool {
+    CALLBACK_REACHED.with(std::cell::Cell::get)
 }
 
 fn holds_sub_flow_condition(executions: &[Execution]) -> bool {
@@ -951,6 +960,7 @@ fn walk<'a>(executions: &'a [Execution], ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<
     if let Some(p) = ctx.pass_through {
         p.reached.store(false, std::sync::atomic::Ordering::Relaxed);
     }
+    CALLBACK_REACHED.with(|c| c.set(false));
     if !holds_sub_flow_condition(executions) {
         return walk_level(executions, ctx, loa, true);
     }
@@ -1301,6 +1311,11 @@ fn run<'a>(e: &'a Execution, ctx: &Ctx<'_>, loa: Loa<'_>) -> Option<Walked<'a>> 
         // `PushButtonAuthenticator.authenticate`: no `requiresUser`, always its page.
         a if crate::providers::testsuite::is_push_button(a) => {
             Some(Walked::Challenge(e, Form::PushButton))
+        }
+        // The test providers' `CustomAuthenticationFlowCallback`: no `requiresUser`, `authenticate` is `success()`.
+        a if is_custom_callback(a) => {
+            CALLBACK_REACHED.with(|c| c.set(true));
+            Some(Walked::Successful)
         }
         // The test providers' `ExpectedParamAuthenticator` is decided ahead of the walk from the tab's notes
         // ([`expected_param_outcomes`]): it is among `completed` or `ATTEMPTED` then, else not walkable.
@@ -1726,6 +1741,24 @@ pub fn form_of(flow: &[Execution], id: &str) -> Option<Form> {
 
 /// The test providers' `PassThroughAuthenticator` (`testsuite-dummy-passthrough`).
 pub const PASSTHROUGH: &str = "testsuite-dummy-passthrough";
+/// The test providers' `CustomAuthenticationFlowCallbackFactory.PROVIDER_ID`.
+const CUSTOM_CALLBACK: &str = "custom-callback-authenticator";
+/// `CustomAuthenticationFlowCallback.EXPECTED_ERROR_MESSAGE`, the user message of its `onTopFlowSuccess` exception.
+pub const CUSTOM_CALLBACK_MESSAGE: &str = "Custom Authentication Flow Callback message";
+/// The test providers' `ErrorEventAuthenticator.PROVIDER_ID`, `FAKE_USERID` and `ERROR_MESSAGE`.
+pub const FIRE_ERROR_EVENT: &str = "test-suite-fire-error-event";
+pub const FIRE_ERROR_EVENT_USER: &str = "fake-userid";
+pub const FIRE_ERROR_EVENT_ERROR: &str = "fire-error-event";
+
+/// Whether `authenticator` names the test providers' custom flow callback and their JAR is deployed.
+pub fn is_custom_callback(authenticator: Option<&str>) -> bool {
+    authenticator == Some(CUSTOM_CALLBACK) && super::password::test_providers_deployed()
+}
+
+/// Whether `authenticator` names the test providers' `ErrorEventAuthenticator` and their JAR is deployed.
+pub fn is_fire_error_event(authenticator: Option<&str>) -> bool {
+    authenticator == Some(FIRE_ERROR_EVENT) && super::password::test_providers_deployed()
+}
 
 /// The test providers' pass-through as the walks see it: `PassThroughAuthenticator.authenticate`
 /// (`findUserByNameOrEmail` of its static username, then `setUser` and `success`, else `failure(UNKNOWN_USER)`) reads

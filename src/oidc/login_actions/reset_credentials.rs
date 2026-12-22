@@ -813,6 +813,7 @@ fn known_authenticator(id: &str) -> bool {
 fn is_handled(id: &str) -> bool {
     id == CLICK_THROUGH && crate::providers::click_through::is(Some(CLICK_THROUGH))
         || id == browser::PASSTHROUGH && crate::oidc::password::test_providers_deployed()
+        || browser::is_fire_error_event(Some(id))
         || super::script_authenticator::is_deployed(id)
 }
 
@@ -2504,6 +2505,13 @@ impl Run<'_> {
                 self.set_user(Some(user));
                 self.succeeded(&e.id);
             }
+            // The test providers' `ErrorEventAuthenticator`: an error event of the fake user at once, then `success`.
+            a if browser::is_fire_error_event(Some(a)) => {
+                use browser::{FIRE_ERROR_EVENT_ERROR, FIRE_ERROR_EVENT_USER};
+                event.user(Some(FIRE_ERROR_EVENT_USER));
+                event.error(FIRE_ERROR_EVENT_ERROR);
+                self.succeeded(&e.id);
+            }
             other => {
                 return Err(format!(
                     "the reset credentials authenticator {other} is not supported"
@@ -2891,6 +2899,7 @@ impl Run<'_> {
             | IDP_REDIRECTOR
             | SPNEGO
             | browser::PASSTHROUGH => true,
+            a if browser::is_fire_error_event(Some(a)) => true,
             PASSWORD_FORM => user.is_some_and(|u| u.password().is_some()),
             a => match credential_of(a) {
                 Some(c) => user.is_some_and(|u| u.credentials.iter().any(|x| x.kind == c.kind)),
