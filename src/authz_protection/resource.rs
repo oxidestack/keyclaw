@@ -4,6 +4,8 @@
 use serde_json::{Value, json};
 
 use super::Protection;
+use crate::admin::clients::{OWNER_REP, RESOURCE_REP, SCOPE_REP, serialize};
+use crate::admin::events::{AdminEventBuilder, Operation};
 use crate::authz::RowExt;
 use crate::authz::resource_server::{self as model, Error as ModelError};
 use crate::http1::Response;
@@ -59,6 +61,105 @@ static UMA_RESOURCE_LOOSE: Class = Class {
         ("icon_uri", Shape::Str),
     ],
 };
+
+/// `UmaResourceRepresentation` as `JsonSerialization` writes it: the resource's properties, then `resource_scopes`
+/// (always) beside `scopes` (when not empty).
+static UMA_EVENT: Class = Class {
+    name: "UmaResourceRepresentation",
+    properties: &[
+        ("name", Shape::Str),
+        ("type", Shape::Str),
+        ("owner", Shape::Class(&OWNER_REP)),
+        ("ownerManagedAccess", Shape::Bool),
+        ("displayName", Shape::Str),
+        ("attributes", Shape::Map(&STRINGS)),
+        ("_id", Shape::Str),
+        ("uris", STRINGS),
+        ("resource_scopes", Shape::List(&Shape::Class(&SCOPE_REP))),
+        ("scopes", Shape::List(&Shape::Class(&SCOPE_REP))),
+        ("icon_uri", Shape::Str),
+    ],
+};
+
+/// `@JsonInclude(NON_EMPTY)` on a resource's `scopes`.
+fn non_empty_scopes(class: &str, name: &str, text: String) -> Option<String> {
+    if class.ends_with("ResourceRepresentation") && name == "scopes" && text == "[]" {
+        return None;
+    }
+    Some(text)
+}
+
+/// The scope names the resource server has: a scope of the request that is not among them is created by `toModel`,
+/// which then sets its id on the representation the event carries.
+fn scope_names(px: &Protection<'_>) -> Vec<String> {
+    px.st
+        .rows("resource_server_scope")
+        .iter()
+        .filter(|r| r.s("resource_server_id") == px.rs())
+        .flat_map(|r| [r.s("id").to_owned(), r.s("name").to_owned()])
+        .collect()
+}
+
+/// The request's representation as the event records it: `_id` for `id`, the ids `toModel` set on the scopes it
+/// created. `uma` adds `resource_scopes` (`UmaResourceRepresentation`).
+fn event_rep(px: &Protection<'_>, rep: &Value, known: &[String], uma: bool) -> String {
+    let mut rep = rep.clone();
+    if let Some(Value::Array(scopes)) = rep.get_mut("scopes") {
+        for scope in scopes {
+            let name = text(field(scope, "name")).unwrap_or_default();
+            if field(scope, "id").is_none()
+                && !known.contains(&name)
+                && let Some(row) = px
+                    .st
+                    .rows("resource_server_scope")
+                    .iter()
+                    .find(|r| r.s("resource_server_id") == px.rs() && r.s("name") == name)
+            {
+                scope["id"] = json!(row.s("id"));
+            }
+        }
+    }
+    if let Some(id) = rep.as_object_mut().and_then(|m| m.remove("id")) {
+        rep["_id"] = id;
+    }
+    if uma {
+        let scopes = rep.get("scopes").cloned().unwrap_or(json!([]));
+        rep["resource_scopes"] = scopes;
+    }
+    let Some(tree) = crate::json::parse(&rep.to_string()) else {
+        return String::new();
+    };
+    let class = if uma { &UMA_EVENT } else { &RESOURCE_REP };
+    serialize(&tree, Shape::Class(class), &non_empty_scopes).unwrap_or_default()
+}
+
+/// `ProtectionService.createAdminEventBuilder`: the event's auth is the resource server's client and its service
+/// account in the event realm; `ResourceSetService.audit` sets the resource type, the operation and the path.
+fn event(px: &Protection<'_>, op: Operation, path: &str, rep: String) -> AdminEventBuilder {
+    let account =
+        crate::authz::resource_server::service_account(&px.st, px.rs()).unwrap_or_default();
+    AdminEventBuilder::of(
+        px.realm,
+        (&px.realm.id, &px.realm.name),
+        px.rs(),
+        &account,
+        px.request,
+    )
+    .resource("AUTHORIZATION_RESOURCE")
+    .operation(op)
+    .resource_path(&[path])
+    .representation(rep)
+}
+
+/// `resourcePath(session.getContext().getUri())`: the request path below the realm.
+fn relative_path(px: &Protection<'_>) -> String {
+    let path = px.request.path();
+    path.strip_prefix("/realms/")
+        .and_then(|p| p.split_once('/'))
+        .map_or(path, |(_, rest)| rest)
+        .trim_end_matches('/')
+        .to_owned()
+}
 
 /// The body as a `ResourceRepresentation`-shaped value: `uri` folded into `uris`, `resource_scopes` into `scopes`,
 /// string scopes and owners as objects. `Ok(None)` for no content or `null`.
@@ -286,16 +387,25 @@ pub(super) async fn handle(mut px: Protection<'_>, rest: &[&str]) -> Result<Resp
             }
             // `toModel` of a representation with an id updates that resource: the protection API ignores a
             // client-chosen `_id` only in the sense that it creates one when none exists.
+            let known = scope_names(&px);
             let id = match model::resource_to_model(&mut px.st, &realm, &rs, &rep) {
                 Ok(id) => id,
                 Err(e) => return Ok(model_error(&px, &e)),
             };
+            let mut event_source = rep.clone();
+            event_source["id"] = json!(id);
+            let ev = event(
+                &px,
+                Operation::Create,
+                &format!("{}/{id}", relative_path(&px)),
+                event_rep(&px, &event_source, &known, true),
+            );
             let answer = match model::resource_rep(&px.st, &rs, &id, true) {
                 Ok(j) => write(&uma_of_rep(j)),
                 Err(e) => return Ok(model_error(&px, &e)),
             };
             let realm = px.realm;
-            match px.commit().await {
+            match px.commit_with(Some(ev)).await {
                 Ok(()) => {
                     let r = Response::new(201)
                         .header("content-length", answer.len().to_string())
@@ -337,11 +447,18 @@ pub(super) async fn handle(mut px: Protection<'_>, rest: &[&str]) -> Result<Resp
             rep["id"] = json!(id);
             let realm = px.realm.id.clone();
             let rs = px.rs().to_owned();
+            let known = scope_names(&px);
             if let Err(e) = model::resource_to_model(&mut px.st, &realm, &rs, &rep) {
                 return Ok(model_error(&px, &e));
             }
+            let ev = event(
+                &px,
+                Operation::Update,
+                &relative_path(&px),
+                event_rep(&px, &rep, &known, false),
+            );
             let (realm, request) = (px.realm, px.request);
-            match px.commit().await {
+            match px.commit_with(Some(ev)).await {
                 Ok(()) => crate::admin::no_content(request, Some(realm)),
                 Err(r) => r,
             }
@@ -355,9 +472,15 @@ pub(super) async fn handle(mut px: Protection<'_>, rest: &[&str]) -> Result<Resp
                 return Ok(empty(&px, 404));
             }
             let rs = px.rs().to_owned();
+            // The representation is taken before the delete, to reach the lazily loaded fields.
+            let rep = match model::resource_rep(&px.st, &rs, &id, true) {
+                Ok(j) => write(&j),
+                Err(e) => return Ok(model_error(&px, &e)),
+            };
             model::delete_resource(&mut px.st, &rs, &id, true);
+            let ev = event(&px, Operation::Delete, &relative_path(&px), rep);
             let (realm, request) = (px.realm, px.request);
-            match px.commit().await {
+            match px.commit_with(Some(ev)).await {
                 Ok(()) => crate::admin::no_content(request, Some(realm)),
                 Err(r) => r,
             }

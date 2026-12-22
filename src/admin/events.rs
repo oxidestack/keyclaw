@@ -70,13 +70,31 @@ pub struct AdminEventBuilder {
 impl AdminEventBuilder {
     /// `new AdminEventBuilder(realm, auth, session, clientConnection)`.
     pub fn new(realm: &Realm, auth: &AdminAuth, request: &Request) -> AdminEventBuilder {
+        Self::of(
+            realm,
+            (&auth.realm.id, &auth.realm.name),
+            &auth.client.id,
+            &auth.user.id,
+            request,
+        )
+    }
+
+    /// `new AdminEventBuilder(realm, new AdminAuth(authRealm, token, user, client), ...)` for a caller that is not an
+    /// admin: the UMA protection API's resource server and its service account (`ProtectionService`).
+    pub fn of(
+        realm: &Realm,
+        auth_realm: (&str, &str),
+        auth_client_id: &str,
+        auth_user_id: &str,
+        request: &Request,
+    ) -> AdminEventBuilder {
         AdminEventBuilder {
             realm_id: realm.id.clone(),
             store: realm.column_bool("admin_events_enabled"),
-            auth_realm_id: auth.realm.id.clone(),
-            auth_realm_name: auth.realm.name.clone(),
-            auth_client_id: auth.client.id.clone(),
-            auth_user_id: auth.user.id.clone(),
+            auth_realm_id: auth_realm.0.to_owned(),
+            auth_realm_name: auth_realm.1.to_owned(),
+            auth_client_id: auth_client_id.to_owned(),
+            auth_user_id: auth_user_id.to_owned(),
             ip_address: request.remote_host().unwrap_or_default(),
             operation: None,
             resource_type: None,
