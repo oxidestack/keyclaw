@@ -2029,7 +2029,7 @@ async fn process(
                 params: &original_params,
                 object: parsed_object.as_ref().map(|(m, _)| m),
                 encrypted: parsed_object.as_ref().is_some_and(|(_, e)| *e),
-                par,
+                par: original_params.iter().any(|(k, _)| k == "request_uri"),
                 issuer: &issuer_url,
             }),
         });

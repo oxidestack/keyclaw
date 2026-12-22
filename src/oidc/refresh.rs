@@ -601,6 +601,27 @@ async fn process<'a>(
         None
     };
 
+    // `triggerOnEvent(new TokenRefreshResponseContext(formParams, responseBuilder))`.
+    {
+        let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
+        let mut trigger = crate::realm::client_policies::Trigger::new(
+            crate::realm::client_policies::Event::TokenRefreshResponse,
+        );
+        trigger.client = Some(&facts);
+        trigger.realm = Some(realm);
+        match crate::realm::client_policies::run(realm, &mut trigger) {
+            // `SuppressRefreshTokenRotationExecutor`: `builder.refreshToken(null)`.
+            Ok(outcome) if outcome.suppress_refresh_token => refresh_token = None,
+            Ok(_) => {}
+            Err(crate::realm::client_policies::Refusal::Runtime(m)) => return Err(m),
+            Err(crate::realm::client_policies::Refusal::Policy { error, detail }) => {
+                return Ok(super::password::client_policy_error(
+                    event, &error, &detail, cors,
+                ));
+            }
+        }
+    }
+
     // `RefreshTokenGrantType`: `updateClientSession` for an online token only.
     if !stored.offline {
         let mut n = notes.take().unwrap_or_else(|| client_session.notes.clone());
