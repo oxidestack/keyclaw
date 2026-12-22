@@ -2582,7 +2582,18 @@ async fn after_with(
         if mapper_writes.is_empty() {
             user
         } else {
+            // The mappers' role grants and group joins reach the workflows' event listener as the admin API's do.
+            let mapper_events =
+                match crate::workflows::engine::prepare(realm, &mapper_writes, Vec::new()).await {
+                    Ok(events) => events,
+                    Err(response) => return Ok(response),
+                };
             store::backend().execute(&mapper_writes).await?;
+            if let Err(response) =
+                crate::workflows::engine::submit_or_timeout(&realm.id, mapper_events).await
+            {
+                return Ok(response);
+            }
             crate::users::by_id(&user.id).await?.unwrap_or(user)
         }
     };
