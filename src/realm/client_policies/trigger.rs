@@ -362,6 +362,9 @@ pub struct Trigger<'a> {
     pub pre_auth: Option<PreAuthFacts<'a>>,
     /// The `CIBAAuthenticationRequest` of the `BACKCHANNEL_*` events.
     pub ciba: Option<CibaFacts<'a>>,
+    /// `ClientSecretRotationContext.getCurrentSecret()`: an `UPDATED` from `regenerateSecret`, whose secret is already
+    /// new; `secret-rotation` keeps the secret it replaced as the rotated one.
+    pub force_rotation: Option<&'a str>,
 }
 
 impl<'a> Trigger<'a> {
@@ -391,6 +394,7 @@ impl<'a> Trigger<'a> {
             token: None,
             pre_auth: None,
             ciba: None,
+            force_rotation: None,
         }
     }
 }
@@ -1843,11 +1847,10 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         "secret-rotation" if matches!(event, Event::Registered | Event::Updated) => {
             if let Some(client) = t.client.filter(|c| !c.public_client && !c.bearer_only) {
                 let target = t.target.map_or(client, |t| &t.facts);
-                outcome.secret_rotation = Some(rotate_secret(
-                    e,
-                    target,
-                    event == Event::Updated && !t.admin,
-                ));
+                outcome.secret_rotation = Some(match t.force_rotation {
+                    Some(current) => force_rotate_secret(e, current),
+                    None => rotate_secret(e, target, event == Event::Updated && !t.admin),
+                });
             }
         }
         // Every other executor ignores the event.
@@ -2059,6 +2062,43 @@ pub(super) fn java_split_cfg(value: &str) -> Vec<String> {
         return Vec::new();
     }
     parts
+}
+
+/// `ClientSecretRotationExecutor.rotateSecret` for a `ClientSecretRotationContext`: with a non-blank current secret the
+/// new secret (made by the caller) replaces it, which becomes the rotated one (or no rotation at all for a rotated
+/// expiration period of 0), with fresh creation and expiration times; a blank one changes nothing.
+fn force_rotate_secret(e: &Model, current: &str) -> SecretRotation {
+    let mut out = SecretRotation::default();
+    if current.trim_matches(|c: char| c <= ' ').is_empty() {
+        return out;
+    }
+    let period = |name: &str, default: i64| {
+        e.get(name)
+            .and_then(crate::admin::realm_input::json_int)
+            .unwrap_or(default)
+    };
+    let expiration_period = period("expiration-period", 29 * 86400);
+    let rotated_period = period("rotated-expiration-period", 2 * 86400);
+    let now = crate::clock::current_time();
+    let mut set = |name: &str, value: Option<String>| out.attributes.push((name.into(), value));
+    if rotated_period > 0 {
+        set("client.secret.rotated", Some(current.to_owned()));
+        set("client.secret.rotated.creation.time", Some(now.to_string()));
+        set(
+            "client.secret.rotated.expiration.time",
+            Some((now + rotated_period).to_string()),
+        );
+    } else {
+        set("client.secret.rotated", None);
+        set("client.secret.rotated.creation.time", None);
+        set("client.secret.rotated.expiration.time", None);
+    }
+    set("client.secret.creation.time", Some(now.to_string()));
+    set(
+        "client.secret.expiration.time",
+        Some((now + expiration_period).to_string()),
+    );
+    out
 }
 
 /// `ClientSecretRotationExecutor.executeOnClientCreateOrUpdate` on the context's target client; `dynamic_update` for a

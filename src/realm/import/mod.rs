@@ -587,7 +587,7 @@ pub fn import(st: &mut Staging, realm_id: &str, rep: &Map<String, Value>) -> Res
             account_missing =
                 crate::authz::resource_server::service_account(st, &client.id).is_none();
             if account_missing {
-                clients::enable_service_account(st, realm_id, client);
+                clients::enable_service_account(st, realm_id, client, true);
             }
         }
         // `getAuthorizationServicesEnabled()`: `authorizationSettings` alone counts.

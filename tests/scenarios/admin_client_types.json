@@ -1,0 +1,448 @@
+{
+  "note": "client-types feature: GET/PUT realms/{realm}/client-types (ClientTypesResource, DefaultClientTypeManager), clients created and updated with a type (RepresentationToModel.createClient/updateClient, TypeAwareClientModelDelegate), error answers.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--features=client-types"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(time|createdTimestamp)\":[0-9]+",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "admin": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"ct\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":\"service-account\",\"secret\":\"fixed-secret\"}",
+      "capture": {
+        "foo": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"dne\",\"type\":\"DNE\",\"secret\":\"fixed-secret\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"bad\",\"type\":\"service-account\",\"secret\":\"fixed-secret\",\"serviceAccountsEnabled\":false,\"publicClient\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sla-c\",\"type\":\"sla\",\"secret\":\"fixed-secret\"}",
+      "capture": {
+        "sla": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{sla}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"oidc-c\",\"type\":\"oidc\",\"secret\":\"fixed-secret\",\"standardFlowEnabled\":true,\"attributes\":{\"logoUri\":\"https://x\"}}",
+      "capture": {
+        "oidc": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{oidc}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":\"sla\",\"serviceAccountsEnabled\":true,\"attributes\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":null,\"serviceAccountsEnabled\":true,\"attributes\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":\"service-account\",\"serviceAccountsEnabled\":false,\"attributes\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":\"service-account\",\"serviceAccountsEnabled\":true,\"attributes\":{\"logoUri\":\"https://foo\"}}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":\"service-account\",\"serviceAccountsEnabled\":true,\"attributes\":{},\"rootUrl\":\"https://foo\",\"standardFlowEnabled\":true,\"publicClient\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{foo}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"foo\",\"type\":\"DNE\",\"serviceAccountsEnabled\":true,\"attributes\":{}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"plain\",\"type\":null,\"secret\":\"fixed-secret\"}",
+      "capture": {
+        "plain": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/clients/{{plain}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"plain\",\"type\":\"sla\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{plain}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"sla1\",\"provider\":\"non-existent\",\"config\":{}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"sla1\",\"provider\":\"default\",\"config\":{\"standardFlowEnabled\":{}}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"sla1\",\"provider\":\"default\",\"config\":{\"standardFlowEnabled\":{\"applicable\":false,\"value\":true}}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"sla1\",\"provider\":\"default\",\"config\":{\"standardFlowEnabled\":{\"applicable\":true}}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"sla1\",\"provider\":\"default\",\"config\":{}},{\"name\":\"sla1\",\"provider\":\"default\",\"config\":{}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"service-account\",\"provider\":\"default\",\"config\":{}}]}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"different\",\"provider\":\"default\",\"config\":{}}],\"global-client-types\":[{\"name\":\"moreDifferent\",\"provider\":\"default\",\"config\":{}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"child\",\"provider\":\"default\",\"parent\":\"oidc\",\"config\":{\"standardFlowEnabled\":{\"applicable\":true,\"value\":true}}},{\"name\":\"sub\",\"provider\":\"default\",\"parent\":\"child\",\"config\":{\"consentRequired\":{\"applicable\":true,\"value\":true}}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"child-c\",\"type\":\"child\",\"secret\":\"fixed-secret\"}",
+      "capture": {
+        "child": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{child}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"sub-c\",\"type\":\"sub\",\"secret\":\"fixed-secret\"}",
+      "capture": {
+        "sub": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients/{{sub}}",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"client-types\":[{\"name\":\"orphan\",\"provider\":\"default\",\"parent\":\"nothere\",\"config\":{}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/ct/clients",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"orph\",\"type\":\"orphan\",\"secret\":\"fixed-secret\"}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/ct/client-types",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/ct/clients?clientId=foo",
+      "headers": {
+        "Authorization": "Bearer {{admin}}",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

@@ -14,6 +14,7 @@ pub mod client_initial_access;
 pub mod client_policies;
 pub mod client_registration_policy;
 pub mod client_scopes;
+pub mod client_types;
 pub mod clients;
 pub mod components;
 pub mod console;
@@ -587,6 +588,19 @@ async fn sub_resource(
         }
         "client-policies" => {
             crate::main_plane::boxed(|| client_policies::handle(request, auth, target, rest)).await
+        }
+        // `getClientTypesResource`: `ProfileHelper.requireFeature(CLIENT_TYPES)`.
+        "client-types" if !client_types::enabled() => {
+            log_uncaught(FEATURE_NOT_ENABLED_EXCEPTION);
+            error(
+                Some(target),
+                501,
+                crate::authz::admin_permissions_v1::FEATURE_NOT_ENABLED,
+            )
+            .reason("Not Implemented")
+        }
+        "client-types" => {
+            crate::main_plane::boxed(|| client_types::handle(request, auth, target, rest)).await
         }
         "components" => {
             crate::main_plane::boxed(|| components::handle(request, auth, target, rest)).await
