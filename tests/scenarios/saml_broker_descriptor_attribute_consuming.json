@@ -1,0 +1,213 @@
+{
+  "note": "SAMLIdentityProvider.export: the SingleLogoutService order when postBindingLogout is unset (it follows postBindingResponse), and the AttributeConsumingService written when attribute importer mappers exist (UserAttributeMapper, XPathAttributeMapper, AttributeToRoleMapper updateMetadata): index, name, default name from the realm display name, name formats, duplicates skipped.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "X509Certificate>(?<masked>[^<]+)<",
+    "KeyName>(?<masked>[^<]+)<",
+    "ID=\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"consumer\", \"enabled\": true, \"displayName\": \"Consumer Display\", \"identityProviders\": [{\"alias\": \"saml\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"postBindingResponse\": \"true\", \"postBindingAuthnRequest\": \"true\"}}, {\"alias\": \"saml-named\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"attributeConsumingServiceIndex\": \"12\", \"attributeConsumingServiceName\": \"My Attribute Set\"}}, {\"alias\": \"saml-plain\", \"providerId\": \"saml\", \"enabled\": true, \"config\": {\"singleSignOnServiceUrl\": \"http://localhost:{{http-port}}/realms/provider/protocol/saml\", \"entityId\": \"consumer-sp\", \"syncMode\": \"IMPORT\", \"principalType\": \"SUBJECT\", \"postBindingResponse\": \"false\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/export",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"email\", \"identityProviderAlias\": \"saml\", \"identityProviderMapper\": \"saml-user-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"email_attr_name\", \"attribute.friendly.name\": \"email_attr_friendlyname\", \"user.attribute\": \"email\", \"attribute.name.format\": \"ATTRIBUTE_FORMAT_URI\"}, \"id\": \"0000000a-0000-4000-8000-000000000001\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"first\", \"identityProviderAlias\": \"saml\", \"identityProviderMapper\": \"saml-user-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"first_attr\", \"user.attribute\": \"firstName\"}, \"id\": \"00000003-0000-4000-8000-000000000001\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dup\", \"identityProviderAlias\": \"saml\", \"identityProviderMapper\": \"saml-user-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"EMAIL_ATTR_NAME\", \"attribute.friendly.name\": \"email_attr_friendlyname\", \"user.attribute\": \"email\"}, \"id\": \"0000000f-0000-4000-8000-000000000001\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"xpath\", \"identityProviderAlias\": \"saml\", \"identityProviderMapper\": \"saml-xpath-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"xp_attr\", \"attribute.friendly.name\": \"xp_friendly\", \"attribute.xpath\": \"//x\", \"user.attribute\": \"x\"}, \"id\": \"00000001-0000-4000-8000-000000000001\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"role\", \"identityProviderAlias\": \"saml\", \"identityProviderMapper\": \"saml-role-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"role_attr\", \"attribute.friendly.name\": \"role_friendly\", \"attribute.value\": \"v\", \"role\": \"manager\"}, \"id\": \"00000007-0000-4000-8000-000000000001\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"role-dup\", \"identityProviderAlias\": \"saml\", \"identityProviderMapper\": \"saml-role-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"role_attr\", \"attribute.friendly.name\": \"role_friendly\", \"attribute.value\": \"w\", \"role\": \"manager\"}, \"id\": \"00000005-0000-4000-8000-000000000001\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml/export",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml/endpoint/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/export",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"email\", \"identityProviderAlias\": \"saml-named\", \"identityProviderMapper\": \"saml-user-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"email_attr_name\", \"attribute.friendly.name\": \"email_attr_friendlyname\", \"user.attribute\": \"email\", \"attribute.name.format\": \"ATTRIBUTE_FORMAT_URI\"}, \"id\": \"0000000a-0000-4000-8000-000000000002\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"first\", \"identityProviderAlias\": \"saml-named\", \"identityProviderMapper\": \"saml-user-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"first_attr\", \"user.attribute\": \"firstName\"}, \"id\": \"00000003-0000-4000-8000-000000000002\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"dup\", \"identityProviderAlias\": \"saml-named\", \"identityProviderMapper\": \"saml-user-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"EMAIL_ATTR_NAME\", \"attribute.friendly.name\": \"email_attr_friendlyname\", \"user.attribute\": \"email\"}, \"id\": \"0000000f-0000-4000-8000-000000000002\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"xpath\", \"identityProviderAlias\": \"saml-named\", \"identityProviderMapper\": \"saml-xpath-attribute-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"xp_attr\", \"attribute.friendly.name\": \"xp_friendly\", \"attribute.xpath\": \"//x\", \"user.attribute\": \"x\"}, \"id\": \"00000001-0000-4000-8000-000000000002\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"role\", \"identityProviderAlias\": \"saml-named\", \"identityProviderMapper\": \"saml-role-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"role_attr\", \"attribute.friendly.name\": \"role_friendly\", \"attribute.value\": \"v\", \"role\": \"manager\"}, \"id\": \"00000007-0000-4000-8000-000000000002\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/mappers",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"role-dup\", \"identityProviderAlias\": \"saml-named\", \"identityProviderMapper\": \"saml-role-idp-mapper\", \"config\": {\"syncMode\": \"INHERIT\", \"attribute.name\": \"role_attr\", \"attribute.friendly.name\": \"role_friendly\", \"attribute.value\": \"w\", \"role\": \"manager\"}, \"id\": \"00000005-0000-4000-8000-000000000002\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-named/export",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/saml-named/endpoint/descriptor"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/identity-provider/instances/saml-plain/export",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

@@ -238,6 +238,23 @@ pub struct SpDescriptor {
     pub single_logout: Vec<(&'static str, String)>,
     pub name_id_format: Option<String>,
     pub assertion_consumers: Vec<(&'static str, String)>,
+    /// `AttributeConsumingService`, present when an attribute importer mapper updates the metadata.
+    pub attribute_consuming: Option<AttributeConsumingService>,
+}
+
+/// The `AttributeConsumingServiceType` `SAMLIdentityProvider.export` adds (`isDefault="true"`, one `ServiceName`).
+pub struct AttributeConsumingService {
+    pub index: i32,
+    pub name: String,
+    pub lang: String,
+    pub attributes: Vec<RequestedAttributeEntry>,
+}
+
+/// A `RequestedAttribute` (`isRequired` is null, so it is not written).
+pub struct RequestedAttributeEntry {
+    pub name: Option<String>,
+    pub friendly_name: Option<String>,
+    pub name_format: String,
 }
 
 /// How the metadata is signed (`SAMLMetadataUtil.signEntityDescriptorType`): the realm's active RS256 key.
@@ -404,6 +421,27 @@ impl SpDescriptor {
                 acs = acs.attr("isDefault", "true");
             }
             sp = sp.child(acs.attr("index", (i + 1).to_string()));
+        }
+        if let Some(service) = &self.attribute_consuming {
+            let mut element = el("md", "AttributeConsumingService")
+                .attr("isDefault", "true")
+                .attr("index", service.index.to_string())
+                .child(
+                    el("md", "ServiceName")
+                        .attr("xml:lang", service.lang.clone())
+                        .text(service.name.clone()),
+                );
+            for a in &service.attributes {
+                let mut requested = el("md", "RequestedAttribute");
+                if let Some(name) = &a.name {
+                    requested = requested.attr("Name", name.clone());
+                }
+                if let Some(friendly) = &a.friendly_name {
+                    requested = requested.attr("FriendlyName", friendly.clone());
+                }
+                element = element.child(requested.attr("NameFormat", a.name_format.clone()));
+            }
+            sp = sp.child(element);
         }
         let mut root = el("md", "EntityDescriptor").attr("entityID", self.entity_id.clone());
         root.declares = vec![
@@ -1419,6 +1457,7 @@ mod tests {
                 (HTTP_POST_BINDING, endpoint.clone()),
                 (HTTP_ARTIFACT_BINDING, endpoint),
             ],
+            attribute_consuming: None,
         };
         let signed_info = std::cell::RefCell::new(Vec::new());
         let sign = |data: &[u8]| {

@@ -7,6 +7,7 @@
 //! Not ported: `SamlAuthenticationPreprocessor` extensions (none in the distribution). The response endpoint is
 //! [`super::broker_endpoint`].
 
+use super::FORCEAUTHN_NOTE;
 use super::logout::redirect_uri;
 use super::xml::{self, ASSERTION_NS, El, PROTOCOL_NS, el};
 use crate::http1::{Request, Response};
@@ -28,6 +29,14 @@ const BINDING_ARTIFACT: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifa
 fn config_true(idp: &IdentityProvider, key: &str) -> bool {
     idp.config(key)
         .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+}
+
+/// `SAMLIdentityProviderConfig.isPostBindingLogout`: unset follows `postBindingResponse`.
+pub(super) fn post_binding_logout(idp: &IdentityProvider) -> bool {
+    match idp.config("postBindingLogout") {
+        None => config_true(idp, "postBindingResponse"),
+        Some(v) => v.eq_ignore_ascii_case("true"),
+    }
 }
 
 /// `getAuthnContextClassRefUris` / `...DeclRefUris`: a JSON array of strings, else none (with the WARN).
@@ -257,10 +266,16 @@ pub async fn perform_login(
     let allow_create = idp
         .config("allowCreate")
         .is_none_or(|v| v.eq_ignore_ascii_case("true"));
-    // `protocol.requireReauthentication(null, authSession)`: `prompt=login` (the OIDC protocol; SAML never does).
-    let reauth = tab
-        .note("prompt")
-        .is_some_and(|p| p.split(' ').any(|w| w == "login"));
+    // `protocol.requireReauthentication(null, authSession)`: the SAML protocol reads the `ForceAuthn` auth note of
+    // the request, the OIDC one the `prompt=login` note.
+    let reauth = if tab.protocol() == "saml" {
+        crate::oidc::login_actions::required_actions::state(root_id, &tab.tab_id)
+            .note(FORCEAUTHN_NOTE)
+            == Some("true")
+    } else {
+        tab.note("prompt")
+            .is_some_and(|p| p.split(' ').any(|w| w == "login"))
+    };
     let force_authn = config_true(idp, "forceAuthn") || reauth;
     let post = config_true(idp, "postBindingAuthnRequest");
     let sign = config_true(idp, "wantAuthnRequestsSigned");
@@ -407,7 +422,7 @@ pub(crate) fn export(
             HTTP_ARTIFACT_BINDING,
         ]
     };
-    let slo = if flag("postBindingLogout") {
+    let slo = if post_binding_logout(idp) {
         [HTTP_POST_BINDING, HTTP_REDIRECT_BINDING]
     } else {
         [HTTP_REDIRECT_BINDING, HTTP_POST_BINDING]
@@ -457,20 +472,7 @@ pub(crate) fn export(
             })
         })
         .collect();
-    let mapper_updates_metadata = target.idp_mappers.iter().any(|m| {
-        m.idp_alias.as_deref() == Some(alias)
-            && matches!(
-                m.mapper.as_deref(),
-                Some(
-                    "saml-user-attribute-idp-mapper"
-                        | "saml-xpath-attribute-idp-mapper"
-                        | "saml-role-idp-mapper"
-                )
-            )
-    });
-    if mapper_updates_metadata {
-        return Err("keyclaw does not write the AttributeConsumingService of attribute importer mappers yet".into());
-    }
+    let attribute_consuming = attribute_consuming_service(target, idp, alias)?;
     let descriptor = SpDescriptor {
         entity_id: idp
             .config("entityId")
@@ -494,6 +496,7 @@ pub(crate) fn export(
         single_logout: slo.iter().map(|b| (*b, endpoint.clone())).collect(),
         name_id_format: idp.config("nameIDPolicyFormat").map(str::to_owned),
         assertion_consumers: acs.iter().map(|b| (*b, endpoint.clone())).collect(),
+        attribute_consuming,
     };
     if !flag("signSpMetadata") {
         return Ok(descriptor.write());
@@ -552,4 +555,105 @@ pub(crate) fn export(
     descriptor
         .write_signed(&signer)
         .ok_or_else(|| "the metadata could not be signed".into())
+}
+
+/// The `AttributeConsumingService` of `SAMLIdentityProvider.export`: added when at least one mapper of the provider
+/// is a `SamlMetadataDescriptorUpdater` (the SAML user attribute, XPath attribute and attribute-to-role importers),
+/// each of which then adds its `RequestedAttribute` (`updateMetadata`), in mapper id order.
+fn attribute_consuming_service(
+    target: &Realm,
+    idp: &IdentityProvider,
+    alias: &str,
+) -> Result<Option<crate::realm::saml_metadata::AttributeConsumingService>, String> {
+    use crate::realm::saml_metadata::{AttributeConsumingService, RequestedAttributeEntry};
+    const BASIC: &str = "urn:oasis:names:tc:SAML:2.0:attrname-format:basic";
+    let mappers: Vec<_> = target
+        .idp_mappers
+        .iter()
+        .filter(|m| m.idp_alias.as_deref() == Some(alias))
+        .filter(|m| {
+            matches!(
+                m.mapper.as_deref(),
+                Some(
+                    "saml-user-attribute-idp-mapper"
+                        | "saml-xpath-attribute-idp-mapper"
+                        | "saml-role-idp-mapper"
+                )
+            )
+        })
+        .collect();
+    if mappers.is_empty() {
+        return Ok(None);
+    }
+    let index = idp
+        .config("attributeConsumingServiceIndex")
+        .filter(|v| !v.is_empty())
+        .map(|v| v.parse::<i32>().map_err(|e| e.to_string()))
+        .transpose()?
+        .unwrap_or(1);
+    let name = idp.config("attributeConsumingServiceName").map_or_else(
+        || {
+            target
+                .display_name()
+                .unwrap_or(target.name.as_str())
+                .to_owned()
+        },
+        str::to_owned,
+    );
+    let mut attributes: Vec<RequestedAttributeEntry> = Vec::new();
+    for m in mappers {
+        let get = |k: &str| {
+            m.config
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        let kind = m.mapper.as_deref().unwrap_or_default();
+        let attribute_name = get("attribute.name");
+        let friendly = get("attribute.friendly.name");
+        let name_format = if kind == "saml-user-attribute-idp-mapper" {
+            match get("attribute.name.format") {
+                None => BASIC,
+                Some("ATTRIBUTE_FORMAT_BASIC") => BASIC,
+                Some("ATTRIBUTE_FORMAT_URI") => "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                Some("ATTRIBUTE_FORMAT_UNSPECIFIED") => {
+                    "urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified"
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "No enum constant org.keycloak.saml.common.constants.JBossSAMLURIConstants.{other}"
+                    ));
+                }
+            }
+        } else {
+            BASIC
+        };
+        let entry = RequestedAttributeEntry {
+            name: attribute_name.map(str::to_owned),
+            friendly_name: friendly.filter(|f| !f.is_empty()).map(str::to_owned),
+            name_format: name_format.to_owned(),
+        };
+        // The user attribute and role importers skip an attribute already requested; the XPath importer does not.
+        if kind != "saml-xpath-attribute-idp-mapper" {
+            let present = attributes.iter().any(|t| {
+                attribute_name
+                    .is_none_or(|n| t.name.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(n)))
+                    && friendly.is_none_or(|f| {
+                        t.friendly_name
+                            .as_deref()
+                            .is_some_and(|x| x.eq_ignore_ascii_case(f))
+                    })
+            });
+            if present {
+                continue;
+            }
+        }
+        attributes.push(entry);
+    }
+    Ok(Some(AttributeConsumingService {
+        index,
+        name,
+        lang: target.default_locale().unwrap_or("en").to_owned(),
+        attributes,
+    }))
 }
