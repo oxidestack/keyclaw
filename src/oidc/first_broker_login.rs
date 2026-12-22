@@ -1906,7 +1906,18 @@ async fn form_page_status(
         tab: run.tab.clone(),
         state: run.state.clone(),
     };
-    match super::organization::login_view(run.realm, &organization, None, page_user.as_ref()).await
+    // `LoginActionsService.configureOrganization`: the organization of the identity provider is the current one.
+    let current = read_context(run.state)
+        .map(|c| c.alias())
+        .and_then(|alias| {
+            run.realm
+                .identity_providers
+                .iter()
+                .find(|idp| idp.alias.as_deref() == Some(alias.as_str()))
+        })
+        .and_then(|idp| idp.organization_id.as_deref());
+    match super::organization::login_view(run.realm, &organization, current, page_user.as_ref())
+        .await
     {
         Ok(view) => forms.organization = view,
         Err(e) => {
