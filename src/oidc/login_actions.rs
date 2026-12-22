@@ -241,6 +241,8 @@ enum Outcome {
         field: Option<&'static str>,
         message: &'static str,
     },
+    /// An exception (its `Throwable.toString`) no catch handles: `handleBrowserException`'s 400 page.
+    Thrown(String),
 }
 
 /// Every await below goes through [`boxed`]: inline, a debug build kept a slot for each callee's future in this poll
@@ -981,6 +983,17 @@ async fn process(
     };
     store::backend().execute(&writes).await?;
     match outcome {
+        Outcome::Thrown(exception) => {
+            headers.cookies(cookies);
+            let response = boxed(|| {
+                browser::thrown_page(
+                    request, realm, client, &root.id, &tab, headers, true, event, &exception,
+                )
+            })
+            .await;
+            save(&mut root, tab);
+            Ok(response)
+        }
         Outcome::Challenge { field, message } => {
             // `AbstractUsernameFormAuthenticator.challenge`: with the username hidden, errors go to the password.
             let hidden = required_actions::state(&root.id, &tab.tab_id)
@@ -1438,7 +1451,11 @@ async fn log_failure(
     root_id: &str,
     tab: &AuthSession,
     event: &mut EventBuilder,
-) -> Result<(), String> {
+) -> Result<(), crate::users::UserError> {
+    // `logFailure` looks nobody up in a realm without brute-force protection.
+    if !attack_detection::brute_force_protected(realm) {
+        return Ok(());
+    }
     let state = required_actions::state(root_id, &tab.tab_id);
     let user = match (state.user_id.as_deref(), tab.attempted_username.as_deref()) {
         (Some(id), _) => crate::users::by_id_in(&realm.id, id).await?,
@@ -2871,11 +2888,21 @@ async fn validate(
         }
         Err(crate::ldap::Duplicate::Username) => {
             event.error("username_in_use");
-            return Ok(Outcome::Challenge {
-                field: None,
-                message: "usernameExistsMessage",
-            });
+            // `failureChallenge`: `logFailure` looks the attempted username up again.
+            return Ok(
+                match log_failure(request, realm, root_id, tab, event).await {
+                    Err(crate::users::UserError::Duplicate(d)) => Outcome::Thrown(d.to_string()),
+                    Err(crate::users::UserError::Failed(e)) => return Err(e),
+                    Ok(()) => Outcome::Challenge {
+                        field: None,
+                        message: "usernameExistsMessage",
+                    },
+                },
+            );
         }
+        // `logFailure` of an email conflict finds the user the failed import left behind (`addUser` before the mapper's
+        // `ModelDuplicateException`, committed with the challenge), so nothing escapes; keyclaw leaves no such user
+        // (`docs/divergences.md`), and counts no failure.
         Err(crate::ldap::Duplicate::Email) => {
             event.error("email_in_use");
             return Ok(Outcome::Challenge {

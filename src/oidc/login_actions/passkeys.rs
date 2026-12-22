@@ -278,7 +278,20 @@ pub async fn passwordless_action(
     let username = posted.first("username").map(str::trim).unwrap_or_default();
     if !username.is_empty() {
         event.detail(details::USERNAME, Some(username));
-        let found = crate::oidc::password::find_user(realm, username).await?;
+        // `getUser`'s `catch (ModelDuplicateException)`: an `ldap` import's duplicate is logged, then
+        // `setDuplicateUserChallenge` (by the exception's field).
+        let found = match crate::oidc::password::find_user(realm, username).await {
+            Ok(found) => found,
+            Err(crate::users::UserError::Duplicate(d)) => {
+                crate::ldap::log_model_duplicate(&d);
+                event.error(match d.field {
+                    crate::users::Duplicate::Email => "email_in_use",
+                    crate::users::Duplicate::Username => "username_in_use",
+                });
+                return Ok(Action::Attempted);
+            }
+            Err(crate::users::UserError::Failed(e)) => return Err(e),
+        };
         if let Ok(Some(user)) = &found
             && let Some(error) = crate::admin::attack_detection::disabled_error(realm, user)
         {

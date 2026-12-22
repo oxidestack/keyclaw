@@ -560,9 +560,12 @@ async fn find(
     }
     // `UsernameOrEmailMapper`: `findUserByNameOrEmail(identity.trim())`.
     let identity = identity.trim();
-    Ok(match find_user(realm, identity).await? {
-        Ok(user) => Ok(user),
-        Err(()) => Err(format!(" '{identity}' exist in Keycloak.")),
+    Ok(match find_user(realm, identity).await {
+        Ok(Ok(user)) => Ok(user),
+        Ok(Err(())) => Err(format!(" '{identity}' exist in Keycloak.")),
+        // An `ldap` import's `ModelDuplicateException`: `authenticate` catches it, with the exception's message.
+        Err(crate::users::UserError::Duplicate(d)) => Err(d.message),
+        Err(crate::users::UserError::Failed(e)) => return Err(e),
     })
 }
 

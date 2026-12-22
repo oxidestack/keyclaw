@@ -69,6 +69,9 @@ const USER_CONFIGURED: &str = "conditional-user-configured";
 const COOKIE: &str = "auth-cookie";
 const UNKNOWN_USER_EXCEPTION: &str =
     "org.keycloak.authentication.AuthenticationFlowException: UNKNOWN_USER";
+/// The error of an execution that threw an exception no catch handles (the text is in the run's `thrown`):
+/// `handleBrowserException`'s 400 page.
+const THROWN: &str = "thrown";
 const USER_CONFLICT_EXCEPTION: &str =
     "org.keycloak.authentication.AuthenticationFlowException: USER_CONFLICT";
 const IDP_REDIRECTOR: &str = "identity-provider-redirector";
@@ -409,6 +412,7 @@ async fn app_link(
         flow_executions: HashMap::new(),
         top_executions: Vec::new(),
         org_page: None,
+        thrown: None,
         org_select: None,
         no_auth_method: None,
         reset_flow: Vec::new(),
@@ -459,6 +463,7 @@ pub async fn start(
         flow_executions: HashMap::new(),
         top_executions: Vec::new(),
         org_page: None,
+        thrown: None,
         org_select: None,
         no_auth_method: None,
         reset_flow: Vec::new(),
@@ -638,6 +643,7 @@ async fn reset_credentials(
         flow_executions: HashMap::new(),
         top_executions: Vec::new(),
         org_page: None,
+        thrown: None,
         org_select: None,
         no_auth_method: None,
         reset_flow: Vec::new(),
@@ -683,6 +689,7 @@ pub async fn continue_after_token(
         flow_executions: HashMap::new(),
         top_executions: Vec::new(),
         org_page: None,
+        thrown: None,
         org_select: None,
         no_auth_method: None,
         reset_flow: Vec::new(),
@@ -1168,6 +1175,9 @@ enum Next {
     SessionLimit(String, u8),
     /// `HttpBasicAuthenticator`'s failure: 401 with `WWW-Authenticate: Basic realm="..."` and no body.
     BasicFailure,
+    /// `handleBrowserException` of an exception (its `Throwable.toString`) no catch handles: `failedAuthentication`, the
+    /// event `invalid_user_credentials` and the 400 error page `unexpectedErrorHandlingRequestMessage`.
+    Thrown(String),
     /// The organization authenticator's error page: the status, message and message parameters.
     OrgError(u16, &'static str, Vec<String>),
     /// A brokered authenticator's own page (`idp-review-profile`'s form, a duplicate user's error page) and its
@@ -1218,6 +1228,8 @@ struct Run<'a> {
     top_executions: Vec<String>,
     /// The identity-first page the organization authenticator challenged with (its error, brokers, login hint).
     org_page: Option<crate::oidc::organization::IdentityFirst>,
+    /// The exception (its `Throwable.toString`) an execution threw that [`THROWN`] stands for.
+    thrown: Option<String>,
     /// The organization authenticator's selection page: the user's organizations (alias, name) and the username.
     org_select: Option<(Vec<(String, String)>, String)>,
     /// The event as it stood before the `auth_method` detail: the brokered authenticators' error events drop it.
@@ -1401,6 +1413,7 @@ impl Run<'_> {
                 event.error("user_not_found");
                 Some(Next::Failed)
             }
+            org::Outcome::Thrown(exception) => Some(Next::Thrown(exception)),
             org::Outcome::NotMember {
                 organization,
                 user_id,
@@ -1728,6 +1741,10 @@ impl Run<'_> {
                 Err(m) if m == USER_CONFLICT_EXCEPTION => {
                     return boxed(|| self.finish(Next::Failed, forwarded, event)).await;
                 }
+                Err(m) if m == THROWN => {
+                    let exception = self.thrown.take().unwrap_or_default();
+                    return boxed(|| self.finish(Next::Thrown(exception), forwarded, event)).await;
+                }
                 other => other?,
             };
             match action {
@@ -1846,6 +1863,19 @@ impl Run<'_> {
                     .await
             }
             Next::UnknownAuthenticator => {
+                self.error_page(400, "unexpectedErrorHandlingRequestMessage", false)
+                    .await
+            }
+            Next::Thrown(exception) => {
+                crate::logging::log(&crate::logging::Record {
+                    level: crate::logging::Level::Warn,
+                    category: "org.keycloak.services",
+                    logger_class: "org.jboss.logging.Logger",
+                    thread: "executor-thread-1",
+                    thread_id: 0,
+                    message: &format!("KC-SERVICES0013: Failed authentication: {exception}"),
+                });
+                event.error("invalid_user_credentials");
                 self.error_page(400, "unexpectedErrorHandlingRequestMessage", false)
                     .await
             }
@@ -3616,6 +3646,12 @@ impl Run<'_> {
 
     /// `ResetCredentialChooseUser.action`: the username (or email), trimmed, as the attempted username; an unknown or
     /// disabled user is an error event but the flow goes on without a user.
+    /// An exception no catch handles ([`Next::Thrown`]): its text is kept, the error stands for it.
+    fn throw(&mut self, exception: String) -> String {
+        self.thrown = Some(exception);
+        THROWN.to_owned()
+    }
+
     async fn choose_user_action(
         &mut self,
         posted: &Params,
@@ -3630,18 +3666,28 @@ impl Run<'_> {
             }]));
         };
         let username = username.trim().to_owned();
-        let mut user = crate::users::by_username(&self.realm.id, &username).await?;
+        // `getUserByUsername`, then `getUserByEmail`: neither is caught, a `ModelDuplicateException` (two local users
+        // with the email, or an `ldap` import's) ends the flow in `handleBrowserException`.
+        let mut user = match crate::users::lookup_username(&self.realm.id, &username).await {
+            Ok(user) => user,
+            Err(crate::users::UserError::Duplicate(d)) => return Err(self.throw(d.to_string())),
+            Err(crate::users::UserError::Failed(e)) => return Err(e),
+        };
         if user.is_none()
             && self.realm.column_bool("login_with_email_allowed")
             && username.contains('@')
         {
-            user = match crate::users::by_email(&self.realm.id, &username).await? {
-                Ok(u) => u,
-                Err(()) => {
-                    return Err(format!(
+            user = match crate::users::lookup_email(&self.realm.id, &username).await {
+                Ok(Ok(u)) => u,
+                Ok(Err(())) => {
+                    return Err(self.throw(format!(
                         "org.keycloak.models.ModelDuplicateException: Multiple users are using the email {username}"
-                    ));
+                    )));
                 }
+                Err(crate::users::UserError::Duplicate(d)) => {
+                    return Err(self.throw(d.to_string()));
+                }
+                Err(crate::users::UserError::Failed(e)) => return Err(e),
             };
         }
         self.tab.attempted_username = Some(username.clone());
