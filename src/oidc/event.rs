@@ -811,10 +811,7 @@ async fn send_event_mail(
     let (Some(event_type), Some(user_id)) = (e.event_type.as_deref(), e.user_id.as_deref()) else {
         return;
     };
-    if !crate::email::event::configured()
-        .iter()
-        .any(|t| t == event_type)
-    {
+    if !crate::email::event::includes(event_type) {
         return;
     }
     let user = match crate::users::by_id_in(&e.realm_id, user_id).await {

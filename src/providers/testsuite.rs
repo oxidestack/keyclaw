@@ -437,6 +437,12 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("POST", "remove-user-session") => remove_user_session(request, realm).await,
         ("POST", "remove-user-sessions") => remove_user_sessions(request, realm).await,
         ("POST", "poll-event-queue") => poll(request, realm, false),
+        ("POST", "email-event-listener-provide/add-events") => {
+            email_events(request, realm, crate::email::event::add)
+        }
+        ("POST", "email-event-listener-provide/remove-events") => {
+            email_events(request, realm, crate::email::event::remove)
+        }
         ("POST", "poll-admin-event-queue") => poll(request, realm, true),
         ("POST", "clear-event-queue") => {
             queue(false).clear();
@@ -512,6 +518,20 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ),
         ("GET" | "POST" | "PUT", _) => json(Some(realm), 404, NOT_FOUND),
         _ => json(Some(realm), 405, METHOD_NOT_ALLOWED),
+    }
+}
+
+/// `addEventsToEmailEventListenerProvider` / `removeEventsToEmailEventListenerProvider`: change the `email`
+/// listener's included events; a null or empty list does nothing (204 all the same).
+fn email_events(request: &Request, realm: &Realm, change: fn(&[String])) -> Response {
+    match event_store::bind_event_types(request, realm) {
+        Ok(types) => {
+            if let Some(types) = types.filter(|t| !t.is_empty()) {
+                change(&types);
+            }
+            crate::admin::no_content(request, Some(realm))
+        }
+        Err(answer) => answer,
     }
 }
 

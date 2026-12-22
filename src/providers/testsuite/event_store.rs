@@ -527,6 +527,51 @@ pub(super) fn bind(
     }
 }
 
+/// A `List<EventType>` body (`addEventsToEmailEventListenerProvider`): Jackson reads each element as an enum
+/// constant by exact name or by ordinal number, a `null` element stays a null; any other element is a mapping error
+/// and the whole body is refused. `None` for an empty body or a JSON `null`.
+pub(super) fn bind_event_types(
+    request: &Request,
+    realm: &Realm,
+) -> Result<Option<Vec<String>>, Response> {
+    if !consumes_json(request) {
+        return Err(super::unsupported(realm));
+    }
+    let mapping = || {
+        json_answer(
+            Some(realm),
+            400,
+            r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#,
+        )
+    };
+    match rest_json::bind_shape(&request.body, Shape::List(&Shape::Any), "List") {
+        Ok(Json::Array(items)) => {
+            let mut types = Vec::new();
+            for item in items {
+                match item {
+                    Json::Null => {}
+                    Json::String(name) if EVENT_TYPES.contains(&name.as_str()) => types.push(name),
+                    Json::Number(n) => {
+                        match n.parse::<usize>().ok().and_then(|i| EVENT_TYPES.get(i)) {
+                            Some(name) => types.push((*name).to_owned()),
+                            None => return Err(mapping()),
+                        }
+                    }
+                    _ => return Err(mapping()),
+                }
+            }
+            Ok(Some(types))
+        }
+        Ok(_) | Err((BindError::Mapping | BindError::Unrecognized { .. }, _)) => Err(mapping()),
+        Err((BindError::Null, _)) => Ok(None),
+        Err((BindError::Syntax, _)) => Err(json_answer(
+            Some(realm),
+            400,
+            r#"{"error":"invalid_request","error_description":"Cannot parse the JSON"}"#,
+        )),
+    }
+}
+
 fn member<'a>(members: &'a [(String, Json)], name: &str) -> Option<&'a Json> {
     // Jackson sets each property in document order: the last occurrence wins.
     members
