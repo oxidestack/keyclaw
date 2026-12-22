@@ -285,8 +285,15 @@ async fn attributes(
                 let Some(name) = m.config("user.attribute") else {
                     continue;
                 };
-                let values: Vec<String> =
-                    user.attribute_values(name).into_iter().flatten().collect();
+                // `KeycloakModelUtils.resolveAttribute`: the user's own values, else its groups', or both when aggregating.
+                let aggregate = m
+                    .config("aggregate.attrs")
+                    .is_some_and(|a| a.eq_ignore_ascii_case("true"));
+                let values: Vec<String> = user
+                    .resolve_attribute(name, aggregate)
+                    .into_iter()
+                    .flatten()
+                    .collect();
                 if values.is_empty() {
                     continue;
                 }

@@ -1,0 +1,169 @@
+{
+  "description": "A SAML client with saml-user-attribute-mapper protocol mappers (per-value and aggregating, multi-valued user attributes, attributes the user has only through its group, an aggregating one the user and its group both carry) in a realm whose user profile enables unmanaged attributes: an IdP-initiated login, an admin PUT of the user carrying the same attributes, and the login again. The assertion's attribute set (decoded, sorted) must be the same both times.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_saml": {
+    "mask": [
+      "X509Certificate",
+      "KeyName"
+    ]
+  },
+  "mask": [
+    "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "(?<masked>ID_[0-9a-f-]{36})",
+    "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+    "(?<masked>[0-9]{10,13})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"samlput\",\"enabled\":true,\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000001720\",\"username\":\"put-user\",\"enabled\":true,\"email\":\"put@localhost\",\"firstName\":\"Put\",\"lastName\":\"User\",\"attributes\":{\"a1\":[\"x\",\"y\"],\"a2\":[\"p\"],\"a3\":[\"v3\"],\"a5\":[\"v5\"],\"a6\":[\"v6\"],\"a7\":[\"v7\"],\"a8\":[\"v8\"]},\"credentials\":[{\"type\":\"password\",\"value\":\"password\"}],\"groups\":[\"/grp\"]}],\"clients\":[{\"id\":\"c1720-1\",\"clientId\":\"eight\",\"protocol\":\"saml\",\"enabled\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"eight\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"},\"protocolMappers\":[{\"name\":\"m0\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a1\",\"attribute.name\":\"out-a1\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"m1\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a2\",\"attribute.name\":\"out-a2\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"true\"}},{\"name\":\"m2\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a3\",\"attribute.name\":\"out-a3\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"m3\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a4\",\"attribute.name\":\"out-a4\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"true\"}},{\"name\":\"m4\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a5\",\"attribute.name\":\"out-a5\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"m5\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a6\",\"attribute.name\":\"out-a6\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"m6\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a7\",\"attribute.name\":\"out-a7\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"true\"}},{\"name\":\"m7\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"a8\",\"attribute.name\":\"out-a8\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}},{\"name\":\"mg1\",\"protocol\":\"saml\",\"protocolMapper\":\"saml-user-attribute-mapper\",\"config\":{\"user.attribute\":\"g1\",\"attribute.name\":\"out-g1\",\"attribute.nameformat\":\"Basic\",\"aggregate.attrs\":\"false\"}}]}],\"groups\":[{\"name\":\"grp\",\"attributes\":{\"g1\":[\"gv1\"],\"a2\":[\"p\"],\"a4\":[\"gz\"]}}]}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/samlput/users/profile",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"attributes\":[{\"name\":\"username\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"email\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlput/protocol/saml/clients/eight",
+      "capture": {
+        "code1": "session_code=([A-Za-z0-9_-]+)",
+        "exec1": "execution=([0-9a-f-]+)",
+        "tab1": "tab_id=([A-Za-z0-9_-]+)",
+        "data1": "client_data=([A-Za-z0-9_-]+)",
+        "sess1": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart1": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/samlput/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=eight&tab_id={{tab1}}&client_data={{data1}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{sess1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+      },
+      "body": "username=put-user&password=password&credentialId=",
+      "capture": {
+        "id1": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "kc1": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlput/protocol/saml/clients/eight",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/samlput/users?username=put-user&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "capture": {
+        "uid": "\"id\":\"([0-9a-f-]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/samlput/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\":\"put-user\",\"firstName\":\"Put2\",\"lastName\":\"User\",\"email\":\"put@localhost\",\"enabled\":true,\"attributes\":{\"a1\":[\"x\",\"y\"],\"a2\":[\"p\"],\"a3\":[\"v3\"],\"a5\":[\"v5\"],\"a6\":[\"v6\"],\"a7\":[\"v7\"],\"a8\":[\"v8\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/samlput/users/{{uid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/samlput/protocol/saml/clients/eight",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{id1}}; KEYCLOAK_SESSION={{kc1}}"
+      }
+    }
+  ]
+}
