@@ -50,6 +50,19 @@ async fn endpoint(
     let params = Params(super::form(request));
     let client = match client_auth::authenticate_client(request, realm, &params, event) {
         Ok(c) => c,
+        // `AuthorizeClientUtil` throws an `ErrorResponseException` for a client of another protocol, which
+        // `authorizeClient` rethrows; every other failure becomes "Authentication failed.".
+        Err(a) if a.status == 400 && a.body.contains("Wrong client protocol.") => {
+            return Ok(reply::json(
+                request,
+                realm,
+                a.status,
+                a.body,
+                CorsMode::None,
+                &[],
+                &[],
+            ));
+        }
         Err(_) => return Ok(refuse(event, 401, "Authentication failed.")),
     };
     event.client(Some(&client.client_id));
