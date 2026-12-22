@@ -2353,14 +2353,6 @@ async fn update(request: &Request, auth: &AdminAuth, target: &Realm, client: &Cl
     if let Err(r) = commit(target, writes, None).await {
         return r;
     }
-    // `ClientUpdatedEvent`: the public key storage drops the client's cached keys, even when a later update
-    // brings the client back to the state they were loaded for.
-    for key_use in ["SIG", "ENC"] {
-        crate::oidc::key_storage::invalidate(&format!(
-            "{}::client::{}::keyuse::{key_use}",
-            target.id, client.id
-        ));
-    }
     for user in &removed_users {
         super::attack_detection::user_removed(target, user);
     }
