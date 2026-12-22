@@ -413,7 +413,7 @@ pub fn enabled(jar: Known) -> bool {
 pub fn idp_factory_enabled(id: &str) -> bool {
     match id {
         "overwritten-mappers-test-id-idp" => enabled(Known::CustomProviders),
-        "test-keycloak-oidc" => enabled(Known::TestsuiteProviders),
+        "test-keycloak-oidc" | "legacy-id-idp" => enabled(Known::TestsuiteProviders),
         _ => false,
     }
 }

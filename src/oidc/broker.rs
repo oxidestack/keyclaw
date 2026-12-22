@@ -1677,6 +1677,9 @@ fn test_keycloak_oidc_identity(idp: &IdentityProvider, identity: &mut Identity) 
     }
 }
 
+/// `LegacyIdIdentityProvider.LEGACY_ID`.
+const LEGACY_ID: &str = "3.14159265359";
+
 /// `UserProvider.getUserByFederatedIdentity(realm, {alias, userId})`.
 pub(super) async fn user_by_federated_identity(
     realm: &Realm,
@@ -1751,7 +1754,14 @@ async fn authenticated(
             "identity_provider_broker_session_id",
             identity.broker_session_id.as_deref(),
         );
-    let Some(user) = user_by_federated_identity(realm, &alias, &identity.id).await? else {
+    let mut found = user_by_federated_identity(realm, &alias, &identity.id).await?;
+    // `context.getLegacyId()`: the old suite's `legacy-id-idp` gives its users' former identity id.
+    let mut via_legacy = false;
+    if found.is_none() && idp.provider_id == crate::realm::idps::LEGACY_ID_IDP {
+        found = user_by_federated_identity(realm, &alias, LEGACY_ID).await?;
+        via_legacy = found.is_some();
+    }
+    let Some(user) = found else {
         // Another provider's first broker login is in progress: this one is nested in it (`ctx0 != null`).
         let state = required_actions::state(&root.id, &tab.tab_id);
         if state.note(BROKERED_CONTEXT_NOTE).is_some() {
@@ -1874,6 +1884,20 @@ async fn authenticated(
             crate::users::by_id(&user.id).await?.unwrap_or(user)
         }
     };
+    // `migrateFederatedIdentityId`: the link found by the legacy id gets the new one (the id is part of its key, so
+    // upstream recreates it; the token is kept).
+    if via_legacy {
+        crate::store::backend()
+            .execute(&[crate::store::Write::Update {
+                table: "federated_identity",
+                key: vec![
+                    ("identity_provider", json!(alias)),
+                    ("user_id", json!(user.id)),
+                ],
+                set: vec![("federated_user_id", json!(identity.id))],
+            }])
+            .await?;
+    }
     // `finishOrRedirectToPostBrokerLogin(authSession, context, false)`: the provider's post broker login flow first
     if idp.post_broker_login_flow_id.is_some() {
         let mut state = required_actions::state(&root.id, &tab.tab_id);

@@ -102,10 +102,20 @@ pub(super) async fn get(auth: &AdminAuth, target: &Realm, user: &User) -> Respon
     }
 }
 
+/// The table that keeps a user's links: `broker_link` for a user of a storage provider without import
+/// (`UserStorageManager.addFederatedIdentity` hands it to the federated storage), else `federated_identity`.
+fn link_table(user_id: &str) -> &'static str {
+    if crate::providers::custom_storage::storage_id(user_id).is_some() {
+        "broker_link"
+    } else {
+        "federated_identity"
+    }
+}
+
 async fn stored(user_id: &str, alias: &str) -> Result<bool, String> {
     let rows = store::backend()
         .select(
-            "federated_identity",
+            link_table(user_id),
             &[
                 ("user_id", json!(user_id)),
                 ("identity_provider", json!(alias)),
@@ -173,17 +183,38 @@ pub(super) async fn add(
         }
         format!("{{{}}}", parts.join(","))
     };
-    let mut writes = vec![Write::Insert {
-        table: "federated_identity",
-        values: vec![
-            ("identity_provider", json!(alias)),
-            ("realm_id", json!(target.id)),
-            ("federated_user_id", json!(link_rep.user_id)),
-            ("federated_username", json!(link_rep.user_name)),
-            ("token", Value::Null),
-            ("user_id", json!(user.id)),
-        ],
-    }];
+    let mut writes = Vec::new();
+    if let Some((provider, _)) = crate::providers::custom_storage::storage_id(&user.id) {
+        // The `federated_user` index row first, as `first_broker_login` writes it.
+        match crate::providers::custom_storage::index_write(&target.id, &user.id).await {
+            Ok(w) => writes.extend(w),
+            Err(e) => return server_error(&e),
+        }
+        writes.push(Write::Insert {
+            table: "broker_link",
+            values: vec![
+                ("identity_provider", json!(alias)),
+                ("realm_id", json!(target.id)),
+                ("broker_user_id", json!(link_rep.user_id)),
+                ("broker_username", json!(link_rep.user_name)),
+                ("token", Value::Null),
+                ("user_id", json!(user.id)),
+                ("storage_provider_id", json!(provider)),
+            ],
+        });
+    } else {
+        writes.push(Write::Insert {
+            table: "federated_identity",
+            values: vec![
+                ("identity_provider", json!(alias)),
+                ("realm_id", json!(target.id)),
+                ("federated_user_id", json!(link_rep.user_id)),
+                ("federated_username", json!(link_rep.user_name)),
+                ("token", Value::Null),
+                ("user_id", json!(user.id)),
+            ],
+        });
+    }
     if let Err(r) = crate::admin::location::require_context_uri(request, target) {
         return r;
     }
@@ -221,7 +252,7 @@ pub(super) async fn remove(
         Err(e) => return server_error(&e),
     }
     let mut writes = vec![Write::Delete {
-        table: "federated_identity",
+        table: link_table(&user.id),
         key: vec![
             ("identity_provider", json!(alias)),
             ("user_id", json!(user.id)),

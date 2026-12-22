@@ -102,9 +102,17 @@ pub const TEST_KEYCLOAK_OIDC: &str = "test-keycloak-oidc";
 
 const TEST_KEYCLOAK_OIDC_FACTORY: Provider = (TEST_KEYCLOAK_OIDC, None, Kind::Oidc, &OIDC_TYPES);
 
-/// Whether the factory is `keycloak-oidc`'s, or a subclass of it (the old suite's test factory).
+/// `LegacyIdIdentityProviderFactory.PROVIDER_ID` of `integration-arquillian-testsuite-providers`: `keycloak-oidc`'s
+/// factory under another id, whose provider sets the legacy id `3.14159265359` on every identity it brokers.
+pub const LEGACY_ID_IDP: &str = "legacy-id-idp";
+
+const LEGACY_ID_IDP_FACTORY: Provider = (LEGACY_ID_IDP, None, Kind::Oidc, &OIDC_TYPES);
+
+/// Whether the factory is `keycloak-oidc`'s, or a subclass of it (the old suite's test factories).
 pub fn is_keycloak_oidc(provider_id: &str) -> bool {
-    provider_id == "keycloak-oidc" || provider_id == TEST_KEYCLOAK_OIDC
+    provider_id == "keycloak-oidc"
+        || provider_id == TEST_KEYCLOAK_OIDC
+        || provider_id == LEGACY_ID_IDP
 }
 
 /// Whether the factory brokers as `OIDCIdentityProvider` (`oidc`, `keycloak-oidc` and the old suite's subclass of it).
@@ -125,6 +133,10 @@ fn provider(provider_id: &str) -> Option<&'static Provider> {
     if provider_id == TEST_KEYCLOAK_OIDC {
         return crate::providers::idp_factory_enabled(provider_id)
             .then_some(&TEST_KEYCLOAK_OIDC_FACTORY);
+    }
+    if provider_id == LEGACY_ID_IDP {
+        return crate::providers::idp_factory_enabled(provider_id)
+            .then_some(&LEGACY_ID_IDP_FACTORY);
     }
     PROVIDERS.iter().find(|(id, feature, _, _)| {
         *id == provider_id && feature.is_none_or(super::features::enabled)
