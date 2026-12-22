@@ -482,7 +482,11 @@ fn stored_key(pkcs8: Vec<u8>, sun: bool) -> Vec<u8> {
         .and_then(|a| a.first().and_then(|o| o.oid()));
     let private = info.get(2).filter(|p| p.tag == ber::OCTET_STRING);
     match (oid, private) {
-        (Some(crate::crypto::keystore::OID_EC), Some(p)) => p.body.to_vec(),
+        (Some(crate::crypto::keystore::OID_EC), Some(p)) if sun => p.body.to_vec(),
+        (Some(crate::crypto::keystore::OID_EC), Some(p)) => {
+            let curve = algorithm.as_ref().and_then(|a| a.get(1));
+            bc_ec_private_key(p.body, curve.map(|c| c.raw))
+        }
         (
             Some(crate::crypto::keystore::OID_ED25519 | crate::crypto::keystore::OID_ED448),
             Some(p),
@@ -493,6 +497,28 @@ fn stored_key(pkcs8: Vec<u8>, sun: bool) -> Vec<u8> {
         ]),
         _ => pkcs8,
     }
+}
+
+/// BouncyCastle's `ECPrivateKey` encoding of a key it loaded: the SEC1 sequence with the named-curve parameters as
+/// `[0]` (the PKCS #8 algorithm's curve), then the public key `[1]` when the stored one has it. SUN leaves `[0]` out
+/// of the `privateKey` octets, so a PKCS12 or BCFKS key read by BouncyCastle is rebuilt (oracle, 2026-10-06).
+fn bc_ec_private_key(sec1: &[u8], curve: Option<&[u8]>) -> Vec<u8> {
+    use crate::crypto::der::{sequence, tlv};
+    use crate::crypto::keystore::ber;
+    let Some(curve) = curve.filter(|c| c.first() == Some(&ber::OID)) else {
+        return sec1.to_vec();
+    };
+    let Some(items) = ber::parse(sec1).and_then(|n| n.sequence()) else {
+        return sec1.to_vec();
+    };
+    let (Some(version), Some(d)) = (items.first(), items.get(1)) else {
+        return sec1.to_vec();
+    };
+    let mut parts = vec![version.raw.to_vec(), d.raw.to_vec(), tlv(0xA0, curve)];
+    if let Some(public) = items.iter().skip(2).find(|n| n.tag == 0xA1) {
+        parts.push(public.raw.to_vec());
+    }
+    sequence(&parts)
 }
 
 /// What goes into a downloaded key store.
@@ -1444,5 +1470,42 @@ mod tests {
         .ok()
         .unwrap();
         assert!(cert.is_some());
+    }
+    /// An EC key BouncyCastle loaded is answered as SEC1 with the `[0]` named-curve parameters (oracle, keytool
+    /// P-256 PKCS12: the answer ends `...oAoGCCqGSM49AwEH`); SUN's (JKS) is the `privateKey` octets as they are.
+    #[test]
+    fn a_bouncycastle_ec_key_gains_its_curve_parameters() {
+        use crate::crypto::der::{integer_unsigned, sequence, tlv};
+        use crate::crypto::keystore::{OID_EC, ber};
+        let curve = [0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+        let ec_oid = [0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01];
+        assert_eq!(&ec_oid[2..], OID_EC);
+        // What SUN's keytool writes: version and `d` only.
+        let sec1 = sequence(&[integer_unsigned(&[1]), tlv(ber::OCTET_STRING, &[7; 32])]);
+        let pkcs8 = sequence(&[
+            integer_unsigned(&[0]),
+            sequence(&[ec_oid.to_vec(), curve.to_vec()]),
+            tlv(ber::OCTET_STRING, &sec1),
+        ]);
+        let bc = stored_key(pkcs8.clone(), false);
+        let expected = sequence(&[
+            integer_unsigned(&[1]),
+            tlv(ber::OCTET_STRING, &[7; 32]),
+            tlv(0xA0, &curve),
+        ]);
+        assert_eq!(bc, expected);
+        assert!(bc.ends_with(&[
+            0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07
+        ]));
+        assert_eq!(stored_key(pkcs8, true), sec1, "SUN keeps the octets");
+        // Parameters and public key already there: the same encoding comes back.
+        assert_eq!(stored_key(wrap(&bc, &ec_oid, &curve), false), bc);
+        fn wrap(sec1: &[u8], ec_oid: &[u8], curve: &[u8]) -> Vec<u8> {
+            sequence(&[
+                integer_unsigned(&[0]),
+                sequence(&[ec_oid.to_vec(), curve.to_vec()]),
+                tlv(ber::OCTET_STRING, sec1),
+            ])
+        }
     }
 }

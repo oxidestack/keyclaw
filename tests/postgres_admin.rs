@@ -3792,6 +3792,14 @@ fn keystore_round_trips(port: u16) -> Vec<Value> {
             Some("password"),
             "password",
         ),
+        // keytool's P-256 key: SUN's `privateKey` octets carry no `[0]`, BouncyCastle answers them with it.
+        (
+            "PKCS12",
+            "pkcs12-sun-ec.p12",
+            "keyalias",
+            Some("password"),
+            "password",
+        ),
         (
             "BCFKS",
             "bcfks-ec.bcfks",
