@@ -28,7 +28,7 @@ pub fn supported_encryption_algorithms(realm: &Realm) -> Vec<String> {
 }
 
 /// `getSupportedZipAlgorithms`: `DEF` when the realm attribute lists it; `None` (left out) when the attribute is unset.
-fn zip_algorithms(realm: &Realm) -> Option<Vec<String>> {
+pub fn zip_algorithms(realm: &Realm) -> Option<Vec<String>> {
     let algs = realm
         .attribute(ATTR_REQUEST_ZIP_ALGS)
         .filter(|a| !a.is_empty())?;
@@ -39,6 +39,13 @@ fn zip_algorithms(realm: &Realm) -> Option<Vec<String>> {
             .map(str::to_owned)
             .collect(),
     )
+}
+
+/// `isEncryptionRequired`.
+pub fn encryption_required(realm: &Realm) -> bool {
+    realm
+        .attribute(ATTR_ENCRYPTION_REQUIRED)
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
 }
 
 /// `getCredentialResponseEncryption` as Jackson writes `CredentialResponseEncryptionMetadata` (`NON_NULL`).
@@ -57,9 +64,9 @@ pub fn credential_response_encryption(realm: &Realm) -> Json {
     if let Some(zip) = zip_algorithms(realm) {
         m.push(("zip_values_supported".to_owned(), list(zip)));
     }
-    let required = realm
-        .attribute(ATTR_ENCRYPTION_REQUIRED)
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    m.push(("encryption_required".to_owned(), Json::Bool(required)));
+    m.push((
+        "encryption_required".to_owned(),
+        Json::Bool(encryption_required(realm)),
+    ));
     Json::Object(m)
 }

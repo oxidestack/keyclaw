@@ -85,6 +85,9 @@ mod events_lambdas;
 // Declared here for the same reason: the OID4VC signer, well-known and target-role mapper classes' lambdas.
 #[path = "oid4vc_lambdas.rs"]
 mod oid4vc_lambdas;
+// And `signing.OID4VCIssuerWellKnownProviderTest`'s.
+#[path = "oid4vc_issuer_lambdas.rs"]
+mod oid4vc_issuer_lambdas;
 use super::organization_cache::{self, Step};
 use crate::http1::{Request, Response};
 use crate::realm::Realm;
@@ -874,6 +877,10 @@ async fn run_known(
         return Some(outcome);
     }
     if let Some(outcome) = oid4vc_lambdas::run(request, realm, capturing, method, args).await {
+        return Some(outcome);
+    }
+    if let Some(outcome) = oid4vc_issuer_lambdas::run(request, realm, capturing, method, args).await
+    {
         return Some(outcome);
     }
     let (l, captured) = recognise(TABLE, capturing, method, args)?;
