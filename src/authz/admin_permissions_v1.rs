@@ -388,6 +388,17 @@ async fn staging(rs: &str) -> Result<Staging, String> {
     ))
 }
 
+/// `MgmtPermissions.initializeRealmResourceServer`: the realm permissions client's resource server, created when it is
+/// missing; the writes that made it (`IdentityProviderPermissions.canExchangeTo` starts with it).
+pub async fn initialize_server(realm: &Realm) -> Result<Vec<Write>, String> {
+    let Some(rs) = permissions_client(realm) else {
+        return Ok(Vec::new());
+    };
+    let mut st = staging(&rs).await?;
+    ensure_server(&mut st, &rs);
+    Ok(st.finish().1)
+}
+
 /// `GET .../management/permissions` (feature on, access checked): the reference and the writes `getPermissions` made.
 pub async fn get(realm: &Realm, object: Object<'_>) -> Result<(String, Vec<Write>), String> {
     let Some(rs) = permissions_client(realm) else {

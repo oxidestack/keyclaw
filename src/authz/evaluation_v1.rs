@@ -35,6 +35,8 @@ pub struct V1<'a> {
 
 /// `ClientPermissions.RESOURCE_NAME_PREFIX`.
 pub const CLIENT_RESOURCE_PREFIX: &str = "client.resource.";
+/// `IdentityProviderPermissions.getResourceName`: `idp.resource.<internal id>`.
+pub const IDP_RESOURCE_PREFIX: &str = "idp.resource.";
 /// `RolePermissions.RESOURCE_NAME_PREFIX`.
 pub const ROLE_RESOURCE_PREFIX: &str = "role.resource.";
 /// The type `ClientPermissions.initialize` gives a client's resource.
@@ -246,6 +248,20 @@ impl V1<'_> {
             return false;
         };
         self.has_associated(&format!("{prefix}{client_id}")) && self.evaluate_scope(resource, scope)
+    }
+
+    /// `IdentityProviderPermissions.canExchangeTo(client, idp)`: the identity provider's resource, the permission
+    /// `<prefix><internal id>` with associated policies, and `scope` evaluated on the resource.
+    pub fn idp_permission(&self, internal_id: &str, prefix: &str, scope: &str) -> bool {
+        let Some(resource) = self
+            .eval
+            .snapshot
+            .resource_by_name(&format!("{IDP_RESOURCE_PREFIX}{internal_id}"))
+        else {
+            return false;
+        };
+        self.has_associated(&format!("{prefix}{internal_id}"))
+            && self.evaluate_scope(resource, scope)
     }
 
     /// `RolePermissions.canMapRole/canMapComposite/canMapClientScope(role)` past the default, same-realm and client
