@@ -136,6 +136,7 @@ impl JavaError {
             self.class.as_str(),
             "java.net.SocketTimeoutException"
                 | "org.apache.http.conn.ConnectTimeoutException"
+                | "org.apache.http.conn.ConnectionPoolTimeoutException"
                 | "java.net.UnknownHostException"
                 | "org.apache.http.conn.HttpHostConnectException"
                 | "java.net.ConnectException"
@@ -369,8 +370,15 @@ pub struct Options {
     pub socket_timeout: Option<Duration>,
     /// `establish-connection-timeout-millis` (-1: no limit), per address tried.
     pub connect_timeout: Option<Duration>,
-    /// `max-pooled-per-route` (64): idle connections kept per host.
+    /// `max-pooled-per-route` (64): connections, leased and idle, of one route (a value of 0 or less is the pooling
+    /// manager's own default, 2: `HttpClientBuilder.build` applies it only when positive).
     pub max_pooled_per_route: usize,
+    /// `connection-pool-size` (128): connections of all routes (a value of 0 or less: the manager's default, 20).
+    pub connection_pool_size: usize,
+    /// `connection-request-timeout-millis` (5000; 0 or less: no limit): the wait for a free connection of the pool.
+    pub connection_request_timeout: Option<Duration>,
+    /// `connection-ttl-millis` (-1: none): a connection older than this is closed at the next lease of its route.
+    pub connection_ttl: Option<Duration>,
     /// `max-connection-idle-time-millis` (900000; 0 or less: never evicted).
     pub max_connection_idle: Option<Duration>,
     /// `reuse-connections` (true).
@@ -409,6 +417,14 @@ impl Default for Options {
 
 fn java_long(value: Option<String>, default: i64) -> i64 {
     value.and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+}
+
+/// `n` when positive, else `default` (`HttpClientBuilder.build` sets a pool bound only when it is positive).
+fn positive_or(n: i64, default: usize) -> usize {
+    usize::try_from(n)
+        .ok()
+        .filter(|n| *n > 0)
+        .unwrap_or(default)
 }
 
 fn positive_millis(ms: i64) -> Option<Duration> {
@@ -466,7 +482,13 @@ impl Options {
         Options {
             socket_timeout: positive_millis(int("socket-timeout-millis", 5000)),
             connect_timeout: positive_millis(int("establish-connection-timeout-millis", -1)),
-            max_pooled_per_route: usize::try_from(int("max-pooled-per-route", 64)).unwrap_or(0),
+            max_pooled_per_route: positive_or(int("max-pooled-per-route", 64), 2),
+            connection_pool_size: positive_or(int("connection-pool-size", 128), 20),
+            connection_request_timeout: positive_millis(int(
+                "connection-request-timeout-millis",
+                5000,
+            )),
+            connection_ttl: positive_millis(int("connection-ttl-millis", -1)),
             max_connection_idle: positive_millis(int("max-connection-idle-time-millis", 900_000)),
             reuse_connections: boolean("reuse-connections", true),
             expect_continue: boolean("expect-continue-enabled", false),
@@ -636,6 +658,7 @@ static ENGINE: OnceLock<Result<Arc<Engine>, JavaError>> = OnceLock::new();
 
 struct Engine {
     pool: Pool<Connector, Entity>,
+    leases: Leases,
     /// The client's `BasicCookieStore` unless `disable-cookies`.
     cookies: Option<CookieStore>,
     options: Options,
@@ -701,11 +724,13 @@ impl Engine {
         let tls = trust
             .client_config_with(options.disable_trust_manager, identity)
             .map_err(|e| JavaError::new("java.lang.RuntimeException", e))?;
+        let leases = Leases::new(&options);
         let connector = Connector {
             tls,
             proxies: proxies.clone(),
             connect_timeout: options.connect_timeout,
             socket_timeout: options.socket_timeout,
+            conns: leases.conns.clone(),
         };
         let mut builder = Pool::builder(TokioExecutor::new());
         builder
@@ -721,6 +746,7 @@ impl Engine {
             });
         Ok(Engine {
             pool: builder.build(connector),
+            leases,
             cookies: (!options.disable_cookies).then(CookieStore::default),
             options,
             proxies,
@@ -968,6 +994,7 @@ impl Outgoing {
         } else {
             (Entity::now(body), None)
         };
+        let route = route_key(&uri);
         let mut request = http::Request::builder()
             .method(self.method)
             .uri(uri)
@@ -987,9 +1014,11 @@ impl Outgoing {
         }
 
         let socket_timeout = engine.options.socket_timeout;
+        let mut lease = engine.leases.lease(&route).await?;
         let answer = within(socket_timeout, engine.pool.request(request))
             .await?
             .map_err(|e| client_error(&e, &target))?;
+        lease.serving(answer.extensions().get::<Arc<ConnState>>().cloned());
         if let Some((withheld, open)) = withheld {
             // A final status while the entity waits for `100 Continue`: `HttpRequestExecutor.doSendRequest`
             // never sends it (the oracle, 2026-12-22: a `417` is the last the listener sees of the request).
@@ -1703,6 +1732,7 @@ fn strip_os_error(text: &str) -> String {
 /// proxy, a `CONNECT` tunnel for HTTPS through a proxy, then TLS for HTTPS.
 #[derive(Clone)]
 struct Connector {
+    conns: Conns,
     tls: Arc<rustls::ClientConfig>,
     proxies: Arc<ProxyMappings>,
     connect_timeout: Option<Duration>,
@@ -1745,8 +1775,9 @@ impl Connector {
                 (tcp, !https)
             }
         };
+        let state = self.conns.register(&dst);
         if !https {
-            return Ok(Conn::new(Stream::Plain(tcp), proxied));
+            return Ok(Conn::new(Stream::Plain(tcp), proxied, state));
         }
         if self.proxies.proxy_for(&host).is_some() {
             within(self.socket_timeout, tunnel(&mut tcp, &host, port)).await??;
@@ -1761,7 +1792,7 @@ impl Connector {
         let tls = within(self.socket_timeout, connector.connect(name, tcp))
             .await?
             .map_err(|e| ssl_error(&e, &bare))?;
-        Ok(Conn::new(Stream::Tls(Box::new(tls)), false))
+        Ok(Conn::new(Stream::Tls(Box::new(tls)), false, state))
     }
 }
 
@@ -2017,15 +2048,26 @@ struct Conn {
     written: bool,
     /// The read that waits for the first write.
     reader: Option<std::task::Waker>,
+    /// Present with `connection-ttl-millis`: the connection's age and lease state.
+    state: Option<Arc<ConnState>>,
 }
 
 impl Conn {
-    fn new(stream: Stream, proxied: bool) -> Conn {
+    fn new(stream: Stream, proxied: bool, state: Option<Arc<ConnState>>) -> Conn {
         Conn {
             io: TokioIo::new(stream),
             proxied,
             written: false,
             reader: None,
+            state,
+        }
+    }
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        if let Some(state) = &self.state {
+            state.gone.notify_one();
         }
     }
 }
@@ -2037,6 +2079,13 @@ impl hyper::rt::Read for Conn {
         buf: hyper::rt::ReadBufCursor<'_>,
     ) -> Poll<std::io::Result<()>> {
         let this = self.get_mut();
+        if let Some(state) = &this.state {
+            if state.closing.load(std::sync::atomic::Ordering::Acquire) {
+                // Closed at a lease that found it past its time to live: end of stream.
+                return Poll::Ready(Ok(()));
+            }
+            *state.reader.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
+        }
         if !this.written {
             this.reader = Some(cx.waker().clone());
             return Poll::Pending;
@@ -2052,6 +2101,9 @@ impl hyper::rt::Write for Conn {
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
         let this = self.get_mut();
+        if let Some(state) = &this.state {
+            state.busy.store(true, std::sync::atomic::Ordering::Release);
+        }
         let written = Pin::new(&mut this.io).poll_write(cx, buf);
         if matches!(written, Poll::Ready(Ok(n)) if n > 0) && !this.written {
             this.written = true;
@@ -2073,7 +2125,171 @@ impl hyper::rt::Write for Conn {
 
 impl Connection for Conn {
     fn connected(&self) -> Connected {
-        Connected::new().proxy(self.proxied)
+        let connected = Connected::new().proxy(self.proxied);
+        match &self.state {
+            Some(state) => connected.extra(state.clone()),
+            None => connected,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The pool's bounds
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `PoolingHttpClientConnectionManager`'s bounds: `connection-pool-size` connections in all and
+/// `max-pooled-per-route` of one route (leased connections count, so a request waits for a free one), a wait of at
+/// most `connection-request-timeout-millis` (`ConnectionPoolTimeoutException`), and `connection-ttl-millis`, checked
+/// when a route is leased (the oracle, 2026-12-22: an expired connection is closed by the next request to its route,
+/// which opens a new one).
+struct Leases {
+    total: Arc<tokio::sync::Semaphore>,
+    per_route: usize,
+    routes: std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    timeout: Option<Duration>,
+    conns: Conns,
+}
+
+/// The connections `connection-ttl-millis` watches.
+#[derive(Clone)]
+struct Conns {
+    ttl: Option<Duration>,
+    all: Arc<std::sync::Mutex<Vec<std::sync::Weak<ConnState>>>>,
+}
+
+/// A connection's age and whether a lease holds it.
+struct ConnState {
+    route: String,
+    born: std::time::Instant,
+    /// From connect (or a request's first write) until the lease that used it ends.
+    busy: std::sync::atomic::AtomicBool,
+    /// Set by a lease that found the connection past its time to live: the next read is the end of the stream.
+    closing: std::sync::atomic::AtomicBool,
+    reader: std::sync::Mutex<Option<std::task::Waker>>,
+    /// Notified when the connection is dropped.
+    gone: tokio::sync::Notify,
+}
+
+/// The pool key of a request: scheme, host and port.
+fn route_key(uri: &http::Uri) -> String {
+    let https = uri.scheme_str() == Some("https");
+    format!(
+        "{}://{}:{}",
+        if https { "https" } else { "http" },
+        uri.host().unwrap_or_default().to_ascii_lowercase(),
+        uri.port_u16().unwrap_or(if https { 443 } else { 80 })
+    )
+}
+
+impl Conns {
+    fn register(&self, dst: &http::Uri) -> Option<Arc<ConnState>> {
+        self.ttl?;
+        let state = Arc::new(ConnState {
+            route: route_key(dst),
+            born: std::time::Instant::now(),
+            busy: std::sync::atomic::AtomicBool::new(true),
+            closing: std::sync::atomic::AtomicBool::new(false),
+            reader: std::sync::Mutex::new(None),
+            gone: tokio::sync::Notify::new(),
+        });
+        let mut all = self.all.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|w| w.strong_count() > 0);
+        all.push(Arc::downgrade(&state));
+        Some(state)
+    }
+}
+
+impl Leases {
+    fn new(options: &Options) -> Leases {
+        Leases {
+            total: Arc::new(tokio::sync::Semaphore::new(options.connection_pool_size)),
+            per_route: options.max_pooled_per_route,
+            routes: std::sync::Mutex::default(),
+            timeout: options.connection_request_timeout,
+            conns: Conns {
+                ttl: options.connection_ttl,
+                all: Arc::default(),
+            },
+        }
+    }
+
+    /// `leaseConnection`: waits for a free connection of the route and of the pool, then closes the route's idle
+    /// connections past their time to live.
+    async fn lease(&self, route: &str) -> Result<Lease, JavaError> {
+        let route_slots = self
+            .routes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(route.to_owned())
+            .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(self.per_route)))
+            .clone();
+        let total = self.total.clone();
+        let acquire = async move {
+            let by_route = route_slots.acquire_owned().await;
+            let by_pool = total.acquire_owned().await;
+            (by_route, by_pool)
+        };
+        let (by_route, by_pool) = match self.timeout {
+            Some(limit) => tokio::time::timeout(limit, acquire).await.map_err(|_| {
+                JavaError::new(
+                    "org.apache.http.conn.ConnectionPoolTimeoutException",
+                    "Timeout waiting for connection from pool",
+                )
+            })?,
+            None => acquire.await,
+        };
+        self.close_expired(route).await;
+        Ok(Lease {
+            _by_route: by_route.ok(),
+            _by_pool: by_pool.ok(),
+            serving: None,
+        })
+    }
+
+    async fn close_expired(&self, route: &str) {
+        let Some(ttl) = self.conns.ttl else { return };
+        let expired: Vec<Arc<ConnState>> = {
+            let mut all = self.conns.all.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|w| w.strong_count() > 0);
+            all.iter()
+                .filter_map(std::sync::Weak::upgrade)
+                .filter(|c| {
+                    c.route == route
+                        && !c.busy.load(std::sync::atomic::Ordering::Acquire)
+                        && c.born.elapsed() >= ttl
+                })
+                .collect()
+        };
+        for conn in expired {
+            conn.closing
+                .store(true, std::sync::atomic::Ordering::Release);
+            if let Some(reader) = conn.reader.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                reader.wake();
+            }
+            // Until hyper has seen it close, the pool could still hand it out.
+            let _ = tokio::time::timeout(Duration::from_secs(1), conn.gone.notified()).await;
+        }
+    }
+}
+
+/// A leased connection slot; the connection that served the request is idle again once the lease ends.
+struct Lease {
+    _by_route: Option<tokio::sync::OwnedSemaphorePermit>,
+    _by_pool: Option<tokio::sync::OwnedSemaphorePermit>,
+    serving: Option<Arc<ConnState>>,
+}
+
+impl Lease {
+    fn serving(&mut self, conn: Option<Arc<ConnState>>) {
+        self.serving = conn;
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some(conn) = &self.serving {
+            conn.busy.store(false, std::sync::atomic::Ordering::Release);
+        }
     }
 }
 
@@ -3294,6 +3510,162 @@ mod tests {
             assert_eq!(r.body, b"{}");
         }
         assert_eq!(server.join().unwrap().len(), 2);
+    }
+
+    /// A server that reads one request per connection and keeps the answer until `release` is dropped or sent to.
+    fn hold(
+        answer: &'static [u8],
+        connections: usize,
+    ) -> (
+        u16,
+        std::sync::mpsc::Sender<()>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let handle = std::thread::spawn(move || {
+            let mut streams = Vec::new();
+            for _ in 0..connections {
+                let (tcp, _) = listener.accept().unwrap();
+                let mut tcp: Box<dyn ReadWrite> = Box::new(tcp);
+                read_request(&mut tcp).unwrap();
+                streams.push(tcp);
+            }
+            let _ = held.recv();
+            for mut tcp in streams {
+                tcp.write_all(answer).unwrap();
+            }
+        });
+        (port, release, handle)
+    }
+
+    fn bounded(pool: usize, per_route: usize) -> Arc<Engine> {
+        Arc::new(engine_with(
+            local_trust(),
+            Options {
+                connection_pool_size: pool,
+                max_pooled_per_route: per_route,
+                connection_request_timeout: Some(Duration::from_millis(300)),
+                ..patient()
+            },
+        ))
+    }
+
+    fn get(engine: &Arc<Engine>, url: String) -> Result<Response, JavaError> {
+        let e = engine.clone();
+        run(async move { Outgoing::new("GET", &url, &[], None).execute(&e).await })
+    }
+
+    /// `connection-pool-size` bounds the leased connections of all routes: the next request waits
+    /// `connection-request-timeout-millis` and fails with `ConnectionPoolTimeoutException` (the oracle, 2026-12-22:
+    /// pool size 1, request timeout 1500 ms: `Timeout waiting for connection from pool` after 1.52 s).
+    #[test]
+    fn pool_size_bounds_leased_connections() {
+        let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        let (held_port, release, server) = hold(ok, 1);
+        let (other_port, other) = serve(false, ok);
+        let engine = bounded(1, 64);
+        let e = engine.clone();
+        let url = format!("http://127.0.0.1:{held_port}/hold");
+        let first =
+            runtime().spawn(async move { Outgoing::new("GET", &url, &[], None).execute(&e).await });
+        std::thread::sleep(Duration::from_millis(100));
+        let started = std::time::Instant::now();
+        let err = get(&engine, format!("http://127.0.0.1:{other_port}/x")).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "org.apache.http.conn.ConnectionPoolTimeoutException: Timeout waiting for connection from pool"
+        );
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        release.send(()).unwrap();
+        server.join().unwrap();
+        assert_eq!(
+            run(async move { first.await.unwrap() }).unwrap().status,
+            200
+        );
+        // The slot is free again.
+        let (port, handle) = serve(false, ok);
+        assert_eq!(
+            get(&engine, format!("http://127.0.0.1:{port}/x"))
+                .unwrap()
+                .status,
+            200
+        );
+        handle.join().unwrap();
+        drop(other);
+    }
+
+    /// `max-pooled-per-route` bounds the leased connections of one route and leaves other routes alone (the oracle,
+    /// 2026-12-22: a second request to the held host timed out, one to another host was answered).
+    #[test]
+    fn per_route_bound_is_per_route() {
+        let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        let (held_port, release, server) = hold(ok, 1);
+        let (other_port, other) = serve(false, ok);
+        let engine = bounded(128, 1);
+        let e = engine.clone();
+        let url = format!("http://127.0.0.1:{held_port}/hold");
+        let first =
+            runtime().spawn(async move { Outgoing::new("GET", &url, &[], None).execute(&e).await });
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            get(&engine, format!("http://127.0.0.1:{other_port}/x"))
+                .unwrap()
+                .status,
+            200
+        );
+        other.join().unwrap();
+        let err = get(&engine, format!("http://127.0.0.1:{held_port}/again")).unwrap_err();
+        assert_eq!(
+            err.class,
+            "org.apache.http.conn.ConnectionPoolTimeoutException"
+        );
+        release.send(()).unwrap();
+        server.join().unwrap();
+        assert_eq!(
+            run(async move { first.await.unwrap() }).unwrap().status,
+            200
+        );
+    }
+
+    /// `connection-ttl-millis`: a connection past its time to live is closed by the next request to its route, which
+    /// opens a new one; one within it is reused (the oracle, 2026-12-22: ttl 2000 ms, a request at 0.6 s reused the
+    /// connection, one at 3.2 s closed it and opened another).
+    #[test]
+    fn ttl_closes_old_connections_at_the_next_lease() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = accepted.clone();
+        std::thread::spawn(move || {
+            for tcp in listener.incoming() {
+                let tcp = tcp.unwrap();
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut tcp: Box<dyn ReadWrite> = Box::new(tcp);
+                    while read_request(&mut tcp).is_some() {
+                        tcp.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let engine = Arc::new(engine_with(
+            local_trust(),
+            Options {
+                connection_ttl: Some(Duration::from_millis(400)),
+                ..patient()
+            },
+        ));
+        let url = format!("http://127.0.0.1:{port}/x");
+        let connections = || accepted.load(std::sync::atomic::Ordering::SeqCst);
+        get(&engine, url.clone()).unwrap();
+        get(&engine, url.clone()).unwrap();
+        assert_eq!(connections(), 1);
+        std::thread::sleep(Duration::from_millis(600));
+        get(&engine, url).unwrap();
+        assert_eq!(connections(), 2);
     }
 
     /// `gzip` and `deflate` answers come back decoded, without `Content-Encoding` and `Content-Length`.
