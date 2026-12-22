@@ -105,7 +105,14 @@ async fn process<'a>(
     event.detail("code_id", Some(sid));
     event.session(Some(sid));
     let stored = session::load(sid, false, client_uuid).await?;
-    let Some(data) = take(code_id) else {
+    // `parseCode`: a code of a user session that is gone is illegal before the code store is asked.
+    if stored.is_none() {
+        return fail(event, "invalid_code", "Code not valid");
+    }
+    // The code store drops an entry at its lifespan, so an expired code is gone as a used one is (`illegalCode`).
+    let now_ms = now_millis();
+    let now = crate::clock::seconds(now_ms);
+    let Some(data) = take(code_id).filter(|d| d.expiration >= now) else {
         // A code used twice detaches the client session it was issued for.
         if stored.as_ref().is_some_and(|s| s.client.is_some()) {
             store::backend()
@@ -121,11 +128,6 @@ async fn process<'a>(
     // `OAuth2CodeParser.parseCode`: "Code ... is bound to a different session".
     if data.user_session_id != *sid {
         return fail(event, "invalid_code", "Code not valid");
-    }
-    let now_ms = now_millis();
-    let now = crate::clock::seconds(now_ms);
-    if data.expiration < now {
-        return fail(event, "expired_code", "Code is expired");
     }
     let Some(stored) = stored.filter(|s| s.client.is_some()) else {
         return fail(event, "user_session_not_found", "User session not found");
