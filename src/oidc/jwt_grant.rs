@@ -353,8 +353,11 @@ async fn process<'a>(
         Ok(None) => return fail("User not found"),
         Err(m) => return fail(m),
     };
-    if !user.enabled {
-        return fail("User is not enabled");
+    // `UserStorageManager.validateFederatedUser`: a user of a disabled storage provider is never enabled.
+    match super::verify::user_enabled(realm, &user).await {
+        Ok(true) => {}
+        Ok(false) => return fail("User is not enabled"),
+        Err(m) => return fail(m),
     }
     if !user.required_actions.is_empty() {
         return fail("Account is not fully set up");
