@@ -271,6 +271,7 @@ async fn process(
         no_auth_method,
         replace_history: false,
         refresh_history,
+        challenge_once: false,
         path: PATH,
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),

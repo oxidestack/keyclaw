@@ -2424,6 +2424,18 @@ async fn process(
     let pass =
         boxed(|| browser::pass_through(realm, &flow, cookie_user.map(|(u, _)| u.id.as_str())))
             .await?;
+    if let Some(exception) = &pass.thrown {
+        headers.cookies(cookies);
+        let page = boxed(|| {
+            browser::thrown_page(
+                request, realm, client, &root.id, &tab, headers, false, event, exception,
+            )
+        })
+        .await;
+        root.tabs.push(tab);
+        auth_session::store(root);
+        return Ok(Some(page));
+    }
     completed.extend(pass.attempted.iter().map(String::as_str));
     // The executions after a reached pass-through see the user it sets.
     let pass_user = pass

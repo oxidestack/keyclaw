@@ -855,6 +855,7 @@ async fn process_flow(
         no_auth_method,
         replace_history: false,
         refresh_history,
+        challenge_once: false,
         path: PATH,
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
@@ -1136,6 +1137,7 @@ pub(crate) async fn run_in(lent: Lent<'_>, e: &Execution, posted: bool) -> Resul
         no_auth_method,
         replace_history: lent.replace_history,
         refresh_history: false,
+        challenge_once: false,
         path: lent.path,
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
@@ -1202,6 +1204,9 @@ struct Run<'a> {
     /// `SessionCodeChecks.initialVerify`'s `SHOULD_UPDATE_BROWSER_HISTORY`: a refresh without `execution` while the
     /// tab has a current execution; a page it answers replaces the history entry too.
     refresh_history: bool,
+    /// The challenge of the request is a `context.challenge` (not a `failureChallenge`): the trailing event
+    /// [`finish_challenge`] sends is not sent (a duplicate user's `setDuplicateUserChallenge` sends its error once).
+    challenge_once: bool,
     /// The `login-actions` path the flow's forms post to: [`PATH`], or the reset credentials flow's when it holds
     /// the brokered authenticators.
     path: &'static str,
@@ -1253,7 +1258,9 @@ fn finish_challenge(run: &mut Run<'_>, page: Challenge) -> Response {
     run.tab.execution = Some(page.execution);
     run.context.save(run.state);
     required_actions::put_state(&run.root_id, &run.tab.tab_id, run.state.clone());
-    run.event.success();
+    if !std::mem::take(&mut run.challenge_once) {
+        run.event.success();
+    }
     page.response
 }
 
@@ -1526,10 +1533,17 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
 /// flow's user (`setUser`, `success`); no such user is `failure(UNKNOWN_USER)`, and one other than the flow's user so
 /// far `failure(USER_CONFLICT)`.
 async fn pass_through(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
-    let named = super::password::find_user(run.realm, &super::password::passthrough_username())
-        .await?
-        .ok()
-        .flatten();
+    // `findUserByNameOrEmail`'s `ModelDuplicateException` escapes the execution (`handleBrowserException`).
+    let named =
+        match super::password::find_user(run.realm, &super::password::passthrough_username()).await
+        {
+            Ok(found) => found.ok().flatten(),
+            Err(crate::users::UserError::Duplicate(d)) => {
+                crate::ldap::log_model_duplicate(&d);
+                return Err(plain_exception(&d.to_string()));
+            }
+            Err(crate::users::UserError::Failed(e)) => return Err(e),
+        };
     let Some(user) = named else {
         return Err(flow_exception(FlowError::UnknownUser, ""));
     };
