@@ -2606,6 +2606,8 @@ async fn produce(kind: Owned, realm: &Realm) -> Result<String, Stop> {
         Owned::UserSession => {
             let user = deref(crate::users::by_username(&realm.id, TEST_USER).await?)?;
             let session = crate::oidc::session::NewSession {
+                broker_session_id: None,
+                broker_user_id: None,
                 id: crate::crypto::uuid_v4(),
                 user_id: user.id,
                 realm_id: realm.id.clone(),

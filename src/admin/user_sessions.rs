@@ -656,6 +656,8 @@ pub(super) async fn impersonate(
     );
     session::attach_device(&mut notes, crate::oidc::cookies::device::note(request));
     let new_session = session::NewSession {
+        broker_session_id: None,
+        broker_user_id: None,
         id: sid.clone(),
         user_id: user.id.clone(),
         realm_id: target.id.clone(),

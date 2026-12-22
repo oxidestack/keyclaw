@@ -842,6 +842,8 @@ async fn body(realm: &Realm, lambda: Lambda, captured: &[Captured]) -> Result<An
             // `createUserSession(randomUUID, realm, user, "testAddUserNotAddedToCache", "127.0.0.1", "auth", false,
             // null, null, PERSISTENT)`: an online session without client sessions.
             let session = crate::oidc::session::NewSession {
+                broker_session_id: None,
+                broker_user_id: None,
                 id: crate::crypto::uuid_v4(),
                 user_id: user,
                 realm_id,

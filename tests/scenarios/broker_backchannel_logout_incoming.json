@@ -1,0 +1,1073 @@
+{
+  "note": "incoming OIDC backchannel logout (`LogoutEndpoint.backchannelLogout`). Realm `provider` is the OpenID Connect identity provider of realm `consumer` (login through the first broker login); the consumer's provider is then given an `issuer`, a fixed EC public key and `validateSignature`, and logout tokens signed with the matching fixture key (or another) are POSTed to the consumer's `logout/backchannel-logout`: every `LogoutTokenValidationCode`, an unknown session or user, a logout by `sid` and by `sub` only, and a disabled client. The consumer's user sessions and events.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "\"(start|lastAccess)\":(?<masked>[0-9]+)"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"provider\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"brokerapp\",\"secret\":\"clientsecret\",\"redirectUris\":[\"*\"]}],\"users\":[{\"username\":\"pat\",\"enabled\":true,\"email\":\"pat@example.com\",\"emailVerified\":true,\"firstName\":\"Pat\",\"lastName\":\"User\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"val\",\"enabled\":true,\"email\":\"val@example.com\",\"emailVerified\":true,\"firstName\":\"Val\",\"lastName\":\"Viewer\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]},{\"username\":\"sam\",\"enabled\":true,\"email\":\"sam@example.com\",\"emailVerified\":true,\"firstName\":\"Sam\",\"lastName\":\"Stays\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\",\"temporary\":false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"consumer\",\"enabled\":true,\"eventsEnabled\":true,\"clients\":[{\"clientId\":\"app\",\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}],\"identityProviders\":[{\"alias\":\"kc\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/token\",\"validateSignature\":\"false\",\"syncMode\":\"IMPORT\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1",
+      "capture": {
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "cd": "client_data=([A-Za-z0-9_-]+)",
+        "sc": "session_code=([A-Za-z0-9_-]+)",
+        "auth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/login?client_id=app&tab_id={{tab}}&client_data={{cd}}&session_code={{sc}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=val&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "fbl": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/login-actions/first-broker-login?{{fbl}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      },
+      "capture": {
+        "after": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/after-first-broker-login?{{after}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{auth}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=pat&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "ppat": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=pat&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cpat": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users?username=val&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "pval": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=val&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "cval": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{ppat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "psid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cpat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cval}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/identity-provider/instances/kc",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\":\"kc\",\"providerId\":\"keycloak-oidc\",\"enabled\":true,\"config\":{\"clientId\":\"brokerapp\",\"clientSecret\":\"clientsecret\",\"clientAuthMethod\":\"client_secret_post\",\"authorizationUrl\":\"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\",\"tokenUrl\":\"{{self-url}}/realms/provider/protocol/openid-connect/token\",\"validateSignature\":\"true\",\"syncMode\":\"IMPORT\",\"issuer\":\"https://idp.example/realms/provider\",\"useJwksUrl\":\"false\",\"publicKeySignatureVerifier\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAhNDrJNpN/dAR4ucTt7TpZ1st2/ZPbKdG9v0vnO1/ZfZvSqGKoq0zUHFXwXQukcYI2KU2lU994FNXIdsazCgQQ==\",\"publicKeySignatureVerifierKeyId\":\"fixed\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": ""
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=not-a-jwt"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token=eyJhbGciOiJub25lIn0.e30."
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://other.example/realms/x",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_iss",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_iss}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_nosub",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_nosub}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {}
+        },
+        "into": "c_noevent",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_noevent}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://x/event": {}
+          }
+        },
+        "into": "c_wrongevent",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_wrongevent}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          },
+          "nonce": "n"
+        },
+        "into": "c_nonce",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_nonce}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_nojti",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_nojti}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_noiat",
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_noiat}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "someone",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_aud",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_aud}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          },
+          "exp": 1
+        },
+        "into": "c_expired",
+        "iat_offset": 0
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_expired}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/other.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          },
+          "sid": "{{psid}}"
+        },
+        "into": "c_badsig",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_badsig}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          },
+          "sid": "00000000-0000-4000-8000-000000000000"
+        },
+        "into": "c_unk_sid",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_unk_sid}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "00000000-0000-4000-8000-000000000001",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_unk_sub",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_unk_sub}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cpat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=50&type=LOGOUT&type=LOGOUT_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          },
+          "sid": "{{psid}}"
+        },
+        "into": "c_ok",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_ok}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cpat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{ppat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=50&type=LOGOUT&type=LOGOUT_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_ok}}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{ppat}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_sub",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_sub}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cpat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/provider/users/{{ppat}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=50&type=LOGOUT&type=LOGOUT_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/clients?clientId=app",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "appid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/clients/{{appid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"app\",\"enabled\":false,\"publicClient\":true,\"redirectUris\":[\"http://127.0.0.1:8500/callback\"]}"
+    },
+    {
+      "jws": {
+        "jwk": "dpop/key.jwk.json",
+        "header": {
+          "kid": "fixed",
+          "typ": "logout+jwt"
+        },
+        "claims": {
+          "jti": "11111111-1111-4111-8111-111111111111",
+          "iss": "https://idp.example/realms/provider",
+          "aud": "brokerapp",
+          "sub": "{{pval}}",
+          "events": {
+            "http://schemas.openid.net/event/backchannel-logout": {}
+          }
+        },
+        "into": "c_dis",
+        "iat_offset": 0,
+        "exp_offset": 120
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/logout/backchannel-logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "logout_token={{c_dis}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{cval}}/sessions",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?max=50&type=LOGOUT&type=LOGOUT_ERROR",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

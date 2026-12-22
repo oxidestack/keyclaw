@@ -3098,6 +3098,8 @@ async fn attach_client_writes(
                 &stored.id, false, &client.id,
             ));
             let client_row = NewSession {
+                broker_session_id: None,
+                broker_user_id: None,
                 id: stored.id.clone(),
                 user_id: user.id.clone(),
                 realm_id: realm.id.clone(),
@@ -3425,6 +3427,8 @@ pub async fn finish_with(
                     let first = first_offline_access(realm, client, &user, scope, None).await?;
                     set_first_offline_access(&mut client_notes, first);
                     let new_session = NewSession {
+                        broker_session_id: tab_state.note("BROKER_SESSION_ID").map(str::to_owned),
+                        broker_user_id: tab_state.note("BROKER_USER_ID").map(str::to_owned),
                         id: root_id.to_owned(),
                         user_id: user.id.clone(),
                         realm_id: realm.id.clone(),

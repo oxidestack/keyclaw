@@ -1943,6 +1943,8 @@ async fn issue_tokens<'a>(
             }
         }
         let new_session = NewSession {
+            broker_session_id: None,
+            broker_user_id: None,
             id: sid.clone(),
             user_id: user.id.clone(),
             realm_id: realm.id.clone(),

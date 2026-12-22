@@ -1363,7 +1363,7 @@ fn parse_token_input(
 
 /// `OIDCIdentityProvider.validateToken(encodedToken, false)`: `parseTokenInput` (a JWE is decrypted, a JWS whose
 /// signature verifies when `validateSignature` is on), then active, audience, `azp` and issuer.
-fn validate_token(
+pub(super) fn validate_token(
     realm: &Realm,
     idp: &IdentityProvider,
     encoded: Option<&str>,
@@ -1643,7 +1643,7 @@ fn test_keycloak_oidc_identity(idp: &IdentityProvider, identity: &mut Identity) 
 }
 
 /// `UserProvider.getUserByFederatedIdentity(realm, {alias, userId})`.
-async fn user_by_federated_identity(
+pub(super) async fn user_by_federated_identity(
     realm: &Realm,
     alias: &str,
     user_id: &str,

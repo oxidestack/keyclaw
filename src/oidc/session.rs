@@ -26,14 +26,21 @@ pub struct NewSession {
     pub user_notes: JMap,
     pub client_internal_id: String,
     pub client_notes: JMap,
+    /// `brokerSessionId` (`alias.sid` of a brokered login), the `BROKER_SESSION_ID` column and data member.
+    pub broker_session_id: Option<String>,
+    /// `brokerUserId` (`alias.id` of a brokered login), a data member.
+    pub broker_user_id: Option<String>,
 }
 
 impl NewSession {
-    /// `PersistentUserSessionData`: ipAddress, authMethod, rememberMe, started (always 0), notes, state.
+    /// `PersistentUserSessionData`: brokerSessionId, brokerUserId (a brokered login's), ipAddress, authMethod,
+    /// rememberMe, started (always 0), notes, state.
     pub fn user_data(&self) -> String {
         let mut notes = String::new();
         crate::json::write_map(&self.user_notes, &mut notes);
         ObjectWriter::new()
+            .str("brokerSessionId", self.broker_session_id.as_deref())
+            .str("brokerUserId", self.broker_user_id.as_deref())
             .str("ipAddress", Some(&self.ip_address))
             .str("authMethod", Some(self.auth_method))
             .raw(
@@ -70,7 +77,7 @@ impl NewSession {
                     ("offline_flag", json!(offline_flag)),
                     ("data", json!(self.user_data())),
                     ("last_session_refresh", json!(self.started)),
-                    ("broker_session_id", Value::Null),
+                    ("broker_session_id", json!(self.broker_session_id)),
                     ("version", json!(0)),
                     ("remember_me", json!(self.remember_me)),
                 ],
@@ -205,6 +212,10 @@ pub struct StoredSession {
     /// `PersistentUserSessionData.ipAddress`.
     pub ip_address: String,
     pub client: Option<StoredClientSession>,
+    /// `getBrokerSessionId` (`PersistentUserSessionData.brokerSessionId`).
+    pub broker_session_id: Option<String>,
+    /// `getBrokerUserId` (`PersistentUserSessionData.brokerUserId`).
+    pub broker_user_id: Option<String>,
 }
 
 impl StoredSession {
@@ -294,6 +305,14 @@ fn action_of(data: &Value) -> Option<String> {
         .and_then(|d| d.get("action").and_then(Value::as_str).map(str::to_owned))
 }
 
+/// The broker session id of an `OFFLINE_USER_SESSION` row: its `BROKER_SESSION_ID` column, else the data member.
+fn broker_session_id_of(row: crate::realm::Row<'_>, data: &Value) -> Option<String> {
+    row.value("broker_session_id")
+        .as_str()
+        .or_else(|| data["brokerSessionId"].as_str())
+        .map(str::to_owned)
+}
+
 /// `getUserSession` / `findOfflineUserSession` on persistent sessions, with the client session of `client_id`.
 pub async fn load(
     id: &str,
@@ -348,6 +367,8 @@ pub async fn load(
         notes: data["notes"].as_object().cloned().unwrap_or_default(),
         ip_address: data["ipAddress"].as_str().unwrap_or_default().to_owned(),
         client,
+        broker_session_id: broker_session_id_of(row, &data),
+        broker_user_id: data["brokerUserId"].as_str().map(str::to_owned),
     }))
 }
 
@@ -619,6 +640,8 @@ async fn listed_session(
             notes: data["notes"].as_object().cloned().unwrap_or_default(),
             ip_address: data["ipAddress"].as_str().unwrap_or_default().to_owned(),
             client: None,
+            broker_session_id: broker_session_id_of(row, &data),
+            broker_user_id: data["brokerUserId"].as_str().map(str::to_owned),
         },
         clients,
     })
@@ -1265,6 +1288,8 @@ mod tests {
             1790922831,
         );
         let s = NewSession {
+            broker_session_id: None,
+            broker_user_id: None,
             id: "x".into(),
             user_id: "u".into(),
             realm_id: "r".into(),

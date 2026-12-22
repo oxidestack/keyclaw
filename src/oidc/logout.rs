@@ -5,6 +5,7 @@
 //! The browser logout (GET, or a POST without `refresh_token`, with `id_token_hint`) is [`browser`].
 
 pub mod browser;
+pub mod incoming;
 
 use super::event::{EventBuilder, details};
 use super::password::{self, now_millis};
