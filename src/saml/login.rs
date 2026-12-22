@@ -741,7 +741,7 @@ pub fn redirect_binding(
     html: bool,
 ) -> Result<Response, String> {
     use base64::Engine;
-    let deflated = crate::crypto::zlib::java_deflate(document.as_bytes())
+    let deflated = crate::crypto::zlib::saml_deflate(document.as_bytes())
         .ok_or("zlib failed to deflate the document")?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(deflated);
     let enc = crate::theme::login_forms::encode_query;
