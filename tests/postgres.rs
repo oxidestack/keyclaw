@@ -2655,6 +2655,8 @@ enum TlsServer {
     HostSslOnly,
     /// TLS; `pg_hba.conf` has only a `hostnossl` entry, so a connection with TLS is refused.
     HostNoSslOnly,
+    /// TLS with `server-future.crt`, a certificate of the same CA whose validity starts in 2099.
+    NotYetValid,
 }
 
 /// TLS to PostgreSQL: each case's JDBC URL properties, the host it connects to (`name`: the
@@ -2955,6 +2957,770 @@ const TLS_CASES: &[(&str, &str, &str, TlsServer, bool)] = &[
         TlsServer::HostNoSslOnly,
         false,
     ),
+    // PKCS#12 client keys, the other pgjdbc SSL factories and callbacks (pgjdbc's other SSL classes and callbacks).
+    (
+        "p12_key",
+        "?sslmode=require&sslkey={certs}/client.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_with_cert_property",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/client.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "pfx_key",
+        "?sslmode=require&sslkey={certs}/client.pfx&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_no_password",
+        "?sslmode=require&sslkey={certs}/client.p12",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_wrong_password",
+        "?sslmode=require&sslkey={certs}/client.p12&sslpassword=wrong",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_missing",
+        "?sslmode=require&sslkey={certs}/missing.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_other_issuer",
+        "?sslmode=require&sslkey={certs}/other-client.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_garbage",
+        "?sslmode=require&sslkey={certs}/garbage.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_pkcs8_content",
+        "?sslmode=require&sslkey={certs}/pkcs8.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_empty_password",
+        "?sslmode=require&sslkey={certs}/client.p12&sslpassword=",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_key_upper_case",
+        "?sslmode=require&sslkey={certs}/client-upper.P12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_garbage_cert",
+        "?sslmode=require&sslcert={certs}/garbage.crt&sslkey={certs}/client.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_empty_cert",
+        "?sslmode=require&sslcert={certs}/empty.crt&sslkey={certs}/client.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_garbage_key",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/garbage.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_empty_key",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/empty.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_der_sequence_key",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/sequence.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_truncated_key",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/truncated.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "client_cert_pem_cert_garbage_tail",
+        "?sslmode=require&sslcert={certs}/pem-bad.crt&sslkey={certs}/client.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "password_callback_unknown",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/client-enc.pk8&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "password_callback_unknown_unused",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/client.pk8&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "password_callback_default_class",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/client-enc.pk8&sslpasswordcallback=org.postgresql.ssl.jdbc4.LibPQFactory",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "hostname_verifier_unknown",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.example.NoSuchVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_unknown_require",
+        "?sslmode=require&sslhostnameverifier=org.example.NoSuchVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_unknown_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.example.NoSuchVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_not_a_verifier",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=java.lang.String",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_unknown_other_name",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.example.NoSuchVerifier",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "default_java_factory_require",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "default_java_factory_verify_ca",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "default_java_factory_verify_full",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "default_java_factory_prefer",
+        "?sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "default_java_factory_ssl_true",
+        "?ssl=true&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "default_java_factory_client_cert",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&sslcert={certs}/client.crt&sslkey={certs}/client.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "single_cert_factory_ca",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_require",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_verify_full",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_other_name",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_server_cert",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/server.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_other_ca",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/other.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_no_arg",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_empty_arg",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_missing_file",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/missing.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_garbage_file",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/garbage.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_bad_scheme",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=bogus:{certs}/ca.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_classpath_missing",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=classpath:missing.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_env_unset",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:KEYCLOAK_RS_NO_SUCH_VARIABLE",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_sys_unset",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=sys:keycloak.rs.no.such.property",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_client_cert",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt&sslcert={certs}/client.crt&sslkey={certs}/client.pk8",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "factory_arg_without_arg_class",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.NonValidatingFactory&sslfactoryarg=anything",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "factory_arg_libpq",
+        "?sslmode=require&sslfactoryarg=anything",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "not_yet_valid_require",
+        "?sslmode=require",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "not_yet_valid_verify_ca",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.crt",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "not_yet_valid_single_cert",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "not_yet_valid_default_java",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "root_cert_garbage",
+        "?sslmode=verify-ca&sslrootcert={certs}/garbage.crt",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "root_cert_empty",
+        "?sslmode=verify-ca&sslrootcert={certs}/empty.crt",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "root_cert_pem_bad",
+        "?sslmode=verify-ca&sslrootcert={certs}/pem-bad.crt",
+        "name",
+        TlsServer::NotYetValid,
+        false,
+    ),
+    (
+        "p12_user_alias",
+        "?sslmode=require&sslkey={certs}/client-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_verify_full",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslkey={certs}/client-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_other_issuer",
+        "?sslmode=require&sslkey={certs}/other-client-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_no_password",
+        "?sslmode=require&sslkey={certs}/client-user.p12",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_wrong_password",
+        "?sslmode=require&sslkey={certs}/client-user.p12&sslpassword=wrong",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_empty_password",
+        "?sslmode=require&sslkey={certs}/client-user-empty.p12&sslpassword=",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_legacy_encryption",
+        "?sslmode=require&sslkey={certs}/client-user-legacy.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_pfx",
+        "?sslmode=require&sslkey={certs}/client-user.pfx&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_cert_property_ignored",
+        "?sslmode=require&sslcert={certs}/missing.crt&sslkey={certs}/client-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_user_alias_client_cert_not_asked",
+        "?sslmode=require&sslkey={certs}/client-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_garbage_not_asked",
+        "?sslmode=require&sslkey={certs}/garbage.p12&sslpassword=secret",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_missing_not_asked",
+        "?sslmode=require&sslkey={certs}/missing.p12&sslpassword=secret",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_no_password_not_asked",
+        "?sslmode=require&sslkey={certs}/client-user.p12",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_wrong_password_not_asked",
+        "?sslmode=require&sslkey={certs}/client-user.p12&sslpassword=wrong",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_user_alias_non_validating_factory",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.NonValidatingFactory&sslkey={certs}/client-user.p12&sslpassword=secret",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "password_callback_unknown_not_asked",
+        "?sslmode=require&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "password_callback_unknown_with_p12",
+        "?sslmode=require&sslkey={certs}/client-user.p12&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "password_callback_unknown_disable",
+        "?sslmode=disable&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "password_callback_unknown_non_validating",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.NonValidatingFactory&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "password_callback_with_password",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/client-enc.pk8&sslpassword=secret&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "password_callback_console_handler",
+        "?sslmode=require&sslcert={certs}/client.crt&sslkey={certs}/client-enc.pk8&sslpasswordcallback=org.postgresql.ssl.ConsoleCallbackHandler",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "hostname_verifier_pgjdbc",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.postgresql.ssl.PGjdbcHostnameVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_apache_noop",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.NoopHostnameVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_apache_noop_other_name",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.NoopHostnameVerifier",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_apache_default",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_apache_default_other_name",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.DefaultHostnameVerifier",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_object",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=java.lang.Object",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_empty",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_non_validating_factory",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.NonValidatingFactory&sslhostnameverifier=org.example.NoSuchVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_single_cert_other_name",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt&sslhostnameverifier=org.apache.http.conn.ssl.NoopHostnameVerifier",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_require_other_ca",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/other.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_verify_ca_other_name",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_prefer",
+        "?sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/other.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_disable",
+        "?sslmode=disable&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_expired",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.crt",
+        "name",
+        TlsServer::Expired,
+        false,
+    ),
+    (
+        "default_java_factory_expired",
+        "?sslmode=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "name",
+        TlsServer::Expired,
+        false,
+    ),
+    (
+        "default_java_factory_other_name",
+        "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_missing_no_password",
+        "?sslmode=require&sslkey={certs}/missing.p12",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_garbage_no_password",
+        "?sslmode=require&sslkey={certs}/garbage.p12",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "p12_pkcs8_content_alias_password_missing",
+        "?sslmode=require&sslkey={certs}/pkcs8.p12&sslpassword=",
+        "name",
+        TlsServer::ClientCert,
+        false,
+    ),
+    (
+        "single_cert_factory_empty_file",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/empty.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_pem_with_bad_tail",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/pem-bad.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_inline",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg={ca-pem}",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_inline_garbage",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=-----BEGIN%20CERTIFICATE-----%0AAAAA%0A-----END%20CERTIFICATE-----%0A",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_der_file",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/ca.der",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_file_prefix_case",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=FILE:{certs}/ca.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_directory",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "single_cert_factory_two_certs",
+        "?sslmode=verify-ca&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=file:{certs}/both.crt",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "root_cert_der",
+        "?sslmode=verify-ca&sslrootcert={certs}/ca.der",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "root_cert_directory",
+        "?sslmode=verify-ca&sslrootcert={certs}",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "hostname_verifier_pgjdbc_other_name",
+        "?sslmode=verify-full&sslrootcert={certs}/ca.crt&sslhostnameverifier=org.postgresql.ssl.PGjdbcHostnameVerifier",
+        "address",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "password_callback_unknown_missing_root",
+        "?sslmode=verify-ca&sslrootcert={certs}/missing.crt&sslpasswordcallback=org.example.NoSuchCallback",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
+    (
+        "p12_user_alias_unused_verifier",
+        "?sslmode=require&sslkey={certs}/client-user.p12&sslpassword=secret&sslhostnameverifier=org.example.NoSuchVerifier",
+        "name",
+        TlsServer::Tls,
+        false,
+    ),
 ];
 
 /// Where the oracle's container gets the certificates (copied in before it starts).
@@ -3080,6 +3846,20 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
             "ext.cnf",
         ],
     );
+    tls_signed(
+        dir,
+        "server-future",
+        names[0],
+        "ca",
+        &[
+            "-not_before",
+            "20990101000000Z",
+            "-not_after",
+            "20990102000000Z",
+            "-extfile",
+            "ext.cnf",
+        ],
+    );
     tls_signed(dir, "client", DB_USER, "ca", &["-days", "2"]);
     tls_signed(dir, "other-client", DB_USER, "other", &["-days", "2"]);
     for (from, to, encrypt) in [
@@ -3097,6 +3877,103 @@ fn tls_certificates(dir: &Path, names: &[&str]) {
         }
         openssl(dir, &args);
     }
+    // PKCS#12 client keys (password `secret`), and malformed files.
+    for (from_crt, from_key, to) in [
+        ("client.crt", "client.key", "client.p12"),
+        ("client.crt", "client.key", "client-upper.P12"),
+        ("other-client.crt", "other-client.key", "other-client.p12"),
+    ] {
+        openssl(
+            dir,
+            &[
+                "pkcs12",
+                "-export",
+                "-in",
+                from_crt,
+                "-inkey",
+                from_key,
+                "-out",
+                to,
+                "-passout",
+                "pass:secret",
+            ],
+        );
+    }
+    // The alias pgjdbc's `PKCS12KeyManager` looks the key up by is `user`.
+    for (from_crt, from_key, to, pass, extra) in [
+        (
+            "client.crt",
+            "client.key",
+            "client-user.p12",
+            "pass:secret",
+            &[][..],
+        ),
+        (
+            "other-client.crt",
+            "other-client.key",
+            "other-client-user.p12",
+            "pass:secret",
+            &[][..],
+        ),
+        (
+            "client.crt",
+            "client.key",
+            "client-user-empty.p12",
+            "pass:",
+            &[][..],
+        ),
+        (
+            "client.crt",
+            "client.key",
+            "client-user-legacy.p12",
+            "pass:secret",
+            &[
+                "-keypbe",
+                "PBE-SHA1-3DES",
+                "-certpbe",
+                "PBE-SHA1-3DES",
+                "-macalg",
+                "sha1",
+            ][..],
+        ),
+    ] {
+        let mut args = vec![
+            "pkcs12", "-export", "-name", "user", "-in", from_crt, "-inkey", from_key, "-out", to,
+            "-passout", pass,
+        ];
+        args.extend_from_slice(extra);
+        openssl(dir, &args);
+    }
+    std::fs::copy(dir.join("client-user.p12"), dir.join("client-user.pfx")).unwrap();
+    std::fs::copy(dir.join("client.p12"), dir.join("client.pfx")).unwrap();
+    std::fs::copy(dir.join("client.pk8"), dir.join("pkcs8.p12")).unwrap();
+    openssl(
+        dir,
+        &["x509", "-in", "ca.crt", "-outform", "DER", "-out", "ca.der"],
+    );
+    let (ca_pem, other_pem) = (
+        std::fs::read_to_string(dir.join("ca.crt")).unwrap(),
+        std::fs::read_to_string(dir.join("other.crt")).unwrap(),
+    );
+    std::fs::write(dir.join("both.crt"), format!("{ca_pem}{other_pem}")).unwrap();
+    std::fs::write(dir.join("garbage.p12"), b"this is not a keystore\n").unwrap();
+    std::fs::write(dir.join("garbage.crt"), b"this is not a certificate\n").unwrap();
+    std::fs::write(dir.join("garbage.pk8"), b"this is not a key\n").unwrap();
+    std::fs::write(dir.join("empty.crt"), b"").unwrap();
+    std::fs::write(dir.join("empty.pk8"), b"").unwrap();
+    // A DER SEQUENCE of one integer: a well-formed element that is no key.
+    std::fs::write(dir.join("sequence.pk8"), [0x30, 0x03, 0x02, 0x01, 0x01]).unwrap();
+    let pk8 = std::fs::read(dir.join("client.pk8")).unwrap();
+    std::fs::write(dir.join("truncated.pk8"), &pk8[..pk8.len() / 2]).unwrap();
+    let crt = std::fs::read_to_string(dir.join("ca.crt")).unwrap();
+    std::fs::write(
+        dir.join("pem-bad.crt"),
+        format!(
+            "{}\n-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+            crt.trim_end()
+        ),
+    )
+    .unwrap();
     // Readable by the oracle's user once copied into its container.
     for entry in std::fs::read_dir(dir).unwrap() {
         use std::os::unix::fs::PermissionsExt;
@@ -3162,13 +4039,15 @@ fn configure_tls_server(pg: &Pg, dir: &Path, server: TlsServer) {
             "server.key",
             "server-expired.crt",
             "server-expired.key",
+            "server-future.crt",
+            "server-future.key",
             "ca.crt",
         ],
     );
-    let (cert, key) = if server == TlsServer::Expired {
-        ("server-expired.crt", "server-expired.key")
-    } else {
-        ("server.crt", "server.key")
+    let (cert, key) = match server {
+        TlsServer::Expired => ("server-expired.crt", "server-expired.key"),
+        TlsServer::NotYetValid => ("server-future.crt", "server-future.key"),
+        _ => ("server.crt", "server.key"),
     };
     let ca = if server == TlsServer::ClientCert {
         "/etc/pg-tls/ca.crt"
@@ -3311,7 +4190,7 @@ fn run_oracle_with_certs(
 /// the client certificate and key properties and their defaults under the user home, `sslfactory`, `sslnegotiation`,
 /// `prefer`'s and `allow`'s second attempt): whether the connections use TLS, and the failures' lines (the certificate
 /// directory, the user home and the hosts masked). `KEYCLOAK_RS_TLS_CASE=<substring>` runs (or records) only the
-/// matching cases; the server is still set up through every stage.
+/// matching cases (a comma separates alternatives); the server is still set up through every stage.
 #[test]
 fn tls_follows_the_ssl_options_as_the_oracle() {
     if needs_docker("the TLS comparison (it turns TLS on in its own server)") {
@@ -3324,6 +4203,15 @@ fn tls_follows_the_ssl_options_as_the_oracle() {
     tls_certificates(&certs, &[&pg.name, "localhost"]);
     let address = regex::Regex::new(r"The hostname \S+ could not").unwrap();
     let hba_host = regex::Regex::new(r#"host "[^"]*""#).unwrap();
+    // The CA certificate as a URL-encoded value (`{ca-pem}`), for `sslfactoryarg`'s inline form.
+    let ca_pem: String = std::fs::read(certs.join("ca.crt"))
+        .unwrap()
+        .iter()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' => (*b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect();
     let mut outcomes = serde_json::Map::new();
     let mut server = TlsServer::Plain;
     for (name, properties, host, case_server, home_files) in TLS_CASES {
@@ -3331,7 +4219,7 @@ fn tls_follows_the_ssl_options_as_the_oracle() {
             configure_tls_server(&pg, &certs, *case_server);
             server = *case_server;
         }
-        if !name.contains(only.as_str()) {
+        if !only.split(',').any(|part| name.contains(part)) {
             continue;
         }
         // A fresh user home per case: pgjdbc's defaults under it are part of the case.
@@ -3352,7 +4240,9 @@ fn tls_follows_the_ssl_options_as_the_oracle() {
             };
             let url = format!(
                 "--db-url=jdbc:postgresql://{host}:5432/{DB_NAME}{}",
-                properties.replace("{certs}", ORACLE_CERTS)
+                properties
+                    .replace("{certs}", ORACLE_CERTS)
+                    .replace("{ca-pem}", &ca_pem)
             );
             let args = [
                 url.as_str(),
@@ -3375,7 +4265,9 @@ fn tls_follows_the_ssl_options_as_the_oracle() {
                 "--db-url=jdbc:postgresql://{host}:{}/{}{}",
                 pg.port,
                 pg.db(DB_NAME),
-                properties.replace("{certs}", &certs_dir)
+                properties
+                    .replace("{certs}", &certs_dir)
+                    .replace("{ca-pem}", &ca_pem)
             );
             let args = vec![
                 "--db=postgres".to_owned(),
