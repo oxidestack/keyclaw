@@ -465,6 +465,10 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         ("GET" | "HEAD", "modify-truststore-spi-hostname-policy") => {
             modify_truststore_hostname_policy(request, realm)
         }
+        ("GET" | "HEAD", "disable-truststore-spi") => {
+            crate::outgoing::disable_truststore();
+            crate::admin::no_content_with(request, Some(realm), true)
+        }
         ("GET" | "HEAD", "reenable-truststore-spi") => reenable_truststore(request, realm),
         ("GET" | "HEAD", "set-system-property") => set_system_property(request, realm),
         ("PUT", "set-krb5-conf-file") => set_krb5_conf_file(request, realm),

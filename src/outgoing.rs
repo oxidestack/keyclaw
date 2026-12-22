@@ -2742,6 +2742,25 @@ const OVERRIDE_NONE: u8 = 0;
 const OVERRIDE_ANY: u8 = 1;
 const OVERRIDE_CHECKED: u8 = 2;
 
+/// `disableTruststoreSpi` replaced the truststore provider with none, until [`reenable_hostname_policy`].
+static TRUSTSTORE_DISABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// `TestingResourceProvider.truststoreProvider` is set: once `disable` or `modify` ran, `reenable` never throws again
+/// (the field keeps the original provider, which the resource's factory holds for the server's life).
+static PROVIDER_REPLACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `TestingResourceProvider.disableTruststoreSpi`: no `TruststoreProvider` until [`reenable_hostname_policy`].
+pub fn disable_truststore() {
+    PROVIDER_REPLACED.store(true, std::sync::atomic::Ordering::Relaxed);
+    TRUSTSTORE_DISABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`disable_truststore`] is in effect.
+pub fn truststore_disabled() -> bool {
+    TRUSTSTORE_DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The host name policy a test server set over the configured one (`TestingResourceProvider.
 /// modifyTruststoreSpiHostnamePolicy` replaces the truststore provider with one of that policy).
 static HOSTNAME_POLICY_OVERRIDE: std::sync::atomic::AtomicU8 =
@@ -2750,14 +2769,16 @@ static HOSTNAME_POLICY_OVERRIDE: std::sync::atomic::AtomicU8 =
 /// Replaces the host name policy (`ANY` skips the name check, every other policy keeps it) until
 /// [`reenable_hostname_policy`].
 pub fn override_hostname_policy(any: bool) {
+    PROVIDER_REPLACED.store(true, std::sync::atomic::Ordering::Relaxed);
     let v = if any { OVERRIDE_ANY } else { OVERRIDE_CHECKED };
     HOSTNAME_POLICY_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Restores the configured policy; false when none was replaced.
 pub fn reenable_hostname_policy() -> bool {
-    HOSTNAME_POLICY_OVERRIDE.swap(OVERRIDE_NONE, std::sync::atomic::Ordering::Relaxed)
-        != OVERRIDE_NONE
+    TRUSTSTORE_DISABLED.store(false, std::sync::atomic::Ordering::Relaxed);
+    HOSTNAME_POLICY_OVERRIDE.store(OVERRIDE_NONE, std::sync::atomic::Ordering::Relaxed);
+    PROVIDER_REPLACED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Trust {

@@ -5,7 +5,8 @@
 //! error messages the failed attempt put on the login form (`createErrorResponse` sets them on the session's
 //! `LoginFormsProvider`, which the next form renders).
 //!
-//! Not ported: a configuration with the confirmation page disallowed (`context.success(CLIENT_CERT)` at once).
+//! A configuration with the confirmation page disallowed is `context.success(CLIENT_CERT)` at once
+//! ([`Decision::Confirm`]'s `confirm`).
 
 use super::{
     CATEGORY, Cert, MAPPING_SOURCE_SELECTION, SOURCES, Validation, attack_detection, details, dn,
@@ -23,15 +24,25 @@ const CONFIRMATION_PAGE_DISALLOWED: &str = "x509-cert-auth.confirmation-page-dis
 pub(crate) enum Decision {
     /// `context.attempted()`: the walk goes on to the next execution; `errors` are the messages the next form shows
     /// (`FormMessage`s: the error, then its parameters split at line breaks).
-    Attempted { errors: Vec<String> },
+    Attempted {
+        errors: Vec<String>,
+        /// `createInfoResponse`: the info message the next form shows (a certificate with no configuration).
+        info: Option<String>,
+    },
     /// `context.forceChallenge(createSuccessResponse(...))`: the confirmation page for `user`; `subject_dn` is the
-    /// certificate's `getSubjectDN().toString()`.
-    Confirm { user: User, subject_dn: String },
+    /// certificate's `getSubjectDN().toString()`. Without `confirm` (`confirmationPageDisallowed`) the user is
+    /// logged in at once, `context.success(CLIENT_CERT)`.
+    Confirm {
+        user: User,
+        subject_dn: String,
+        confirm: bool,
+    },
 }
 
 fn attempted(errors: &[&str]) -> Decision {
     Decision::Attempted {
         errors: errors.iter().map(|s| (*s).to_owned()).collect(),
+        info: None,
     }
 }
 
@@ -42,7 +53,7 @@ fn failed(message: &str, parameters: &[&str]) -> Decision {
     for parameter in parameters {
         errors.extend(parameter.split('\n').map(str::to_owned));
     }
-    Decision::Attempted { errors }
+    Decision::Attempted { errors, info: None }
 }
 
 /// The request's client certificate as `getSubjectDN().toString()` shows its subject.
@@ -103,16 +114,14 @@ pub(crate) async fn authenticate(
             CATEGORY,
             "[authenticate] x509 Client Certificate Authentication configuration is not available.",
         );
-        return Ok(attempted(&[]));
+        return Ok(Decision::Attempted {
+            errors: Vec::new(),
+            info: Some("X509 client authentication has not been configured yet".into()),
+        });
     };
-    if config
+    let confirm = !config
         .get(CONFIRMATION_PAGE_DISALLOWED)
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
-    {
-        return Err(
-            "the browser x509 authenticator without the confirmation page is not supported".into(),
-        );
-    }
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
     match run_validation(config, &chain, &cert)? {
         Validation::Passed => {}
         Validation::Failed(message) => {
@@ -202,5 +211,6 @@ pub(crate) async fn authenticate(
     Ok(Decision::Confirm {
         user: found,
         subject_dn: dn::display(&cert.subject),
+        confirm,
     })
 }
