@@ -12,8 +12,7 @@
 //! the declarations of its DOM element (the default and the `saml` binding of the assertion namespace), namespaces
 //! before attributes, empty elements as start and end tags, canonical escaping.
 //!
-//! Not ported: keys from the client's metadata descriptor URL (`saml.useMetadataDescriptorUrl`), Triple DES content
-//! encryption, RIPEMD-160 OAEP digests.
+//! Not ported: Triple DES content encryption, RIPEMD-160 OAEP digests.
 
 use super::xml::{ASSERTION_NS, DSIG_NS, El, el};
 use crate::realm::model::Client;
@@ -78,18 +77,43 @@ fn known(list: &[&'static str], uri: &str) -> Result<&'static str, String> {
 
 /// `SamlClient.requiresEncryption` and `SamlProtocolUtils.setupEncryption`: `None` when the client does not encrypt;
 /// `Err` when its certificate is missing, invalid or not RSA (`VerificationException`) or an algorithm is unknown.
-pub fn setup(client: &Client) -> Result<Option<Encryption>, String> {
+pub fn setup(realm_id: &str, client: &Client) -> Result<Option<Encryption>, String> {
     if client.attribute("saml.encrypt") != Some("true") {
         return Ok(None);
     }
-    // `getEncryptionKey`: the first RSA key of the client's encryption certificate.
-    let Some(pem) = client.attribute("saml.encryption.certificate") else {
-        return Err("Client does not have a public key.".into());
-    };
-    let key = match super::signature::certificate_key(pem, crate::clock::current_time_millis())? {
-        super::signature::PublicKey::Rsa(k) => k,
-        super::signature::PublicKey::Ec(..) | super::signature::PublicKey::Dsa(_) => {
-            return Err("Client does not have a public key for encryption".into());
+    // `getEncryptionKey`: the first RSA key of the client's keys of use `ENC`: those of its metadata descriptor
+    // (`saml.useMetadataDescriptorUrl`), else its encryption certificate.
+    let metadata = client
+        .attribute("saml.metadataDescriptorUrl")
+        .filter(|u| !u.trim().is_empty())
+        .filter(|_| {
+            client
+                .attribute("saml.useMetadataDescriptorUrl")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        });
+    let key = if let Some(url) = metadata {
+        let locator = super::signature::Locator::Metadata {
+            model: super::metadata_keys::model_key(realm_id, &client.client_id),
+            url: url.to_owned(),
+            for_idp: false,
+        };
+        locator
+            .all_for(super::metadata_keys::Use::Enc)?
+            .into_iter()
+            .find_map(|k| match k {
+                super::signature::PublicKey::Rsa(k) => Some(k),
+                _ => None,
+            })
+            .ok_or("Client does not have a public key for encryption")?
+    } else {
+        let Some(pem) = client.attribute("saml.encryption.certificate") else {
+            return Err("Client does not have a public key.".into());
+        };
+        match super::signature::certificate_key(pem, crate::clock::current_time_millis())? {
+            super::signature::PublicKey::Rsa(k) => k,
+            super::signature::PublicKey::Ec(..) | super::signature::PublicKey::Dsa(_) => {
+                return Err("Client does not have a public key for encryption".into());
+            }
         }
     };
     let attribute = |name: &str| client.attribute(&format!("saml.encryption.{name}"));
@@ -136,7 +160,7 @@ pub fn setup(client: &Client) -> Result<Option<Encryption>, String> {
 }
 
 /// `Cipher.getInstance("RSA/ECB/OAEPPadding")` with the digest and MGF1 hash the `EncryptionMethod` names.
-fn oaep_encrypt(
+pub(super) fn oaep_encrypt(
     key: &rsa::PublicKey,
     digest: Option<&str>,
     mgf: Option<&str>,
@@ -185,7 +209,7 @@ fn oaep_encrypt(
 }
 
 /// The content key size in bytes of a content algorithm URI.
-fn key_size(data: &str) -> usize {
+pub(super) fn key_size(data: &str) -> usize {
     if data.contains("aes128") {
         16
     } else if data.contains("aes192") {
@@ -195,7 +219,7 @@ fn key_size(data: &str) -> usize {
     }
 }
 
-fn encrypt_content(data: &str, key: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
+pub(super) fn encrypt_content(data: &str, key: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
     use rand::RngCore;
     let mut rng = rand::thread_rng();
     if data.ends_with("-gcm") {

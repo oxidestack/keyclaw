@@ -12,7 +12,7 @@
 //! `SigAlg`/`Signature` over the query, the POST document's `ds:Signature`s ([`super::signature::verify_document`]) and
 //! the assertion's ([`super::signature::assertion_signature_valid`]).
 //!
-//! Not ported (an exception, the `unknown_error` page): encrypted assertions and IDs (`wantAssertionsEncrypted` answers as upstream), `SAMLRequest`s at the
+//! Not ported (an exception, the `unknown_error` page): `SAMLRequest`s at the
 //! endpoint (IdP-initiated `LogoutRequest`s), the artifact binding (`SAMLart`), IdP-initiated logins at `endpoint/clients/{client_id}`, identity provider mappers.
 
 use std::io::Read;
@@ -137,6 +137,8 @@ pub struct Assertion {
     /// `AssertionUtil.isSignedElement`: a `ds:Signature` of the document signs it
     /// ([`super::signature::assertion_signed`]).
     pub signed: bool,
+    /// The subject holds an `EncryptedID` (`AssertionUtil.isIdEncrypted`).
+    pub encrypted_id: bool,
 }
 
 /// What `SAMLEndpoint` reads of a `StatusResponseType`.
@@ -432,6 +434,9 @@ fn assertion(n: Node) -> Assertion {
         session_index: authn.and_then(|a| attr(a, "SessionIndex")),
         attributes,
         signed: false,
+        encrypted_id: subject
+            .and_then(|s| child(s, ASSERTION_NS, "EncryptedID"))
+            .is_some(),
     }
 }
 
@@ -1102,9 +1107,26 @@ async fn login_response(
         ev.error("invalid_saml_response");
         return Ok(tab_error("invalidRequesterMessage").await);
     }
-    if doc.assertion_encrypted {
-        return Err("encrypted assertions from a SAML identity provider are not supported".into());
-    }
+    let decrypted;
+    let doc = if doc.assertion_encrypted {
+        match decrypt_assertion(realm, idp, doc) {
+            Ok(d) => {
+                decrypted = d;
+                &decrypted
+            }
+            Err(super::decrypt::Failure::Processing(_)) => {
+                log_warn(&format!(
+                    "Not possible to decrypt SAML assertion. Please check realm keys of usage ENC in the realm '{}' and make sure there is a key able to decrypt the assertion encrypted by identity provider '{}'",
+                    realm.name,
+                    idp.alias.as_deref().unwrap_or_default()
+                ));
+                return Ok(bad_request(realm));
+            }
+            Err(super::decrypt::Failure::Other(message)) => return Err(message),
+        }
+    } else {
+        doc
+    };
     let idp_entity_id = idp.config("idpEntityId");
     if let Some(expected) = idp_entity_id
         && doc.issuer.as_deref() != Some(expected)
@@ -1140,6 +1162,30 @@ async fn login_response(
         ev.error("invalid_signature");
         return Ok(tab_error("identityProviderInvalidSignatureMessage").await);
     }
+    let id_decrypted;
+    let (doc, assertion) = if assertion.encrypted_id {
+        match decrypt_id(realm, idp, doc) {
+            Ok(mut d) => {
+                if let Some(a) = d.assertion.as_mut() {
+                    a.signed = assertion.signed;
+                }
+                id_decrypted = d;
+                let a = id_decrypted.assertion.clone().unwrap_or_default();
+                (&id_decrypted, a)
+            }
+            Err(super::decrypt::Failure::Processing(_)) => {
+                log_warn(&format!(
+                    "Not possible to decrypt SAML encryptedId. Please check realm keys of usage ENC in the realm '{}' and make sure there is a key able to decrypt the encryptedId encrypted by identity provider '{}'",
+                    realm.name,
+                    idp.alias.as_deref().unwrap_or_default()
+                ));
+                return Ok(bad_request(realm));
+            }
+            Err(super::decrypt::Failure::Other(message)) => return Err(message),
+        }
+    } else {
+        (doc, assertion)
+    };
     if let Some(expected) = idp_entity_id
         && assertion.issuer.as_deref() != Some(expected)
     {
@@ -1408,6 +1454,64 @@ fn expected_principal_type(idp: &IdentityProvider) -> String {
 }
 
 /// An `ERROR` record of `SAMLEndpoint`'s logger.
+/// `SAMLEndpoint`'s decryption of the response's first `EncryptedAssertion`: the document with the assertion in its
+/// place.
+fn decrypt_assertion(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    doc: &SamlResponse,
+) -> Result<SamlResponse, super::decrypt::Failure> {
+    use super::decrypt::{Failure, decrypt, replace};
+    let parsed =
+        roxmltree::Document::parse(&doc.xml).map_err(|e| Failure::Processing(e.to_string()))?;
+    let enc = parsed
+        .root_element()
+        .children()
+        .find(|c| {
+            c.is_element()
+                && c.tag_name().namespace() == Some(ASSERTION_NS)
+                && c.tag_name().name() == "EncryptedAssertion"
+        })
+        .ok_or_else(|| Failure::Processing("No encrypted assertion found.".into()))?;
+    let plain = decrypt(realm, idp.config("encryptionAlgorithm"), enc)?;
+    let xml = replace(&doc.xml, enc.range(), &plain);
+    parse(&xml).ok_or_else(|| Failure::Processing("SAML Parsing has failed".into()))
+}
+
+/// `AssertionUtil.decryptId`: the document with the subject's `EncryptedID` replaced by the `NameID` it held.
+fn decrypt_id(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    doc: &SamlResponse,
+) -> Result<SamlResponse, super::decrypt::Failure> {
+    use super::decrypt::{Failure, decrypt, find, replace};
+    let parsed =
+        roxmltree::Document::parse(&doc.xml).map_err(|e| Failure::Processing(e.to_string()))?;
+    let enc = find(parsed.root_element(), "EncryptedID")
+        .ok_or_else(|| Failure::Processing("No EncryptedID found.".into()))?;
+    let plain = decrypt(realm, idp.config("encryptionAlgorithm"), enc)?;
+    let xml = replace(&doc.xml, enc.range(), &plain);
+    parse(&xml).ok_or_else(|| Failure::Processing("SAML Parsing has failed".into()))
+}
+
+/// `new WebApplicationException(cause, BAD_REQUEST)`: the response with no entity and the REST security headers
+/// (without `X-Frame-Options`).
+fn bad_request(realm: &Realm) -> Response {
+    crate::realm::http::security_headers(Response::new(400), Some(realm), false)
+        .header("content-length", "0")
+}
+
+fn log_warn(message: &str) {
+    crate::logging::log(&crate::logging::Record {
+        level: crate::logging::Level::Warn,
+        category: "org.keycloak.broker.saml.SAMLEndpoint",
+        logger_class: "org.jboss.logging.Logger",
+        thread: "executor-thread-1",
+        thread_id: 1,
+        message,
+    });
+}
+
 fn log_error(message: &str) {
     crate::logging::log(&crate::logging::Record {
         level: crate::logging::Level::Error,

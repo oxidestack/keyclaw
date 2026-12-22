@@ -264,6 +264,11 @@ impl Locator {
 
     /// `iterator()`.
     pub fn all(&self) -> Result<Vec<PublicKey>, LoadError> {
+        self.all_for(Use::Sig)
+    }
+
+    /// `iterator()` of the locator of `createKeyLocatorForClient(.., use)`: the metadata keys usable for `wanted`.
+    pub fn all_for(&self, wanted: Use) -> Result<Vec<PublicKey>, LoadError> {
         match self {
             Locator::Hardcoded(key) => Ok(vec![key.clone()]),
             Locator::Keys(keys) => Ok(keys.iter().map(|(k, _)| k.clone()).collect()),
@@ -276,7 +281,7 @@ impl Locator {
                 let now = crate::clock::current_time_millis();
                 Ok(metadata_keys::keys(model, &loader)?
                     .into_iter()
-                    .filter(|k| k.usable(Use::Sig, now))
+                    .filter(|k| k.usable(wanted, now))
                     .map(|k| k.key().clone())
                     .collect())
             }

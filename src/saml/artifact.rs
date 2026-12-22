@@ -717,7 +717,7 @@ async fn artifact_resolve(
         Some(entry.message),
     );
     // `setupEncryption`: an unusable encryption key answers the empty response without client.
-    let encryption = match super::encrypt::setup(client) {
+    let encryption = match super::encrypt::setup(&realm.id, client) {
         Ok(e) => e,
         Err(e) => {
             log_error(&format!("Failed to obtain encryption key for client: {e}"));
