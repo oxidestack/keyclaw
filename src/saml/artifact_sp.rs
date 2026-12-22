@@ -50,7 +50,7 @@ fn decode(artifact: &str) -> Result<Vec<u8>, String> {
 
 /// The redirect binding's encoding of a document: raw deflate, base64.
 pub fn deflate_base64(document: &str) -> Result<String, String> {
-    let deflated = crate::crypto::zlib::java_deflate(document.as_bytes())
+    let deflated = crate::crypto::zlib::saml_deflate(document.as_bytes())
         .ok_or("zlib failed to deflate the document")?;
     Ok(crate::crypto::b64(&deflated))
 }

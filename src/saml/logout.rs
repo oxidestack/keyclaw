@@ -320,7 +320,7 @@ pub fn redirect_uri_of(
     signer: Option<(&SignatureAlgorithm, &crate::crypto::RsaKey)>,
 ) -> Result<String, String> {
     use base64::Engine;
-    let deflated = crate::crypto::zlib::java_deflate(document.as_bytes())
+    let deflated = crate::crypto::zlib::saml_deflate(document.as_bytes())
         .ok_or("zlib failed to deflate the document")?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(deflated);
     let separator = if destination.contains('?') { '&' } else { '?' };
