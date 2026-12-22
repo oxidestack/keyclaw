@@ -741,13 +741,8 @@ pub fn redirect_binding(
     html: bool,
 ) -> Result<Response, String> {
     use base64::Engine;
-    use std::io::Write;
-    let mut deflater =
-        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-    deflater
-        .write_all(document.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let deflated = deflater.finish().map_err(|e| e.to_string())?;
+    let deflated = crate::crypto::zlib::java_deflate(document.as_bytes())
+        .ok_or("zlib failed to deflate the document")?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(deflated);
     let enc = crate::theme::login_forms::encode_query;
     let mut location = format!(

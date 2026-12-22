@@ -268,101 +268,15 @@ fn gzip_encode_path_segment(
     Some(encoded)
 }
 
-/// `new GZIPOutputStream(out)` over `plain`: the JDK's ten-byte header (no name, no time, `OS_UNKNOWN`), stock zlib's
-/// raw deflate at the default level (`Deflater.DEFAULT_COMPRESSION`, window 15, memory level 8), then the CRC-32 and
-/// the length, both little-endian. `None` when zlib fails.
+/// `new GZIPOutputStream(out)` over `plain`: the JDK's ten-byte header (no name, no time, `OS_UNKNOWN`), the raw
+/// deflate of [`crate::crypto::zlib::java_deflate`], then the CRC-32 and the length, both little-endian. `None` when
+/// zlib fails.
 fn java_gzip(plain: &[u8]) -> Option<Vec<u8>> {
-    use libz_sys as z;
-    use std::alloc::{Layout, alloc_zeroed, dealloc};
-    use std::ffi::{c_int, c_void};
-
-    // zlib's allocator hooks over Rust's allocator: each block carries its size ahead of it.
-    const HEADER: usize = 16;
-    unsafe extern "C" fn zalloc(_: *mut c_void, items: z::uInt, size: z::uInt) -> *mut c_void {
-        let Some(len) = (items as usize)
-            .checked_mul(size as usize)
-            .and_then(|n| n.checked_add(HEADER))
-        else {
-            return std::ptr::null_mut();
-        };
-        let Ok(layout) = Layout::from_size_align(len, HEADER) else {
-            return std::ptr::null_mut();
-        };
-        // SAFETY: `layout` has a non-zero size; the block starts with room for the size.
-        unsafe {
-            let p = alloc_zeroed(layout);
-            if p.is_null() {
-                return std::ptr::null_mut();
-            }
-            p.cast::<usize>().write(len);
-            p.add(HEADER).cast()
-        }
-    }
-    unsafe extern "C" fn zfree(_: *mut c_void, address: *mut c_void) {
-        if address.is_null() {
-            return;
-        }
-        // SAFETY: `address` came from `zalloc`, which put the block's size `HEADER` bytes before it.
-        unsafe {
-            let p = address.cast::<u8>().sub(HEADER);
-            let len = p.cast::<usize>().read();
-            dealloc(p, Layout::from_size_align_unchecked(len, HEADER));
-        }
-    }
-
-    let input_len = z::uInt::try_from(plain.len()).ok()?;
+    let input_len = u32::try_from(plain.len()).ok()?;
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
-    let header = out.len();
-    let mut stream = z::z_stream {
-        next_in: plain.as_ptr().cast_mut(),
-        avail_in: input_len,
-        total_in: 0,
-        next_out: std::ptr::null_mut(),
-        avail_out: 0,
-        total_out: 0,
-        msg: std::ptr::null_mut(),
-        state: std::ptr::null_mut(),
-        zalloc,
-        zfree,
-        opaque: std::ptr::null_mut(),
-        data_type: 0,
-        adler: 0,
-        reserved: 0,
-    };
-    // SAFETY: `stream` is initialised as `deflateInit2_` requires (allocator hooks set, `state` null), `next_in`
-    // points at `avail_in` readable bytes that zlib only reads, `next_out` at `avail_out` writable bytes of `out`,
-    // and `deflateEnd` releases the state on every path after a successful init.
-    unsafe {
-        let version = z::zlibVersion();
-        let size = c_int::try_from(std::mem::size_of::<z::z_stream>()).ok()?;
-        if z::deflateInit2_(
-            &mut stream,
-            z::Z_DEFAULT_COMPRESSION,
-            z::Z_DEFLATED,
-            -15,
-            8,
-            z::Z_DEFAULT_STRATEGY,
-            version,
-            size,
-        ) != z::Z_OK
-        {
-            return None;
-        }
-        let bound = z::deflateBound(&mut stream, input_len.into()) as usize;
-        out.resize(header + bound, 0);
-        stream.next_out = out.as_mut_ptr().add(header);
-        stream.avail_out = z::uInt::try_from(bound).unwrap_or(z::uInt::MAX);
-        let status = z::deflate(&mut stream, z::Z_FINISH);
-        let written = stream.total_out as usize;
-        z::deflateEnd(&mut stream);
-        if status != z::Z_STREAM_END {
-            return None;
-        }
-        out.truncate(header + written);
-        let crc = z::crc32(0, plain.as_ptr(), input_len) as u32;
-        out.extend_from_slice(&crc.to_le_bytes());
-    }
-    out.extend_from_slice(&(plain.len() as u32).to_le_bytes());
+    out.extend_from_slice(&crate::crypto::zlib::java_deflate(plain)?);
+    out.extend_from_slice(&crate::crypto::zlib::crc32(plain).to_le_bytes());
+    out.extend_from_slice(&input_len.to_le_bytes());
     Some(out)
 }
 

@@ -320,13 +320,8 @@ pub fn redirect_uri_of(
     signer: Option<(&SignatureAlgorithm, &crate::crypto::RsaKey)>,
 ) -> Result<String, String> {
     use base64::Engine;
-    use std::io::Write;
-    let mut deflater =
-        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-    deflater
-        .write_all(document.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let deflated = deflater.finish().map_err(|e| e.to_string())?;
+    let deflated = crate::crypto::zlib::java_deflate(document.as_bytes())
+        .ok_or("zlib failed to deflate the document")?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(deflated);
     let separator = if destination.contains('?') { '&' } else { '?' };
     let mut added = format!("{parameter}={}", encode_all(&encoded));
