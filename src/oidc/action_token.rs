@@ -792,7 +792,7 @@ async fn execute_actions(
         let confirm = parsed.serialize(realm, &issuer, &ctx.compound_id())?;
         let url = confirm_uri(request, realm, &ctx, &confirm);
         ctx.save();
-        let mut forms = forms_for(request, realm, Some(&ctx));
+        let mut forms = forms_for_user(request, realm, Some(&ctx), &user);
         forms.messages = vec![message_with("confirmExecutionOfActions", &[])];
         forms.message_type = MessageType::Success;
         forms
@@ -864,7 +864,7 @@ async fn verify_email(
     if user.email_verified && !action_set {
         event.user(Some(&user.id)).error("email_already_verified");
         ctx.save();
-        let mut forms = forms_for(request, realm, Some(&ctx));
+        let mut forms = forms_for_user(request, realm, Some(&ctx), &user);
         forms.attributes.push((
             "messageHeader".into(),
             AttributeValue::Str("emailVerifiedAlreadyMessageHeader".into()),
@@ -897,7 +897,7 @@ async fn verify_email(
         let confirm = confirm.serialize(realm, &issuer, &ctx.compound_id())?;
         let url = confirm_uri(request, realm, &ctx, &confirm);
         ctx.save();
-        let mut forms = forms_for(request, realm, Some(&ctx));
+        let mut forms = forms_for_user(request, realm, Some(&ctx), &user);
         forms.attributes.push((
             "messageHeader".into(),
             AttributeValue::Str("confirmEmailAddressVerificationHeader".into()),
@@ -942,7 +942,7 @@ async fn verify_email(
             tab: phase.tab,
             fresh: false,
         };
-        let mut forms = forms_for(request, realm, Some(&ctx));
+        let mut forms = forms_for_user(request, realm, Some(&ctx), &phase.user);
         // `removeAuthenticationSession(realm, authSession, true)`: `setDetachedAuthSession()`, no
         // `authenticationSession` bean on the page.
         forms.auth_session_id = None;
@@ -1014,7 +1014,7 @@ async fn idp_verify_account(
         |event: &mut EventBuilder, ctx: &mut Context, user: &User, headers: Headers| {
             event.user(Some(&user.id)).error("email_already_verified");
             ctx.save();
-            let mut forms = forms_for(request, realm, Some(ctx));
+            let mut forms = forms_for_user(request, realm, Some(ctx), user);
             forms.messages = vec![message_with(
                 "emailVerifiedAlreadyMessage",
                 &[user.email.as_deref().unwrap_or_default()],
@@ -1056,7 +1056,7 @@ async fn idp_verify_account(
         let confirm = confirm.serialize(realm, &issuer, &ctx.compound_id())?;
         let url = confirm_uri(request, realm, &ctx, &confirm);
         ctx.save();
-        let mut forms = forms_for(request, realm, Some(&ctx));
+        let mut forms = forms_for_user(request, realm, Some(&ctx), &user);
         let header = forms.get_message("confirmAccountLinking", &[&idp_username, &idp_alias])?;
         forms
             .attributes
@@ -1619,6 +1619,21 @@ fn client_view(request: &Request, realm: &Realm, client: &Client) -> ClientView 
 
 /// A `LoginFormsProvider` for the realm, set up with the authentication session when there is one
 /// (`setAuthenticationSession`: its client, tab id and client data, and the root id for `authenticationSession`).
+/// [`forms_for`] for a page of the token's user (`authSession.getAuthenticatedUser()`): the locale resolves with the
+/// user's `locale` attribute (`resolveLocale(realm, user)`).
+fn forms_for_user(
+    request: &Request,
+    realm: &Realm,
+    ctx: Option<&Context>,
+    user: &User,
+) -> LoginForms {
+    let mut forms = forms_for(request, realm, ctx);
+    if let Some(ctx) = ctx {
+        forms.locale_inputs = super::browser::locale_inputs(request, Some(&ctx.tab), Some(user));
+    }
+    forms
+}
+
 fn forms_for(request: &Request, realm: &Realm, ctx: Option<&Context>) -> LoginForms {
     let mut forms = LoginForms::new(RealmView::of(realm));
     if let Some(ctx) = ctx {

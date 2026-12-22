@@ -74,6 +74,11 @@ impl AuthSession {
         }
     }
 
+    /// `setClientNote(name, null)`.
+    pub fn remove_note(&mut self, name: &str) {
+        self.client_notes.retain(|(k, _)| k != name);
+    }
+
     pub fn set_note(&mut self, name: &str, value: &str) {
         match self.client_notes.iter_mut().find(|(k, _)| k == name) {
             Some((_, v)) => *v = value.to_owned(),

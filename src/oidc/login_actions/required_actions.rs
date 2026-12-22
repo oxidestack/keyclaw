@@ -91,9 +91,24 @@ const ONE_TIME: [&str; 3] = [
     "delete_account",
 ];
 
+/// The feature that registers a factory (`EnvironmentDependentProviderFactory.isSupported` of `UpdateEmail`,
+/// `RecoveryAuthnCodesAction`, `WebAuthnRegisterFactory` and its passwordless subclass); a factory of a disabled
+/// feature is not registered, so its id resolves to no provider.
+fn factory_feature(id: &str) -> Option<&'static str> {
+    match id {
+        "UPDATE_EMAIL" => Some("update-email"),
+        "CONFIGURE_RECOVERY_AUTHN_CODES" => Some("recovery-codes"),
+        "webauthn-register" | "webauthn-register-passwordless" => Some("web-authn"),
+        _ => None,
+    }
+}
+
 /// `RequiredActionsValidator.validRequiredActions`: every name is a registered factory id.
 pub fn valid_required_actions(actions: &[String]) -> bool {
-    actions.iter().all(|a| FACTORY_IDS.contains(&a.as_str()))
+    actions.iter().all(|a| {
+        FACTORY_IDS.contains(&a.as_str())
+            && factory_feature(a).is_none_or(crate::realm::features::enabled)
+    })
 }
 
 /// `ExecuteActionsActionTokenHandler.canUseTokenRepeatedly`: none of the token's actions that the realm has enabled
@@ -2207,6 +2222,11 @@ async fn verify_email_process(
     is_challenge: bool,
 ) -> Result<Response, String> {
     let email = phase.user.email.clone().unwrap_or_default();
+    // `VerifyEmail.requiredActionChallenge`: the page ends the app-initiated flow (a registration), so an expired
+    // link restarts the login, not the registration.
+    phase
+        .tab
+        .remove_note(super::session_checks::APP_INITIATED_FLOW);
     // No mail for the challenge of a `kc_action=VERIFY_EMAIL` (`isCurrentActionTriggeredFromAIA`).
     let aia_challenge = is_challenge && phase.tab.note(KC_ACTION) == Some("VERIFY_EMAIL");
     if phase.state.note(VERIFY_EMAIL_KEY) == Some(email.as_str()) || aia_challenge {
