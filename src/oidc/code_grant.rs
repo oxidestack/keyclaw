@@ -340,7 +340,7 @@ pub(super) async fn issue_for_session<'a>(
     } else {
         None
     };
-    let (access, access_token, token_type) = password::access_token_mtls(
+    let (mut access, mut access_token, token_type) = password::access_token_mtls(
         &ctx,
         &issuer,
         &stored.id,
@@ -433,7 +433,7 @@ pub(super) async fn issue_for_session<'a>(
     if mtls_bound && mtls_x5t.is_none() {
         return Ok(password::mtls_missing(event, cors));
     }
-    let id_token = if tokens::is_oidc_request(scope) {
+    let mut id_token = if tokens::is_oidc_request(scope) {
         match password::id_token(&ctx, &access, &access_token, now, nonce) {
             Ok(t) => Some(t),
             // `createTokenResponse(.., code = true)`: the missing encryption key is a 400.
@@ -454,6 +454,22 @@ pub(super) async fn issue_for_session<'a>(
         trigger.client = Some(&facts);
         trigger.scope_param = stored.client.as_ref().and_then(|c| c.note("scope"));
         match crate::realm::client_policies::run(realm, &mut trigger) {
+            // `TestEnhancedPluggableTokenManagerExecutor`: `getAccessToken().subject(null)`, then the builder encodes
+            // the token (the refresh and id tokens were generated before and keep their `sub`; `at_hash` follows the
+            // encoded access token).
+            Ok(outcome) if outcome.drop_subject => {
+                access.sub = None;
+                access_token = password::sign_access(realm, client, &access)?;
+                if id_token.is_some() {
+                    id_token = Some(password::id_token(
+                        &ctx,
+                        &access,
+                        &access_token,
+                        now,
+                        nonce,
+                    )?);
+                }
+            }
             Ok(_) => {}
             Err(crate::realm::client_policies::Refusal::Runtime(m)) => return Err(m),
             Err(crate::realm::client_policies::Refusal::Policy { error, detail }) => {

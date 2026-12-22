@@ -1275,13 +1275,16 @@ pub const SET_VALUED: &[SetRule] = &[
     SetRule {
         path: "",
         kind: SetKind::Scalars,
-        only_in: &["testsuite_providers_present_features"],
+        only_in: &[
+            "testsuite_providers_present_features",
+            "client_policy_feature_runtime_toggle",
+        ],
         upstream: "GET testing/list-disabled-features and POST testing/enable-feature/{f}, disable-feature/{f}: \
                    TestingResourceProvider.listDisabledFeatures and updateFeature return Profile.getDisabledFeatures() \
                    (testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/.../rest/\
                    TestingResourceProvider.java:845-849, :936), Collectors.toSet() over the \
                    Feature enums (common/src/main/java/org/keycloak/common/Profile.java:495-497): a HashSet in \
-                   identity-hash order. These are the scenario's only root arrays.",
+                   identity-hash order. These are the scenarios' only root arrays.",
     },
     SetRule {
         path: "",
