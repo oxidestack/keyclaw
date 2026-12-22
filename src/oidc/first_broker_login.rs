@@ -1867,18 +1867,37 @@ async fn form_page_status(
         };
     // `AuthenticationContextBean`: with a user in the flow `showUsername`, and `attemptedUsername` the attempted
     // username, else the user's.
+    let mut page_user = None;
     if let Some(id) = run.state.user_id.clone() {
         match crate::users::by_id_in(&run.realm.id, &id).await {
             Ok(Some(user)) => {
                 forms.auth.show_username = true;
-                forms.auth.attempted_username =
-                    Some(run.tab.attempted_username.clone().unwrap_or(user.username));
+                forms.auth.attempted_username = Some(
+                    run.tab
+                        .attempted_username
+                        .clone()
+                        .unwrap_or_else(|| user.username.clone()),
+                );
+                page_user = Some(user);
             }
             Ok(None) => {}
             Err(e) => {
                 super::log_uncaught(&e);
                 return crate::theme::resources::server_error(run.realm, "unknown_error");
             }
+        }
+    }
+    // `OrganizationBean` (`org`) of the page.
+    let organization = super::organization::Tab {
+        tab: run.tab.clone(),
+        state: run.state.clone(),
+    };
+    match super::organization::login_view(run.realm, &organization, None, page_user.as_ref()).await
+    {
+        Ok(view) => forms.organization = view,
+        Err(e) => {
+            super::log_uncaught(&e);
+            return crate::theme::resources::server_error(run.realm, "unknown_error");
         }
     }
     configure(&mut forms);

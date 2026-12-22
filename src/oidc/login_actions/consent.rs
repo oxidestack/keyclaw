@@ -50,7 +50,7 @@ struct Requested {
 fn requested_of(scope: Scope<'_>, parameter: Option<String>) -> (String, Requested) {
     let blank = |v: Option<&String>| v.filter(|s| !s.trim().is_empty()).cloned();
     match scope {
-        Scope::Scope(cs) => (
+        Scope::Scope(cs) | Scope::Dynamic(cs, _) => (
             cs.name.clone(),
             Requested {
                 id: cs.id.clone(),

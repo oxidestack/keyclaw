@@ -1476,7 +1476,7 @@ async fn process<'a>(
     if let Some(m) = tokens::scope_regexp_failure(realm, client, scope) {
         return Err(format!("java.util.regex.PatternSyntaxException: {m}"));
     }
-    if !tokens::is_valid_scope(realm, client, scope) {
+    if !super::organization::is_valid_scope(realm, client, scope).await? {
         let description = format!("Invalid scopes: {}", scope.unwrap_or_default());
         event.detail(details::REASON, Some(&description));
         event.error("invalid_request");

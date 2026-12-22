@@ -2739,6 +2739,36 @@ pub async fn form_page(
     forms.otp_login = state.otp_login;
     forms.recovery_input_number = state.recovery_input_number;
     forms.user_organizations = state.select_organizations;
+    if super::organization::enabled(realm) {
+        let user = match tab_state.user_id.as_deref() {
+            Some(id) => match crate::users::by_id(id).await {
+                Ok(user) => user,
+                Err(e) => {
+                    super::log_uncaught(&e);
+                    return crate::theme::resources::server_error(realm, "unknown_error");
+                }
+            },
+            None => None,
+        };
+        let organization = super::organization::Tab {
+            tab: tab.clone(),
+            state: tab_state.clone(),
+        };
+        match super::organization::login_view(
+            realm,
+            &organization,
+            state.organization_brokers.as_deref(),
+            user.as_ref(),
+        )
+        .await
+        {
+            Ok(view) => forms.organization = view,
+            Err(e) => {
+                super::log_uncaught(&e);
+                return crate::theme::resources::server_error(realm, "unknown_error");
+            }
+        }
+    }
     if state.username_hidden {
         forms
             .attributes

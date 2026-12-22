@@ -1,0 +1,364 @@
+{
+  "note": "The token endpoint's scope check for organization scopes (TokenManager.isValidScope with OrganizationScope.toClientScope, no user): the password grant and the refresh grant accept organization:<alias> and organization:* beside the client's scopes, answer invalid_scope for an unknown alias or two organization scopes, and map the organizations into the access token (the old suite's OrganizationOIDCProtocolMapperTest).",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "sort_scopes": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash)\":\"[^\"]*\"",
+    "\"(not-before-policy|expires_in|refresh_expires_in)\":[0-9]+"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"orgt\", \"enabled\": true, \"organizationsEnabled\": true, \"users\": [{\"username\": \"both@orga.org\", \"email\": \"both@orga.org\", \"enabled\": true, \"firstName\": \"B\", \"lastName\": \"B\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"single@orga.org\", \"email\": \"single@orga.org\", \"enabled\": true, \"firstName\": \"S\", \"lastName\": \"S\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}, {\"username\": \"none@x.org\", \"email\": \"none@x.org\", \"enabled\": true, \"firstName\": \"N\", \"lastName\": \"N\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"direct-grant\", \"secret\": \"password\", \"directAccessGrantsEnabled\": true, \"publicClient\": false}], \"organizations\": [{\"name\": \"Org A\", \"alias\": \"orga\", \"domains\": [{\"name\": \"orga.org\"}], \"members\": [{\"username\": \"both@orga.org\"}, {\"username\": \"single@orga.org\"}], \"attributes\": {\"key\": [\"v1\", \"v2\"], \"id\": [\"custom\"]}}, {\"name\": \"Org B\", \"alias\": \"orgb\", \"domains\": [{\"name\": \"orgb.org\"}], \"members\": [{\"username\": \"both@orga.org\"}]}], \"keycloakVersion\": \"26.5.3\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=both%40orga.org&password=password&scope=openid%20organization%3A%2A",
+      "capture": {
+        "r1": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=both%40orga.org&password=password&scope=openid%20organization%3Aorgb",
+      "capture": {
+        "r2": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization",
+      "capture": {
+        "r3": "\"refresh_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=both%40orga.org&password=password&scope=openid%20organization%3Aunknown"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=both%40orga.org&password=password&scope=openid%20organization%20organization%3Aorga"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=none%40x.org&password=password&scope=openid%20organization%3A%2A"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=none%40x.org&password=password&scope=openid%20organization%3Aorga"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-grant&client_secret=password&refresh_token={{r1}}&scope=openid%20organization%3A%2A"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-grant&client_secret=password&refresh_token={{r1}}&scope=openid%20organization%3Aorga"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-grant&client_secret=password&refresh_token={{r2}}&scope=openid%20organization%3Aorgb"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-grant&client_secret=password&refresh_token={{r2}}&scope=openid%20organization%3Aorga"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-grant&client_secret=password&refresh_token={{r2}}&scope=openid%20organization%3A%2A"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=refresh_token&client_id=direct-grant&client_secret=password&refresh_token={{r3}}&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgt/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "sid": "\\{\"id\":\"([0-9a-f-]+)\",\"name\":\"organization\",\"description\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "mid": "\"id\":\"([0-9a-f-]+)\",\"name\":\"organization\""
+      },
+      "compare_body": true
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"userinfo.token.claim\": \"true\", \"addOrganizationId\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"userinfo.token.claim\": \"true\", \"addOrganizationAttributes\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"userinfo.token.claim\": \"true\", \"addOrganizationId\": \"true\", \"jsonType.label\": \"boolean\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"userinfo.token.claim\": \"true\", \"addOrganizationId\": \"false\", \"jsonType.label\": \"JSON\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"multivalued\": \"false\", \"userinfo.token.claim\": \"true\", \"jsonType.label\": \"String\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"multivalued\": \"true\", \"addOrganizationId\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"multivalued\": \"true\", \"addOrganizationAttributes\": \"true\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/orgt/client-scopes/{{sid}}/protocol-mappers/models/{{mid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{mid}}\", \"name\": \"organization\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-organization-membership-mapper\", \"config\": {\"id.token.claim\": \"true\", \"introspection.token.claim\": \"true\", \"access.token.claim\": \"true\", \"claim.name\": \"organization\", \"multivalued\": \"true\", \"addOrganizationId\": \"true\", \"addOrganizationAttributes\": \"true\", \"jsonType.label\": \"String\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/orgt/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=direct-grant&client_secret=password&username=single%40orga.org&password=password&scope=openid%20organization"
+    }
+  ]
+}

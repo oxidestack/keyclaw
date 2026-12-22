@@ -1239,6 +1239,14 @@ async fn forms_for(phase: &Phase<'_>, detached: bool) -> Result<LoginForms, Stri
             .attributes
             .push(("isAppInitiatedAction".into(), AttributeValue::Bool(true)));
     }
+    // `OrganizationBean` (`org`) of the page.
+    let organization = crate::oidc::organization::Tab {
+        tab: phase.tab.clone(),
+        state: phase.state.clone(),
+    };
+    forms.organization =
+        crate::oidc::organization::login_view(phase.realm, &organization, None, Some(&phase.user))
+            .await?;
     Ok(forms)
 }
 

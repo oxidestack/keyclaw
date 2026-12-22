@@ -3862,7 +3862,8 @@ async fn evaluate(
                     crate::oidc::tokens::Scope::Client(c) => {
                         (&c.mappers, c.id.as_str(), "", "client")
                     }
-                    crate::oidc::tokens::Scope::Scope(s) => {
+                    crate::oidc::tokens::Scope::Scope(s)
+                    | crate::oidc::tokens::Scope::Dynamic(s, _) => {
                         (&s.mappers, s.id.as_str(), s.name.as_str(), "client-scope")
                     }
                 };

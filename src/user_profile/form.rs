@@ -102,6 +102,7 @@ pub fn requested_scope_names(
         .into_iter()
         .map(|s| match s {
             Scope::Scope(s) => s.name.clone(),
+            Scope::Dynamic(_, name) => (*name).to_owned(),
             Scope::Client(c) => c.client_id.clone(),
         })
         .collect()

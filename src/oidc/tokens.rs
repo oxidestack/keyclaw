@@ -15,27 +15,30 @@ use crate::users::User;
 #[derive(Clone, Copy)]
 pub enum Scope<'a> {
     Scope(&'a ClientScope),
+    /// `OrganizationScope.toClientScope`'s `ClientScopeDecorator`: the organization client scope under the requested
+    /// name (`organization:<alias>`, `organization:*`).
+    Dynamic(&'a ClientScope, &'a str),
     Client(&'a Client),
 }
 
 impl<'a> Scope<'a> {
     pub fn id(&self) -> &'a str {
         match self {
-            Scope::Scope(s) => &s.id,
+            Scope::Scope(s) | Scope::Dynamic(s, _) => &s.id,
             Scope::Client(c) => &c.id,
         }
     }
 
     fn mappers(&self) -> &'a [ProtocolMapper] {
         match self {
-            Scope::Scope(s) => &s.mappers,
+            Scope::Scope(s) | Scope::Dynamic(s, _) => &s.mappers,
             Scope::Client(c) => &c.mappers,
         }
     }
 
     fn scope_mappings(&self) -> &'a [String] {
         match self {
-            Scope::Scope(s) => &s.scope_mappings,
+            Scope::Scope(s) | Scope::Dynamic(s, _) => &s.scope_mappings,
             Scope::Client(c) => &c.scope_mappings,
         }
     }
@@ -345,6 +348,7 @@ pub fn is_valid_scope_with(
         .into_iter()
         .filter_map(|s| match s {
             Scope::Scope(s) => Some(s.name.as_str()),
+            Scope::Dynamic(_, name) => Some(name),
             Scope::Client(_) => None,
         })
         .collect();
@@ -441,6 +445,10 @@ const ORGANIZATION_MAPPER: &str = "oidc-organization-membership-mapper";
 
 /// Loads what the organization membership and amr mappers among the context's mappers read from the store.
 pub async fn load_mapper_inputs(ctx: &mut Context<'_>) -> Result<(), String> {
+    if ctx.has_dynamic_organization_scope() {
+        ctx.inputs.organizations = member_organizations(ctx.realm, &ctx.user.id).await?;
+        ctx.resolve_organization_scopes();
+    }
     let mappers = ctx.sorted_mappers();
     if mappers.iter().any(|m| m.mapper == "oidc-amr-mapper") {
         ctx.inputs.execution_configs = super::browser::execution_configs(ctx.realm).await?;
@@ -451,8 +459,95 @@ pub async fn load_mapper_inputs(ctx: &mut Context<'_>) -> Result<(), String> {
     Ok(())
 }
 
+/// The `Scope::Dynamic` names, interned: a scope reaches one only when it names an existing organization (or `*`),
+/// so the set is bounded by the realms' organizations.
+fn intern(name: &str) -> &'static str {
+    static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = names.iter().find(|n| **n == name) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.push(leaked);
+    leaked
+}
+
+impl<'a> Context<'a> {
+    /// Whether the scope parameter has an organization scope in its `name:value` form, which
+    /// [`Context::resolve_organization_scopes`] resolves once the user's organizations are loaded.
+    fn has_dynamic_organization_scope(&self) -> bool {
+        if !crate::realm::features::enabled("organization") {
+            return false;
+        }
+        let Some(param) = self.scope_param.as_deref() else {
+            return false;
+        };
+        param.contains(':')
+            && parse_scope_parameter(param).into_iter().any(|s| {
+                s.contains(':')
+                    && super::organization::scope_ref(self.realm, self.client, s).is_some()
+            })
+    }
+
+    /// `TokenManager.getRequestedClientScopes` for the organization scopes (`tryResolveDynamicClientScope`,
+    /// `OrganizationScope.toClientScope`): each `organization:<value>` of the scope parameter the user maps to becomes
+    /// a `Scope::Dynamic` of the organization client scope; a default organization scope named in that form is
+    /// dropped. Needs [`MapperInputs::organizations`].
+    fn resolve_organization_scopes(&mut self) {
+        use super::organization::{Kind, kind_of, resolve, scope_ref};
+        let (realm, client) = (self.realm, self.client);
+        let Some(param) = self.scope_param.clone() else {
+            return;
+        };
+        let selected = self.client_session_notes.get("kc.org").cloned();
+        let member = &self.inputs.organizations;
+        let Some(kind) = kind_of(realm, client, &param) else {
+            return;
+        };
+        if resolve(realm, client, kind, &param, member, selected.as_deref()).is_empty() {
+            return;
+        }
+        let optional = client_scopes(realm, client, false);
+        let defaults = client_scopes(realm, client, true);
+        let mut dynamic: Vec<Scope<'a>> = Vec::new();
+        for name in parse_scope_parameter(&param) {
+            if optional.contains_key(name) {
+                continue;
+            }
+            let Some(base) = scope_ref(realm, client, name) else {
+                continue;
+            };
+            let Some(kind) = kind_of(realm, client, name) else {
+                continue;
+            };
+            let orgs = resolve(realm, client, kind, name, member, selected.as_deref());
+            if kind == Kind::Single && orgs.is_empty() {
+                continue;
+            }
+            dynamic.push(Scope::Dynamic(base, intern(name)));
+        }
+        if dynamic.is_empty() {
+            return;
+        }
+        let dropped = |s: &Scope<'_>| match s {
+            Scope::Scope(s) => {
+                defaults.contains_key(&s.name)
+                    && param.contains(&format!("{}:", s.name))
+                    && s.mappers.iter().any(|m| m.mapper == ORGANIZATION_MAPPER)
+            }
+            _ => false,
+        };
+        let mut requested = dynamic.clone();
+        requested.extend(self.requested.iter().copied().filter(|s| !dropped(s)));
+        self.requested = distinct(requested);
+        let mut allowed = dynamic;
+        allowed.extend(self.allowed.iter().copied().filter(|s| !dropped(s)));
+        self.allowed = distinct(allowed);
+    }
+}
+
 /// `OrganizationProvider.getByMember`: the realm's organizations whose group the user is in, in membership order.
-async fn member_organizations(
+pub(crate) async fn member_organizations(
     realm: &Realm,
     user_id: &str,
 ) -> Result<Vec<MemberOrganization>, String> {
@@ -577,12 +672,13 @@ impl<'a> Context<'a> {
                 let name = match s {
                     Scope::Client(c) => c.columns.get("name").and_then(serde_json::Value::as_str),
                     Scope::Scope(scope) => Some(scope.name.as_str()),
+                    Scope::Dynamic(_, name) => Some(*name),
                 };
                 restricted.is_none_or(|r| name.is_some_and(|n| r.iter().any(|x| x == n)))
             })
             .filter(|s| match s {
                 Scope::Client(_) => true,
-                Scope::Scope(scope) => {
+                Scope::Scope(scope) | Scope::Dynamic(scope, _) => {
                     let mapped: Vec<&Role> = scope
                         .scope_mappings
                         .iter()
@@ -652,6 +748,9 @@ impl<'a> Context<'a> {
             .filter_map(|s| match s {
                 Scope::Scope(scope) if ignore_include || scope.include_in_token_scope() => {
                     Some(scope.name.as_str())
+                }
+                Scope::Dynamic(scope, name) if ignore_include || scope.include_in_token_scope() => {
+                    Some(*name)
                 }
                 _ => None,
             })
@@ -1648,7 +1747,7 @@ fn claims_parameter_value(
 }
 
 /// `OrganizationMembershipMapper.getEffectiveModel`.
-fn organization_model(mapper: &ProtocolMapper) -> ProtocolMapper {
+pub(crate) fn organization_model(mapper: &ProtocolMapper) -> ProtocolMapper {
     let parse_bool =
         |m: &ProtocolMapper, k: &str| m.config(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let mut model = mapper.clone();
