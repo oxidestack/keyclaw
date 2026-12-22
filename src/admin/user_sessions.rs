@@ -552,7 +552,11 @@ pub(super) fn configured_user_storage_credential_types(
 
 /// `GET users/{id}/unmanagedAttributes`: the user's attributes minus the managed readable ones (entry equality),
 /// minus `username` and `email`, keeping those with a non-blank value.
-pub(super) fn unmanaged_attributes(auth: &AdminAuth, target: &Realm, user: &User) -> Response {
+pub(super) async fn unmanaged_attributes(
+    auth: &AdminAuth,
+    target: &Realm,
+    user: &User,
+) -> Response {
     let p = auth.on(target);
     if let Err(r) = p.require(p.can_view_user(user)) {
         return r;
@@ -562,7 +566,10 @@ pub(super) fn unmanaged_attributes(auth: &AdminAuth, target: &Realm, user: &User
         .iter()
         .map(|(k, v)| (k.clone(), v.iter().cloned().map(Some).collect()))
         .collect();
-    let profile = Profile::new(target, Some(user), attrs);
+    let profile = match crate::admin::users::decorated_profile(target, user, attrs).await {
+        Ok(profile) => profile,
+        Err(e) => return server_error(&e),
+    };
     let managed: Vec<(String, Vec<String>)> = profile
         .readable()
         .into_iter()

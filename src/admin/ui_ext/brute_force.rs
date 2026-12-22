@@ -81,7 +81,10 @@ pub(super) async fn search(request: &Request, auth: &AdminAuth, target: &Realm) 
             continue;
         }
         let kind = if brief { Kind::Brief } else { Kind::Listed };
-        let rep = users::representation(target, &p, &user, kind, true);
+        let rep = match users::decorated_representation(target, &p, &user, kind).await {
+            Ok(rep) => rep,
+            Err(e) => return server_error(&e),
+        };
         let status = status(target, &user.id);
         // `BruteUser`: the user's representation, then `bruteForceStatus`.
         items.push(format!(
