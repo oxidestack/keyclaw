@@ -16,7 +16,8 @@ mod keystore;
 #[path = "vault.rs"]
 mod vault;
 pub use vault::{
-    init_vault, startup_failure as vault_startup_failure, vault_secret, vault_string_secret,
+    init_vault, startup_failure as vault_startup_failure, vault_secret, vault_secret_or_thrown,
+    vault_string_secret,
 };
 
 pub const KEY_PROVIDER: &str = "org.keycloak.keys.KeyProvider";

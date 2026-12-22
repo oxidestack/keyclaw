@@ -73,6 +73,11 @@ pub fn failure_text(failure: &Failure) -> String {
 const EMAIL_EXCEPTION: &str = "org.keycloak.email.EmailException";
 
 /// `new EmailException(message, cause)`.
+/// A vault read's failure as `AbstractVaultProvider` rethrows it: `RuntimeException(e)`, `e` the thrown text.
+fn runtime_exception(thrown: &str) -> String {
+    format!("java.lang.RuntimeException: {thrown}")
+}
+
 fn email_exception(message: &str, cause: Chain) -> Chain {
     let mut chain = vec![format!("{EMAIL_EXCEPTION}: {message}")];
     chain.extend(cause);
@@ -674,10 +679,12 @@ fn transport(
             // `Service.connect` fills a missing user from the JVM's `user.name`; `SMTPTransport.protocolConnect`
             // gives up before connecting without a password.
             let user = config.get("user").map_or_else(os_user_name, str::to_owned);
-            let Some(password) = config
+            let password = config
                 .get("password")
-                .map(|p| crate::realm::keys::vault_secret(p, realm.name))
-            else {
+                .map(|p| crate::realm::keys::vault_secret_or_thrown(p, realm.name))
+                .transpose()
+                .map_err(|e| email_exception(FAILED, vec![runtime_exception(&e)]))?;
+            let Some(password) = password else {
                 return Err(email_exception(
                     FAILED,
                     vec![
@@ -978,7 +985,8 @@ fn fetch_token(
 fn gather_token(config: &SmtpConfig, realm: &RealmContext) -> Result<String, Chain> {
     let secret = config
         .get("authTokenClientSecret")
-        .map(|s| crate::realm::keys::vault_secret(s, realm.name))
+        .map(|s| crate::realm::keys::vault_secret_or_thrown(s, realm.name).map_err(|e| vec![runtime_exception(&e)]))
+        .transpose()?
         .ok_or_else(|| {
             vec![format!(
                 "{NPE}: Cannot invoke \"String.hashCode()\" because \"authTokenClientSecret\" is null"

@@ -172,7 +172,8 @@ pub async fn query_capabilities(test: &Test, target: &Realm) -> Result<String, (
     let config = config(test, target);
     let mut settings = super::settings(&config, DEFAULT_TEST_TIMEOUT);
     if let Some((_, credential)) = settings.bind.as_mut() {
-        *credential = keys::vault_secret(credential, &target.name);
+        // The vault read's `RuntimeException` ends the query: the resource answers 400 for any exception.
+        *credential = keys::vault_secret_or_thrown(credential, &target.name).map_err(|_| ())?;
     }
     let mut c = super::directory::connect(&settings).await.map_err(|_| ())?;
     let attributes = [
@@ -275,7 +276,22 @@ async fn test_ldap(test: &mut Test, target: &Realm) -> Result<(), &'static str> 
     let mut settings = super::settings(&config, DEFAULT_TEST_TIMEOUT);
     // `LDAPContextManager.getVaultSecret`: a `${vault.<key>}` bind credential is the vault's secret.
     if let Some((_, credential)) = settings.bind.as_mut() {
-        *credential = keys::vault_secret(credential, &target.name);
+        // A failed vault read is `RuntimeException(e)`: `testLDAP` catches every `Exception`, logs it the same way
+        // and `getErrorCode` answers `UnknownError` for what is no `NamingException`.
+        match keys::vault_secret_or_thrown(credential, &target.name) {
+            Ok(secret) => *credential = secret,
+            Err(thrown) => {
+                let prefix = if action == TEST_AUTHENTICATION {
+                    "Error when authenticating to LDAP: "
+                } else {
+                    "Error when connecting to LDAP: "
+                };
+                log_error(&format!(
+                    "KC-SERVICES0055: {prefix}java.lang.RuntimeException: {thrown}"
+                ));
+                return Err("UnknownError");
+            }
+        }
     }
     let anonymous = action == TEST_AUTHENTICATION && test.auth_type.as_deref() == Some("none");
     let result = match super::directory::connect(&settings).await {
