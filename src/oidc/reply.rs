@@ -122,8 +122,8 @@ pub fn entity(
     let mut headers: Vec<(&'static str, String)> = extra.to_vec();
     headers.push(("Content-Type", content_type.to_owned()));
     let security = security_headers(Response::new(status), Some(realm), true);
-    // `application/jwt` is not a type the REST security filter frames: no `X-Frame-Options`.
-    let jwt = content_type == "application/jwt";
+    // `application/jwt` and `text/plain` are not types the REST security filter frames: no `X-Frame-Options`.
+    let jwt = content_type == "application/jwt" || content_type == "text/plain";
     headers.extend(
         security
             .headers

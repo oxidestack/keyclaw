@@ -449,11 +449,18 @@ async fn get_token(
             .await?;
     }
     event.success();
-    Ok(reply::json(
+    // A stored token that is not a JSON token response (a SAML provider's `SAMLResponse`) is plain text.
+    let content_type = if token.starts_with('{') {
+        "application/json"
+    } else {
+        "text/plain"
+    };
+    Ok(reply::entity(
         request,
         realm,
         200,
         token,
+        content_type,
         CorsMode::Client(client),
         &[],
         &[("Cache-Control", "no-cache".to_owned())],
