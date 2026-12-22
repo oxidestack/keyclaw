@@ -1261,6 +1261,10 @@ async fn login_response(
                 "values": a.values,
             })).collect::<Vec<_>>(),
         })),
+        // `identity.setToken(samlResponse)`: the `SAMLResponse` parameter as the provider sent it.
+        token: (idp.store_token == Some(true))
+            .then(|| binding.params.first("SAMLResponse").map(str::to_owned))
+            .flatten(),
         ..idb::Identity::default()
     };
     let mut identity = identity;
