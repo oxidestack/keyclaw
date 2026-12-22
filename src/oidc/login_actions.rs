@@ -830,8 +830,18 @@ async fn process(
         Some(form @ (Form::ClickThrough | Form::PushButton)) => {
             return boxed(|| {
                 click_through(
-                    request, realm, client, root, tab, &flow, form, &posted, cookies, headers,
+                    request,
+                    realm,
+                    client,
+                    root,
+                    tab,
+                    &flow,
+                    form,
+                    &posted,
+                    cookies,
+                    headers,
                     event,
+                    Ending::LOGIN_ACTIONS,
                 )
             })
             .await;
@@ -839,7 +849,17 @@ async fn process(
         Some(Form::X509) => {
             return boxed(|| {
                 x509_confirmation(
-                    request, realm, client, root, tab, &flow, &posted, cookies, headers, event,
+                    request,
+                    realm,
+                    client,
+                    root,
+                    tab,
+                    &flow,
+                    &posted,
+                    cookies,
+                    headers,
+                    event,
+                    Ending::LOGIN_ACTIONS,
                 )
             })
             .await;
@@ -2503,6 +2523,40 @@ async fn render(
     browser::form_page(request, realm, client, root_id, tab, form, state, headers).await
 }
 
+/// `context.success(CLIENT_CERT)` of an authenticator whose configuration skips the confirmation page: what the
+/// page's confirmation does, without the click.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn x509_success(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    root: auth_session::RootSession,
+    tab: AuthSession,
+    flow: &[crate::realm::model::Execution],
+    cookies: Cookies<'_>,
+    headers: Headers,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    x509_confirmation(
+        request,
+        realm,
+        client,
+        root,
+        tab,
+        flow,
+        &Params(Vec::new()),
+        cookies,
+        headers,
+        event,
+        // The authorization endpoint's answer, a JAX-RS resource outside the login forms.
+        Ending {
+            generic_headers: true,
+            broker_event: false,
+        },
+    )
+    .await
+}
+
 /// `X509ClientCertificateAuthenticator.action`: `cancel` clears the user and attempts the execution, so the flow goes
 /// on to its next form (the login form); anything else succeeds with the confirmed user (`CLIENT_CERT`), as a
 /// click-through's answer does.
@@ -2518,6 +2572,7 @@ async fn x509_confirmation(
     mut cookies: Cookies<'_>,
     mut headers: Headers,
     event: &mut EventBuilder,
+    ending: Ending,
 ) -> Result<Response, String> {
     let mut state = required_actions::state(&root.id, &tab.tab_id);
     if posted.first("cancel").is_some() || state.user_id.is_none() {
@@ -2573,6 +2628,7 @@ async fn x509_confirmation(
             cookies,
             headers,
             event,
+            ending,
         )
     })
     .await
@@ -2594,6 +2650,7 @@ async fn click_through(
     mut cookies: Cookies<'_>,
     mut headers: Headers,
     event: &mut EventBuilder,
+    ending: Ending,
 ) -> Result<Response, String> {
     let replace = FormState {
         replace_history: true,
@@ -2759,8 +2816,9 @@ async fn click_through(
                     }
                 }
                 let _ = &mut cookies;
-                authenticated(
+                authenticated_with(
                     request, realm, client, root, tab, user, executions, cookies, headers, event,
+                    ending,
                 )
                 .await
             }

@@ -1199,6 +1199,10 @@ fn bc_time(epoch: i64) -> String {
 /// truststore's intermediates to one of its roots, each link's signature verified (revocation off). `Err` is the
 /// path builder's failure.
 fn validate_trust(chain: &[Cert]) -> Result<(), Failure> {
+    if crate::outgoing::truststore_disabled() {
+        // `truststoreProvider == null`.
+        return Err("Cannot validate client certificate trust: Truststore not available. Please make sure to correctly configure truststore provider in order to be able to revalidate certificate trust".into());
+    }
     let store = truststore();
     let now = crate::clock::current_time_millis() / 1000;
     let valid = |c: &Cert| c.validity().is_some_and(|(nb, na)| nb <= now && now <= na);

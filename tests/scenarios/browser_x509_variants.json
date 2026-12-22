@@ -1,0 +1,265 @@
+{
+  "note": "The browser x509 authenticator's cases the confirmation scenario leaves out: no configuration (an info message on the next form), the confirmation page disallowed (logged in at once), and a revalidating configuration with the truststore SPI disabled (the testing resource) and enabled again.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--https-key-store-file=/opt/keycloak/conf/server.jks",
+      "--https-client-auth=request",
+      "--https-trust-store-file=/opt/keycloak/conf/x509/truststore.jks",
+      "--https-trust-store-password=password",
+      "--truststore-paths=/opt/keycloak/conf/x509/root.crt"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "files": {
+    "conf/server.jks": {
+      "fixture": "https/server.jks"
+    },
+    "conf/x509/truststore.jks": {
+      "fixture": "x509/truststore.jks"
+    },
+    "conf/x509/root.crt": {
+      "fixture": "x509/root.crt"
+    },
+    "conf/x509/inter.crl": {
+      "fixture": "x509/inter.crl"
+    },
+    "conf/x509/empty.crl": {
+      "fixture": "x509/empty.crl"
+    },
+    "conf/x509/expired.crl": {
+      "fixture": "x509/expired.crl"
+    },
+    "conf/x509/badsig.crl": {
+      "fixture": "x509/badsig.crl"
+    },
+    "conf/x509/garbage.crl": {
+      "fixture": "x509/garbage.crl"
+    },
+    "conf/x509/root.crl": {
+      "fixture": "x509/root.crl"
+    },
+    "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+      "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+    }
+  },
+  "mask": [
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]+)\"",
+    "\"(exp|iat|auth_time|nbf|expires_in|refresh_expires_in|not-before-policy)\":(?<masked>[0-9]+)",
+    "\"(jti|sid|session_state|sessionId)\":\"(?<masked>[^\"]+)\"",
+    "\"(time|createdTimestamp)\":(?<masked>-?[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(token_id|refresh_token_id|code_id|id)\":\"(?<masked>[^\"]+)\""
+  ],
+  "mask_content_length": true,
+  "decode_jwt": true,
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"bv\", \"enabled\": true, \"eventsEnabled\": true, \"eventsListeners\": [\"jboss-logging\"], \"enabledEventTypes\": [\"LOGIN\", \"LOGIN_ERROR\"], \"authenticationFlows\": [{\"alias\": \"f-noconfig\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-f-noconfig\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-f-noconfig\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-direct\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-direct\"}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-f-direct\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-f-direct\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}, {\"alias\": \"f-trust\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-x509-client-username-form\", \"requirement\": \"ALTERNATIVE\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false, \"authenticatorConfig\": \"cfg-trust\"}, {\"authenticatorFlow\": true, \"requirement\": \"ALTERNATIVE\", \"priority\": 20, \"flowAlias\": \"forms-f-trust\", \"userSetupAllowed\": false}]}, {\"alias\": \"forms-f-trust\", \"providerId\": \"basic-flow\", \"topLevel\": false, \"builtIn\": false, \"authenticationExecutions\": [{\"authenticator\": \"auth-username-password-form\", \"requirement\": \"REQUIRED\", \"priority\": 10, \"authenticatorFlow\": false, \"userSetupAllowed\": false}]}], \"authenticatorConfig\": [{\"alias\": \"cfg-direct\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.confirmation-page-disallowed\": \"true\"}}, {\"alias\": \"cfg-trust\", \"config\": {\"x509-cert-auth.mapping-source-selection\": \"Subject's e-mail\", \"x509-cert-auth.mapper-selection\": \"Username or Email\", \"x509-cert-auth.confirmation-page-disallowed\": \"false\", \"x509-cert-auth.revalidate-certificate-enabled\": \"true\"}}], \"users\": [{\"username\": \"good\", \"enabled\": true, \"email\": \"good@example.com\", \"firstName\": \"good\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\"}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bv/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "f_noconfig": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-noconfig\"",
+        "f_direct": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-direct\"",
+        "f_trust": "\"id\":\"([0-9a-f-]+)\",\"alias\":\"f-trust\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bv/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-noconfig\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_noconfig}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bv/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-direct\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_direct}}\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/bv/clients",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\": \"c-trust\", \"publicClient\": true, \"redirectUris\": [\"*\"], \"authenticationFlowBindingOverrides\": {\"browser\": \"{{f_trust}}\"}}"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bv/protocol/openid-connect/auth?response_type=code&client_id=c-noconfig&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bv/protocol/openid-connect/auth?response_type=code&client_id=c-direct&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bv/protocol/openid-connect/auth?response_type=code&client_id=c-trust&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "headers": {},
+      "path": "/realms/master/testing/disable-truststore-spi"
+    },
+    {
+      "port": "https",
+      "scheme": "https",
+      "method": "GET",
+      "path": "/realms/bv/protocol/openid-connect/auth?response_type=code&client_id=c-trust&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=openid&state=s",
+      "capture": {
+        "code": "session_code=([A-Za-z0-9_-]+)",
+        "execution": "execution=([0-9a-f-]+)",
+        "tab": "tab_id=([A-Za-z0-9_-]+)",
+        "data": "client_data=([A-Za-z0-9_-]+)",
+        "session": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "hash": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "restart": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "client_certificate": "x509/good.pem"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "headers": {},
+      "path": "/realms/master/testing/reenable-truststore-spi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "headers": {},
+      "path": "/realms/master/testing/reenable-truststore-spi"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/bv/events",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      }
+    }
+  ]
+}

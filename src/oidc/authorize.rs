@@ -2392,7 +2392,9 @@ async fn process(
     // request's client certificate: an attempted one ends `ATTEMPTED` (its errors show on the next form), a
     // confirmed one is the walk's challenge.
     let mut x509_errors: Vec<String> = Vec::new();
+    let mut x509_info: Option<String> = None;
     let mut x509_user: Option<crate::users::User> = None;
+    let mut x509_confirm = true;
     if cookie_user.is_none()
         && !crate::tls::client_certificates().is_empty()
         && let Some(e) = browser::find_execution(&flow, browser::X509_BROWSER)
@@ -2400,11 +2402,15 @@ async fn process(
         use super::password::x509::browser::{Decision, authenticate};
         let mut identity = None;
         match boxed(|| authenticate(realm, e, event, &mut identity)).await? {
-            Decision::Attempted { errors } => {
+            Decision::Attempted { errors, info } => {
                 scripts_done.push(format!("{}{}", browser::ATTEMPTED, e.id));
                 x509_errors = errors;
+                x509_info = info;
             }
-            Decision::Confirm { user, .. } => x509_user = Some(user),
+            Decision::Confirm { user, confirm, .. } => {
+                x509_user = Some(user);
+                x509_confirm = confirm;
+            }
         }
         if identity.is_some() {
             tab.attempted_username = identity;
@@ -2660,6 +2666,19 @@ async fn process(
             return Ok(Some(response));
         }
     };
+    if let (browser::Form::X509, Some(user), false) = (form, &x509_user, x509_confirm) {
+        // `confirmationPageDisallowed`: `context.success(CLIENT_CERT)` with the user set, no page to click through.
+        let mut state = super::login_actions::required_actions::state(&root.id, &tab.tab_id);
+        state.user_id = Some(user.id.clone());
+        super::login_actions::required_actions::put_state(&root.id, &tab.tab_id, state);
+        return boxed(|| {
+            super::login_actions::x509_success(
+                request, realm, client, root, tab, &flow, cookies, headers, event,
+            )
+        })
+        .await
+        .map(Some);
+    }
     headers.cookies(cookies);
     let mut state_form = FormState::default();
     if let (true, Some(user)) = (user_set, pass.user.as_ref()) {
@@ -2717,6 +2736,9 @@ async fn process(
             .insert("username".into(), hint.to_owned());
     }
     state_form.x509_errors = x509_errors;
+    if x509_info.is_some() {
+        state_form.info = x509_info;
+    }
     let root_id = root.id.clone();
     let response = boxed(|| {
         browser::form_page(
