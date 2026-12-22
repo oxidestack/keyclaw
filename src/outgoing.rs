@@ -556,6 +556,9 @@ fn env(name: &str) -> Option<String> {
 pub struct ProxyHost {
     pub host: String,
     pub port: u16,
+    /// The proxy URI's user info, `user:password` split at the first colon (`ProxyMapping.getProxyCredentials`);
+    /// none when it has no colon past the first character.
+    pub credentials: Option<(String, String)>,
 }
 
 /// `ProxyMappings`: the first entry whose host name pattern matches the whole host name decides; a `NO_PROXY` entry
@@ -624,14 +627,75 @@ fn full_match(pattern: &str) -> Result<fancy_regex::Regex, String> {
 fn proxy_host(uri: &str) -> Option<ProxyHost> {
     let (scheme, rest) = uri.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, a)| a);
+    let (user_info, authority) = match authority.rsplit_once('@') {
+        Some((u, a)) => (Some(percent_decode(u)), a),
+        None => (None, authority),
+    };
+    let credentials = user_info
+        .filter(|u| u.find(':').is_some_and(|i| i > 0))
+        .and_then(|u| {
+            u.split_once(':')
+                .map(|(user, password)| (user.to_owned(), password.to_owned()))
+        });
     let (host, port) = split_authority(authority);
     let port = port.unwrap_or(if scheme.eq_ignore_ascii_case("https") {
         443
     } else {
         80
     });
-    (!host.is_empty()).then(|| ProxyHost { host, port })
+    (!host.is_empty()).then(|| ProxyHost {
+        host,
+        port,
+        credentials,
+    })
+}
+
+/// `URI.getUserInfo`: the user info with its `%XX` escapes decoded (UTF-8).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| char::from(b).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(h), Some(l)) = (
+                bytes.get(i + 1).and_then(|b| hex(*b)),
+                bytes.get(i + 2).and_then(|b| hex(*b)),
+            )
+        {
+            out.push(u8::try_from(h * 16 + l).unwrap_or(b'%'));
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `Proxy-Authorization: Basic ...` for the challenge of a 407 answer (`BasicScheme`, credentials as ISO-8859-1
+/// bytes), when the proxy has credentials and offers `Basic`.
+fn proxy_basic(credentials: &Option<(String, String)>, challenges: &[&str]) -> Option<String> {
+    use base64::Engine as _;
+    let (user, password) = credentials.as_ref()?;
+    challenges
+        .iter()
+        .any(|c| {
+            c.trim()
+                .split([' ', ','])
+                .next()
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("basic"))
+        })
+        .then(|| {
+            let latin1: Vec<u8> = format!("{user}:{password}")
+                .chars()
+                .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
+                .collect();
+            format!(
+                "Basic {}",
+                base64::engine::general_purpose::STANDARD.encode(latin1)
+            )
+        })
 }
 
 /// `host[:port]` of an authority, an IPv6 literal kept in brackets.
@@ -912,8 +976,36 @@ impl Outgoing {
         }
     }
 
-    /// One exchange: the request with Apache's headers, then the answer read under the socket timeout and decoded.
+    /// One exchange, then a second when a plain proxy answers `407` with a `Basic` challenge and the proxy URI has
+    /// credentials (`ProxyAuthenticationStrategy`: the request goes out without them first, the `Proxy-Authorization`
+    /// header follows on the same connection; the oracle, 2026-12-22). A second `407` is the answer.
     async fn send(&self, engine: &Engine) -> Result<Response, JavaError> {
+        let first = self.exchange(engine, None).await?;
+        if first.status == 407 {
+            let target = Target::parse(&self.url)?;
+            if !target.https
+                && let Some(proxy) = engine.proxies.proxy_for(&target.host)
+            {
+                let challenges: Vec<&str> = first
+                    .headers
+                    .iter()
+                    .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
+                    .map(|(_, v)| v.as_str())
+                    .collect();
+                if let Some(answer) = proxy_basic(&proxy.credentials, &challenges) {
+                    return self.exchange(engine, Some(answer)).await;
+                }
+            }
+        }
+        Ok(first)
+    }
+
+    /// One exchange: the request with Apache's headers, then the answer read under the socket timeout and decoded.
+    async fn exchange(
+        &self,
+        engine: &Engine,
+        proxy_authorization: Option<String>,
+    ) -> Result<Response, JavaError> {
         let target = Target::parse(&self.url)?;
         let via_proxy = !target.https && engine.proxies.proxy_for(&target.host).is_some();
         let uri: http::Uri = self.url.parse().map_err(|_| illegal_uri(&self.url))?;
@@ -984,6 +1076,11 @@ impl Outgoing {
                 cookie.is_some(),
             ),
             ("Accept-Encoding", "gzip,deflate", true),
+            (
+                "Proxy-Authorization",
+                proxy_authorization.as_deref().unwrap_or_default(),
+                proxy_authorization.is_some(),
+            ),
         ] {
             if wanted && !present(&headers, name) {
                 put(&mut headers, name, value)?;
@@ -1779,8 +1876,12 @@ impl Connector {
         if !https {
             return Ok(Conn::new(Stream::Plain(tcp), proxied, state));
         }
-        if self.proxies.proxy_for(&host).is_some() {
-            within(self.socket_timeout, tunnel(&mut tcp, &host, port)).await??;
+        if let Some(proxy) = self.proxies.proxy_for(&host) {
+            within(
+                self.socket_timeout,
+                tunnel(&mut tcp, &host, port, &proxy.credentials),
+            )
+            .await??;
         }
         let name = ServerName::try_from(bare.clone()).map_err(|_| {
             JavaError::new(
@@ -1797,31 +1898,69 @@ impl Connector {
 }
 
 /// `MainClientExec.createTunnelToTarget`: `CONNECT host:port` with `Host` and `User-Agent`; any answer but 2xx refuses.
-async fn tunnel(tcp: &mut TcpStream, host: &str, port: u16) -> Result<(), JavaError> {
-    let request = format!(
-        "CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: {USER_AGENT}\r\n\r\n"
-    );
-    tcp.write_all(request.as_bytes())
-        .await
-        .map_err(|e| io_error(&e))?;
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if tcp.read(&mut byte).await.map_err(|e| io_error(&e))? == 0 {
-            return Err(JavaError::new(
-                "org.apache.http.NoHttpResponseException",
-                "The target server failed to respond",
-            ));
+async fn tunnel(
+    tcp: &mut TcpStream,
+    host: &str,
+    port: u16,
+    credentials: &Option<(String, String)>,
+) -> Result<(), JavaError> {
+    let mut authorization: Option<String> = None;
+    loop {
+        let mut request = format!(
+            "CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: {USER_AGENT}\r\n"
+        );
+        if let Some(authorization) = &authorization {
+            request.push_str(&format!("Proxy-Authorization: {authorization}\r\n"));
         }
-        head.push(byte[0]);
+        request.push_str("\r\n");
+        tcp.write_all(request.as_bytes())
+            .await
+            .map_err(|e| io_error(&e))?;
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            if tcp.read(&mut byte).await.map_err(|e| io_error(&e))? == 0 {
+                return Err(JavaError::new(
+                    "org.apache.http.NoHttpResponseException",
+                    "The target server failed to respond",
+                ));
+            }
+            head.push(byte[0]);
+        }
+        let text = String::from_utf8_lossy(&head).into_owned();
+        let status_line = text.lines().next().unwrap_or_default().to_owned();
+        let status: u16 = status_line
+            .split(' ')
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        if status == 407 && authorization.is_none() {
+            // `MainClientExec.createTunnelToTarget`: the first CONNECT carries no credentials; the 407 challenge is
+            // answered on the same connection once (the oracle, 2026-12-22).
+            let challenges: Vec<&str> = text
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
+                .map(|(_, v)| v)
+                .collect();
+            if let Some(answer) = proxy_basic(credentials, &challenges) {
+                let length = text
+                    .lines()
+                    .filter_map(|l| l.split_once(':'))
+                    .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0u8; length];
+                tcp.read_exact(&mut body).await.map_err(|e| io_error(&e))?;
+                authorization = Some(answer);
+                continue;
+            }
+        }
+        return tunnel_answer(status, &status_line);
     }
-    let text = String::from_utf8_lossy(&head);
-    let status_line = text.lines().next().unwrap_or_default().to_owned();
-    let status: u16 = status_line
-        .split(' ')
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
+}
+
+fn tunnel_answer(status: u16, status_line: &str) -> Result<(), JavaError> {
     if (200..300).contains(&status) {
         Ok(())
     } else {
@@ -3814,7 +3953,8 @@ mod tests {
             proxies.proxy_for("example.org"),
             Some(ProxyHost {
                 host: "proxy".into(),
-                port: 3128
+                port: 3128,
+                credentials: None
             })
         );
         let defaults = Options::default();
@@ -3834,7 +3974,8 @@ mod tests {
             m.proxy_for("example.com"),
             Some(ProxyHost {
                 host: "p".into(),
-                port: 8080
+                port: 8080,
+                credentials: None
             })
         );
         assert_eq!(
@@ -3866,6 +4007,99 @@ mod tests {
             server.join().unwrap(),
             "GET http://upstream.test/x?y HTTP/1.1\r\nHost: upstream.test\r\nProxy-Connection: Keep-Alive\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\nAccept-Encoding: gzip,deflate\r\n\r\n"
         );
+    }
+
+    const CHALLENGE: &[u8] = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"kcproxy\"\r\nContent-Length: 0\r\n\r\n";
+
+    fn through(port: u16, proxy: &str) -> Options {
+        Options {
+            proxies: ProxyMappings::parse(&[format!(".*;http://{proxy}127.0.0.1:{port}")])
+                .map(Arc::new),
+            ..Options::default()
+        }
+    }
+
+    /// A proxy URI's user info answers the `407` challenge: the request goes out without credentials, then again on
+    /// the same connection with `Proxy-Authorization` last (the oracle, 2026-12-22: user `alice`, password `s3cret`,
+    /// one challenge per request, `YWxpY2U6czNjcmV0`).
+    #[test]
+    fn proxy_407_is_answered_with_basic_credentials() {
+        let ok: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        let (port, server) = serve_many(false, vec![CHALLENGE, ok]);
+        let answer = fetch(
+            engine_with(local_trust(), through(port, "alice:s3cret@")),
+            "http://upstream.test/x",
+        )
+        .unwrap();
+        assert_eq!(answer.body, b"{}");
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        let bare = "GET http://upstream.test/x HTTP/1.1\r\nHost: upstream.test\r\nProxy-Connection: Keep-Alive\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\nAccept-Encoding: gzip,deflate\r\n";
+        assert_eq!(requests[0], format!("{bare}\r\n"));
+        assert_eq!(
+            requests[1],
+            format!("{bare}Proxy-Authorization: Basic YWxpY2U6czNjcmV0\r\n\r\n")
+        );
+    }
+
+    /// Credentials that are refused (a second `407`), no credentials, and a user info without `user:` leave the
+    /// `407` as the answer (the oracle: two requests, then `HttpResponseException: status code: 407`).
+    #[test]
+    fn proxy_407_without_a_taker_is_the_answer() {
+        let (port, server) = serve_many(false, vec![CHALLENGE, CHALLENGE]);
+        let answer = fetch(
+            engine_with(local_trust(), through(port, "alice:wrong@")),
+            "http://upstream.test/x",
+        )
+        .unwrap();
+        assert_eq!(answer.status, 407);
+        assert_eq!(server.join().unwrap().len(), 2);
+        for proxy in ["", ":x@"] {
+            let (port, server) = serve_many(false, vec![CHALLENGE]);
+            let answer = fetch(
+                engine_with(local_trust(), through(port, proxy)),
+                "http://upstream.test/x",
+            )
+            .unwrap();
+            assert_eq!(answer.status, 407);
+            assert_eq!(server.join().unwrap().len(), 1);
+        }
+    }
+
+    /// A tunnel's `CONNECT` goes out with `Host` and `User-Agent` only; a `407` is answered on the same connection
+    /// with `Proxy-Authorization` after them (the oracle, 2026-12-22).
+    #[test]
+    fn connect_407_is_answered_with_basic_credentials() {
+        let (port, server) = serve_many(
+            false,
+            vec![CHALLENGE, b"HTTP/1.1 200 Connection established\r\n\r\n"],
+        );
+        let _ = fetch(
+            engine_with(local_trust(), through(port, "alice:s3cret@")),
+            "https://upstream.test:8443/x",
+        );
+        let requests = server.join().unwrap();
+        assert_eq!(
+            requests,
+            vec![
+                "CONNECT upstream.test:8443 HTTP/1.1\r\nHost: upstream.test:8443\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\n\r\n".to_owned(),
+                "CONNECT upstream.test:8443 HTTP/1.1\r\nHost: upstream.test:8443\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\nProxy-Authorization: Basic YWxpY2U6czNjcmV0\r\n\r\n".to_owned(),
+            ]
+        );
+    }
+
+    /// `ProxyMappings`: the user info splits at the first colon and is percent-decoded; a user info without a colon
+    /// past its first character is no credentials.
+    #[test]
+    fn proxy_user_info() {
+        let credentials = |uri: &str| proxy_host(uri).unwrap().credentials;
+        assert_eq!(
+            credentials("http://a%40b:p%3Aw:x@h:3128"),
+            Some(("a@b".to_owned(), "p:w:x".to_owned()))
+        );
+        assert_eq!(credentials("http://alice@h:3128"), None);
+        assert_eq!(credentials("http://:x@h:3128"), None);
+        assert_eq!(credentials("http://h:3128"), None);
     }
 
     /// GETs follow redirects, a relative `Location` against the request's URL.
