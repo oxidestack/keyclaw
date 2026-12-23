@@ -270,6 +270,7 @@ async fn process<'a>(
         data.nonce.as_deref(),
         policy_lightweight,
         "ac",
+        crate::realm::client_policies::Event::TokenResponse,
     )
     .await
 }
@@ -289,6 +290,7 @@ pub(super) async fn issue_for_session<'a>(
     nonce: Option<&str>,
     policy_lightweight: bool,
     shortcut: &'static str,
+    response_event: crate::realm::client_policies::Event,
 ) -> Result<Answer<'a>, String> {
     let cors = CorsMode::Client(client);
     let fail = |event: &mut EventBuilder, error: &str, description: &str| {
@@ -448,9 +450,7 @@ pub(super) async fn issue_for_session<'a>(
     // `triggerOnEvent(new TokenResponseContext(formParams, parseResult, responseBuilder))`.
     {
         let facts = crate::realm::client_policies::ClientFacts::of(realm, client);
-        let mut trigger = crate::realm::client_policies::Trigger::new(
-            crate::realm::client_policies::Event::TokenResponse,
-        );
+        let mut trigger = crate::realm::client_policies::Trigger::new(response_event);
         trigger.client = Some(&facts);
         trigger.scope_param = stored.client.as_ref().and_then(|c| c.note("scope"));
         match crate::realm::client_policies::run(realm, &mut trigger) {

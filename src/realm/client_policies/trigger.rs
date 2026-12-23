@@ -66,6 +66,12 @@ pub enum Event {
     BackchannelAuthenticationRequest,
     /// `BACKCHANNEL_TOKEN_RESPONSE` (`BackchannelTokenResponseContext`): the CIBA grant's tokens.
     BackchannelTokenResponse,
+    /// `DEVICE_AUTHORIZATION_REQUEST` (`DeviceAuthorizationRequestContext`): the device authorization endpoint.
+    DeviceAuthorizationRequest,
+    /// `DEVICE_TOKEN_REQUEST` (`DeviceTokenRequestContext`): the device code grant, before the tokens are built.
+    DeviceTokenRequest,
+    /// `DEVICE_TOKEN_RESPONSE` (`DeviceTokenResponseContext`): the device code grant's tokens, built.
+    DeviceTokenResponse,
 }
 
 impl Event {
@@ -101,6 +107,9 @@ impl Event {
             Event::BackchannelTokenRequest => "BACKCHANNEL_TOKEN_REQUEST",
             Event::BackchannelAuthenticationRequest => "BACKCHANNEL_AUTHENTICATION_REQUEST",
             Event::BackchannelTokenResponse => "BACKCHANNEL_TOKEN_RESPONSE",
+            Event::DeviceAuthorizationRequest => "DEVICE_AUTHORIZATION_REQUEST",
+            Event::DeviceTokenRequest => "DEVICE_TOKEN_REQUEST",
+            Event::DeviceTokenResponse => "DEVICE_TOKEN_RESPONSE",
         }
     }
 
@@ -844,6 +853,7 @@ impl Model {
                     Event::JwtAuthorizationGrant => "urn:ietf:params:oauth:grant-type:jwt-bearer",
                     Event::ServiceAccountTokenRequest => "client_credentials",
                     Event::ResourceOwnerPasswordCredentialsRequest => "password",
+                    Event::DeviceTokenRequest => "urn:ietf:params:oauth:grant-type:device_code",
                     _ => return Ok(Vote::Abstain),
                 };
                 yes(self
@@ -1303,6 +1313,7 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                     | Event::ResourceOwnerPasswordCredentialsRequest
                     | Event::TokenRequest
                     | Event::TokenRefresh
+                    | Event::DeviceTokenRequest
             ) =>
         {
             outcome.lightweight = true;

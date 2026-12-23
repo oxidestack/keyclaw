@@ -33,6 +33,19 @@ const JWT_CLIENT_ID_REQUIRED: &str = "testsuite-client-id-required";
 const PASSTHROUGH_TEST_ERROR_PARAM: &str = "test_error_param";
 /// The static `PassThroughClientAuthenticator.clientId`: the process's, shared by every realm; `None` is its initial
 /// value `test-app`. `/testing/update-pass-through-auth-state` sets it (`crate::providers::testsuite`).
+/// `OIDCProviderConfig.isAllowMultipleAudiencesForJwtClientAuthentication`: the deprecated provider option, flipped at
+/// runtime only by the testsuite's `reinitialize-provider-factory-with-system-properties-scope`.
+static MULTIPLE_AUDIENCES: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_multiple_audiences_allowed(allowed: bool) {
+    MULTIPLE_AUDIENCES.store(allowed, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn multiple_audiences_allowed() -> bool {
+    MULTIPLE_AUDIENCES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static PASSTHROUGH_CLIENT_ID: Mutex<Option<String>> = Mutex::new(None);
 
 /// `PassThroughClientAuthenticator.clientId`.
@@ -622,7 +635,7 @@ impl<'r, 'a> Flow<'r, 'a> {
         {
             return Err(fail("Invalid token audience"));
         }
-        if audience.len() > 1 {
+        if audience.len() > 1 && !multiple_audiences_allowed() {
             return Err(fail("Multiple audiences not allowed"));
         }
         // validateTokenActive(15, maxExp, reuse not permitted)
