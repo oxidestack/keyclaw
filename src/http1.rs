@@ -261,8 +261,8 @@ pub async fn serve_limited<S, F, Fut>(
     loop {
         // Boxed: inline, a debug build keeps copies of the reader's and the handler's futures in this poll frame.
         let read = crate::main_plane::boxed(|| read_request(&mut stream, &mut buf, limits)).await;
-        let (mut request, version) = match read {
-            Read::Request(request, version) => (request, version),
+        let (mut request, version, unread) = match read {
+            Read::Request(request, version, unread) => (request, version, unread),
             Read::Refused(answer) => {
                 // Netty's decoder failures and Quarkus's body limit: the answer, then the connection closes.
                 let _ = stream.write_all(answer.as_bytes()).await;
@@ -346,6 +346,11 @@ pub async fn serve_limited<S, F, Fut>(
         // until a flush, so an unflushed answer on a kept-alive connection could stop short of its content-length.
         let sent = stream.write_all(&bytes).await.is_ok() && stream.flush().await.is_ok();
         if !sent || !keep_alive {
+            return;
+        }
+        // The answer went out before the body arrived; what the client sends of it is dropped as it comes, and the
+        // next request follows it.
+        if !unread.skip(&mut stream, &mut buf).await {
             return;
         }
     }
@@ -447,8 +452,9 @@ async fn park_until_closed<S: AsyncRead + Unpin>(stream: &mut S) {
 
 /// What reading the next request gave.
 enum Read {
-    /// A request and its request line's version (`HTTP/1.0` or `HTTP/1.1`).
-    Request(Request, &'static str),
+    /// A request, its request line's version (`HTTP/1.0` or `HTTP/1.1`), and the body still to come that the
+    /// router answers without reading ([`answers_before_body`]).
+    Request(Request, &'static str, Unread),
     /// An answer Vert.x writes without routing the request (Netty's decoder failures, the main router's body limit);
     /// the connection closes after it.
     Refused(String),
@@ -601,29 +607,49 @@ async fn read_request<S: AsyncRead + AsyncWrite + Unpin>(
             // Vert.x leaves the length off a HEAD answer (oracle: `connection: close` alone).
             too_large = too_large.replace("content-length: 0\r\n", "");
         }
+        let early = answers_before_body(limits.body, &method, &target, &headers);
+        let mut unread = Unread::None;
         let body = if let Some(mut decoder) = decoder {
-            let limit = limited.then_some(MAX_BODY_SIZE);
-            let drain = limits.body == BodyLimit::Management;
-            match read_chunked_with(stream, buf, &mut decoder, limit, drain).await {
-                Chunked::Body(mut body) => {
-                    if limits.body == BodyLimit::Main
-                        && decoder.had_trailers()
-                        && form_read_bytewise(&method, &target, &headers)
-                    {
-                        body.push(0);
-                    }
-                    body
+            if early {
+                // Routed from the head: the chunks that follow are read and dropped once the answer is written. What
+                // arrived with the head is decoded first: a body Netty refuses closes the connection before the
+                // answer is written (oracle, `GET` with a chunk longer than its data, in one segment with the head).
+                let mut arrived = Vec::new();
+                let Ok(used) = decoder.decode(buf, &mut arrived) else {
+                    return Read::Closed;
+                };
+                buf.drain(..used);
+                if !decoder.is_done() {
+                    unread = Unread::Chunked(decoder);
                 }
-                Chunked::Broken => return Read::Closed,
-                Chunked::TooLarge if drain => {
-                    if stream.write_all(too_large.as_bytes()).await.is_err()
-                        || stream.flush().await.is_err()
-                    {
-                        return Read::Closed;
+                Vec::new()
+            } else {
+                let limit = limited.then_some(MAX_BODY_SIZE);
+                let manage = limits.body == BodyLimit::Management;
+                match read_chunked_with(stream, buf, &mut decoder, limit, false).await {
+                    Chunked::Body(mut body) => {
+                        if limits.body == BodyLimit::Main
+                            && decoder.had_trailers()
+                            && form_read_bytewise(&method, &target, &headers)
+                        {
+                            body.push(0);
+                        }
+                        body
                     }
-                    continue;
+                    Chunked::Broken => return Read::Closed,
+                    // Vert.x's `BodyHandler` answers when the data passes the limit, and drops the rest of the body
+                    // after it, the connection kept.
+                    Chunked::TooLarge if manage => {
+                        if stream.write_all(too_large.as_bytes()).await.is_err()
+                            || stream.flush().await.is_err()
+                            || !Unread::Chunked(decoder).skip(stream, buf).await
+                        {
+                            return Read::Closed;
+                        }
+                        continue;
+                    }
+                    Chunked::TooLarge => return Read::Refused(too_large),
                 }
-                Chunked::TooLarge => return Read::Refused(too_large),
             }
         } else {
             let len = length.unwrap_or(0);
@@ -634,31 +660,26 @@ async fn read_request<S: AsyncRead + AsyncWrite + Unpin>(
                 }
                 if stream.write_all(too_large.as_bytes()).await.is_err()
                     || stream.flush().await.is_err()
+                    || !Unread::Length(len).skip(stream, buf).await
                 {
                     return Read::Closed;
                 }
-                // The body is read and dropped, and the connection serves the next request.
-                let mut left = len;
-                loop {
-                    let n = (buf.len() as u64).min(left) as usize;
-                    buf.drain(..n);
-                    left -= n as u64;
-                    if left == 0 {
-                        break;
-                    }
+                continue;
+            }
+            if early && len > buf.len() as u64 {
+                // Routed from the head: the rest is read and dropped once the answer is written.
+                unread = Unread::Length(len - buf.len() as u64);
+                buf.clear();
+                Vec::new()
+            } else {
+                let len = len as usize;
+                while buf.len() < len {
                     if !read_more(stream, buf).await {
                         return Read::Closed;
                     }
                 }
-                continue;
+                buf.drain(..len).collect()
             }
-            let len = len as usize;
-            while buf.len() < len {
-                if !read_more(stream, buf).await {
-                    return Read::Closed;
-                }
-            }
-            buf.drain(..len).collect()
         };
         return Read::Request(
             Request {
@@ -670,7 +691,113 @@ async fn read_request<S: AsyncRead + AsyncWrite + Unpin>(
                 forwarded_for: None,
             },
             version,
+            unread,
         );
+    }
+}
+
+/// Request body bytes that were not read when the request was routed.
+enum Unread {
+    None,
+    /// This many bytes of a `Content-Length` body.
+    Length(u64),
+    /// The rest of a chunked body.
+    Chunked(ChunkedDecoder),
+}
+
+impl Unread {
+    /// Reads and drops the rest of the body, holding none of it; `false` when the peer closed or the chunks are
+    /// not valid (Netty drops the connection).
+    async fn skip<S: AsyncRead + Unpin>(self, stream: &mut S, buf: &mut Vec<u8>) -> bool {
+        match self {
+            Unread::None => true,
+            Unread::Length(mut left) => loop {
+                let n = (buf.len() as u64).min(left) as usize;
+                buf.drain(..n);
+                left -= n as u64;
+                if left == 0 {
+                    return true;
+                }
+                if !read_more(stream, buf).await {
+                    return false;
+                }
+            },
+            Unread::Chunked(mut decoder) => {
+                let mut dropped = Vec::new();
+                loop {
+                    let Ok(used) = decoder.decode(buf, &mut dropped) else {
+                        return false;
+                    };
+                    buf.drain(..used);
+                    dropped.clear();
+                    if decoder.is_done() {
+                        return true;
+                    }
+                    if !read_more(stream, buf).await {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whether the router answers this request from its head, without waiting for the body (oracle 26.5.3, raw sockets,
+/// 2026-12-23): Vert.x routes a request once its head is read, and a resource that never reads the body answers at
+/// once; the unread body is dropped afterwards and the connection serves the next request.
+///
+/// - Management: Vert.x Web's `BodyHandler` is on `POST`, `PUT`, `PATCH` and `DELETE` only; every other method
+///   answers at once, whatever its `Content-Length` or `Transfer-Encoding`.
+/// - Main: `GET`, `HEAD` and `OPTIONS` have no entity. A `POST`, `PUT`, `PATCH` or `DELETE` is answered at once when
+///   its resource takes only a form (`FormBodyHandler` reads it for a `Content-Type` starting with
+///   `application/x-www-form-urlencoded`, case kept) and the request has none: the token endpoint and the other
+///   resources of [`form_only_resource`], and a method such as `POST /realms/{realm}` that the resource does not
+///   have (405). The resources that read a JSON entity (the admin API, client registration) wait for the body.
+pub(crate) fn answers_before_body(
+    body: BodyLimit,
+    method: &str,
+    target: &str,
+    headers: &[(String, String)],
+) -> bool {
+    let entity = matches!(method, "POST" | "PUT" | "PATCH" | "DELETE");
+    if !entity {
+        return match body {
+            BodyLimit::Management => true,
+            BodyLimit::Main => matches!(method, "GET" | "HEAD" | "OPTIONS"),
+        };
+    }
+    if body == BodyLimit::Management {
+        return false;
+    }
+    let form = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .is_some_and(|(_, v)| v.starts_with("application/x-www-form-urlencoded"));
+    !form && form_only_resource(target.split('?').next().unwrap_or(""))
+}
+
+/// The main interface's paths whose resource methods read no entity but a form: the OpenID Connect endpoints that take
+/// form parameters and the `login-actions` (oracle: each answers `POST` without a form type before the body; the
+/// CIBA callback, which reads a JSON entity, is not among them), and `/realms/{realm}`, which only answers `GET`.
+fn form_only_resource(path: &str) -> bool {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    match segments.as_slice() {
+        ["realms", _] => true,
+        ["realms", _, "login-actions", _] => true,
+        ["realms", _, "protocol", "openid-connect", rest @ ..] => matches!(
+            rest,
+            ["token"]
+                | ["token", "introspect"]
+                | ["revoke"]
+                | ["userinfo"]
+                | ["logout"]
+                | ["auth"]
+                | ["auth", "device"]
+                | ["ext", "ciba", "auth"]
+                | ["ext", "par", "request"]
+        ),
+        _ => false,
     }
 }
 
@@ -1648,6 +1775,275 @@ mod limit_tests {
             exchange(MAIN, input(MAX_BODY_SIZE as usize + 1)).await,
             b"HTTP/1.1 413 Request Entity Too Large\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"
         );
+    }
+
+    /// Reads from `client` until `want` bytes arrived or 2 s passed.
+    async fn read_some(client: &mut tokio::io::DuplexStream, want: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut chunk = [0u8; 4096];
+        while out.len() < want {
+            match tokio::time::timeout_at(deadline, client.read(&mut chunk)).await {
+                Ok(Ok(n)) if n > 0 => out.extend_from_slice(&chunk[..n]),
+                _ => break,
+            }
+        }
+        out
+    }
+
+    /// A router that answers from the request head (oracle, raw sockets, 2026-12-23: Vert.x routes a request once its
+    /// head is read): the answer is on the wire while the body has not been sent, and the body, sent afterwards, is
+    /// dropped before the next request on the connection.
+    #[tokio::test]
+    async fn a_resource_that_reads_no_body_answers_before_it_arrives() {
+        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n";
+        let chunks = |n: usize| {
+            let mut out = Vec::new();
+            for _ in 0..n {
+                out.extend_from_slice(b"100000\r\n");
+                out.resize(out.len() + 0x100000, b' ');
+                out.extend_from_slice(b"\r\n");
+            }
+            out
+        };
+        let cases: [(Limits, &str, Vec<u8>); 7] = [
+            // A management GET: a Content-Length, and chunked.
+            (
+                MANAGEMENT,
+                "GET /health HTTP/1.1\r\nContent-Length: 5\r\n\r\n",
+                b"hello".to_vec(),
+            ),
+            (
+                MANAGEMENT,
+                "GET /health HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+                b"5\r\nhello\r\n0\r\n\r\n".to_vec(),
+            ),
+            // The main interface's GET with a chunked body over the limit, and a POST its resource does not have.
+            (
+                MAIN,
+                "GET /realms/master HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+                [chunks(11), b"0\r\n\r\n".to_vec()].concat(),
+            ),
+            (
+                MAIN,
+                "POST /realms/master HTTP/1.1\r\nContent-Length: 10485760\r\n\r\n",
+                vec![b' '; 10485760],
+            ),
+            // The token endpoint without a form type: a chunked body over 10 MiB is no reason to refuse.
+            (
+                MAIN,
+                "POST /realms/master/protocol/openid-connect/token HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+                [chunks(11), b"0\r\n\r\n".to_vec()].concat(),
+            ),
+            (
+                MAIN,
+                "POST /realms/master/protocol/openid-connect/token HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 5\r\n\r\n",
+                b"hello".to_vec(),
+            ),
+            (
+                MAIN,
+                "POST /realms/master/login-actions/authenticate HTTP/1.1\r\nContent-Length: 5\r\n\r\n",
+                b"hello".to_vec(),
+            ),
+        ];
+        for (limits, head, body) in cases {
+            let (mut client, server) = tokio::io::duplex(1 << 16);
+            let task = tokio::spawn(serve_limited(
+                server,
+                None,
+                "http",
+                limits,
+                |r: Request| async move {
+                    assert!(r.body.is_empty(), "the handler gets no body");
+                    Response::new(200).header("content-length", "0")
+                },
+            ));
+            client.write_all(head.as_bytes()).await.unwrap();
+            assert_eq!(read_some(&mut client, answer.len()).await, answer, "{head}");
+            // The body arrives, then the next request: both are read, the body dropped.
+            let writer = tokio::spawn(async move {
+                client.write_all(&body).await.unwrap();
+                client
+                    .write_all(b"GET /realms/master HTTP/1.1\r\n\r\n")
+                    .await
+                    .unwrap();
+                client
+            });
+            let mut client = writer.await.unwrap();
+            assert_eq!(read_some(&mut client, answer.len()).await, answer, "{head}");
+            drop(client);
+            let _ = task.await;
+        }
+    }
+
+    /// A body Netty refuses that arrives with the head closes the connection before the answer (oracle:
+    /// `GET /realms/master` with a chunk longer than its data, in one segment).
+    #[tokio::test]
+    async fn a_refused_chunked_body_in_the_head_segment_loses_the_answer() {
+        for limits in [MAIN, MANAGEMENT] {
+            let out = exchange(
+                limits,
+                b"GET /realms/master HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nhello\r\n0\r\n\r\n"
+                    .to_vec(),
+            )
+            .await;
+            assert_eq!(out, b"");
+        }
+    }
+
+    /// The resources that read the body wait for it: a form, a JSON entity, and a management `POST`.
+    #[tokio::test]
+    async fn a_resource_that_reads_the_body_waits_for_it() {
+        for (limits, head) in [
+            (
+                MAIN,
+                "POST /realms/master/protocol/openid-connect/token HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 5\r\n\r\n",
+            ),
+            (
+                MAIN,
+                "POST /admin/realms HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 5\r\n\r\n",
+            ),
+            (
+                MAIN,
+                "POST /realms/demo/protocol/openid-connect/ext/ciba/auth/callback HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 5\r\n\r\n",
+            ),
+            (
+                MANAGEMENT,
+                "POST /health HTTP/1.1\r\nContent-Length: 5\r\n\r\n",
+            ),
+        ] {
+            let (mut client, server) = tokio::io::duplex(1 << 16);
+            let task = tokio::spawn(serve_limited(
+                server,
+                None,
+                "http",
+                limits,
+                |r: Request| async move {
+                    Response::new(200)
+                        .header("content-length", r.body.len().to_string())
+                        .body(r.body)
+                },
+            ));
+            client.write_all(head.as_bytes()).await.unwrap();
+            let early = tokio::time::timeout(
+                std::time::Duration::from_millis(200),
+                read_some(&mut client, 1),
+            )
+            .await;
+            assert!(early.is_err(), "no answer before the body: {head}");
+            client.write_all(b"hello").await.unwrap();
+            assert!(
+                read_some(&mut client, 1).await.ends_with(b"hello"),
+                "{head}"
+            );
+            drop(client);
+            let _ = task.await;
+        }
+    }
+
+    /// Management's chunked `413` is written when the data passes the limit, not after the rest of the body (oracle,
+    /// 2026-12-23), and the connection serves the next request after the body.
+    #[tokio::test]
+    async fn a_management_chunked_413_is_written_when_the_limit_passes() {
+        let refusal = b"HTTP/1.1 413 Request Entity Too Large\r\ncontent-length: 0\r\n\r\n";
+        let (mut client, server) = tokio::io::duplex(1 << 16);
+        let task = tokio::spawn(serve_limited(
+            server,
+            None,
+            "http",
+            MANAGEMENT,
+            |_: Request| async move { Response::new(200).header("content-length", "0") },
+        ));
+        client
+            .write_all(b"POST /health HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .await
+            .unwrap();
+        let (mut read, mut write) = tokio::io::split(client);
+        let sender = tokio::spawn(async move {
+            for _ in 0..10 {
+                write.write_all(b"100000\r\n").await.unwrap();
+                write.write_all(&vec![b' '; 0x100000]).await.unwrap();
+                write.write_all(b"\r\n").await.unwrap();
+            }
+            write.write_all(b"1\r\nx\r\n").await.unwrap();
+            write
+        });
+        let mut got = Vec::new();
+        let mut chunk = [0u8; 256];
+        while got.len() < refusal.len() {
+            let n = tokio::time::timeout(std::time::Duration::from_secs(5), read.read(&mut chunk))
+                .await
+                .expect("the 413 arrives before the body ends")
+                .unwrap();
+            got.extend_from_slice(&chunk[..n]);
+        }
+        assert_eq!(got, refusal);
+        let mut write = sender.await.unwrap();
+        write
+            .write_all(b"0\r\n\r\nGET /health HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+        let mut next = vec![0u8; 38];
+        read.read_exact(&mut next).await.unwrap();
+        assert_eq!(next, b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+        drop((read, write));
+        let _ = task.await;
+    }
+
+    #[test]
+    fn which_requests_the_router_answers_from_the_head() {
+        let h = |ct: Option<&str>| -> Vec<(String, String)> {
+            ct.map(|v| vec![("Content-Type".to_owned(), v.to_owned())])
+                .unwrap_or_default()
+        };
+        let main =
+            |m: &str, t: &str, ct: Option<&str>| answers_before_body(BodyLimit::Main, m, t, &h(ct));
+        let form = Some("application/x-www-form-urlencoded");
+        assert!(main("GET", "/realms/master", None));
+        assert!(main("HEAD", "/admin/realms", None));
+        assert!(main("OPTIONS", "/realms/master", None));
+        assert!(main("POST", "/realms/master", None));
+        assert!(main(
+            "POST",
+            "/realms/master/protocol/openid-connect/token?x=1",
+            Some("application/json")
+        ));
+        assert!(main(
+            "POST",
+            "/realms/master/login-actions/authenticate/",
+            None
+        ));
+        // Forms are read, a case-different type is not a form for Quarkus.
+        assert!(!main(
+            "POST",
+            "/realms/master/protocol/openid-connect/token",
+            form
+        ));
+        assert!(main(
+            "POST",
+            "/realms/master/protocol/openid-connect/token",
+            Some("Application/x-www-form-urlencoded")
+        ));
+        // Entities are read by their resources.
+        assert!(!main(
+            "POST",
+            "/admin/realms/master/users",
+            Some("application/json")
+        ));
+        assert!(!main("PUT", "/admin/realms/master", None));
+        assert!(!main(
+            "POST",
+            "/realms/demo/protocol/openid-connect/ext/ciba/auth/callback",
+            Some("application/json")
+        ));
+        assert!(!main(
+            "POST",
+            "/realms/master/clients-registrations/default",
+            Some("application/json")
+        ));
+        let management = |m: &str| answers_before_body(BodyLimit::Management, m, "/health", &[]);
+        assert!(management("GET") && management("HEAD") && management("OPTIONS"));
+        assert!(!management("POST") && !management("PUT") && !management("DELETE"));
     }
 
     #[test]

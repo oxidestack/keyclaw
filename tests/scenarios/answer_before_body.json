@@ -1,0 +1,105 @@
+{
+  "note": "Vert.x routes a request once its head is read, so a resource that never reads the body answers before the body arrives: the steps send a head whose body never comes and the answer is read at once. A resource that reads the body (a form, a JSON entity, a management POST) waits for it: not expressible here, covered by the raw-socket measurements in the ticket and the unit tests in src/http1.rs (chunked bodies over 10 MiB, bytes after the answer).",
+  "options": {
+    "args": [
+      "start-dev",
+      "--health-enabled=true"
+    ],
+    "env": {}
+  },
+  "steps": [
+    {
+      "note": "management GET with a Content-Length and no body: answered once the head is read",
+      "port": "management",
+      "method": "GET",
+      "path": "/health/ready",
+      "headers": {
+        "Content-Length": "5"
+      }
+    },
+    {
+      "note": "management GET with a Content-Length of 10 MiB and no body",
+      "port": "management",
+      "method": "GET",
+      "path": "/health/ready",
+      "headers": {
+        "Content-Length": "10485760"
+      }
+    },
+    {
+      "note": "management GET, chunked, no body sent",
+      "port": "management",
+      "method": "GET",
+      "path": "/health/ready",
+      "headers": {
+        "Transfer-Encoding": "chunked"
+      }
+    },
+    {
+      "note": "management HEAD with a Content-Length and no body",
+      "port": "management",
+      "method": "HEAD",
+      "path": "/health/ready",
+      "headers": {
+        "Content-Length": "5"
+      }
+    },
+    {
+      "note": "main POST with Content-Length 10485760 and no body: the resource has no POST, 405 at once",
+      "method": "POST",
+      "path": "/realms/master",
+      "headers": {
+        "Content-Length": "10485760"
+      }
+    },
+    {
+      "note": "main GET /realms/<none>, chunked, no body sent (HTTP/1.1)",
+      "method": "GET",
+      "path": "/realms/nope",
+      "headers": {
+        "Transfer-Encoding": "chunked"
+      }
+    },
+    {
+      "note": "main GET with a Content-Length and no body",
+      "method": "GET",
+      "path": "/realms/nope",
+      "headers": {
+        "Content-Length": "5"
+      }
+    },
+    {
+      "note": "main OPTIONS with a Content-Length and no body",
+      "method": "OPTIONS",
+      "path": "/realms/nope",
+      "headers": {
+        "Content-Length": "5"
+      }
+    },
+    {
+      "note": "token endpoint without a form type, chunked, no body sent: the resource reads none",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Transfer-Encoding": "chunked"
+      }
+    },
+    {
+      "note": "token endpoint with a JSON type and a Content-Length",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/json",
+        "Content-Length": "5"
+      }
+    },
+    {
+      "note": "login-actions without a form type",
+      "method": "POST",
+      "path": "/realms/master/login-actions/action-token",
+      "headers": {
+        "Content-Length": "5"
+      }
+    }
+  ]
+}
