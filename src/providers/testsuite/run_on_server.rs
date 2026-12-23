@@ -884,7 +884,8 @@ async fn run_known(
         return Some(outcome);
     }
     if let Some((l, _)) = recognise(super::super::java_setup::TABLE, capturing, method, args) {
-        return super::super::java_setup::run(*l)
+        // Boxed: `java_setup::run`'s poll frame is large and would otherwise widen this function's own.
+        return boxed(|| super::super::java_setup::run(*l))
             .await
             .map(|answer| answer.map(Outcome::of));
     }
