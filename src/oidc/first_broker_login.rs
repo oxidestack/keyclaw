@@ -867,6 +867,7 @@ async fn process_flow(
         path: PATH,
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
+        forwarded_info: None,
     };
     let result = boxed(|| {
         drive(
@@ -1173,6 +1174,7 @@ pub(crate) async fn run_in(lent: Lent<'_>, e: &Execution, posted: bool) -> Resul
         path: lent.path,
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
+        forwarded_info: None,
     };
     let walked = if posted {
         match e.authenticator.as_deref() {
@@ -1248,6 +1250,9 @@ struct Run<'a> {
     /// The `Set-Cookie` lines the flow's authenticators added to the response (`expireIdentityCookie` of the cookie
     /// authenticator); the caller of [`drive`] puts them on its answer ([`with_cookies`]).
     set_cookies: Vec<String>,
+    /// `AuthenticationFlowContext.setForwardedInfoMessage`: the message key of the info the cookie authenticator
+    /// forwarded to the flow's next form (`REAUTHENTICATE`, `AUTHENTICATE_STRONG`), shown unless the form has an error.
+    forwarded_info: Option<&'static str>,
 }
 
 /// Puts `lines` on `response` as `Set-Cookie` headers: after the cookies it carries, else after its leading
@@ -1571,12 +1576,20 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     ));
     if forced || expired {
         // Full re-authentication: no level.
+        run.forwarded_info = Some("reauthenticate");
         return Ok(Walked::NotSuccessful);
     }
     let previous = acr_store.highest_previous(&max_ages);
     acr_store.set_current(previous);
     if acr_store.requested_level() > previous {
         // Step-up: the cookie alone is not enough, other authentications must follow.
+        if run
+            .tab
+            .note(super::login_actions::required_actions::KC_ACTION)
+            .is_some()
+        {
+            run.forwarded_info = Some("authenticateStrong");
+        }
         return Ok(Walked::NotSuccessful);
     }
     browser::save_acr_store(&run.root_id, &run.tab.tab_id, &acr_store);
@@ -2007,6 +2020,13 @@ async fn form_page_status(
             }];
             forms.message_type = MessageType::Error;
         }
+    }
+    // `AuthenticationProcessor.createLoginForm`'s `setInfo` of the forwarded info message.
+    if let Some(info) = run.forwarded_info
+        && forms.messages.is_empty()
+    {
+        forms.messages = vec![FormMessage::new(info)];
+        forms.message_type = MessageType::Info;
     }
     let mut headers = Headers::default();
     headers.push("Cache-Control", NO_BACK_BUTTON);
