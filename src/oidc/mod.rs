@@ -9,6 +9,7 @@ pub mod action_token;
 pub mod auth_session;
 pub mod authorize;
 pub mod broker;
+pub mod broker_link;
 pub(crate) mod broker_mappers;
 pub mod broker_token;
 pub mod browser;

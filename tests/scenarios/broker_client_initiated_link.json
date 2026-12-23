@@ -1,0 +1,344 @@
+{
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[?&]state=[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.(?<masked>[A-Za-z0-9_-]+)",
+    "/resources/(?<masked>[0-9a-z]{5})/",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+    "session_code=(?<masked>[A-Za-z0-9_-]+)",
+    "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+    "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+    "%3A(?<masked>[0-9]+)%2Frealms",
+    "[?&](session_state|code)=(?<masked>[^&\"]+)",
+    "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+    "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+    "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+    "\"(time)\":(?<masked>[0-9]+)",
+    "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+    "\"(id|sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+    "^(?<masked>[0-9]{3,5})$",
+    "[?&]state=(?<masked>[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)",
+    "[?&](nonce|code_challenge)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"(access_token|refresh_token|id_token)\":\"(?<masked>[^\"]*)\"",
+    "\"identity_provider_broker_session_id\":\"[^.\"]+\\.(?<masked>[^\"]+)\"",
+    "client_data=(?<masked>eyJydSI6Imh0dHA6Ly9sb2NhbGhvc3Q[A-Za-z0-9_-]*)",
+    "\"createdTimestamp\":(?<masked>[0-9]+)",
+    "[?&](nonce|hash)=(?<masked>[A-Za-z0-9_-]+)",
+    "\"hash\":\"(?<masked>[A-Za-z0-9_-]+)\""
+  ],
+  "note": "The deprecated client-initiated account linking (`GET /realms/{realm}/broker/{alias}/link`, IdentityBrokerService.clientInitiatedAccountLinking): the account API's `accountLinkUri` of a signed-in user goes to the identity provider, whose answer links the identity and returns to the client's redirect URI; no session, a wrong hash and the CORS preflight are answered as upstream does.",
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"provider\", \"enabled\": true, \"clients\": [{\"clientId\": \"brokerapp\", \"secret\": \"clientsecret\", \"redirectUris\": [\"*\"]}], \"users\": [{\"username\": \"pat\", \"enabled\": true, \"email\": \"pat@example.com\", \"emailVerified\": true, \"firstName\": \"Pat\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"consumer\", \"enabled\": true, \"eventsEnabled\": true, \"identityProviders\": [{\"alias\": \"kc\", \"providerId\": \"oidc\", \"enabled\": true, \"displayName\": \"Kc IdP\", \"config\": {\"clientId\": \"brokerapp\", \"clientSecret\": \"clientsecret\", \"clientAuthMethod\": \"client_secret_post\", \"authorizationUrl\": \"http://127.0.0.1:8500/realms/provider/protocol/openid-connect/auth\", \"tokenUrl\": \"{{self-url}}/realms/provider/protocol/openid-connect/token\", \"validateSignature\": \"false\", \"syncMode\": \"IMPORT\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/consumer/users",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"username\": \"user1\", \"enabled\": true, \"email\": \"user1@example.com\", \"emailVerified\": true, \"firstName\": \"User1\", \"lastName\": \"Local\", \"credentials\": [{\"type\": \"password\", \"value\": \"pw\", \"temporary\": false}]}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users?username=user1&exact=true",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "user1": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/clients?clientId=account-console",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "capture": {
+        "acid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/consumer/clients/{{acid}}",
+      "headers": {
+        "Authorization": "Bearer {{cli}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"redirectUris\": [\"http://127.0.0.1:8500/callback\"]}",
+      "note": "the account console redirects to the test's callback"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=account-console&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st-1&code_challenge=7w_YNF9DSfIdPf_pRjSq646_kPr-2-o9NAl16JGghdM&code_challenge_method=S256",
+      "capture": {
+        "ct": "tab_id=([A-Za-z0-9_-]+)",
+        "ccd": "client_data=([A-Za-z0-9_-]+)",
+        "csc": "session_code=([A-Za-z0-9_-]+)",
+        "cex": "execution=([0-9a-f-]+)",
+        "cs": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        },
+        "chh": {
+          "header": "Set-Cookie",
+          "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+        },
+        "cr": {
+          "header": "Set-Cookie",
+          "regex": "^KC_RESTART=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/login-actions/authenticate?session_code={{csc}}&execution={{cex}}&client_id=account-console&tab_id={{ct}}&client_data={{ccd}}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "AUTH_SESSION_ID={{cs}}; KC_AUTH_SESSION_HASH={{chh}}; KC_RESTART={{cr}}"
+      },
+      "body": "username=user1&password=pw&credentialId=",
+      "capture": {
+        "ident": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+        },
+        "ks": {
+          "header": "Set-Cookie",
+          "regex": "^KEYCLOAK_SESSION=([^;]+)"
+        },
+        "code": {
+          "header": "Location",
+          "regex": "[?&]code=([^&]+)"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/consumer/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=authorization_code&client_id=account-console&code={{code}}&code_verifier=vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "capture": {
+        "acc": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/account/linked-accounts/kc?redirectUri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "headers": {
+        "Authorization": "Bearer {{acc}}",
+        "Accept": "application/json"
+      },
+      "capture": {
+        "lq": "\"accountLinkUri\":\"[^\"?]+\\?([^\"]+)\""
+      },
+      "note": "the account API's link of the signed-in session"
+    },
+    {
+      "port": "http",
+      "method": "OPTIONS",
+      "path": "/realms/consumer/broker/kc/link?{{lq}}",
+      "headers": {
+        "Origin": "http://127.0.0.1:8500",
+        "Access-Control-Request-Method": "GET"
+      },
+      "note": "CORS preflight closed off"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/link?{{lq}}",
+      "note": "no session: link_error=not_logged_in on the redirect URI"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/link?nonce=abc&hash=def&client_id=account-console&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{ident}}; KEYCLOAK_SESSION={{ks}}"
+      },
+      "note": "a hash of no session: invalid request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/nosuch/link?{{lq}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{ident}}; KEYCLOAK_SESSION={{ks}}"
+      },
+      "note": "the hash names the alias: invalid request"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/link?{{lq}}",
+      "headers": {
+        "Cookie": "KEYCLOAK_IDENTITY={{ident}}; KEYCLOAK_SESSION={{ks}}"
+      },
+      "capture": {
+        "q": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        },
+        "lauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "note": "to the identity provider"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+      "capture": {
+        "ptab": "tab_id=([A-Za-z0-9_-]+)",
+        "pcd": "client_data=([A-Za-z0-9_-]+)",
+        "psc": "session_code=([A-Za-z0-9_-]+)",
+        "pex": "execution=([A-Za-z0-9_-]+)",
+        "pauth": {
+          "header": "Set-Cookie",
+          "regex": "^AUTH_SESSION_ID=([^;]+)"
+        }
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{pauth}}",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=pat&password=pw&credentialId=",
+      "capture": {
+        "eq": {
+          "header": "Location",
+          "regex": "\\?(.*)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/consumer/broker/kc/endpoint?{{eq}}",
+      "headers": {
+        "Cookie": "AUTH_SESSION_ID={{lauth}}"
+      },
+      "note": "linked: back to the redirect URI as it is"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/users/{{user1}}/federated-identity",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "user1 is linked"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "cli": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?user={{user1}}&type=CLIENT_INITIATED_ACCOUNT_LINKING&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CLIENT_INITIATED_ACCOUNT_LINKING events (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?user={{user1}}&type=CLIENT_INITIATED_ACCOUNT_LINKING_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "CLIENT_INITIATED_ACCOUNT_LINKING_ERROR events (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?user={{user1}}&type=FEDERATED_IDENTITY_LINK&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "FEDERATED_IDENTITY_LINK events (one type per query: events of one request share a millisecond)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/consumer/events?type=CLIENT_INITIATED_ACCOUNT_LINKING_ERROR&max=60",
+      "headers": {
+        "Authorization": "Bearer {{cli}}"
+      },
+      "note": "the refused links, which have no user"
+    }
+  ]
+}
