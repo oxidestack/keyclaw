@@ -72,6 +72,10 @@ pub async fn logout_request(
             "invalidRequestMessage",
         )));
     }
+    // `triggerSamlEvent(new SamlLogoutRequestContext(..))`.
+    if let Some(refused) = super::policy(request, realm, client, None, post, event)? {
+        return Ok(Some(refused));
+    }
     // `validateDestination`: an absent destination is refused for a client that signs its requests.
     if !soap && logout.destination.is_none() && attribute_true(client, "saml.client.signature") {
         event.detail(details::REASON, Some("missing_destination_required"));

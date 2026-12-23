@@ -420,6 +420,9 @@ async fn process(
             "invalidRequestMessage",
         )));
     }
+    if let Some(refused) = policy(request, realm, client, Some(&authn), post, event)? {
+        return Ok(Some(refused));
+    }
     // `loginRequest` names the client on the event first.
     event.client(Some(&client.client_id));
     boxed(|| {
@@ -434,6 +437,55 @@ async fn process(
         )
     })
     .await
+}
+
+/// `triggerSamlEvent(new SamlAuthnRequestContext(..))` (`authn`) or `SamlLogoutRequestContext`: the client policies
+/// refuse with `invalidRequestMessage`, the policy's error on the event.
+pub(super) fn policy(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    authn: Option<&AuthnRequest>,
+    post: bool,
+    event: &mut EventBuilder,
+) -> Result<Option<Response>, String> {
+    use crate::realm::client_policies as cp;
+    let facts = cp::ClientFacts::of(realm, client);
+    let mut trigger = cp::Trigger::new(if authn.is_some() {
+        cp::Event::SamlAuthnRequest
+    } else {
+        cp::Event::SamlLogoutRequest
+    });
+    trigger.client = Some(&facts);
+    trigger.saml = Some(cp::SamlFacts {
+        redirect: !post && !soap::active(),
+        management_url: client
+            .columns
+            .get("management_url")
+            .and_then(serde_json::Value::as_str),
+        acs_url: authn.and_then(|a| a.acs_url.as_deref()),
+        requested_binding: authn.and_then(|a| a.protocol_binding.as_deref()),
+    });
+    match cp::run(realm, &mut trigger) {
+        Ok(_) => Ok(None),
+        Err(cp::Refusal::Runtime(message)) => Err(message),
+        Err(cp::Refusal::Policy { error, detail }) => {
+            event
+                .detail(details::REASON, Some(details::CLIENT_POLICY_ERROR))
+                .detail(details::CLIENT_POLICY_ERROR, Some(&error))
+                .detail(details::CLIENT_POLICY_ERROR_DETAIL, Some(&detail));
+            event.error(&error);
+            // The session's client is set (`session.getContext().setClient(client)`), so the page's restart link
+            // names it.
+            Ok(Some(error_page(
+                request,
+                realm,
+                Some(client),
+                post,
+                "invalidRequestMessage",
+            )))
+        }
+    }
 }
 
 /// `realm.getClientByClientId(issuer)` and `checkClientValidity`: the client, or the error page.
