@@ -219,6 +219,54 @@ pub fn note_missing_host(request: &Request) {
     }
 }
 
+/// Body bytes that reach the server after its answer to a request routed from its head ([`answers_before_body`]).
+/// The bytes-read metric counts them whenever they arrive, so the request's handler registers a sink with
+/// [`on_late_read`] and the transport reports what it drops with [`LateRead::add`].
+#[derive(Default)]
+pub struct LateRead {
+    pending: std::sync::atomic::AtomicU64,
+    sink: std::sync::Mutex<Option<std::sync::Arc<dyn Fn(usize) + Send + Sync>>>,
+}
+
+impl LateRead {
+    /// Reports `n` late bytes: to the sink once there is one, held until then.
+    pub fn add(&self, n: usize) {
+        let sink = self.sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        match sink {
+            Some(sink) => sink(n),
+            None => {
+                self.pending
+                    .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+tokio::task_local! {
+    static LATE_READ: std::sync::Arc<LateRead>;
+}
+
+/// Runs `f` with `late` as the current request's late-read channel.
+pub async fn with_late_read<F: std::future::Future>(
+    late: std::sync::Arc<LateRead>,
+    f: F,
+) -> F::Output {
+    LATE_READ.scope(late, f).await
+}
+
+/// Registers `sink` for the bytes of the current request's body that arrive after its answer (a no-op outside a
+/// transport that reads bodies late): what was held so far goes to it at once.
+pub fn on_late_read(sink: impl Fn(usize) + Send + Sync + 'static) {
+    let _ = LATE_READ.try_with(|late| {
+        let sink: std::sync::Arc<dyn Fn(usize) + Send + Sync> = std::sync::Arc::new(sink);
+        *late.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink.clone());
+        let held = late.pending.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if held > 0 {
+            sink(held as usize);
+        }
+    });
+}
+
 /// Runs `f` with `protocol` as the current request's protocol.
 pub async fn with_protocol<F: std::future::Future>(protocol: &'static str, f: F) -> F::Output {
     PROTOCOL.scope(protocol, f).await
