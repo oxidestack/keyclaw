@@ -15,7 +15,7 @@ use super::{METHOD_NOT_ALLOWED, NOT_FOUND, SERVER_ERROR, UNAUTHORIZED, error};
 use crate::hostname::{self, UrlType};
 use crate::http1::{Request, Response};
 use crate::json::json_string;
-use crate::realm::http::{html_security_headers, percent_decode};
+use crate::realm::http::{add_frame_src, html_security_headers, percent_decode};
 use crate::realm::model::Client;
 use crate::realm::{self, Realm};
 use crate::users::User;
@@ -336,42 +336,6 @@ fn uri_origin(url: &str) -> String {
     let authority = after.split(['/', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
     format!("{scheme}://{host_port}")
-}
-
-/// `ContentSecurityPolicyBuilder.create(value).addFrameSrc(source).build()`.
-fn add_frame_src(value: &str, source: &str) -> String {
-    let mut directives: Vec<(String, String)> = Vec::new();
-    let mut add = |name: &str, v: &str| {
-        if let Some(d) = directives.iter_mut().find(|(n, _)| n == name) {
-            d.1 = if d.1.is_empty() {
-                v.to_owned()
-            } else {
-                format!("{} {v}", d.1)
-            };
-        } else {
-            directives.push((name.to_owned(), v.to_owned()));
-        }
-    };
-    for directive in value.split(';') {
-        let directive = directive.trim();
-        match directive.find(' ') {
-            Some(i) if i > 0 => add(&directive[..i], directive[i + 1..].trim()),
-            _ if !directive.is_empty() => add(directive, ""),
-            _ => {}
-        }
-    }
-    add("frame-src", source);
-    let mut out = String::new();
-    for (name, v) in &directives {
-        out.push_str(name);
-        if !v.is_empty() {
-            out.push(' ');
-            out.push_str(v);
-        }
-        out.push_str("; ");
-    }
-    out.pop();
-    out
 }
 
 /// A HEAD answer: Vert.x leaves the length off.
