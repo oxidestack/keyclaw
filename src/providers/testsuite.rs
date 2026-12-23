@@ -45,6 +45,7 @@ mod user_queries;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+use super::boxed;
 use super::timeoffset::json;
 pub(super) use super::timeoffset::{json as json_answer, uncaught};
 use crate::http1::{Request, Response};
@@ -303,11 +304,12 @@ pub async fn handle(request: &Request, realm: &str, sub: &str) -> Response {
     let realm = &*realm;
     if let Some(rest) = sub.strip_prefix("export-import") {
         if rest.is_empty() || rest.starts_with('/') {
-            return export_import::handle(request, realm, rest.trim_start_matches('/')).await;
+            return boxed(|| export_import::handle(request, realm, rest.trim_start_matches('/')))
+                .await;
         }
     }
     if let Some(rest) = sub.strip_prefix("ldap/") {
-        return ldap::handle(request, realm, rest).await;
+        return boxed(|| ldap::handle(request, realm, rest)).await;
     }
     if let Some(answer) = sub
         .strip_prefix("cache/")
@@ -318,7 +320,7 @@ pub async fn handle(request: &Request, realm: &str, sub: &str) -> Response {
     }
     let answer = match features::handle(request, realm, sub) {
         Some(answer) => answer,
-        None => answer(request, realm, sub).await,
+        None => boxed(|| answer(request, realm, sub)).await,
     };
     // RESTEasy picks the entity writer after the method ran, so a method returning an entity type (null included)
     // whose `@Produces` type no `Accept` range admits has done its work and answers 406; one that threw keeps its
@@ -432,10 +434,10 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
             true,
         ),
         ("PUT", "time-offset") => set_time_offset(request, realm),
-        ("POST", "run-on-server") => run_on_server::handle(request, realm).await,
-        ("POST", "run-model-test-on-server") => model_test::handle(request, realm).await,
-        ("POST", "remove-user-session") => remove_user_session(request, realm).await,
-        ("POST", "remove-user-sessions") => remove_user_sessions(request, realm).await,
+        ("POST", "run-on-server") => boxed(|| run_on_server::handle(request, realm)).await,
+        ("POST", "run-model-test-on-server") => boxed(|| model_test::handle(request, realm)).await,
+        ("POST", "remove-user-session") => boxed(|| remove_user_session(request, realm)).await,
+        ("POST", "remove-user-sessions") => boxed(|| remove_user_sessions(request, realm)).await,
         ("POST", "poll-event-queue") => poll(request, realm, false),
         ("POST", "email-event-listener-provide/add-events") => {
             email_events(request, realm, crate::email::event::add)
@@ -453,13 +455,13 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
             crate::admin::no_content(request, Some(realm))
         }
         ("GET" | "HEAD", "clear-event-store-for-realm") => {
-            event_store::clear(request, realm, false).await
+            boxed(|| event_store::clear(request, realm, false)).await
         }
         ("GET" | "HEAD", "clear-admin-event-store-for-realm") => {
-            event_store::clear(request, realm, true).await
+            boxed(|| event_store::clear(request, realm, true)).await
         }
         ("GET" | "HEAD", "clear-admin-event-store-older-than") => {
-            event_store::clear_admin_older_than(request, realm).await
+            boxed(|| event_store::clear_admin_older_than(request, realm)).await
         }
         ("GET" | "HEAD", "no-cache-annotated-endpoint") => no_cache_annotated(request, realm),
         ("GET" | "HEAD", "modify-truststore-spi-hostname-policy") => {
@@ -476,42 +478,48 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         }
         ("PUT", "set-krb5-conf-file") => set_krb5_conf_file(request, realm),
         ("GET" | "HEAD", "clear-expired-events") => {
-            event_store::clear_expired(request, realm).await
+            boxed(|| event_store::clear_expired(request, realm)).await
         }
-        ("GET" | "HEAD", "query-events") => event_store::query_events(request, realm).await,
+        ("GET" | "HEAD", "query-events") => {
+            boxed(|| event_store::query_events(request, realm)).await
+        }
         ("GET" | "HEAD", "query-admin-events") => {
-            event_store::query_admin_events(request, realm).await
+            boxed(|| event_store::query_admin_events(request, realm)).await
         }
-        ("PUT", "on-event") => event_store::on_event(request, realm).await,
-        ("POST", "on-admin-event") => event_store::on_admin_event(request, realm).await,
+        ("PUT", "on-event") => boxed(|| event_store::on_event(request, realm)).await,
+        ("POST", "on-admin-event") => boxed(|| event_store::on_admin_event(request, realm)).await,
         ("GET" | "HEAD", "get-last-session-refresh") => {
-            sessions::last_session_refresh(request, realm).await
+            boxed(|| sessions::last_session_refresh(request, realm)).await
         }
         ("GET" | "HEAD", "token-context") => sessions::token_context(request, realm),
         ("GET" | "HEAD", "get-client-sessions-count") => {
-            sessions::client_sessions_count(request, realm).await
+            boxed(|| sessions::client_sessions_count(request, realm)).await
         }
         ("GET" | "HEAD", "get-authentication-session-tabs-count") => {
             sessions::authentication_session_tabs_count(request, realm)
         }
         ("GET" | "HEAD", "get-provider-implementation-class") => provider_class(request, realm),
         ("GET" | "HEAD", "valid-credentials") => {
-            user_queries::valid_credentials(request, realm).await
+            boxed(|| user_queries::valid_credentials(request, realm)).await
         }
         ("GET" | "HEAD", "user-by-federated-identity") => {
-            user_queries::user_by_federated_identity(request, realm).await
+            boxed(|| user_queries::user_by_federated_identity(request, realm)).await
         }
         ("GET" | "HEAD", "user-by-username-from-fed-factory") => {
-            user_queries::user_from_dummy_factory(request, realm).await
+            boxed(|| user_queries::user_from_dummy_factory(request, realm)).await
         }
-        ("GET" | "HEAD", "get-client-auth-flow") => user_queries::flow(request, realm, false).await,
-        ("GET" | "HEAD", "get-reset-cred-flow") => user_queries::flow(request, realm, true).await,
+        ("GET" | "HEAD", "get-client-auth-flow") => {
+            boxed(|| user_queries::flow(request, realm, false)).await
+        }
+        ("GET" | "HEAD", "get-reset-cred-flow") => {
+            boxed(|| user_queries::flow(request, realm, true)).await
+        }
         ("GET" | "HEAD", "get-user-by-service-account-client") => {
-            user_queries::service_account_user(request, realm).await
+            boxed(|| user_queries::service_account_user(request, realm)).await
         }
         ("GET" | "HEAD", "uncaught-error") => uncaught_error(request, realm),
         ("GET" | "HEAD", "simulate-post-request") => simulate_post::handle(request, realm),
-        ("POST", "remove-expired") => sessions::remove_expired(request, realm).await,
+        ("POST", "remove-expired") => boxed(|| sessions::remove_expired(request, realm)).await,
         ("POST", "update-pass-through-auth-state") => passthrough::update(request, realm),
         ("POST", "set-testing-infinispan-time-service") => {
             sessions::set_time_service(request, realm)
