@@ -19,8 +19,8 @@ mod trigger;
 pub use redirect_uris::BaseUrls;
 pub use trigger::{
     AuthFacts, CibaFacts, ClientFacts, Event, JwtGrant, Outcome, PreAuthFacts, Refusal,
-    RequestObjectFacts, SecretRotation, TargetClient, TokenFacts, Trigger, Updater, UpdaterUser,
-    expand_role_ids, has_enabled_policies, run, source_host_lists, trigger,
+    RequestObjectFacts, SamlFacts, SecretRotation, TargetClient, TokenFacts, Trigger, Updater,
+    UpdaterUser, expand_role_ids, has_enabled_policies, run, source_host_lists, trigger,
 };
 
 /// `Constants.CLIENT_PROFILES` / `Constants.CLIENT_POLICIES`: the realm attributes holding the documents.

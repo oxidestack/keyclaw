@@ -888,3 +888,72 @@ fn saml_executors_check_the_admin_target_client() {
     };
     assert_eq!(run(&oidc, true), Ok(()));
 }
+
+#[test]
+fn saml_executors_check_the_endpoint_requests() {
+    let profiles = r#"{"profiles":[]}"#;
+    let policies = r#"{"policies":[{"name":"p","enabled":true,"conditions":[{"condition":"client-type","configuration":{"protocol":"saml"}}],"profiles":["saml-security-profile"]}]}"#;
+    let run = |event: Event, attrs: &[(&str, &str)], saml: SamlFacts| {
+        let mut client = facts();
+        client.protocol = Some("saml".into());
+        client.attributes = attrs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let mut t = Trigger::new(event);
+        t.client = Some(&client);
+        t.saml = Some(saml);
+        trigger(Some(profiles), Some(policies), &mut t).map(|_| ())
+    };
+    let signed = [
+        ("saml.client.signature", "true"),
+        ("saml.server.signature", "true"),
+    ];
+    // The signature enforcer is the first executor of the profile to refuse an unsigned client.
+    assert!(
+        run(
+            Event::SamlAuthnRequest,
+            &[("saml.force.post.binding", "true")],
+            SamlFacts::default(),
+        )
+        .is_err_and(|e| matches!(e, Refusal::Policy { error, .. } if error == "invalid_request"))
+    );
+    let mut ok = signed.to_vec();
+    ok.push(("saml.force.post.binding", "true"));
+    assert_eq!(
+        run(Event::SamlAuthnRequest, &ok, SamlFacts::default()),
+        Ok(())
+    );
+    // REDIRECT binding without `saml.force.post.binding`.
+    assert_eq!(
+        run(
+            Event::SamlLogoutRequest,
+            &signed,
+            SamlFacts {
+                redirect: true,
+                ..SamlFacts::default()
+            },
+        ),
+        refusal(
+            "invalid_request",
+            "REDIRECT binding is used for the logout request and it is not allowed."
+        )
+    );
+    // The explicit ACS URL is checked instead of the client's attributes.
+    assert_eq!(
+        run(
+            Event::SamlAuthnRequest,
+            &[
+                ("saml.client.signature", "true"),
+                ("saml.server.signature", "true"),
+                ("saml.force.post.binding", "true"),
+                ("saml_assertion_consumer_url_post", "http://x/acs"),
+            ],
+            SamlFacts {
+                acs_url: Some("https://x/acs"),
+                ..SamlFacts::default()
+            },
+        ),
+        Ok(())
+    );
+}

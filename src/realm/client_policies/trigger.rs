@@ -72,6 +72,10 @@ pub enum Event {
     DeviceTokenRequest,
     /// `DEVICE_TOKEN_RESPONSE` (`DeviceTokenResponseContext`): the device code grant's tokens, built.
     DeviceTokenResponse,
+    /// `SAML_AUTHN_REQUEST` (`SamlAuthnRequestContext`): the SAML endpoint, after the request is verified.
+    SamlAuthnRequest,
+    /// `SAML_LOGOUT_REQUEST` (`SamlLogoutRequestContext`): the SAML endpoint, after the request is verified.
+    SamlLogoutRequest,
 }
 
 impl Event {
@@ -110,6 +114,8 @@ impl Event {
             Event::DeviceAuthorizationRequest => "DEVICE_AUTHORIZATION_REQUEST",
             Event::DeviceTokenRequest => "DEVICE_TOKEN_REQUEST",
             Event::DeviceTokenResponse => "DEVICE_TOKEN_RESPONSE",
+            Event::SamlAuthnRequest => "SAML_AUTHN_REQUEST",
+            Event::SamlLogoutRequest => "SAML_LOGOUT_REQUEST",
         }
     }
 
@@ -137,7 +143,14 @@ impl Event {
                 | Event::BackchannelTokenRequest
                 | Event::BackchannelAuthenticationRequest
                 | Event::BackchannelTokenResponse
+                | Event::SamlAuthnRequest
+                | Event::SamlLogoutRequest
         )
+    }
+
+    /// The SAML endpoint's events, which only `client-type` (the protocol), `client-roles` and `client-attributes` list.
+    fn is_saml(self) -> bool {
+        matches!(self, Event::SamlAuthnRequest | Event::SamlLogoutRequest)
     }
 
     /// The CIBA events, which `client-access-type` and `client-type` do not list (they abstain).
@@ -318,6 +331,19 @@ pub struct CibaFacts<'a> {
     pub issuer: &'a str,
 }
 
+/// What `SamlAuthnRequestContext` / `SamlLogoutRequestContext` carry that the SAML executors read.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SamlFacts<'a> {
+    /// `getProtocolBinding()`: the binding of the endpoint the request arrived at (`SAML_REDIRECT_BINDING`).
+    pub redirect: bool,
+    /// The client's `getManagementUrl()` (`adminUrl`).
+    pub management_url: Option<&'a str>,
+    /// `AuthnRequestType.getAssertionConsumerServiceURL()`.
+    pub acs_url: Option<&'a str>,
+    /// `AuthnRequestType.getProtocolBinding()`.
+    pub requested_binding: Option<&'a str>,
+}
+
 /// What `TokenRequestContext` carries: the `code_verifier` parameter and the code's PKCE data.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TokenFacts<'a> {
@@ -379,6 +405,8 @@ pub struct Trigger<'a> {
     pub pre_auth: Option<PreAuthFacts<'a>>,
     /// The `CIBAAuthenticationRequest` of the `BACKCHANNEL_*` events.
     pub ciba: Option<CibaFacts<'a>>,
+    /// The request of a `SAML_AUTHN_REQUEST` / `SAML_LOGOUT_REQUEST`.
+    pub saml: Option<SamlFacts<'a>>,
     /// `ClientSecretRotationContext.getCurrentSecret()`: an `UPDATED` from `regenerateSecret`, whose secret is already
     /// new; `secret-rotation` keeps the secret it replaced as the rotated one.
     pub force_rotation: Option<&'a str>,
@@ -411,6 +439,7 @@ impl<'a> Trigger<'a> {
             token: None,
             pre_auth: None,
             ciba: None,
+            saml: None,
             force_rotation: None,
         }
     }
@@ -934,15 +963,17 @@ impl Model {
                         });
                         yes(matched)
                     }
-                    e if e.reads_client() && !e.is_backchannel() => yes(if access {
-                        access_type_matched(
-                            self,
-                            t.client
-                                .map(|c| access_type(c.public_client, c.bearer_only)),
-                        )
-                    } else {
-                        protocol_matched(self, t.client.and_then(|c| c.protocol.as_deref()))
-                    }),
+                    e if e.reads_client() && !e.is_backchannel() && !(access && e.is_saml()) => {
+                        yes(if access {
+                            access_type_matched(
+                                self,
+                                t.client
+                                    .map(|c| access_type(c.public_client, c.bearer_only)),
+                            )
+                        } else {
+                            protocol_matched(self, t.client.and_then(|c| c.protocol.as_deref()))
+                        })
+                    }
                     _ => Vote::Abstain,
                 }
             }
@@ -1856,6 +1887,16 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
                 }
             }
         }
+        // The SAML executors on the SAML endpoint's request.
+        "saml-secure-client-uris" | "saml-avoid-redirect" | "saml-signature-enforcer"
+            if event.is_saml() =>
+        {
+            let client = t.client.ok_or_else(|| {
+                npe("Cannot invoke \"org.keycloak.models.ClientModel.getAttribute(String)\"")
+            })?;
+            let saml = t.saml.unwrap_or_default();
+            saml_request(e, event, client, &saml)?;
+        }
         // They cast the context to `AdminClientRegisteredContext` / `AdminClientUpdatedContext`, which a dynamic
         // registration's context is not.
         "saml-secure-client-uris" | "saml-avoid-redirect" | "saml-signature-enforcer"
@@ -1885,6 +1926,108 @@ fn execute(e: &Model, t: &mut Trigger, outcome: &mut Outcome) -> Result<(), Refu
         }
         // Every other executor ignores the event.
         _ => {}
+    }
+    Ok(())
+}
+
+/// The SAML executors' `SAML_AUTHN_REQUEST` and `SAML_LOGOUT_REQUEST` branches.
+fn saml_request(
+    e: &Model,
+    event: Event,
+    client: &ClientFacts,
+    saml: &SamlFacts,
+) -> Result<(), Refusal> {
+    let login = event == Event::SamlAuthnRequest;
+    let on = |name: &str| client.attribute(name) == Some("true");
+    match e.id.as_str() {
+        "saml-avoid-redirect" => {
+            if on("saml.force.post.binding") {
+                return Ok(());
+            }
+            let denied = if !login {
+                saml.redirect
+            } else {
+                match saml.requested_binding {
+                    None => saml.redirect,
+                    Some(b) => {
+                        b == "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+                            || (b == "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact"
+                                && saml.redirect)
+                    }
+                }
+            };
+            if denied {
+                return Err(refuse(
+                    "invalid_request",
+                    format!(
+                        "REDIRECT binding is used for the {} request and it is not allowed.",
+                        if login { "login" } else { "logout" }
+                    ),
+                ));
+            }
+        }
+        "saml-secure-client-uris" => {
+            let secure = |uri: Option<&str>, kind: &str| -> Result<(), Refusal> {
+                match uri {
+                    Some(u) if !java_blank(u) && !u.starts_with("https:") => Err(refuse(
+                        "invalid_request",
+                        format!("Non secure scheme for {kind}"),
+                    )),
+                    _ => Ok(()),
+                }
+            };
+            let list: &[(&str, &str)] = if login {
+                &[
+                    (
+                        "saml_assertion_consumer_url_post",
+                        "Assertion Consumer Service POST Binding URL",
+                    ),
+                    (
+                        "saml_assertion_consumer_url_redirect",
+                        "Assertion Consumer Service Redirect Binding URL",
+                    ),
+                    ("saml_artifact_binding_url", "Artifact Binding URL"),
+                ]
+            } else {
+                &[
+                    (
+                        "saml_single_logout_service_url_post",
+                        "Logout Service POST Binding URL",
+                    ),
+                    (
+                        "saml_single_logout_service_url_artifact",
+                        "Logout Service ARTIFACT Binding URL",
+                    ),
+                    (
+                        "saml_single_logout_service_url_redirect",
+                        "Logout Service Redirect Binding URL",
+                    ),
+                    (
+                        "saml_single_logout_service_url_soap",
+                        "Logout Service SOAP Binding URL",
+                    ),
+                ]
+            };
+            match saml.acs_url.filter(|_| login) {
+                Some(uri) => secure(Some(uri), "AssertionConsumerServiceURL")?,
+                None => {
+                    secure(saml.management_url, "Master SAML Processing URL")?;
+                    for (name, kind) in list {
+                        secure(client.attribute(name), kind)?;
+                    }
+                }
+            }
+        }
+        _ => {
+            if !(on("saml.client.signature")
+                && (on("saml.server.signature") || on("saml.assertion.signature")))
+            {
+                return Err(refuse(
+                    "invalid_request",
+                    "Signatures not ensured for the client. Ensure Client signature required and Sign documents or Sign assertions are ON",
+                ));
+            }
+        }
     }
     Ok(())
 }
