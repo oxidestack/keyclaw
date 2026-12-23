@@ -23,6 +23,7 @@ use super::{
 use crate::java::uri as java_uri;
 
 mod assertion;
+mod malformed;
 mod protocol;
 mod saml11;
 
@@ -305,11 +306,19 @@ fn flatten<'a, 'i>(n: Node<'a, 'i>, out: &mut Vec<Ev<'a, 'i>>) {
 struct Reader<'a, 'i> {
     events: Vec<Ev<'a, 'i>>,
     pos: usize,
+    /// The events end at a fault of the document (not at its end) that the reader throws on when it gets there.
+    faulty: bool,
+    /// The reader got to that fault: the parse is a `ParsingException` from there on, whatever else it answers.
+    thrown: std::cell::Cell<bool>,
 }
 
 impl<'a, 'i> Reader<'a, 'i> {
     fn peek(&self) -> Option<Ev<'a, 'i>> {
-        self.events.get(self.pos).copied()
+        let e = self.events.get(self.pos).copied();
+        if e.is_none() && self.faulty {
+            self.thrown.set(true);
+        }
+        e
     }
 
     fn advance(&mut self) -> Option<Ev<'a, 'i>> {
@@ -436,6 +445,7 @@ fn element_in<'a, 'i, T, E: Token>(
     let mut current: Option<QName> = None;
     loop {
         match r.peek_next_tag() {
+            None if r.thrown.get() => return fail("the document is not well-formed"),
             None => break,
             Some(Ev::End(n)) => {
                 let q = qname(&n);
@@ -1544,25 +1554,96 @@ fn certificate(key_info: Node, input: &str) -> Res<Option<Vec<u8>>> {
 
 /// `EntityDescriptorDescriptionConverter.loadEntityDescriptors` up to the client representation.
 pub(super) fn parse(descriptor: &str) -> Res<SpDescription> {
-    let options = ParsingOptions {
+    let mut input = std::borrow::Cow::Borrowed(descriptor);
+    loop {
+        let text: &str = &input;
+        match Document::parse_with_options(text, options()) {
+            Ok(doc) => return parse_document(text, &doc, 0, false),
+            // The refusals of this parser, not faults of the document.
+            Err(e @ (roxmltree::Error::DtdDetected | roxmltree::Error::NodesLimitReached)) => {
+                return Err(SpDescriptionError::Parse(e.to_string()));
+            }
+            Err(e) => {
+                let fault = match e {
+                    // The input ended inside a construct or the root element: `roxmltree` gives no position.
+                    roxmltree::Error::UnclosedRootNode
+                    | roxmltree::Error::UnexpectedEndOfStream => text.len(),
+                    _ => byte_offset(text, e.pos()),
+                };
+                // An end tag of the open element's parent closes both.
+                if let roxmltree::Error::UnexpectedCloseTag(_, actual, _) = &e {
+                    if let Some(next) = malformed::close_both(text, fault, actual) {
+                        input = std::borrow::Cow::Owned(next);
+                        continue;
+                    }
+                }
+                // The reader scans what comes before the fault, then fails there.
+                let parse_error = || SpDescriptionError::Parse(e.to_string());
+                let cut = malformed::cut(text, fault).ok_or_else(parse_error)?;
+                let doc = Document::parse_with_options(&cut.text, options())
+                    .map_err(|_| parse_error())?;
+                return parse_document(&cut.text, &doc, cut.open, true);
+            }
+        }
+    }
+}
+
+fn options<'a>() -> ParsingOptions<'a> {
+    ParsingOptions {
         allow_dtd: false,
         ..ParsingOptions::default()
-    };
-    let doc = Document::parse_with_options(descriptor, options)
-        .map_err(|e| SpDescriptionError::Parse(e.to_string()))?;
+    }
+}
+
+/// The byte offset of a `roxmltree` position (a row of `\n`-ended lines, a column in characters).
+fn byte_offset(src: &str, pos: roxmltree::TextPos) -> usize {
+    let mut start = 0;
+    for _ in 1..pos.row {
+        match src[start..].find('\n') {
+            Some(k) => start += k + 1,
+            None => return src.len(),
+        }
+    }
+    let line = &src[start..];
+    let col = (pos.col as usize).saturating_sub(1);
+    start + line.char_indices().nth(col).map_or(line.len(), |(k, _)| k)
+}
+
+/// `faulty`: `doc` is the well-formed prefix of a document that is not, with `open` end elements added to close it.
+/// The reader fails when it gets to the fault, except at the very first event under the root element, where the
+/// document just ends (probed on 26.5.3: a fault in the first child's start tag, in the first text, or the end of the
+/// input there; the parsers' loops stop and the parse answers with what it has).
+fn parse_document(input: &str, doc: &Document, open: usize, faulty: bool) -> Res<SpDescription> {
     let root = doc.root_element();
     let mut events = Vec::new();
     flatten(root, &mut events);
-    let mut r = Reader { events, pos: 0 };
+    events.truncate(events.len() - open);
+    let faulty = faulty && !(open == 1 && events.len() == 1);
+    let mut r = Reader {
+        events,
+        pos: 0,
+        faulty,
+        thrown: std::cell::Cell::new(false),
+    };
+    let result = describe(&mut r, root, input);
+    if r.thrown.get() {
+        return Err(SpDescriptionError::Parse(
+            "the document is not well-formed".into(),
+        ));
+    }
+    result
+}
+
+fn describe(r: &mut Reader, root: Node, descriptor: &str) -> Res<SpDescription> {
     let q = qname(&root);
     let mut entries = if q == (MD, "EntityDescriptor") {
-        let (id, sps) = entity_descriptor(&mut r)?;
+        let (id, sps) = entity_descriptor(r)?;
         vec![Entry::Entity(id, sps)]
     } else if q == (MD, "EntitiesDescriptor") {
-        entities_descriptor(&mut r)?
+        entities_descriptor(r)?
     } else if let Some(class) = message_class(q) {
         // `SAMLParser.PARSERS`: the message is parsed, then cast to an entity descriptor.
-        message(&mut r, q)?;
+        message(r, q)?;
         return Err(class_cast(class));
     } else {
         return fail(format!("Unknown start element {{{}}}{}", q.0, q.1));
