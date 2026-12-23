@@ -865,7 +865,20 @@ impl<'r, 'a> Flow<'r, 'a> {
     /// (`DefaultClientCertificateLookup`). `Err` is a runtime exception out of it (a configured subject DN the JDK cannot
     /// read, or a pattern it cannot compile): `handleClientAuthException`'s generic answer.
     fn x509(&mut self) -> Result<Status<'a>, Answer<'a>> {
-        let certificates = crate::tls::client_certificates();
+        // A header provider (`--spi-x509cert-lookup--provider`): a `GeneralSecurityException` out of the lookup is
+        // `attempted` before anything else is read; any other exception is the generic answer.
+        let certificates = match crate::x509_lookup::current() {
+            Some(Ok(chain)) => chain,
+            Some(Err(crate::x509_lookup::Failure::Security(_))) => return Ok(Status::Attempted),
+            Some(Err(crate::x509_lookup::Failure::Runtime(_))) => {
+                return Err(error_response(
+                    400,
+                    "unauthorized_client",
+                    "Unexpected error when authenticating client",
+                ));
+            }
+            None => crate::tls::client_certificates(),
+        };
         // The form's `client_id`, then the query's.
         let query_client_id = query_param(self.request, "client_id");
         let client_id = if is_form(self.request) {
@@ -920,7 +933,14 @@ impl<'r, 'a> Flow<'r, 'a> {
             // `Pattern.compile(dn).matcher(getSubjectDN().getName()).matches()`.
             let pattern = fancy_regex::Regex::new(&format!("\\A(?:{expected})\\z"))
                 .map_err(|_| unexpected())?;
-            pattern.is_match(&x509::display(&subject)).unwrap_or(false)
+            // A certificate out of a header provider is BouncyCastle's (its `getSubjectDN().getName()`), the TLS chain's
+            // the JDK's.
+            let shown = if crate::x509_lookup::active() {
+                x509::bc_display(&subject)
+            } else {
+                x509::display(&subject)
+            };
+            pattern.is_match(&shown).unwrap_or(false)
         } else {
             // RFC 8705 exact comparison of the RFC 2253 forms, with Keycloak's custom OID keywords on both sides.
             let expected = x509::parse(expected).ok_or_else(unexpected)?;

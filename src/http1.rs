@@ -273,6 +273,7 @@ pub async fn serve_limited<S, F, Fut>(
         };
         request.peer = peer;
         let request_scheme = crate::hostname::adjust(&mut request, scheme);
+        let lookup = crate::x509_lookup::capture(&request);
         let head = request.method == "HEAD";
         // Vert.x closes the connection once the answer is written unless the request keeps it alive.
         let keep_alive = keep_alive(&request, version);
@@ -284,7 +285,10 @@ pub async fn serve_limited<S, F, Fut>(
                     version,
                     crate::hostname::with_scheme(
                         request_scheme,
-                        crate::main_plane::boxed(|| handle(request)),
+                        crate::x509_lookup::with(
+                            lookup,
+                            crate::main_plane::boxed(|| handle(request)),
+                        ),
                     ),
                 ),
             )

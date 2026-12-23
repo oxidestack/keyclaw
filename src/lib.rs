@@ -55,3 +55,4 @@ pub mod users;
 pub mod validation;
 pub mod welcome;
 pub mod workflows;
+pub mod x509_lookup;

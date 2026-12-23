@@ -1761,6 +1761,7 @@ impl<'a> Run<'a> {
             Failure::Execution(lines)
         })?;
         crate::providers::server_options::install(&self.config);
+        crate::x509_lookup::install(&self.config);
         // `JBossLoggingEventListenerProviderFactory.init`: `Logger.Level.valueOf(level.toUpperCase())` throws for a
         // name that is no level, and the start fails (26.5.3, `tests/process/startup_validation_spi_runtime_value`,
         // `StartCommandDistTest#testRuntimeValuesAreNotCaptured`).

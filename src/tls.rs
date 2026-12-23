@@ -1235,6 +1235,10 @@ pub async fn with_peer_certificates<F: std::future::Future>(
 /// The client certificate chain of the current request's TLS connection (`HttpRequest.getClientCertificateChain`):
 /// empty over plain HTTP or when the client sent none.
 pub fn client_certificates() -> Vec<Vec<u8>> {
+    // A header provider (`--spi-x509cert-lookup--provider`): a failed lookup is the callers' `null` chain.
+    if let Some(outcome) = crate::x509_lookup::current() {
+        return outcome.unwrap_or_default();
+    }
     PEER_CERTIFICATES
         .try_with(|c| c.as_ref().clone())
         .unwrap_or_default()

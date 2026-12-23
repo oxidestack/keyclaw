@@ -308,6 +308,95 @@ fn display_ava(ava: &Ava) -> String {
     out
 }
 
+/// `org.bouncycastle.jce.X509Principal.getName()` (`X509Name.toString`): what `getSubjectDN().getName()` returns for a
+/// certificate the lookup providers parse with BouncyCastle's certificate factory (a certificate from a request header;
+/// the TLS chain is the JDK's, [`display`]). RDNs in the order they are encoded, joined by `,`, an RDN's attributes by
+/// `+`, each as the BouncyCastle symbol (or the dotted OID) and the value with its specials backslash-escaped.
+pub(crate) fn bc_display(name: &Name) -> String {
+    name.iter()
+        .rev()
+        .map(|rdn| rdn.iter().map(bc_ava).collect::<Vec<_>>().join("+"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// `X509Name.DefaultSymbols`.
+const BC_SYMBOLS: &[(&str, &str)] = &[
+    ("2.5.4.6", "C"),
+    ("2.5.4.10", "O"),
+    ("2.5.4.12", "T"),
+    ("2.5.4.11", "OU"),
+    ("2.5.4.3", "CN"),
+    ("2.5.4.7", "L"),
+    ("2.5.4.8", "ST"),
+    ("2.5.4.5", "SERIALNUMBER"),
+    ("1.2.840.113549.1.9.1", "E"),
+    ("0.9.2342.19200300.100.1.25", "DC"),
+    ("0.9.2342.19200300.100.1.1", "UID"),
+    ("2.5.4.9", "STREET"),
+    ("2.5.4.4", "SURNAME"),
+    ("2.5.4.42", "GIVENNAME"),
+    ("2.5.4.43", "INITIALS"),
+    ("2.5.4.44", "GENERATION"),
+    ("1.2.840.113549.1.9.8", "unstructuredAddress"),
+    ("1.2.840.113549.1.9.2", "unstructuredName"),
+    ("2.5.4.45", "UniqueIdentifier"),
+    ("2.5.4.46", "DN"),
+    ("2.5.4.65", "Pseudonym"),
+    ("2.5.4.16", "PostalAddress"),
+    ("1.3.36.8.3.14", "NameAtBirth"),
+    ("1.3.6.1.5.5.7.9.4", "CountryOfCitizenship"),
+    ("1.3.6.1.5.5.7.9.5", "CountryOfResidence"),
+    ("1.3.6.1.5.5.7.9.3", "Gender"),
+    ("1.3.6.1.5.5.7.9.2", "PlaceOfBirth"),
+    ("1.3.6.1.5.5.7.9.1", "DateOfBirth"),
+    ("2.5.4.17", "PostalCode"),
+    ("2.5.4.15", "BusinessCategory"),
+    ("2.5.4.20", "TelephoneNumber"),
+    ("2.5.4.41", "Name"),
+];
+
+/// `X509Name.appendValue` of one attribute.
+fn bc_ava(ava: &Ava) -> String {
+    let mut out: Vec<char> = BC_SYMBOLS
+        .iter()
+        .find(|(o, _)| *o == ava.oid)
+        .map_or(ava.oid.as_str(), |(_, k)| k)
+        .chars()
+        .collect();
+    out.push('=');
+    // A string value as its text (one that starts with `#` marked `\#`), anything else `#` and its DER in hex.
+    let value = match as_string(ava.tag, &ava.value).filter(|_| ava.tag != UNIVERSAL_STRING) {
+        Some(v) if v.starts_with('#') => format!("\\{v}"),
+        Some(v) => v,
+        None => hex_value(ava),
+    };
+    let start = out.len();
+    out.extend(value.chars());
+    let mut index = start;
+    if value.starts_with("\\#") {
+        index += 2;
+    }
+    while index < out.len() {
+        if matches!(out[index], ',' | '"' | '\\' | '+' | '=' | '<' | '>' | ';') {
+            out.insert(index, '\\');
+            index += 1;
+        }
+        index += 1;
+    }
+    let mut start = start;
+    while start < out.len() && out[start] == ' ' {
+        out.insert(start, '\\');
+        start += 2;
+    }
+    let mut end = out.len();
+    while end > start && out[end - 1] == ' ' {
+        out.insert(end - 1, '\\');
+        end -= 1;
+    }
+    out.into_iter().collect()
+}
+
 /// `X500Principal.getName(CANONICAL)` (`X500Name.getRFC2253CanonicalName`): RDNs joined by `,`, a
 /// multi-valued RDN's attributes sorted as `AVAComparator` sorts them and joined by `+`, each
 /// `AVA.toRFC2253CanonicalString`. `X500Principal.equals` compares this form. The final `Normalizer` NFKD step is
