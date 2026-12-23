@@ -418,6 +418,14 @@ pub fn idp_factory_enabled(id: &str) -> bool {
     }
 }
 
+/// A future built in a frame of its own and moved to the heap. A debug build gives every awaited future its own stack
+/// slot per call site, so a dispatcher awaiting its arms in place has a poll frame that grows with every arm and
+/// every store future behind it (hundreds of KB, and a 2 MiB Tokio worker overflowed on `testing/run-on-server`).
+/// Built through this, the dispatcher's frame keeps a pointer per arm; the closure's frame is gone before the poll.
+pub(crate) fn boxed<F: std::future::Future>(start: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(start())
+}
+
 /// The answer of a recognised JAR's realm resource (`/realms/{realm}/{provider id}`), or `None`.
 pub async fn handle(request: &Request) -> Option<Response> {
     let rest = request.path().strip_prefix("/realms/")?;
@@ -428,13 +436,13 @@ pub async fn handle(request: &Request) -> Option<Response> {
             timeoffset::handle(request, realm, sub)
         }
         run_on_server::ID if enabled(Known::RemoteProviders) => {
-            run_on_server::handle(request, realm, sub).await
+            boxed(|| run_on_server::handle(request, realm, sub)).await
         }
         testsuite::ID if enabled(Known::TestsuiteProviders) => {
-            testsuite::handle(request, realm, sub).await
+            boxed(|| testsuite::handle(request, realm, sub)).await
         }
         example_realm::ID if enabled(Known::TestsuiteProviders) => {
-            example_realm::handle(request, realm, sub).await
+            boxed(|| example_realm::handle(request, realm, sub)).await
         }
         broker_jwks::MISSING_USE | broker_jwks::UNSUPPORTED_KEY
             if enabled(Known::TestsuiteProviders) =>
@@ -442,7 +450,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             broker_jwks::handle(request, id, realm, sub)
         }
         app_page::ID if enabled(Known::TestsuiteProviders) => {
-            app_page::handle(request, realm, sub).await?
+            boxed(|| app_page::handle(request, realm, sub)).await?
         }
         _ => return None,
     };

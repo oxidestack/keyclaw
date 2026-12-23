@@ -13,6 +13,7 @@
 
 use base64::Engine;
 
+use super::boxed;
 use super::timeoffset::json;
 use crate::http1::{Request, Response};
 use crate::java::jser::{self, ReadError, Value};
@@ -464,9 +465,9 @@ async fn run_known(realm: &Realm, lambda: &Value) -> Option<Result<Outcome, Stri
         _ => return None,
     };
     let answer = if let Some((helper, captured)) = recognise(HELPERS, capturing, method, args) {
-        run_helper(realm, *helper, &captured, args).await?
+        boxed(|| run_helper(realm, *helper, &captured, args)).await?
     } else if let Some(answer) =
-        super::dummy_federation::run_known(realm, capturing, method, args).await
+        boxed(|| super::dummy_federation::run_known(realm, capturing, method, args)).await
     {
         answer
     } else if let Some((l, captured)) = recognise(
@@ -475,11 +476,11 @@ async fn run_known(realm: &Realm, lambda: &Value) -> Option<Result<Outcome, Stri
         method,
         args,
     ) {
-        crate::workflows::run_on_server::run(realm, *l, &captured).await?
+        boxed(|| crate::workflows::run_on_server::run(realm, *l, &captured)).await?
     } else if let Some((l, captured)) = recognise(super::lambdas::TABLE, capturing, method, args) {
-        super::lambdas::run(realm, *l, &captured).await?
+        boxed(|| super::lambdas::run(realm, *l, &captured)).await?
     } else if let Some((l, _)) = recognise(super::java_setup::TABLE, capturing, method, args) {
-        super::java_setup::run(*l).await?
+        boxed(|| super::java_setup::run(*l)).await?
     } else {
         return None;
     };
@@ -510,11 +511,11 @@ async fn run(request: &Request, realm: &Realm) -> Result<Outcome, String> {
     if let Some((class, method)) = super::test_on_server::test_of(lambda)
         && let Some(test) = super::test_on_server::recognise(class, method)
     {
-        return super::test_on_server::run(test)
+        return boxed(|| super::test_on_server::run(test))
             .await
             .map(|r| r.map_or(Outcome::Nothing, Outcome::Exception));
     }
-    if let Some(outcome) = run_known(realm, lambda).await {
+    if let Some(outcome) = boxed(|| run_known(realm, lambda)).await {
         return outcome;
     }
     // The first class the server cannot load fails the read; a lambda's own capturing class at the latest.

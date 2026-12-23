@@ -793,7 +793,7 @@ async fn run(request: &Request, realm: &Realm) -> Result<Outcome, String> {
     if let Some(answer) = vault_lambdas::run(realm, lambda) {
         return Ok(Outcome::of(answer));
     }
-    if let Some(outcome) = run_known(request, realm, lambda).await {
+    if let Some(outcome) = boxed(|| run_known(request, realm, lambda)).await {
         return outcome;
     }
     let missing = stream
@@ -832,7 +832,8 @@ async fn run_known(
         _ => return None,
     };
     if let Some(answer) =
-        lambdas::oidc_advanced_request_params_test::run(realm, capturing, method, args).await
+        boxed(|| lambdas::oidc_advanced_request_params_test::run(realm, capturing, method, args))
+            .await
     {
         return Some(answer.map(Outcome::of));
     }
@@ -842,44 +843,53 @@ async fn run_known(
     if let Some(answer) = theme_lambdas::run(capturing, method, args) {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = oauth_lambdas::run(realm, capturing, method, args).await {
+    if let Some(answer) = boxed(|| oauth_lambdas::run(realm, capturing, method, args)).await {
         return Some(answer.map(Outcome::of));
     }
     let impl_class = match lambda.field("implClass") {
         Some(Value::Str(c)) => c.as_str(),
         _ => "",
     };
-    if let Some(answer) = forms_lambdas::run(realm, capturing, impl_class, method, args).await {
+    if let Some(answer) =
+        boxed(|| forms_lambdas::run(realm, capturing, impl_class, method, args)).await
+    {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = user_profile_lambdas::run(request, realm, capturing, method, args).await {
+    if let Some(answer) =
+        boxed(|| user_profile_lambdas::run(request, realm, capturing, method, args)).await
+    {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = ldap_lambdas::run(capturing, method, args).await {
+    if let Some(answer) = boxed(|| ldap_lambdas::run(capturing, method, args)).await {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = storage_lambdas::run(capturing, method, args).await {
+    if let Some(answer) = boxed(|| storage_lambdas::run(capturing, method, args)).await {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = broker_lambdas::run(realm, capturing, method, args).await {
+    if let Some(answer) = boxed(|| broker_lambdas::run(realm, capturing, method, args)).await {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = authz_lambdas::run(capturing, method, args).await {
+    if let Some(answer) = boxed(|| authz_lambdas::run(capturing, method, args)).await {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(answer) = events_lambdas::run(request, realm, capturing, method, args).await {
+    if let Some(answer) =
+        boxed(|| events_lambdas::run(request, realm, capturing, method, args)).await
+    {
         return Some(answer.map(Outcome::of));
     }
-    if let Some(outcome) = runonserver_lambdas::run(capturing, method, args).await {
+    if let Some(outcome) = boxed(|| runonserver_lambdas::run(capturing, method, args)).await {
         return Some(outcome);
     }
-    if let Some(outcome) = saml_lambdas::run(capturing, method, args).await {
+    if let Some(outcome) = boxed(|| saml_lambdas::run(capturing, method, args)).await {
         return Some(outcome);
     }
-    if let Some(outcome) = oid4vc_lambdas::run(request, realm, capturing, method, args).await {
+    if let Some(outcome) =
+        boxed(|| oid4vc_lambdas::run(request, realm, capturing, method, args)).await
+    {
         return Some(outcome);
     }
-    if let Some(outcome) = oid4vc_issuer_lambdas::run(request, realm, capturing, method, args).await
+    if let Some(outcome) =
+        boxed(|| oid4vc_issuer_lambdas::run(request, realm, capturing, method, args)).await
     {
         return Some(outcome);
     }

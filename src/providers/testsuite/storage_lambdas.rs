@@ -31,6 +31,7 @@ use serde_json::json;
 
 use super::federated_storage as fed;
 use crate::java::jser::Value;
+use crate::providers::boxed;
 use crate::providers::custom_storage as cs;
 use crate::providers::lambdas::Stop;
 use crate::providers::run_on_server::{Answer, Captured, Entry, Kind, Thrown, recognise};
@@ -1219,12 +1220,14 @@ async fn failure_disabled(realm: &Realm, billb: &str) -> Result<(), Stop> {
 
 async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
     if lambda == Lambda::BrokenImport || lambda == Lambda::BrokenReset {
-        return broken(lambda).await;
+        return boxed(|| broken(lambda)).await;
     }
     if lambda == Lambda::FailureSetup {
-        return crate::providers::java_setup::user_storage_failure_setup(captured[0].str())
-            .await
-            .map_err(Stop::Server);
+        return boxed(|| {
+            crate::providers::java_setup::user_storage_failure_setup(captured[0].str())
+        })
+        .await
+        .map_err(Stop::Server);
     }
     if matches!(
         lambda,
@@ -1237,7 +1240,9 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             | Lambda::FailureNotCached
             | Lambda::FailureCached
     ) {
-        return failure(lambda, captured).await.map(|()| Answer::Nothing);
+        return boxed(|| failure(lambda, captured))
+            .await
+            .map(|()| Answer::Nothing);
     }
     // The removal counters are server-wide statics: the realm may be gone (`testEntityRemovalHooks` removes it).
     if matches!(
@@ -1255,7 +1260,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
     match lambda {
         Lambda::IsCached | Lambda::NotCached => {
             // `Assert.assertNotNull(hardcoded)`, then the `instanceof` assertion: both a bare `AssertionError`.
-            match lookup(&realm, "hardcoded-client").await? {
+            match boxed(|| lookup(&realm, "hardcoded-client")).await? {
                 Some(cached) if cached == (lambda == Lambda::IsCached) => {}
                 _ => return Err(Stop::Thrown(Thrown::AssertionNoMessage)),
             }
@@ -1305,33 +1310,33 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                     ));
                 }
             }
-            update_component(&component, &changes).await?;
+            boxed(|| update_component(&component, &changes)).await?;
         }
         Lambda::SearchThenDelay => {
             let hardcoded = captured[0].str();
             let provider = captured[1].str();
             let delay_key = captured[2].str();
-            let all = search_client_ids(&realm, None, None).await?;
+            let all = boxed(|| search_client_ids(&realm, None, None)).await?;
             expect(&all, &[hardcoded, "root-url-client"], &[])?;
-            let first_page = search_client_ids(&realm, Some(0), Some(1)).await?;
+            let first_page = boxed(|| search_client_ids(&realm, Some(0), Some(1))).await?;
             expect(&first_page, &["root-url-client"], &[hardcoded])?;
-            let second_page = search_client_ids(&realm, Some(1), Some(1)).await?;
+            let second_page = boxed(|| search_client_ids(&realm, Some(1), Some(1))).await?;
             expect(&second_page, &[hardcoded], &["root-url-client"])?;
-            update_component(provider, &[(delay_key, "true".into())]).await?;
+            let changes = [(delay_key, "true".into())];
+            boxed(|| update_component(provider, &changes)).await?;
         }
         Lambda::UserCleanup => {
             // `getRealmByName("test") == null` returns before anything; `userLocalStorage.removeUser` finds a stored
             // user only (a federated `thor` is no `UserEntity`).
-            if let Some(user) = cs::user_by_username(&realm.id, "thor")
+            if let Some(user) = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
             {
-                let stored = crate::store::backend()
-                    .select("user_entity", &[("id", json!(user.id))])
-                    .await?;
+                let key = [("id", json!(user.id))];
+                let stored = boxed(|| crate::store::backend().select("user_entity", &key)).await?;
                 if !stored.is_empty() {
-                    let writes = crate::admin::users::removal_writes(&user.id).await?;
-                    crate::store::backend().execute(&writes).await?;
+                    let writes = boxed(|| crate::admin::users::removal_writes(&user.id)).await?;
+                    boxed(|| crate::store::backend().execute(&writes)).await?;
                 }
                 user_cache(HashMap::clear);
                 crate::admin::cache_residency::clear_users();
@@ -1343,14 +1348,17 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             crate::admin::cache_residency::clear_users();
         }
         Lambda::UserSetFirstName => {
-            let user = cs::user_by_username(&realm.id, captured[0].str())
+            let user = boxed(|| cs::user_by_username(&realm.id, captured[0].str()))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or_else(thor_missing)?;
-            fed::set_single_attribute(&realm, &user.id, cs::FIRST_NAME, captured[1].str()).await?;
+            boxed(|| {
+                fed::set_single_attribute(&realm, &user.id, cs::FIRST_NAME, captured[1].str())
+            })
+            .await?;
         }
         Lambda::UserValidateFirstName => {
-            let (_, _, shown) = cached_user(&realm, captured[0].str())
+            let (_, _, shown) = boxed(|| cached_user(&realm, captured[0].str()))
                 .await?
                 .ok_or_else(thor_missing)?;
             if shown.as_deref() != Some(captured[1].str()) {
@@ -1358,7 +1366,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             }
         }
         Lambda::UserNotCached | Lambda::UserCached => {
-            let (_, cached, _) = cached_user(&realm, "thor")
+            let (_, cached, _) = boxed(|| cached_user(&realm, "thor"))
                 .await?
                 .ok_or_else(thor_missing)?;
             if cached != (lambda == Lambda::UserCached) {
@@ -1366,13 +1374,16 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             }
         }
         Lambda::UserGrantTwice => {
-            let user = cs::user_by_username(&realm.id, "thor")
+            let user = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or_else(thor_missing)?;
             let role = realm_role(&realm, "role").ok_or_else(thor_missing)?;
-            if !fed::role_mappings(&user.id).await?.contains(&role.id) {
-                fed::grant_role(&realm, &user.id, &role.id).await?;
+            if !boxed(|| fed::role_mappings(&user.id))
+                .await?
+                .contains(&role.id)
+            {
+                boxed(|| fed::grant_role(&realm, &user.id, &role.id)).await?;
             }
         }
         Lambda::UserRoleMembers => {
@@ -1384,24 +1395,24 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                 .ok_or_else(thor_missing)?
                 .id
                 .clone();
-            let mut first = role_members(&role1).await?;
+            let mut first = boxed(|| role_members(&role1)).await?;
             if first.len() != 2 {
                 return Err(not_equal_long(2, first.len() as i64));
             }
             any_order(&mut first, &["thor", "zeus"])?;
-            let mut second = role_members(&role2).await?;
+            let mut second = boxed(|| role_members(&role2)).await?;
             if second.len() != 1 {
                 return Err(not_equal_long(1, second.len() as i64));
             }
             any_order(&mut second, &["thor"])?;
         }
         Lambda::UserQueryAttribute => {
-            let user = cs::user_by_username(&realm.id, "thor")
+            let user = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or_else(thor_missing)?;
-            fed::set_single_attribute(&realm, &user.id, "weapon", "hammer").await?;
-            let found = federated_by_attribute(&realm, "weapon", "hammer").await?;
+            boxed(|| fed::set_single_attribute(&realm, &user.id, "weapon", "hammer")).await?;
+            let found = boxed(|| federated_by_attribute(&realm, "weapon", "hammer")).await?;
             if found.len() != 1 {
                 return Err(not_equal_long(1, found.len() as i64));
             }
@@ -1412,12 +1423,12 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         Lambda::UserLongAttribute => {
             // `DefaultAttributes.DEFAULT_MAX_LENGTH_ATTRIBUTES` is 2048.
             let value = random_alphanumeric(2048);
-            let user = cs::user_by_username(&realm.id, "thor")
+            let user = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or_else(thor_missing)?;
-            fed::set_single_attribute(&realm, &user.id, "weapon", &value).await?;
-            let read = cs::user_by_username(&realm.id, "thor")
+            boxed(|| fed::set_single_attribute(&realm, &user.id, "weapon", &value)).await?;
+            let read = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or_else(thor_missing)?;
@@ -1433,14 +1444,15 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         Lambda::UserSearchLongAttribute => {
             // A suffix that makes the value case sensitive.
             let value = random_alphanumeric(2999) + "v";
-            let user = cs::user_by_username(&realm.id, "thor")
+            let user = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or_else(thor_missing)?;
-            fed::set_single_attribute(&realm, &user.id, "weapon", &value).await?;
-            let mut found = federated_by_attribute(&realm, "weapon", &value).await?;
+            boxed(|| fed::set_single_attribute(&realm, &user.id, "weapon", &value)).await?;
+            let mut found = boxed(|| federated_by_attribute(&realm, "weapon", &value)).await?;
             any_order(&mut found, &["thor"])?;
-            let upper = federated_by_attribute(&realm, "weapon", &value.to_uppercase()).await?;
+            let shouted = value.to_uppercase();
+            let upper = boxed(|| federated_by_attribute(&realm, "weapon", &shouted)).await?;
             if !upper.is_empty() {
                 return Err(Stop::Thrown(Thrown::Assertion(
                     "\nExpected: an empty collection\n     but: was a collection".into(),
@@ -1453,7 +1465,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             cs::map_add("memuser");
             // One provider instance serves the session's two calls.
             ALLOCATIONS.store(1, Ordering::SeqCst);
-            if cs::user_by_username(&realm.id, "nonexistent")
+            if boxed(|| cs::user_by_username(&realm.id, "nonexistent"))
                 .await
                 .map_err(Stop::Server)?
                 .is_some()
@@ -1477,7 +1489,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             }
         }
         Lambda::DifferentUserOtp => {
-            let user = cs::user_by_username(&realm.id, "thor")
+            let user = boxed(|| cs::user_by_username(&realm.id, "thor"))
                 .await
                 .map_err(Stop::Server)?
                 .ok_or(Stop::Thrown(Thrown::NullPointer))?;
@@ -1486,7 +1498,8 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                 return Err(Stop::Thrown(Thrown::AssertionNoMessage));
             }
             // `OTPCredentialModel.createFromPolicy(realm, secret)`: the label is empty, not null.
-            create_stored(&realm, &user.id, otp_credential(&realm, "secret1", "")).await?;
+            boxed(|| create_stored(&realm, &user.id, otp_credential(&realm, "secret1", "")))
+                .await?;
         }
         Lambda::HooksReset | Lambda::HooksGroups | Lambda::HooksRoles | Lambda::HooksRealm => {}
         Lambda::BrokenImport | Lambda::BrokenReset => {}
@@ -1502,7 +1515,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         | Lambda::FailureCached => {}
         Lambda::DirtyDeletion => {
             // Each enabled `UserMapStorage` removes the first hundred names (sorted) of the one shared map.
-            let providers = cs::enabled(&realm.id, cs::USER_STORAGE, cs::USER_MAP)
+            let providers = boxed(|| cs::enabled(&realm.id, cs::USER_STORAGE, cs::USER_MAP))
                 .await
                 .map_err(Stop::Server)?;
             for _ in providers {
@@ -1514,7 +1527,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             }
         }
         Lambda::ClientStats => {
-            let hardcoded = cs::hardcoded_by_client_id(&realm.id, "hardcoded-client")
+            let hardcoded = boxed(|| cs::hardcoded_by_client_id(&realm.id, "hardcoded-client"))
                 .await
                 .map_err(Stop::Server)?
                 .ok()
@@ -1526,20 +1539,20 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                 .map(|c| c.id.clone())
                 .ok_or(Stop::Thrown(Thrown::NullPointer))?;
             for (id, active, offline) in [(hardcoded, 2, 2), (direct, 1, 2)] {
-                let a =
-                    crate::oidc::session::client_session_count_of_client(&id, false).await? as i64;
+                let a = boxed(|| crate::oidc::session::client_session_count_of_client(&id, false))
+                    .await? as i64;
                 if a != active {
                     return Err(not_equal_long(active, a));
                 }
-                let o =
-                    crate::oidc::session::client_session_count_of_client(&id, true).await? as i64;
+                let o = boxed(|| crate::oidc::session::client_session_count_of_client(&id, true))
+                    .await? as i64;
                 if o != offline {
                     return Err(not_equal_long(offline, o));
                 }
             }
         }
         Lambda::SearchDelayed => {
-            let all = search_client_ids(&realm, None, None).await?;
+            let all = boxed(|| search_client_ids(&realm, None, None)).await?;
             expect(&all, &["root-url-client"], &[captured[0].str()])?;
         }
         // The provider holds a user's OTP and recovery codes in its own map and answers `getCredentials` from it, so
@@ -1552,7 +1565,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
             } else {
                 "recovery-authn-codes"
             };
-            let has = match cs::user_by_username(&realm.id, "otp1")
+            let has = match boxed(|| cs::user_by_username(&realm.id, "otp1"))
                 .await
                 .map_err(Stop::Server)?
             {
@@ -1563,7 +1576,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         }
         Lambda::RoleGet => {
             // `StoreManagers`' `getRole`: the realm's own role first, then the providers'.
-            let stored = cs::hardcoded_names(&realm.id, false)
+            let stored = boxed(|| cs::hardcoded_names(&realm.id, false))
                 .await
                 .map_err(Stop::Server)?;
             if realm_role(&realm, "hardcoded-role").is_none()
@@ -1581,7 +1594,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                     "hardcoded-group"
                 },
             );
-            let stored = cs::hardcoded_names(&realm.id, lambda == Lambda::GroupGetById)
+            let stored = boxed(|| cs::hardcoded_names(&realm.id, lambda == Lambda::GroupGetById))
                 .await
                 .map_err(Stop::Server)?;
             if !stored.iter().any(|n| n.id() == id) {
@@ -1591,7 +1604,7 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
         Lambda::RoleSearchThenDelay | Lambda::GroupSearchThenDelay => {
             let group = lambda == Lambda::GroupSearchThenDelay;
             let hardcoded = captured[0].str();
-            let all = search_names(&realm, group).await?;
+            let all = boxed(|| search_names(&realm, group)).await?;
             expect(
                 &all,
                 &[
@@ -1604,11 +1617,12 @@ async fn body(lambda: Lambda, captured: &[Captured]) -> Result<Answer, Stop> {
                 ],
                 &[],
             )?;
-            update_component(captured[1].str(), &[(captured[2].str(), "true".into())]).await?;
+            let changes = [(captured[2].str(), "true".into())];
+            boxed(|| update_component(captured[1].str(), &changes)).await?;
         }
         Lambda::RoleSearchDelayed | Lambda::GroupSearchDelayed => {
             let group = lambda == Lambda::GroupSearchDelayed;
-            let all = search_names(&realm, group).await?;
+            let all = boxed(|| search_names(&realm, group)).await?;
             expect(
                 &all,
                 &[if group {
