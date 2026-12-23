@@ -1855,8 +1855,18 @@ fn set_redirect_uris(st: &mut Staging, client: &str, uris: &[String]) {
 /// `KeycloakModelUtils.generateSecret(client)`: a new secret and its creation time.
 fn generate_secret(st: &mut Staging, client: &str) -> String {
     let authenticator = client_column(st, client, "client_authenticator_type");
-    let secret = model_clients::random_string(model_clients::secret_length(
+    let alg = st
+        .find(
+            "client_attributes",
+            &[
+                ("client_id", client),
+                ("name", "token.endpoint.auth.signing.alg"),
+            ],
+        )
+        .map(|r| r.str("value").to_owned());
+    let secret = model_clients::random_string(model_clients::secret_length_for(
         authenticator.as_str().unwrap_or("client-secret"),
+        alg.as_deref(),
     ));
     set_client(st, client, "secret", json!(secret));
     model_clients::set_attribute(
