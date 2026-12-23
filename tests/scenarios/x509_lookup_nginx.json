@@ -1,0 +1,207 @@
+{
+  "note": "The nginx x509cert-lookup provider (trust-proxy-verification false, cert-is-url-encoded true by default): the header is URL-decoded (a '+' becomes a space), begin/end lines removed when it starts with the begin line, then decoded; the chain is rebuilt from the Keycloak truststore, which is not configured here, so the chain is the client certificate alone. ssl-client-verify is not consulted.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-x509cert-lookup--provider=nginx",
+      "--spi-x509cert-lookup--nginx--ssl-client-cert=ssl-client-cert"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|expires_in|refresh_expires_in)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash)\":\"[^\"]*\"",
+    "\"(clientHost|clientAddress)\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"xl\",\"enabled\":true,\"clients\":[{\"clientId\":\"any\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"(.*?)(?:$)\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-x\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\".*CN=Client X$\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-jdk\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=Client X, OU=Dev.*\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-bc\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"BusinessCategory=Private Organization,SERIALNUMBER=12345,E=client@example.com,C=CZ,ST=JM,L=Brno,O=Example\\\\\\\\, Inc\\\\.,OU=Dev,CN=Client X\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-exact\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=Client X,OU=Dev,O=Example\\\\, Inc.,L=Brno,ST=JM,C=CZ,EMAILADDRESS=client@example.com,SERIALNUMBER=12345,BUSINESSCATEGORY=Private Organization\",\"x509.allow.regex.pattern.comparison\":\"false\"}},{\"clientId\":\"nobody\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=Nobody.*\",\"x509.allow.regex.pattern.comparison\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN%20CERTIFICATE-----%0AMIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV%0ABA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG%0ASIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE%0ACBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK%0ABgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP%0AMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv%0AbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl%0ALmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw%0AFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs%0AaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG%0AB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpX%0AofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyy%0Aedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZe%0AfXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ%0A3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6%0AuxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gw%0ADQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54%0AQAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176Lu%0ACrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZ%0Aip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH%0AueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARd%0AwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D%0A-----END%20CERTIFICATE-----%0A"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN%20CERTIFICATE-----%0AMIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV%0ABA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG%0ASIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE%0ACBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK%0ABgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP%0AMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv%0AbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl%0ALmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw%0AFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs%0AaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG%0AB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpX%0AofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyy%0Aedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZe%0AfXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ%0A3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6%0AuxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gw%0ADQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54%0AQAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176Lu%0ACrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZ%0Aip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH%0AueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARd%0AwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D%0A-----END%20CERTIFICATE-----%0A"
+      },
+      "body": "grant_type=client_credentials&client_id=client-x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN%20CERTIFICATE-----%0AMIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV%0ABA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG%0ASIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE%0ACBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK%0ABgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP%0AMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv%0AbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl%0ALmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw%0AFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs%0AaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG%0AB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpX%0AofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyy%0Aedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZe%0AfXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ%0A3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6%0AuxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gw%0ADQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54%0AQAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176Lu%0ACrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZ%0Aip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH%0AueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARd%0AwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D%0A-----END%20CERTIFICATE-----%0A"
+      },
+      "body": "grant_type=client_credentials&client_id=nobody"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "MIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNVBA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqGSIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UECBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgPMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlvbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxlLmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYwFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENsaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cGB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpXofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyyedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZefXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6uxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gwDQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54QAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176LuCrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehHueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARdwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "MIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNVBA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqGSIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UECBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgPMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlvbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxlLmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYwFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENsaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cGB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH/aaYWTGohE2r+IpXofnBHQze+SIY+OE8XEDzskvsx5NYAqr49102Z9iWSH+Q/PwadOvPWvCROqSGYDyyedc/lz/AErrSJROifoNaknQkWR7f6B9l6ZC/gegjAMAjtTwGVcYICLbAr/5GQlZefXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1/922he0P7N9EJsP0A9DMWCDBj8w9T6uxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7+S41MZB2XL9kbEW9gwDQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG+ZRaHPC9PKIhO54QAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7+U176LuCrTD5MuWk/mRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm+Zip6ZWknjFUzLhf+upcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehHueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA/XPARdwQxJ2CSfMotQnFSd7bEt1kk/o5+q9bjF8Gg5gvEo4O/L3Ys="
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN CERTIFICATE----- MIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV BA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG SIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE CBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK BgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP MjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv bjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl LmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw FAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs aWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG B6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH/aaYWTGohE2r+IpX ofnBHQze+SIY+OE8XEDzskvsx5NYAqr49102Z9iWSH+Q/PwadOvPWvCROqSGYDyy edc/lz/AErrSJROifoNaknQkWR7f6B9l6ZC/gegjAMAjtTwGVcYICLbAr/5GQlZe fXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ 3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1/922he0P7N9EJsP0A9DMWCDBj8w9T6 uxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7+S41MZB2XL9kbEW9gw DQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG+ZRaHPC9PKIhO54 QAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7+U176Lu CrTD5MuWk/mRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm+Z ip6ZWknjFUzLhf+upcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH ueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA/XPARd wQxJ2CSfMotQnFSd7bEt1kk/o5+q9bjF8Gg5gvEo4O/L3Ys= -----END CERTIFICATE----- "
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN%20CERTIFICATE-----MIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNVBA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqGSIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UECBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgPMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlvbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxlLmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYwFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENsaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cGB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH/aaYWTGohE2r+IpXofnBHQze+SIY+OE8XEDzskvsx5NYAqr49102Z9iWSH+Q/PwadOvPWvCROqSGYDyyedc/lz/AErrSJROifoNaknQkWR7f6B9l6ZC/gegjAMAjtTwGVcYICLbAr/5GQlZefXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1/922he0P7N9EJsP0A9DMWCDBj8w9T6uxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7+S41MZB2XL9kbEW9gwDQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG+ZRaHPC9PKIhO54QAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7+U176LuCrTD5MuWk/mRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm+Zip6ZWknjFUzLhf+upcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehHueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA/XPARdwQxJ2CSfMotQnFSd7bEt1kk/o5+q9bjF8Gg5gvEo4O/L3Ys=-----END%20CERTIFICATE-----"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "\"-----BEGIN%20CERTIFICATE-----%0AMIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV%0ABA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG%0ASIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE%0ACBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK%0ABgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP%0AMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv%0AbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl%0ALmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw%0AFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs%0AaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG%0AB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpX%0AofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyy%0Aedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZe%0AfXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ%0A3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6%0AuxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gw%0ADQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54%0AQAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176Lu%0ACrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZ%0Aip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH%0AueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARd%0AwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D%0A-----END%20CERTIFICATE-----%0A\""
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----begin%20certificate-----%0amiiedzccavegawibagiiowjbioy3xgawdqyjkozihvcnaqembqawgbqxhtabbgnv%0aba8tffbyaxzhdgugt3jnyw5pemf0aw9umq4wdaydvqqfewuxmjm0ntehmb8gcsqg%0asib3dqejarysy2xpzw50qgv4yw1wbguuy29tmqswcqydvqqgewjdwjelmakga1ue%0acbmcsk0xdtalbgnvbactbejybm8xfjaubgnvbaotduv4yw1wbgusieluyy4xddak%0abgnvbasta0rldjerma8ga1ueaxmiq2xpzw50ifgwibcnmjyxmda3mjiymdqxwhgp%0amjeynja5mtmymjiwndfamig0mr0wgwydvqqpexrqcml2yxrlie9yz2fuaxphdglv%0abjeomawga1uebrmfmtiznduxitafbgkqhkig9w0bcqewemnsawvudeblegftcgxl%0almnvbtelmakga1uebhmcq1oxczajbgnvbagtakpnmq0wcwydvqqhewrccm5vmryw%0afaydvqqkew1fegftcgxllcbjbmmumqwwcgydvqqlewnezxyxetapbgnvbamtcens%0aawvudcbymiibijanbgkqhkig9w0baqefaaocaq8amiibcgkcaqeauoqrzpzu23cg%0ab6vv1whplgdbug7k9tvbyodofxx8shxpiuj1fbmfnkk2lsnh%2faaywtgohe2r%2bipx%0aofnbhqze%2bsiy%2boe8xedzskvsx5nyaqr49102z9iwsh%2bq%2fpwadovpwvcroqsgydyy%0aedc%2flz%2faerrsjroifonaknqkwr7f6b9l6zc%2fgegjamajttwgvcyiclbar%2f5gqlze%0afxwge2zbsfu5tyqy3df3pq1nba6nth5i6foqf7nnzrzh4mq85dgpwgfdygumjxjz%0a3jnfrfrcfcdj3momfcc7b0701qqgfjxun1%2f922he0p7n9ejsp0a9dmwcdbj8w9t6%0auxpoj6ffcwidaqaboyewhzadbgnvhq4efgquohrh5tfmg7%2bs41mzb2xl9kbew9gw%0adqyjkozihvcnaqembqadggebaipwrgqbshdtwxm5bgy6hjnhg%2bzrahpc9pkiho54%0aqajwa7wtzjbgm4128qryhp1ofs1fofsqqvpmcpoc9xucud79kxttx7ng7%2bu176lu%0acrtd5muwk%2fmrwli2xyg9rzw8ca7rru5bbueprqicuo82qekgxiiyuwgjn5yblm%2bz%0aip6zwknjfuzlhf%2bupcn5yhwm9akxyqge0mtmmsx0jy5oxyhncnkph6kjjmeq0ehh%0aues9mwctiwvcqel7muqddcerhgbz1yvoqnhc79zulmipcouejlzhkgngna%2fxpard%0awqxj2csfmotqnfsd7bet1kk%2fo5%2bq9bjf8gg5gveo4o%2fl3ys%3d%0a-----end%20certificate-----%0a"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN%20CERTIFICATE-----%0AMIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV%0ABA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG%0ASIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE%0ACBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK%0ABgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP%0AMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv%0AbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl%0ALmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw%0AFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs%0AaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG%0AB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpX%0AofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyy%0Aedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZe%0AfXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ%0A3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6%0AuxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gw%0ADQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54%0AQAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176Lu%0ACrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZ%0Aip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH%0AueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARd%0AwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D%0A"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "%zz"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "%"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "garbage"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": ""
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "ssl-client-cert": "-----BEGIN%20CERTIFICATE-----%0AMIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNV%0ABA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqG%0ASIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UE%0ACBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAK%0ABgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgP%0AMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlv%0AbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxl%0ALmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYw%0AFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENs%0AaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cG%0AB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH%2FaaYWTGohE2r%2BIpX%0AofnBHQze%2BSIY%2BOE8XEDzskvsx5NYAqr49102Z9iWSH%2BQ%2FPwadOvPWvCROqSGYDyy%0Aedc%2Flz%2FAErrSJROifoNaknQkWR7f6B9l6ZC%2FgegjAMAjtTwGVcYICLbAr%2F5GQlZe%0AfXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ%0A3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1%2F922he0P7N9EJsP0A9DMWCDBj8w9T6%0AuxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7%2BS41MZB2XL9kbEW9gw%0ADQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG%2BZRaHPC9PKIhO54%0AQAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7%2BU176Lu%0ACrTD5MuWk%2FmRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm%2BZ%0Aip6ZWknjFUzLhf%2BupcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehH%0AueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA%2FXPARd%0AwQxJ2CSfMotQnFSd7bEt1kk%2Fo5%2Bq9bjF8Gg5gvEo4O%2FL3Ys%3D%0A-----END%20CERTIFICATE-----%0A",
+        "ssl-client-verify": "FAILED"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    }
+  ]
+}

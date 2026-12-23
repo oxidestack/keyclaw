@@ -1,0 +1,79 @@
+{
+  "note": "HttpRequest.isProxyTrusted: with proxy-trusted-addresses that do not include the (loopback or docker bridge) peer, the lookup trusts no header and returns no chain; with the peer's address among them it reads the header. Untrusted and trusted entries are exercised by two realms' worth of requests over one server.",
+  "options": {
+    "args": [
+      "start-dev",
+      "--spi-x509cert-lookup--provider=haproxy",
+      "--spi-x509cert-lookup--haproxy--ssl-client-cert=SSL_CLIENT_CERT",
+      "--proxy-headers=xforwarded",
+      "--proxy-trusted-addresses=10.255.255.1"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "decode_jwt": true,
+  "mask": [
+    "\"kid\" : \"[^\"]*\"",
+    "\"(exp|iat|expires_in|refresh_expires_in)\":[0-9]+",
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(sid|session_state|at_hash)\":\"[^\"]*\"",
+    "\"(clientHost|clientAddress)\":\"[^\"]*\"",
+    "^[0-9]+$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"xl\",\"enabled\":true,\"clients\":[{\"clientId\":\"any\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"(.*?)(?:$)\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-x\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\".*CN=Client X$\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-jdk\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=Client X, OU=Dev.*\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-bc\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"BusinessCategory=Private Organization,SERIALNUMBER=12345,E=client@example.com,C=CZ,ST=JM,L=Brno,O=Example\\\\\\\\, Inc\\\\.,OU=Dev,CN=Client X\",\"x509.allow.regex.pattern.comparison\":\"true\"}},{\"clientId\":\"client-exact\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=Client X,OU=Dev,O=Example\\\\, Inc.,L=Brno,ST=JM,C=CZ,EMAILADDRESS=client@example.com,SERIALNUMBER=12345,BUSINESSCATEGORY=Private Organization\",\"x509.allow.regex.pattern.comparison\":\"false\"}},{\"clientId\":\"nobody\",\"serviceAccountsEnabled\":true,\"clientAuthenticatorType\":\"client-x509\",\"attributes\":{\"x509.subjectdn\":\"CN=Nobody.*\",\"x509.allow.regex.pattern.comparison\":\"true\"}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "SSL_CLIENT_CERT": "MIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNVBA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqGSIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UECBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgPMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlvbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxlLmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYwFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENsaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cGB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH/aaYWTGohE2r+IpXofnBHQze+SIY+OE8XEDzskvsx5NYAqr49102Z9iWSH+Q/PwadOvPWvCROqSGYDyyedc/lz/AErrSJROifoNaknQkWR7f6B9l6ZC/gegjAMAjtTwGVcYICLbAr/5GQlZefXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1/922he0P7N9EJsP0A9DMWCDBj8w9T6uxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7+S41MZB2XL9kbEW9gwDQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG+ZRaHPC9PKIhO54QAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7+U176LuCrTD5MuWk/mRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm+Zip6ZWknjFUzLhf+upcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehHueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA/XPARdwQxJ2CSfMotQnFSd7bEt1kk/o5+q9bjF8Gg5gvEo4O/L3Ys="
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "SSL_CLIENT_CERT": "MIIEDzCCAvegAwIBAgIIOwJBioy3XGAwDQYJKoZIhvcNAQEMBQAwgbQxHTAbBgNVBA8TFFByaXZhdGUgT3JnYW5pemF0aW9uMQ4wDAYDVQQFEwUxMjM0NTEhMB8GCSqGSIb3DQEJARYSY2xpZW50QGV4YW1wbGUuY29tMQswCQYDVQQGEwJDWjELMAkGA1UECBMCSk0xDTALBgNVBAcTBEJybm8xFjAUBgNVBAoTDUV4YW1wbGUsIEluYy4xDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQ2xpZW50IFgwIBcNMjYxMDA3MjIyMDQxWhgPMjEyNjA5MTMyMjIwNDFaMIG0MR0wGwYDVQQPExRQcml2YXRlIE9yZ2FuaXphdGlvbjEOMAwGA1UEBRMFMTIzNDUxITAfBgkqhkiG9w0BCQEWEmNsaWVudEBleGFtcGxlLmNvbTELMAkGA1UEBhMCQ1oxCzAJBgNVBAgTAkpNMQ0wCwYDVQQHEwRCcm5vMRYwFAYDVQQKEw1FeGFtcGxlLCBJbmMuMQwwCgYDVQQLEwNEZXYxETAPBgNVBAMTCENsaWVudCBYMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuoqRZpZu23cGB6vV1WHPLgDbUg7k9TVByodofxx8ShXPIUJ1fbMFNkK2lSNH/aaYWTGohE2r+IpXofnBHQze+SIY+OE8XEDzskvsx5NYAqr49102Z9iWSH+Q/PwadOvPWvCROqSGYDyyedc/lz/AErrSJROifoNaknQkWR7f6B9l6ZC/gegjAMAjtTwGVcYICLbAr/5GQlZefXwge2ZBsFU5TyqY3dF3pq1NBa6NTH5i6foqf7nNzRzh4Mq85dGpwGFDyGUmjXJZ3jnfrFrcfcdJ3MOmfcC7B0701QqgfjxuN1/922he0P7N9EJsP0A9DMWCDBj8w9T6uxPoJ6fFcwIDAQABoyEwHzAdBgNVHQ4EFgQUohRh5TfmG7+S41MZB2XL9kbEW9gwDQYJKoZIhvcNAQEMBQADggEBAIpwrgqbShdtWxm5BgY6HjNhG+ZRaHPC9PKIhO54QAjwa7WTZjbGm4128qrYHP1OFS1fOfSqqvPMCPOc9xUCuD79kXTtx7NG7+U176LuCrTD5MuWk/mRWlI2xYg9RZw8CA7Rru5bbuePrQicUO82QeKgXIIyUwGJn5Yblm+Zip6ZWknjFUzLhf+upcN5yHWm9aKxYqGE0mTMmsx0JY5OXyhncnKPH6kJjmeq0ehHueS9mwctIwvCQEL7mUQDdcerhGbz1yVOqNhC79ZuLMIPcOuEjlZHKgNGNA/XPARdwQxJ2CSfMotQnFSd7bEt1kk/o5+q9bjF8Gg5gvEo4O/L3Ys=",
+        "X-Forwarded-For": "10.255.255.1"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/xl/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=client_credentials&client_id=any"
+    }
+  ]
+}

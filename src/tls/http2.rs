@@ -227,12 +227,16 @@ pub async fn serve_with<S, F, Fut>(
                 Body::Broken => return,
             };
             let scheme = crate::hostname::adjust(&mut request, scheme);
+            let lookup = crate::x509_lookup::capture(&request);
             let head = request.method == "HEAD";
             let response = Box::pin(super::with_peer_certificates(
                 chain,
                 crate::http1::with_protocol(
                     "HTTP/2",
-                    crate::hostname::with_scheme(scheme, handle(request)),
+                    crate::hostname::with_scheme(
+                        scheme,
+                        crate::x509_lookup::with(lookup, handle(request)),
+                    ),
                 ),
             ))
             .await;
