@@ -965,7 +965,7 @@ mod tests {
         client
             .write_all(
                 format!(
-                    "POST /realms/x?q=1 HTTP/1.1\r\nHost: kc.example\r\nConnection: Upgrade, HTTP2-Settings\r\n\
+                    "POST /admin/realms/x?q=1 HTTP/1.1\r\nHost: kc.example\r\nConnection: Upgrade, HTTP2-Settings\r\n\
                      Upgrade: h2c\r\nHTTP2-Settings: AAMAAABk\r\nX-One: 1\r\n{framing}\r\n\r\n"
                 )
                 .as_bytes(),
@@ -1010,7 +1010,7 @@ mod tests {
         };
         assert_eq!(
             String::from_utf8_lossy(&data),
-            format!("POST /realms/x?q=1 kc.example {names} {size}")
+            format!("POST /admin/realms/x?q=1 kc.example {names} {size}")
         );
         // The client's preface and SETTINGS, then a PING: one acknowledgement each.
         client

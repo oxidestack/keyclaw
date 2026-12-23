@@ -215,8 +215,8 @@ pub async fn serve_with<S, F, Fut>(
         let chain = chain.clone();
         let refused = refused.clone();
         tokio::spawn(async move {
-            let mut request = match request_of(request, peer, limits).await {
-                Body::Read(request) => request,
+            let (mut request, unread) = match request_of(request, peer, limits).await {
+                Body::Read(request, unread) => (request, unread),
                 Body::TooLarge => {
                     too_large(respond);
                     if limits.body == BodyLimit::Main {
@@ -241,6 +241,13 @@ pub async fn serve_with<S, F, Fut>(
             ))
             .await;
             answer(respond, response, head).await;
+            // A request routed from its head (`http1::answers_before_body`): the DATA that follows is read and
+            // dropped, so the stream ends as it does on the oracle, with no reset.
+            if let Some(mut body) = unread {
+                while let Some(Ok(chunk)) = body.data().await {
+                    let _ = body.flow_control().release_capacity(chunk.len());
+                }
+            }
         });
     }
 }
@@ -568,7 +575,8 @@ fn too_large(mut respond: h2::server::SendResponse<Bytes>) {
 }
 
 enum Body {
-    Read(Request),
+    /// The request, and its body stream when the body was not read.
+    Read(Request, Option<h2::RecvStream>),
     /// The body passes [`http1::MAX_BODY_SIZE`] where the interface limits it.
     TooLarge,
     /// The stream was reset.
@@ -597,17 +605,6 @@ async fn request_of(
     if limited && declared.is_some_and(|n| n > http1::MAX_BODY_SIZE) {
         return Body::TooLarge;
     }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = body.data().await {
-        let Ok(chunk) = chunk else {
-            return Body::Broken;
-        };
-        let _ = body.flow_control().release_capacity(chunk.len());
-        bytes.extend_from_slice(&chunk);
-        if limited && bytes.len() as u64 > http1::MAX_BODY_SIZE {
-            return Body::TooLarge;
-        }
-    }
     let mut headers = Vec::with_capacity(parts.headers.len() + 1);
     if let Some(authority) = parts.uri.authority()
         && !parts.headers.contains_key(http::header::HOST)
@@ -620,18 +617,59 @@ async fn request_of(
             String::from_utf8_lossy(value.as_bytes()).into_owned(),
         ));
     }
-    Body::Read(Request {
-        method: parts.method.as_str().to_owned(),
-        target: parts
-            .uri
-            .path_and_query()
-            .map(|p| p.as_str().to_owned())
-            .unwrap_or_else(|| "/".into()),
-        headers,
-        body: bytes,
-        peer,
-        forwarded_for: None,
-    })
+    let target = parts
+        .uri
+        .path_and_query()
+        .map(|p| p.as_str().to_owned())
+        .unwrap_or_else(|| "/".into());
+    let method = parts.method.as_str().to_owned();
+    let mut bytes = Vec::new();
+    let mut unread = None;
+    if http1::answers_before_body(limits.body, &method, &target, &headers) {
+        // Only what has arrived is taken (the bytes-read metric counts it), after a few turns of the runtime for the
+        // frames that came with the HEADERS; the rest is read after the answer.
+        let mut turns = 0;
+        loop {
+            match std::future::poll_fn(|cx| Poll::Ready(body.poll_data(cx))).await {
+                Poll::Ready(Some(Ok(chunk))) => {
+                    let _ = body.flow_control().release_capacity(chunk.len());
+                    bytes.extend_from_slice(&chunk);
+                }
+                Poll::Ready(Some(Err(_))) => return Body::Broken,
+                Poll::Ready(None) => break,
+                Poll::Pending if turns < 4 => {
+                    turns += 1;
+                    tokio::task::yield_now().await;
+                }
+                Poll::Pending => {
+                    unread = Some(body);
+                    break;
+                }
+            }
+        }
+    } else {
+        while let Some(chunk) = body.data().await {
+            let Ok(chunk) = chunk else {
+                return Body::Broken;
+            };
+            let _ = body.flow_control().release_capacity(chunk.len());
+            bytes.extend_from_slice(&chunk);
+            if limited && bytes.len() as u64 > http1::MAX_BODY_SIZE {
+                return Body::TooLarge;
+            }
+        }
+    }
+    Body::Read(
+        Request {
+            method,
+            target,
+            headers,
+            body: bytes,
+            peer,
+            forwarded_for: None,
+        },
+        unread,
+    )
 }
 
 async fn answer(mut respond: h2::server::SendResponse<Bytes>, response: Response, head: bool) {
@@ -770,7 +808,7 @@ mod tests {
         let (h2, connection) = h2::client::handshake(client).await.unwrap();
         tokio::spawn(connection);
         let mut h2 = h2.ready().await.unwrap();
-        let request = http::Request::post("https://kc.example:8443/realms/x?q=1")
+        let request = http::Request::post("https://kc.example:8443/admin/realms/x?q=1")
             .body(())
             .unwrap();
         let (response, mut send) = h2.send_request(request, false).unwrap();
@@ -780,7 +818,7 @@ mod tests {
         let names: Vec<_> = response.headers().keys().map(|k| k.as_str()).collect();
         assert_eq!(names, ["content-length", "x-host", "x-target"]);
         assert_eq!(response.headers()["x-host"], "kc.example:8443");
-        assert_eq!(response.headers()["x-target"], "/realms/x?q=1");
+        assert_eq!(response.headers()["x-target"], "/admin/realms/x?q=1");
         let mut body = response.into_body();
         let mut bytes = Vec::new();
         while let Some(chunk) = body.data().await {
@@ -795,6 +833,46 @@ mod tests {
         let (response, _) = h2.send_request(request, true).unwrap();
         let response = response.await.unwrap();
         assert!(response.body().is_end_stream());
+    }
+
+    /// A stream routed from its head (oracle, 2026-12-23, `GET /realms/master` with DATA still to come) is answered
+    /// before its body ends; the DATA sent afterwards is dropped and the stream ends without a reset.
+    #[tokio::test]
+    async fn a_stream_routed_from_its_head_is_answered_before_its_body() {
+        let (client, server) = tokio::io::duplex(1 << 16);
+        tokio::spawn(serve(
+            server,
+            None,
+            "http",
+            Vec::new(),
+            |_: Request| async move {
+                Response::new(200)
+                    .header("content-length", "2")
+                    .body(b"ok".to_vec())
+            },
+        ));
+        let (h2, connection) = h2::client::handshake(client).await.unwrap();
+        tokio::spawn(connection);
+        let mut h2 = h2.ready().await.unwrap();
+        let request = http::Request::get("http://kc.example/realms/master")
+            .body(())
+            .unwrap();
+        let (response, mut send) = h2.send_request(request, false).unwrap();
+        send.send_data(Bytes::from_static(b"abc"), false).unwrap();
+        let response = tokio::time::timeout(std::time::Duration::from_secs(5), response)
+            .await
+            .expect("answered with the request still open")
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let mut body = response.into_body();
+        assert_eq!(&body.data().await.unwrap().unwrap()[..], b"ok");
+        send.send_data(Bytes::from_static(b"def"), true).unwrap();
+        let mut h2 = h2.ready().await.unwrap();
+        let request = http::Request::get("http://kc.example/realms/master")
+            .body(())
+            .unwrap();
+        let (response, _) = h2.send_request(request, true).unwrap();
+        assert_eq!(response.await.unwrap().status(), 200);
     }
 
     /// A body over the limit on the main interface: the `413` HEADERS reach the client, then the GOAWAY ends the
