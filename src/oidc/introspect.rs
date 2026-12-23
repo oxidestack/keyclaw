@@ -3,7 +3,7 @@
 //! token is active; an active token's basic claims are re-mapped by the introspection mappers.
 
 use super::event::{EventBuilder, details};
-use super::password::now_millis;
+use super::password::{self, now_millis};
 use super::tokens::{self, Claims, Context, Target};
 use super::{CorsMode, Params, client_auth, refresh, reply, verify};
 use crate::http1::{Request, Response};
@@ -118,7 +118,22 @@ async fn endpoint(
             }
         }
     }
-    let body = match introspect(request, realm, encoded, refresh_hint, rpt, event).await? {
+    // `AccessTokenIntrospectionProvider.introspect`: a `jwt` claim only when `Accept` is exactly `application/jwt`
+    // and the authenticated client allows it.
+    let jwt_client = (request.header("Accept") == Some("application/jwt")
+        && client.attribute_true("client.introspection.response.allow.jwt.claim.enabled"))
+    .then_some(client);
+    let body = match introspect(
+        request,
+        realm,
+        encoded,
+        refresh_hint,
+        rpt,
+        jwt_client,
+        event,
+    )
+    .await?
+    {
         Some(active) => active,
         None => r#"{"active":false}"#.to_owned(),
     };
@@ -141,6 +156,7 @@ async fn introspect(
     encoded: &str,
     refresh_hint: bool,
     rpt: bool,
+    jwt_client: Option<&crate::realm::model::Client>,
     event: &mut EventBuilder,
 ) -> Result<Option<String>, String> {
     let fail = |event: &mut EventBuilder, reason: &str, error: &str| {
@@ -323,6 +339,20 @@ async fn introspect(
         extra.push_str(&format!(r#","client_id":{azp}"#));
     }
     let mut json = claims.to_json();
+    // `session.tokens().encode(accessToken)`: the transformed token, signed and typed as the authenticated
+    // client's access token is (`DefaultTokenManager.signatureAlgorithm`, `type`).
+    let jwt = match jwt_client {
+        Some(c) => {
+            let alg = password::signature_algorithm(realm, c, "access.token.signed.response.alg");
+            let typ = if c.attribute_true("access.token.header.type.rfc9068") {
+                "at+jwt"
+            } else {
+                "JWT"
+            };
+            Some(password::sign(realm, &alg, typ, &json)?)
+        }
+        None => None,
+    };
     json.pop();
     if !username_present {
         let username = match claims.other.get(&"preferred_username".to_owned()) {
@@ -345,6 +375,10 @@ async fn introspect(
         json.push_str(&extra);
     } else {
         json.push_str(&extra[1..]);
+    }
+    if let Some(jwt) = jwt {
+        json.pop();
+        json.push_str(&format!(r#","jwt":{}}}"#, crate::json::json_string(&jwt)));
     }
     event.success();
     Ok(Some(json))

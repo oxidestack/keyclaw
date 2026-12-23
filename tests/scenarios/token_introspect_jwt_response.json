@@ -1,0 +1,105 @@
+{
+ "note": "Introspection answered with a jwt claim (AccessTokenIntrospectionProvider): only when the authenticated client allows it (client.introspection.response.allow.jwt.claim.enabled) and Accept is exactly application/jwt; the claim is the transformed token signed as the authenticated client's access token.",
+ "options": {
+  "args": [
+   "start-dev",
+   "--bootstrap-admin-client-id=temp-admin",
+   "--bootstrap-admin-client-secret=mysecret",
+   "--bootstrap-admin-username=admin",
+   "--bootstrap-admin-password=admin"
+  ]
+ },
+ "mask": [
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "\"access_token\":\"[^\"]*\"",
+  "\"(exp|iat)\":[0-9]+",
+  "\"jti\":\"[^\"]*\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\""
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=client_credentials&client_id=temp-admin&client_secret=mysecret",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "application/jwt"
+   },
+   "body": "client_id=temp-admin&client_secret=mysecret&token={{token}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/master/clients?clientId=temp-admin",
+   "headers": {
+    "Authorization": "Bearer {{token}}"
+   },
+   "capture": {
+    "cid": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/master/clients/{{cid}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"attributes\":{\"client.introspection.response.allow.jwt.claim.enabled\":\"true\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "application/jwt"
+   },
+   "body": "client_id=temp-admin&client_secret=mysecret&token={{token}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "application/json"
+   },
+   "body": "client_id=temp-admin&client_secret=mysecret&token={{token}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "application/jwt, application/json"
+   },
+   "body": "client_id=temp-admin&client_secret=mysecret&token={{token}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=temp-admin&client_secret=mysecret&token={{token}}"
+  }
+ ],
+ "decode_jwt": true
+}
