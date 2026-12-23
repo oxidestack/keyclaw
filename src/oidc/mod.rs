@@ -449,7 +449,7 @@ pub(crate) fn allowed_headers() -> &'static str {
 }
 
 /// `WebOriginsUtils.resolveValidWebOrigins` membership for CORS: `*`, the listed origins, `+` for redirect URI origins.
-fn origin_allowed(client: &Client, origin: &str) -> bool {
+pub(crate) fn origin_allowed(client: &Client, origin: &str) -> bool {
     client.web_origins.iter().any(|o| {
         o == "*"
             || o == origin

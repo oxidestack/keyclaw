@@ -8,6 +8,7 @@
 pub mod http;
 pub mod issuer_metadata;
 pub mod ld;
+pub mod offer;
 pub mod role_mapper;
 pub mod sdjwt;
 pub mod signing;
