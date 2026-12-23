@@ -133,6 +133,14 @@ fn reload(
     Ok(Some(entry))
 }
 
+/// `reloadKeys(modelKey, loader)` over the descriptor at `url`: whether a new entry was loaded (not when the last request
+/// is too recent).
+pub fn reload_keys(model: &str, url: &str, for_idp: bool) -> Result<bool, String> {
+    let entry = cached(model);
+    let loader = || load(url, for_idp);
+    Ok(reload(model, entry.as_ref(), crate::clock::current_time(), &loader)?.is_some())
+}
+
 /// `getFirstPublicKey(modelKey, predicate, loader)`.
 pub fn first_key(
     model: &str,

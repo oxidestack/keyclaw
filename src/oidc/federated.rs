@@ -223,6 +223,26 @@ pub fn verify_signature(realm_id: &str, idp: &IdentityProvider, jws: &Jws) -> bo
 
 /// `IdentityProviderResource.reloadKeys`: an enabled OIDC provider with a JWKS URL reloads (when allowed).
 pub async fn reload_keys(realm: &Realm, idp: &IdentityProvider) -> bool {
+    // `SAMLIdentityProvider.reloadKeys`: an enabled provider with `useMetadataDescriptorUrl` reloads the descriptor's keys.
+    if idp.provider_id == "saml" {
+        let url = idp
+            .config("metadataDescriptorUrl")
+            .map(str::to_owned)
+            .unwrap_or_default();
+        if !idp.enabled
+            || !idp
+                .config("useMetadataDescriptorUrl")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        {
+            return false;
+        }
+        let model = crate::saml::metadata_keys::idp_model_key(&realm.id, &idp.internal_id);
+        return blocking(|| crate::saml::metadata_keys::reload_keys(&model, &url, true))
+            .unwrap_or_else(|m| {
+                key_storage::warn(&m);
+                false
+            });
+    }
     if crate::realm::idps::kind(&idp.provider_id) != Some(Kind::Oidc)
         || !idp.enabled
         || !idp.use_jwks_url()
