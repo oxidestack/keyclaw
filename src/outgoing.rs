@@ -559,6 +559,9 @@ pub struct ProxyHost {
     /// The proxy URI's user info, `user:password` split at the first colon (`ProxyMapping.getProxyCredentials`);
     /// none when it has no colon past the first character.
     pub credentials: Option<(String, String)>,
+    /// An `https` proxy URI: TLS is spoken to the proxy itself (`SSLConnectionSocketFactory` of the proxy host's
+    /// scheme, the oracle, 2026-12-23).
+    pub secure: bool,
 }
 
 /// `ProxyMappings`: the first entry whose host name pattern matches the whole host name decides; a `NO_PROXY` entry
@@ -566,12 +569,16 @@ pub struct ProxyHost {
 #[derive(Debug, Default)]
 pub struct ProxyMappings {
     entries: Vec<(fancy_regex::Regex, Option<ProxyHost>)>,
+    /// The user infos of proxy URIs that are no `user:password` (`ProxyMapping.valueOf` warns about each when the
+    /// client is built).
+    invalid_credentials: Vec<String>,
 }
 
 impl ProxyMappings {
     /// `ProxyMappings.valueOf(list)`: each `hostnamePattern;proxyUri`, `proxyUri` an URI or `NO_PROXY`.
     pub fn parse(mappings: &[String]) -> Result<ProxyMappings, String> {
         let mut entries = Vec::new();
+        let mut invalid_credentials = Vec::new();
         for mapping in mappings {
             let mut tokens = mapping.split(';');
             let pattern = tokens.next().unwrap_or_default();
@@ -583,10 +590,15 @@ impl ProxyMappings {
             let regex = full_match(pattern)?;
             entries.push((
                 regex,
-                (proxy != "NO_PROXY").then(|| proxy_host(proxy)).flatten(),
+                (proxy != "NO_PROXY")
+                    .then(|| proxy_host(proxy, &mut invalid_credentials))
+                    .flatten(),
             ));
         }
-        Ok(ProxyMappings { entries })
+        Ok(ProxyMappings {
+            entries,
+            invalid_credentials,
+        })
     }
 
     /// `ProxyMappings.withFixedProxyMapping(httpProxy, noProxy)`.
@@ -595,6 +607,7 @@ impl ProxyMappings {
         no_proxy: Option<&str>,
     ) -> Result<ProxyMappings, String> {
         let mut entries = Vec::new();
+        let mut invalid_credentials = Vec::new();
         let Some(http_proxy) = http_proxy.filter(|p| !p.trim().is_empty()) else {
             return Ok(ProxyMappings::default());
         };
@@ -604,8 +617,14 @@ impl ProxyMappings {
                 entries.push((full_match(&format!("(?:.+\\.)?{quoted}"))?, None));
             }
         }
-        entries.push((full_match(".*")?, proxy_host(http_proxy)));
-        Ok(ProxyMappings { entries })
+        entries.push((
+            full_match(".*")?,
+            proxy_host(http_proxy, &mut invalid_credentials),
+        ));
+        Ok(ProxyMappings {
+            entries,
+            invalid_credentials,
+        })
     }
 
     /// `getProxyFor(hostname).getProxyHost()`.
@@ -624,29 +643,31 @@ fn full_match(pattern: &str) -> Result<fancy_regex::Regex, String> {
 }
 
 /// The host and port of a proxy URI (`http://host:port`), the port defaulted by scheme.
-fn proxy_host(uri: &str) -> Option<ProxyHost> {
+fn proxy_host(uri: &str, invalid_credentials: &mut Vec<String>) -> Option<ProxyHost> {
     let (scheme, rest) = uri.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let (user_info, authority) = match authority.rsplit_once('@') {
         Some((u, a)) => (Some(percent_decode(u)), a),
         None => (None, authority),
     };
-    let credentials = user_info
-        .filter(|u| u.find(':').is_some_and(|i| i > 0))
-        .and_then(|u| {
-            u.split_once(':')
-                .map(|(user, password)| (user.to_owned(), password.to_owned()))
-        });
+    let credentials = match user_info {
+        Some(u) if u.find(':').is_some_and(|i| i > 0) => u
+            .split_once(':')
+            .map(|(user, password)| (user.to_owned(), password.to_owned())),
+        Some(u) => {
+            invalid_credentials.push(u);
+            None
+        }
+        None => None,
+    };
     let (host, port) = split_authority(authority);
-    let port = port.unwrap_or(if scheme.eq_ignore_ascii_case("https") {
-        443
-    } else {
-        80
-    });
+    let secure = scheme.eq_ignore_ascii_case("https");
+    let port = port.unwrap_or(if secure { 443 } else { 80 });
     (!host.is_empty()).then(|| ProxyHost {
         host,
         port,
         credentials,
+        secure,
     })
 }
 
@@ -673,29 +694,147 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `Proxy-Authorization: Basic ...` for the challenge of a 407 answer (`BasicScheme`, credentials as ISO-8859-1
-/// bytes), when the proxy has credentials and offers `Basic`.
-fn proxy_basic(credentials: &Option<(String, String)>, challenges: &[&str]) -> Option<String> {
-    use base64::Engine as _;
+/// What a proxy's `407` challenge is answered with.
+#[derive(Debug, PartialEq, Eq)]
+enum ProxyAnswer {
+    /// The `Proxy-Authorization` header value.
+    Header(String),
+    /// The request goes out again as it was: the scheme the proxy asked for (`NTLM`, `Negotiate`) needs more than
+    /// a user name and password, and Apache sends the request again without a header (the oracle, 2026-12-23).
+    Resend,
+}
+
+/// The answer to the challenges of a `407` (`ProxyAuthenticationStrategy`, `HttpAuthenticator.handleAuthChallenge`):
+/// the offered schemes in Apache's order (`Negotiate`, `Kerberos`, `NTLM`, `Digest`, `Basic`), the first that yields a
+/// header answers, one that cannot (`Negotiate`, `NTLM`) is skipped. Needs the proxy URI's credentials. `method` and
+/// `uri` are the request line's (`CONNECT` and `host:port` for a tunnel).
+fn proxy_answer(
+    credentials: &Option<(String, String)>,
+    challenges: &[&str],
+    method: &str,
+    uri: &str,
+) -> Option<ProxyAnswer> {
     let (user, password) = credentials.as_ref()?;
-    challenges
-        .iter()
-        .any(|c| {
+    let offered = |scheme: &str| {
+        challenges.iter().copied().find(|c| {
             c.trim()
                 .split([' ', ','])
                 .next()
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("basic"))
+                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
         })
-        .then(|| {
-            let latin1: Vec<u8> = format!("{user}:{password}")
-                .chars()
-                .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
-                .collect();
-            format!(
-                "Basic {}",
-                base64::engine::general_purpose::STANDARD.encode(latin1)
-            )
+    };
+    let cnonce = format!("{:016x}", rand::random::<u64>());
+    let mut tried = false;
+    for scheme in ["negotiate", "kerberos", "ntlm"] {
+        tried |= offered(scheme).is_some();
+    }
+    if let Some(challenge) = offered("digest")
+        && let Some(header) = digest_header(user, password, challenge, method, uri, &cnonce)
+    {
+        return Some(ProxyAnswer::Header(header));
+    }
+    if offered("basic").is_some() {
+        use base64::Engine as _;
+        let latin1: Vec<u8> = format!("{user}:{password}")
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
+            .collect();
+        return Some(ProxyAnswer::Header(format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(latin1)
+        )));
+    }
+    tried.then_some(ProxyAnswer::Resend)
+}
+
+/// `DigestScheme.authenticate`: `qop=auth` when offered (or no `qop`), `MD5`, `MD5-sess` and `SHA-256`, the header's
+/// fields in Apache's order. `None` for a challenge it cannot answer (another algorithm, `auth-int` only).
+fn digest_header(
+    user: &str,
+    password: &str,
+    challenge: &str,
+    method: &str,
+    uri: &str,
+    cnonce: &str,
+) -> Option<String> {
+    let fields = challenge_fields(challenge.trim().split_once(' ').map_or("", |(_, f)| f));
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    let realm = field("realm")?;
+    let nonce = field("nonce")?;
+    let algorithm = field("algorithm").unwrap_or("MD5");
+    let qop = match field("qop") {
+        None => None,
+        Some(list) => {
+            let offered = list.split(',').map(str::trim).collect::<Vec<_>>();
+            if offered.contains(&"auth") {
+                Some("auth")
+            } else {
+                return None;
+            }
+        }
+    };
+    let hash = |text: &str| -> Option<String> {
+        Some(match algorithm.to_ascii_uppercase().as_str() {
+            "MD5" | "MD5-SESS" => {
+                use md5::Digest as _;
+                hex::encode(md5::Md5::digest(text.as_bytes()))
+            }
+            "SHA-256" => {
+                use sha2::Digest as _;
+                hex::encode(sha2::Sha256::digest(text.as_bytes()))
+            }
+            _ => return None,
         })
+    };
+    let mut ha1 = hash(&format!("{user}:{realm}:{password}"))?;
+    if algorithm.eq_ignore_ascii_case("MD5-sess") {
+        ha1 = hash(&format!("{ha1}:{nonce}:{cnonce}"))?;
+    }
+    let ha2 = hash(&format!("{method}:{uri}"))?;
+    let response = match qop {
+        Some(qop) => hash(&format!("{ha1}:{nonce}:00000001:{cnonce}:{qop}:{ha2}"))?,
+        None => hash(&format!("{ha1}:{nonce}:{ha2}"))?,
+    };
+    let mut header = format!(
+        "Digest username=\"{user}\", realm=\"{realm}\", nonce=\"{nonce}\", uri=\"{uri}\", response=\"{response}\""
+    );
+    if let Some(qop) = qop {
+        header.push_str(&format!(", qop={qop}, nc=00000001, cnonce=\"{cnonce}\""));
+    }
+    header.push_str(&format!(", algorithm={algorithm}"));
+    if let Some(opaque) = field("opaque") {
+        header.push_str(&format!(", opaque=\"{opaque}\""));
+    }
+    Some(header)
+}
+
+/// The `name=value` fields of a challenge (values quoted or bare).
+fn challenge_fields(text: &str) -> Vec<(String, String)> {
+    let mut fields = Vec::new();
+    let mut rest = text.trim();
+    while let Some((name, tail)) = rest.split_once('=') {
+        let name = name.trim().trim_start_matches(',').trim().to_owned();
+        let tail = tail.trim_start();
+        let (value, after) = if let Some(quoted) = tail.strip_prefix('"') {
+            match quoted.split_once('"') {
+                Some((v, a)) => (v.to_owned(), a),
+                None => (quoted.to_owned(), ""),
+            }
+        } else {
+            match tail.split_once(',') {
+                Some((v, a)) => (v.trim().to_owned(), a),
+                None => (tail.trim().to_owned(), ""),
+            }
+        };
+        fields.push((name, value));
+        rest = after.trim_start().trim_start_matches(',').trim_start();
+    }
+    fields
 }
 
 /// `host[:port]` of an authority, an IPv6 literal kept in brackets.
@@ -767,6 +906,13 @@ impl Engine {
             .proxies
             .clone()
             .map_err(|e| JavaError::new("java.lang.RuntimeException", e))?;
+        for user_info in &proxies.invalid_credentials {
+            log(
+                crate::logging::Level::Warn,
+                "org.keycloak.connections.httpclient.ProxyMappings",
+                &format!("Invalid proxy credentials: {user_info}"),
+            );
+        }
         if options.disable_trust_manager {
             log(
                 crate::logging::Level::Warn,
@@ -971,8 +1117,11 @@ impl Outgoing {
         match engine.proxies.proxy_for(&target.host) {
             None if target.https => format!("{{s}}->{host}"),
             None => format!("{{}}->{host}"),
-            Some(p) if target.https => format!("{{tls}}->http://{}:{}->{host}", p.host, p.port),
-            Some(p) => format!("{{}}->http://{}:{}->{host}", p.host, p.port),
+            Some(p) => {
+                let scheme = if p.secure { "https" } else { "http" };
+                let tunnel = if target.https { "{tls}" } else { "{}" };
+                format!("{tunnel}->{scheme}://{}:{}->{host}", p.host, p.port)
+            }
         }
     }
 
@@ -992,8 +1141,13 @@ impl Outgoing {
                     .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
                     .map(|(_, v)| v.as_str())
                     .collect();
-                if let Some(answer) = proxy_basic(&proxy.credentials, &challenges) {
-                    return self.exchange(engine, Some(answer)).await;
+                let uri = self.url.split('#').next().unwrap_or_default();
+                match proxy_answer(&proxy.credentials, &challenges, &self.method, uri) {
+                    Some(ProxyAnswer::Header(answer)) => {
+                        return self.exchange(engine, Some(answer)).await;
+                    }
+                    Some(ProxyAnswer::Resend) => return self.exchange(engine, None).await,
+                    None => {}
                 }
             }
         }
@@ -1860,54 +2014,107 @@ impl Connector {
             .trim_end_matches(']')
             .to_owned();
         let port = dst.port_u16().unwrap_or(if https { 443 } else { 80 });
-        let (mut tcp, proxied) = match self.proxies.proxy_for(&host) {
-            None => (tcp_connect(&bare, port, self.connect_timeout).await?, false),
+        let proxy = self.proxies.proxy_for(&host);
+        let tcp = match &proxy {
+            None => tcp_connect(&bare, port, self.connect_timeout).await?,
             Some(proxy) => {
                 let proxy_bare = proxy
                     .host
                     .trim_start_matches('[')
                     .trim_end_matches(']')
                     .to_owned();
-                let tcp = tcp_connect(&proxy_bare, proxy.port, self.connect_timeout).await?;
-                (tcp, !https)
+                tcp_connect(&proxy_bare, proxy.port, self.connect_timeout).await?
             }
         };
         let state = self.conns.register(&dst);
-        if !https {
-            return Ok(Conn::new(Stream::Plain(tcp), proxied, state));
-        }
-        if let Some(proxy) = self.proxies.proxy_for(&host) {
-            within(
-                self.socket_timeout,
-                tunnel(&mut tcp, &host, port, &proxy.credentials),
-            )
-            .await??;
-        }
-        let name = ServerName::try_from(bare.clone()).map_err(|_| {
-            JavaError::new(
-                "javax.net.ssl.SSLHandshakeException",
-                format!("No name matching {bare} found"),
-            )
-        })?;
         let connector = tokio_rustls::TlsConnector::from(self.tls.clone());
-        let tls = within(self.socket_timeout, connector.connect(name, tcp))
-            .await?
-            .map_err(|e| ssl_error(&e, &bare))?;
-        Ok(Conn::new(Stream::Tls(Box::new(tls)), false, state))
+        let handshake = |name: &str| {
+            ServerName::try_from(name.to_owned()).map_err(|_| {
+                JavaError::new(
+                    "javax.net.ssl.SSLHandshakeException",
+                    format!("No name matching {name} found"),
+                )
+            })
+        };
+        // The target's `Host` as the caller wrote it, a tunnel's too (a default port is left out by Apache).
+        let authority = dst
+            .authority()
+            .map(|a| a.as_str().rsplit('@').next().unwrap_or_default().to_owned())
+            .unwrap_or_default();
+        match proxy {
+            None if !https => Ok(Conn::new(Stream::Plain(tcp), false, state)),
+            None => {
+                let tls = within(
+                    self.socket_timeout,
+                    connector.connect(handshake(&bare)?, tcp),
+                )
+                .await?
+                .map_err(|e| ssl_error(&e, &bare))?;
+                Ok(Conn::new(Stream::Tls(Box::new(tls)), false, state))
+            }
+            Some(proxy) if !proxy.secure => {
+                if !https {
+                    return Ok(Conn::new(Stream::Plain(tcp), true, state));
+                }
+                let mut tcp = tcp;
+                within(
+                    self.socket_timeout,
+                    tunnel(&mut tcp, &host, port, &authority, &proxy.credentials),
+                )
+                .await??;
+                let tls = within(
+                    self.socket_timeout,
+                    connector.connect(handshake(&bare)?, tcp),
+                )
+                .await?
+                .map_err(|e| ssl_error(&e, &bare))?;
+                Ok(Conn::new(Stream::Tls(Box::new(tls)), false, state))
+            }
+            Some(proxy) => {
+                // TLS to the proxy, verified like a target's, then the request or a `CONNECT` inside it.
+                let proxy_bare = proxy
+                    .host
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .to_owned();
+                let mut outer = within(
+                    self.socket_timeout,
+                    connector.connect(handshake(&proxy_bare)?, tcp),
+                )
+                .await?
+                .map_err(|e| ssl_error(&e, &proxy_bare))?;
+                if !https {
+                    return Ok(Conn::new(Stream::Tls(Box::new(outer)), true, state));
+                }
+                within(
+                    self.socket_timeout,
+                    tunnel(&mut outer, &host, port, &authority, &proxy.credentials),
+                )
+                .await??;
+                let inner = within(
+                    self.socket_timeout,
+                    connector.connect(handshake(&bare)?, outer),
+                )
+                .await?
+                .map_err(|e| ssl_error(&e, &bare))?;
+                Ok(Conn::new(Stream::TlsInTls(Box::new(inner)), false, state))
+            }
+        }
     }
 }
 
 /// `MainClientExec.createTunnelToTarget`: `CONNECT host:port` with `Host` and `User-Agent`; any answer but 2xx refuses.
-async fn tunnel(
-    tcp: &mut TcpStream,
+async fn tunnel<S: AsyncRead + AsyncWrite + Unpin>(
+    tcp: &mut S,
     host: &str,
     port: u16,
+    authority: &str,
     credentials: &Option<(String, String)>,
 ) -> Result<(), JavaError> {
     let mut authorization: Option<String> = None;
     loop {
         let mut request = format!(
-            "CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: {USER_AGENT}\r\n"
+            "CONNECT {host}:{port} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {USER_AGENT}\r\n"
         );
         if let Some(authorization) = &authorization {
             request.push_str(&format!("Proxy-Authorization: {authorization}\r\n"));
@@ -1943,7 +2150,12 @@ async fn tunnel(
                 .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
                 .map(|(_, v)| v)
                 .collect();
-            if let Some(answer) = proxy_basic(credentials, &challenges) {
+            if let Some(ProxyAnswer::Header(answer)) = proxy_answer(
+                credentials,
+                &challenges,
+                "CONNECT",
+                &format!("{host}:{port}"),
+            ) {
                 let length = text
                     .lines()
                     .filter_map(|l| l.split_once(':'))
@@ -1990,10 +2202,21 @@ async fn tcp_connect(
     let literal = host.parse::<IpAddr>().ok();
     let mut addresses: Vec<SocketAddr> = match literal {
         Some(ip) => vec![SocketAddr::new(ip, port)],
-        None => tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|e| unknown_host(host, &e))?
-            .collect(),
+        None => {
+            if recently_unknown(host) {
+                return Err(JavaError::new(
+                    "java.net.UnknownHostException",
+                    host.to_owned(),
+                ));
+            }
+            match tokio::net::lookup_host((host, port)).await {
+                Ok(found) => found.collect(),
+                Err(e) => {
+                    remember_unknown(host);
+                    return Err(unknown_host(host, &e));
+                }
+            }
+        }
     };
     addresses.sort_by_key(|a| a.is_ipv6());
     addresses.dedup();
@@ -2070,6 +2293,29 @@ async fn tcp_connect(
     Err(last.expect("at least one address"))
 }
 
+/// The JDK's negative lookup cache (`networkaddress.cache.negative.ttl`, 10 s): a name that failed to resolve fails
+/// again, with no reason, until the entry expires (checked on the oracle, 2026-12-23: the second of two requests
+/// within a second is `UnknownHostException: <host>`, one after 11 s has the reason again).
+const NEGATIVE_LOOKUP_TTL: Duration = Duration::from_secs(10);
+
+static UNKNOWN_HOSTS: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn recently_unknown(host: &str) -> bool {
+    let key = host.to_lowercase();
+    let mut known = UNKNOWN_HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    known.retain(|(_, at)| at.elapsed() < NEGATIVE_LOOKUP_TTL);
+    known.iter().any(|(name, _)| *name == key)
+}
+
+fn remember_unknown(host: &str) {
+    let key = host.to_lowercase();
+    let mut known = UNKNOWN_HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    if !known.iter().any(|(name, _)| *name == key) {
+        known.push((key, std::time::Instant::now()));
+    }
+}
+
 /// `UnknownHostException`: `host: <getaddrinfo's reason>` (`System error` where the resolver gives no reason).
 fn unknown_host(host: &str, e: &std::io::Error) -> JavaError {
     let text = e.to_string();
@@ -2132,6 +2378,8 @@ fn ssl_error(e: &std::io::Error, host: &str) -> JavaError {
 enum Stream {
     Plain(TcpStream),
     Tls(Box<tokio_rustls::client::TlsStream<TcpStream>>),
+    /// An `https` target through the tunnel of an `https` proxy: TLS inside TLS.
+    TlsInTls(Box<tokio_rustls::client::TlsStream<tokio_rustls::client::TlsStream<TcpStream>>>),
 }
 
 impl AsyncRead for Stream {
@@ -2143,6 +2391,7 @@ impl AsyncRead for Stream {
         match self.get_mut() {
             Stream::Plain(s) => Pin::new(s).poll_read(cx, buf),
             Stream::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
+            Stream::TlsInTls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
         }
     }
 }
@@ -2156,6 +2405,7 @@ impl AsyncWrite for Stream {
         match self.get_mut() {
             Stream::Plain(s) => Pin::new(s).poll_write(cx, buf),
             Stream::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
+            Stream::TlsInTls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
         }
     }
 
@@ -2163,6 +2413,7 @@ impl AsyncWrite for Stream {
         match self.get_mut() {
             Stream::Plain(s) => Pin::new(s).poll_flush(cx),
             Stream::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
+            Stream::TlsInTls(s) => Pin::new(s.as_mut()).poll_flush(cx),
         }
     }
 
@@ -2170,6 +2421,7 @@ impl AsyncWrite for Stream {
         match self.get_mut() {
             Stream::Plain(s) => Pin::new(s).poll_shutdown(cx),
             Stream::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
+            Stream::TlsInTls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
         }
     }
 }
@@ -2471,6 +2723,30 @@ pub struct Trust {
     pub certificates: Vec<CertificateDer<'static>>,
     /// `tls-hostname-verifier=ANY`.
     pub any_hostname: bool,
+    /// The name rules of every other `tls-hostname-verifier` value.
+    pub policy: HostnamePolicy,
+}
+
+/// `HostnameVerificationPolicy` but `ANY`: which Apache verifier `HttpClientBuilder.build` picks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostnamePolicy {
+    /// `DefaultHostnameVerifier(PublicSuffixMatcherLoader.getDefault())`.
+    #[default]
+    Default,
+    /// `BrowserCompatHostnameVerifier`.
+    Wildcard,
+    /// `StrictHostnameVerifier`.
+    Strict,
+}
+
+impl HostnamePolicy {
+    fn from_value(value: Option<&str>) -> HostnamePolicy {
+        match value {
+            Some("WILDCARD") => HostnamePolicy::Wildcard,
+            Some("STRICT") => HostnamePolicy::Strict,
+            _ => HostnamePolicy::Default,
+        }
+    }
 }
 
 /// Reads the trust store and HTTP client options for every later request; the first call wins. The error is the
@@ -2502,6 +2778,7 @@ pub fn trust() -> &'static Trust {
     TRUST.get_or_init(|| Trust {
         certificates: default_truststore(&std::collections::BTreeMap::new()).unwrap_or_default(),
         any_hostname: false,
+        policy: Default::default(),
     })
 }
 
@@ -2735,6 +3012,7 @@ fn file_truststore_provider(config: &Config, system: Trust) -> Result<Trust, Str
     Ok(Trust {
         certificates,
         any_hostname,
+        policy: HostnamePolicy::from_value(policy.as_deref()),
     })
 }
 
@@ -2806,6 +3084,7 @@ impl Trust {
         let trust = Trust {
             certificates: by_alias(certificates),
             any_hostname: config.value("tls-hostname-verifier").as_deref() == Some("ANY"),
+            policy: HostnamePolicy::from_value(config.value("tls-hostname-verifier").as_deref()),
         };
         Ok((trust, discovered))
     }
@@ -2858,7 +3137,7 @@ impl Trust {
         Ok(if any {
             Arc::new(AnyHostname(webpki))
         } else {
-            Arc::new(ApacheHostname(webpki))
+            Arc::new(ApacheHostname(webpki, self.policy))
         })
     }
 }
@@ -2870,7 +3149,7 @@ impl Trust {
 /// of the subject alternative names: [wrong.example]`). The chain is verified before the name, so a name failure means
 /// a trusted chain.
 #[derive(Debug)]
-struct ApacheHostname(Arc<WebPkiServerVerifier>);
+struct ApacheHostname(Arc<WebPkiServerVerifier>, HostnamePolicy);
 
 /// The message of an `SSLPeerUnverifiedException` thrown by Apache's host name verifier.
 #[derive(Debug)]
@@ -2904,11 +3183,14 @@ impl ServerCertVerifier for ApacheHostname {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
+        // WebPKI decides the chain first, then the name; Apache's rules decide the name whatever WebPKI said (a
+        // `*.co.uk` certificate passes WebPKI and not `DEFAULT` or `STRICT`).
         match self
             .0
             .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
         {
-            Err(rustls::Error::InvalidCertificate(
+            Ok(_)
+            | Err(rustls::Error::InvalidCertificate(
                 CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
             )) => {
                 let host = match server_name {
@@ -2916,7 +3198,7 @@ impl ServerCertVerifier for ApacheHostname {
                     ServerName::IpAddress(ip) => java_ip(IpAddr::from(*ip)),
                     _ => String::new(),
                 };
-                match default_hostname_verifier(&host, end_entity) {
+                match default_hostname_verifier(&host, end_entity, self.1) {
                     Ok(()) => Ok(ServerCertVerified::assertion()),
                     Err(message) => {
                         Err(rustls::Error::InvalidCertificate(CertificateError::Other(
@@ -2965,9 +3247,9 @@ fn java_ip(ip: IpAddr) -> String {
     }
 }
 
-/// `DefaultHostnameVerifier.verify(host, cert)` of httpclient 4.5.14: `Err` is the exception's message. The public
-/// suffix check is approximated by refusing a wildcard whose remainder is a single label.
-fn default_hostname_verifier(host: &str, der: &[u8]) -> Result<(), String> {
+/// The verifier `HttpClientBuilder.build` picks for the policy, on a certificate: `Err` is the exception's message
+/// (the same for every policy, checked on the oracle).
+fn default_hostname_verifier(host: &str, der: &[u8], policy: HostnamePolicy) -> Result<(), String> {
     use x509_cert::der::Decode;
     use x509_cert::ext::pkix::SubjectAltName;
     use x509_cert::ext::pkix::name::GeneralName;
@@ -3016,7 +3298,7 @@ fn default_hostname_verifier(host: &str, der: &[u8]) -> Result<(), String> {
             None => {
                 let host = host.to_lowercase();
                 alts.iter().any(|(is_ip, alt)| {
-                    !*is_ip && match_identity_strict(&host, &alt.to_lowercase())
+                    !*is_ip && match_identity(policy, &host, &alt.to_lowercase())
                 })
             }
         };
@@ -3046,11 +3328,12 @@ fn default_hostname_verifier(host: &str, der: &[u8]) -> Result<(), String> {
             "Certificate subject for <{host}> doesn't contain a common name and does not have alternative names"
         ));
     };
-    if match_identity_strict(&host.to_lowercase(), &cn.to_lowercase()) {
+    if match_identity(policy, &host.to_lowercase(), &cn.to_lowercase()) {
         Ok(())
     } else {
+        // The oracle words a common name mismatch as a name list without entries (2026-12-23, all three policies).
         Err(format!(
-            "Certificate for <{host}> doesn't match common name of the certificate subject: {cn}"
+            "Certificate for <{host}> doesn't match any of the subject alternative names: []"
         ))
     }
 }
@@ -3078,20 +3361,75 @@ fn attribute_text(value: &x509_cert::der::Any) -> Option<String> {
     }
 }
 
-/// `DefaultHostnameVerifier.matchIdentityStrict` (both sides lower case): a `*` stands for the rest of one label.
+/// One identity of a certificate against the host (both lower case) under the policy.
+fn match_identity(policy: HostnamePolicy, host: &str, identity: &str) -> bool {
+    match policy {
+        HostnamePolicy::Default => match_identity_strict(host, identity),
+        HostnamePolicy::Wildcard => match_identity_legacy(host, identity, false),
+        HostnamePolicy::Strict => match_identity_legacy(host, identity, true),
+    }
+}
+
+/// `DefaultHostnameVerifier.matchIdentityStrict` with the public suffix list: the identity's registrable domain must
+/// end the host, and a `*` anywhere in the identity stands for the rest of one label.
 fn match_identity_strict(host: &str, identity: &str) -> bool {
+    if host.contains('.') && !match_domain_root(host, domain_root(identity).as_deref()) {
+        return false;
+    }
     let Some(star) = identity.find('*') else {
         return host == identity;
     };
     let (prefix, suffix) = (&identity[..star], &identity[star + 1..]);
-    // Stand-in for the public suffix check: `*.com` matches nothing.
-    if suffix.trim_start_matches('.').split('.').count() < 2 {
-        return false;
-    }
     host.len() >= prefix.len() + suffix.len()
         && host.starts_with(prefix)
         && host.ends_with(suffix)
         && !host[prefix.len()..host.len() - suffix.len()].contains('.')
+}
+
+/// `PublicSuffixMatcher.getDomainRoot`: the public suffix and the label before it (a `*` is a label), none for a
+/// suffix itself.
+fn domain_root(identity: &str) -> Option<String> {
+    if identity.starts_with('.') {
+        return None;
+    }
+    let suffix = psl::suffix(identity.as_bytes())?;
+    let suffix = std::str::from_utf8(suffix.as_bytes()).ok()?;
+    let before = identity.strip_suffix(suffix)?.strip_suffix('.')?;
+    let label = before.rsplit('.').next().filter(|l| !l.is_empty())?;
+    Some(format!("{label}.{suffix}"))
+}
+
+/// `DefaultHostnameVerifier.matchDomainRoot`.
+fn match_domain_root(host: &str, root: Option<&str>) -> bool {
+    let Some(root) = root else { return false };
+    host.strip_suffix(root)
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+}
+
+/// `AbstractVerifier.matchIdentity` of the legacy `BrowserCompatHostnameVerifier` (`strict` false) and
+/// `StrictHostnameVerifier`: a `*` ending the left-most label of an identity with at least three labels (a strict
+/// one is no country wildcard such as `*.co.uk`); the dots of host and identity are as many when strict.
+fn match_identity_legacy(host: &str, identity: &str, strict: bool) -> bool {
+    const BAD_COUNTRY_2LDS: [&str; 14] = [
+        "ac", "co", "com", "ed", "edu", "go", "gouv", "gov", "info", "lg", "ne", "net", "or", "org",
+    ];
+    let parts: Vec<&str> = identity.trim_end_matches('.').split('.').collect();
+    let country_wildcard =
+        parts.len() == 3 && parts[2].len() == 2 && BAD_COUNTRY_2LDS.contains(&parts[1]);
+    let wildcard = parts.len() >= 3 && parts[0].ends_with('*') && !(strict && country_wildcard);
+    if !wildcard {
+        return host == identity;
+    }
+    let first = parts[0];
+    let matched = if first.len() > 1 {
+        let prefix = &first[..first.len() - 1];
+        let suffix = &identity[first.len()..];
+        host.starts_with(prefix) && host[prefix.len()..].ends_with(suffix)
+    } else {
+        host.ends_with(&identity[1..])
+    };
+    let dots = |text: &str| text.matches('.').count();
+    matched && (!strict || dots(host) == dots(identity))
 }
 
 /// `HostnameVerificationPolicy.ANY` (`NoopHostnameVerifier`): the chain is still verified, the host name is not.
@@ -3304,6 +3642,7 @@ mod tests {
         Trust {
             certificates: vec![cert()],
             any_hostname: false,
+            policy: Default::default(),
         }
     }
 
@@ -3321,6 +3660,7 @@ mod tests {
             Trust {
                 certificates: vec![cert()],
                 any_hostname,
+                policy: Default::default(),
             },
             patient(),
         )
@@ -3975,7 +4315,8 @@ mod tests {
             Some(ProxyHost {
                 host: "proxy".into(),
                 port: 3128,
-                credentials: None
+                credentials: None,
+                secure: false,
             })
         );
         let defaults = Options::default();
@@ -3996,7 +4337,8 @@ mod tests {
             Some(ProxyHost {
                 host: "p".into(),
                 port: 8080,
-                credentials: None
+                credentials: None,
+                secure: false,
             })
         );
         assert_eq!(
@@ -4028,6 +4370,106 @@ mod tests {
             server.join().unwrap(),
             "GET http://upstream.test/x?y HTTP/1.1\r\nHost: upstream.test\r\nProxy-Connection: Keep-Alive\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\nAccept-Encoding: gzip,deflate\r\n\r\n"
         );
+    }
+
+    /// Anchors that signed none of the test server's certificates.
+    fn other_trust() -> Trust {
+        Trust {
+            certificates: pem_certificates(POLICY_CA.as_bytes()),
+            ..Trust::default()
+        }
+    }
+
+    fn tls_server_config() -> Arc<rustls::ServerConfig> {
+        Arc::new(
+            rustls::ServerConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert()],
+                PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap(),
+            )
+            .unwrap(),
+        )
+    }
+
+    /// An `https` proxy URI: TLS to the proxy (verified like a target's), the request inside it as through a plain
+    /// proxy (the oracle, 2026-12-23: a TLS handshake with the proxy, then `GET http://target/...` inside it).
+    #[test]
+    fn an_https_proxy_is_spoken_to_over_tls() {
+        let (port, server) = serve(
+            true,
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+        );
+        let options = Options {
+            proxies: ProxyMappings::parse(&[format!(".*;https://localhost:{port}")]).map(Arc::new),
+            ..Options::default()
+        };
+        let answer = fetch(
+            engine_with(local_trust(), options),
+            "http://upstream.test/x?y",
+        )
+        .unwrap();
+        assert_eq!(answer.body, b"{}");
+        assert_eq!(
+            server.join().unwrap(),
+            "GET http://upstream.test/x?y HTTP/1.1\r\nHost: upstream.test\r\nProxy-Connection: Keep-Alive\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\nAccept-Encoding: gzip,deflate\r\n\r\n"
+        );
+        // A proxy the trust store does not vouch for is refused at the handshake.
+        let (port, _server) = serve(true, b"");
+        let options = Options {
+            proxies: ProxyMappings::parse(&[format!(".*;https://localhost:{port}")]).map(Arc::new),
+            ..Options::default()
+        };
+        let error =
+            fetch(engine_with(other_trust(), options), "http://upstream.test/").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "javax.net.ssl.SSLHandshakeException: (certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target"
+        );
+    }
+
+    /// An `https` target through an `https` proxy: `CONNECT` inside the proxy's TLS (`Host` as the URL wrote it,
+    /// no port for the default one), then the target's TLS inside the tunnel.
+    #[test]
+    fn tls_inside_the_tls_of_an_https_proxy() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            let outer = rustls::ServerConnection::new(tls_server_config()).unwrap();
+            let mut outer: Box<dyn ReadWrite> = Box::new(rustls::StreamOwned::new(outer, tcp));
+            let connect = read_request(&mut outer).unwrap();
+            outer
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .unwrap();
+            outer.flush().unwrap();
+            let inner = rustls::ServerConnection::new(tls_server_config()).unwrap();
+            let mut inner: Box<dyn ReadWrite> = Box::new(rustls::StreamOwned::new(inner, outer));
+            let request = read_request(&mut inner).unwrap();
+            inner.write_all(JWKS).unwrap();
+            inner.flush().unwrap();
+            (connect, request)
+        });
+        let options = Options {
+            proxies: ProxyMappings::parse(&[format!(".*;https://localhost:{port}")]).map(Arc::new),
+            ..patient()
+        };
+        let answer = fetch(
+            engine_with(local_trust(), options),
+            "https://localhost/jwks",
+        )
+        .unwrap();
+        assert_eq!(answer.body, b"{}");
+        let (connect, request) = server.join().unwrap();
+        assert_eq!(
+            connect,
+            "CONNECT localhost:443 HTTP/1.1\r\nHost: localhost\r\nUser-Agent: Apache-HttpClient/4.5.14 (Java/21.0.10)\r\n\r\n"
+        );
+        assert!(request.starts_with("GET /jwks HTTP/1.1\r\n"), "{request}");
     }
 
     const CHALLENGE: &[u8] = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"kcproxy\"\r\nContent-Length: 0\r\n\r\n";
@@ -4113,7 +4555,7 @@ mod tests {
     /// past its first character is no credentials.
     #[test]
     fn proxy_user_info() {
-        let credentials = |uri: &str| proxy_host(uri).unwrap().credentials;
+        let credentials = |uri: &str| proxy_host(uri, &mut Vec::new()).unwrap().credentials;
         assert_eq!(
             credentials("http://a%40b:p%3Aw:x@h:3128"),
             Some(("a@b".to_owned(), "p:w:x".to_owned()))
@@ -4121,6 +4563,90 @@ mod tests {
         assert_eq!(credentials("http://alice@h:3128"), None);
         assert_eq!(credentials("http://:x@h:3128"), None);
         assert_eq!(credentials("http://h:3128"), None);
+    }
+
+    /// `ProxyMapping.valueOf` warns about a user info that is no `user:password` (the oracle, 2026-12-23: once, when
+    /// the client is built, `Invalid proxy credentials: alice`).
+    #[test]
+    fn invalid_proxy_credentials_are_collected_for_the_warning() {
+        let mappings = ProxyMappings::parse(&[
+            ".*\\.a;http://alice@h:3128".to_owned(),
+            ".*;http://ok:pw@h:3128".to_owned(),
+            "x;NO_PROXY".to_owned(),
+            "y;http://:q@h:3128".to_owned(),
+        ])
+        .unwrap();
+        assert_eq!(mappings.invalid_credentials, ["alice", ":q"]);
+    }
+
+    /// Digest answers captured from the oracle (2026-12-23, user `alice`, password `s3cret`, realm `kcproxy`):
+    /// the fields and their order, the cnonce the oracle chose reproducing its response.
+    #[test]
+    fn digest_answers_as_apache_writes_them() {
+        let digest = |challenge: &str, uri: &str, cnonce: &str| {
+            digest_header("alice", "s3cret", challenge, "GET", uri, cnonce)
+        };
+        assert_eq!(
+            digest(
+                r#"Digest realm="kcproxy", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", qop="auth", opaque="5ccc069c403ebaf9f0171e9517f40e41", algorithm=MD5"#,
+                "http://t.example:8000/digest",
+                "2933666652edeef3"
+            )
+            .as_deref(),
+            Some(
+                r#"Digest username="alice", realm="kcproxy", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="http://t.example:8000/digest", response="d46f1f8d20f03fa4e2da3e24a0581ffa", qop=auth, nc=00000001, cnonce="2933666652edeef3", algorithm=MD5, opaque="5ccc069c403ebaf9f0171e9517f40e41""#
+            )
+        );
+        assert_eq!(
+            digest(
+                r#"Digest realm="kcproxy", nonce="n0qop""#,
+                "http://t.example:8000/noqop",
+                "unused"
+            )
+            .as_deref(),
+            Some(
+                r#"Digest username="alice", realm="kcproxy", nonce="n0qop", uri="http://t.example:8000/noqop", response="eef8d82bf0093ca37f991052e3990261", algorithm=MD5"#
+            )
+        );
+        assert_eq!(
+            digest(
+                r#"Digest realm="kcproxy", nonce="n0sha", qop="auth", algorithm=SHA-256"#,
+                "http://t.example:8000/sha",
+                "71e12dd6e69733ed"
+            )
+            .as_deref(),
+            Some(
+                r#"Digest username="alice", realm="kcproxy", nonce="n0sha", uri="http://t.example:8000/sha", response="d50cdb4e996c81616b1277bbd33ef54e6b1f48ebb2266e7c1281e73bf6e8d0f1", qop=auth, nc=00000001, cnonce="71e12dd6e69733ed", algorithm=SHA-256"#
+            )
+        );
+        assert_eq!(
+            digest(r#"Digest realm="r", nonce="n", algorithm=SHA-1"#, "/", "c"),
+            None
+        );
+    }
+
+    /// Which scheme answers a `407` (the oracle, 2026-12-23): `Digest` over `Basic`, `NTLM` and `Negotiate` alone
+    /// send the request again without a header, no credentials no answer.
+    #[test]
+    fn proxy_challenges_pick_apaches_scheme() {
+        let creds = Some(("alice".to_owned(), "s3cret".to_owned()));
+        let answer = |c: &[&str]| proxy_answer(&creds, c, "GET", "http://h/");
+        assert!(matches!(
+            answer(&[r#"Basic realm="r""#, r#"Digest realm="r", nonce="n", qop="auth""#]),
+            Some(ProxyAnswer::Header(h)) if h.starts_with("Digest username=\"alice\"")
+        ));
+        assert!(matches!(
+            answer(&[r#"Basic realm="r""#]),
+            Some(ProxyAnswer::Header(h)) if h == "Basic YWxpY2U6czNjcmV0"
+        ));
+        assert_eq!(answer(&["NTLM"]), Some(ProxyAnswer::Resend));
+        assert_eq!(answer(&["Negotiate"]), Some(ProxyAnswer::Resend));
+        assert!(matches!(
+            answer(&["NTLM", r#"Basic realm="r""#]),
+            Some(ProxyAnswer::Header(_))
+        ));
+        assert_eq!(answer(&["Bearer"]), None);
+        assert_eq!(proxy_answer(&None, &["NTLM"], "GET", "/"), None);
     }
 
     /// GETs follow redirects, a relative `Location` against the request's URL.
@@ -4152,6 +4678,12 @@ mod tests {
             e.to_string()
                 .starts_with("java.net.UnknownHostException: no-such-host.invalid: "),
             "{e}"
+        );
+        // The negative lookup cache: the repeat has no reason, whatever the case of the name.
+        let e = fetch(trusting(false), "http://No-Such-Host.invalid/").unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "java.net.UnknownHostException: No-Such-Host.invalid"
         );
         let e = fetch(trusting(false), "ftp://x/").unwrap_err();
         assert_eq!(
@@ -4212,6 +4744,7 @@ mod tests {
             let other = Trust {
                 certificates: system,
                 any_hostname: true,
+                policy: Default::default(),
             };
             let error = fetch(
                 engine_with(other, patient()),
@@ -4244,6 +4777,7 @@ mod tests {
             Trust {
                 certificates: vec![cert()],
                 any_hostname,
+                policy: Default::default(),
             }
             .verifier()
             .unwrap()
@@ -4263,6 +4797,7 @@ mod tests {
             Trust {
                 certificates: vec![cert()],
                 any_hostname: false,
+                policy: Default::default(),
             }
             .verifier()
             .unwrap()
@@ -4290,22 +4825,32 @@ fGwhyEpBWJTswn7ykyLm/EgOfrz9dOtTAEI=
     #[test]
     fn apache_default_hostname_verifier() {
         let san = cert();
-        assert_eq!(default_hostname_verifier("LocalHost", &san), Ok(()));
-        assert_eq!(default_hostname_verifier("127.0.0.1", &san), Ok(()));
         assert_eq!(
-            default_hostname_verifier("127.0.0.2", &san).unwrap_err(),
+            default_hostname_verifier("LocalHost", &san, HostnamePolicy::Default),
+            Ok(())
+        );
+        assert_eq!(
+            default_hostname_verifier("127.0.0.1", &san, HostnamePolicy::Default),
+            Ok(())
+        );
+        assert_eq!(
+            default_hostname_verifier("127.0.0.2", &san, HostnamePolicy::Default).unwrap_err(),
             "Certificate for <127.0.0.2> doesn't match any of the subject alternative names: [localhost, 127.0.0.1]"
         );
         let cn = pem_certificates(CN_ONLY.as_bytes()).remove(0);
-        assert_eq!(default_hostname_verifier("cn.test", &cn), Ok(()));
         assert_eq!(
-            default_hostname_verifier("other.test", &cn).unwrap_err(),
-            "Certificate for <other.test> doesn't match common name of the certificate subject: cn.test"
+            default_hostname_verifier("cn.test", &cn, HostnamePolicy::Default),
+            Ok(())
+        );
+        assert_eq!(
+            default_hostname_verifier("other.test", &cn, HostnamePolicy::Default).unwrap_err(),
+            "Certificate for <other.test> doesn't match any of the subject alternative names: []"
         );
         // The rustls verifier accepts the common name WebPKI ignores, and still checks the chain.
         let verifier = Trust {
             certificates: vec![cn.clone()],
             any_hostname: false,
+            policy: Default::default(),
         }
         .verifier()
         .unwrap();
@@ -4319,6 +4864,7 @@ fGwhyEpBWJTswn7ykyLm/EgOfrz9dOtTAEI=
             Trust {
                 certificates: vec![cert()],
                 any_hostname: false,
+                policy: Default::default(),
             }
             .verifier()
             .unwrap()
@@ -4334,6 +4880,151 @@ fGwhyEpBWJTswn7ykyLm/EgOfrz9dOtTAEI=
         ));
         assert!(!match_identity_strict("a.b.example.org", "*.example.org"));
         assert!(!match_identity_strict("example.com", "*.com"));
+    }
+
+    /// A CA and two certificates it signed (`*.co.uk` and `*.example.com`), valid from 2026-12-23 for 30 days.
+    const POLICY_CA: &str = "-----BEGIN CERTIFICATE-----
+MIIDFDCCAfygAwIBAgIUFjOo9G4Au9+4aSEVk0qtlX1m4YowDQYJKoZIhvcNAQEL
+BQAwEzERMA8GA1UEAwwIcHJvYmUtY2EwHhcNMjYxMjIzMTEwMTE4WhcNMjcwMTIy
+MTEwMTE4WjATMREwDwYDVQQDDAhwcm9iZS1jYTCCASIwDQYJKoZIhvcNAQEBBQAD
+ggEPADCCAQoCggEBALZPtNQZK+DpA3mzqjlXpESRx/OqbOCMKxcHJlFYAbAdTleV
+Miao1zBFtD/d22FCAuBZMVJrgYfvmHluSo8DvQwhm13ijx3eFiGyU+H9m4jPV36L
+LOBMN7+Q1i7SOT29PHeDjeqQpZxwt3rk8kXbT/33dToXwMjKXHUqqHNQNcZy2iHi
+eGB2p3HTYmPUJne8dXeMhTNoHKFTK88OEcyhc4/YEuzf9wV2SzaAxSWfEpyRaSfc
+giHv6d3QLXbRw+8EHBeRYP7g0ruWbpyDgpO8WhgEnrvBYP5SuoazhvAn1tpY8dph
+FIwZg7N8Rh0CgEDwySZnd1MUZWWYXKHDaNTVQ8UCAwEAAaNgMF4wHQYDVR0OBBYE
+FFCRswg04qkjsSNSywswS5465y+YMB8GA1UdIwQYMBaAFFCRswg04qkjsSNSywsw
+S5465y+YMA8GA1UdEwEB/wQFMAMBAf8wCwYDVR0PBAQDAgIEMA0GCSqGSIb3DQEB
+CwUAA4IBAQA1ssIPyK4bXx/bbO/IQz4G65b70Xu74JHkrJIsaQZhHGVmRwHLTonP
+BOVAE2CBFukOdpcXtQKT6YA57s0WLsxzwLhqkwRxHuy2A++4f8OGrBk/v05Ex0EV
+TJo1G9yEbeNv/3SGyAGLxNm79CcHAeuc5I5JcmbKcJdikqaS2Fe7j2haupSg+zAj
+C8ojN5LC4/3NWH3U2AYWFzlygatKRYKU0wsGPoysGwCC1pC4lBbSuYc0cmjPSoc9
+/kV3/mM/PMAcDyec3zmLtfzlAoErKNDfwCh3OHgnKeino9vvYuEv1tpBifmXkhai
+sGQf83KiKkE54ffBlN2yWANhXkicpXLu
+-----END CERTIFICATE-----
+";
+    const POLICY_CO_UK: &str = "-----BEGIN CERTIFICATE-----
+MIIDCzCCAfOgAwIBAgIUUvUqf2GhYJaNAuAN7aMei/OlhVkwDQYJKoZIhvcNAQEL
+BQAwEzERMA8GA1UEAwwIcHJvYmUtY2EwHhcNMjYxMjIzMTEwMTE4WhcNMjcwMTIy
+MTEwMTE4WjAUMRIwEAYDVQQDDAlmb28uY28udWswggEiMA0GCSqGSIb3DQEBAQUA
+A4IBDwAwggEKAoIBAQC7g1eOyzOouK3YjELKdzBcb0Mpzf65+F5Fgrnpa++Tky7B
+OOGErWTLbihkz52I5Js2Xt3wiLIFgkiaRPTB34igDB32708Xy0BpicmD0Mwtn5TV
+bwXw3Z65iehL+qXE/ra7DTvmLY5vebRBHlxPExNWshFVB80Q2DmfQF3D3qo+wOZZ
+OXsNHnSw/UJRCxcuu+XYXCqos2HS3ZBKjCOStpgDOlz7+yLrSMCgb3pHeV9XQHkX
+SRsOuR/662M/L+WT9EoiAMFBCpzxAGwgP72IYLOy/h+C3M6E5LGTocB2LyUU+1Ld
+/A1wOF5YEKmktFyuvOckAcY4ET5yb6tdu6pTbQYNAgMBAAGjVjBUMBIGA1UdEQQL
+MAmCByouY28udWswHQYDVR0OBBYEFKsaRU9DVn3m41nykZ+7DWovxZ8tMB8GA1Ud
+IwQYMBaAFFCRswg04qkjsSNSywswS5465y+YMA0GCSqGSIb3DQEBCwUAA4IBAQBl
+TQk1c+SzVOG4pozFnaa/3CBrL9hEyFtpV2mf7JZUraLiruAAAQQdYWl81jUdhcgj
+ucJF+2RL/vVCMsHD3S/sTMACGbVV0VphKDLqYokvW48NZfE3st1sPwXFPQCIPK1m
+r0jdE2BlPDMuSELOqtuqGVBa5eMXcy6FWVzXSGs4NNxazh/B+fvLR1FAxpTAh5NB
+9QQyNUHNeXykMCYTDSUtZmf6vI3xfoKB/04n/c5o5zI7DckK3wiIIEG5WdtYEpwr
+O+4a6gAQT28PJijah+Oi3S32bAOgc8+9X5Hi91biljV7mPLyo05+1tx94CxfaEL4
+FM1hXzXfZCdwHH0+Y4u0
+-----END CERTIFICATE-----
+";
+    const POLICY_EXAMPLE: &str = "-----BEGIN CERTIFICATE-----
+MIIDFzCCAf+gAwIBAgIUUvUqf2GhYJaNAuAN7aMei/OlhVgwDQYJKoZIhvcNAQEL
+BQAwEzERMA8GA1UEAwwIcHJvYmUtY2EwHhcNMjYxMjIzMTEwMTE4WhcNMjcwMTIy
+MTEwMTE4WjAaMRgwFgYDVQQDDA9hLmIuZXhhbXBsZS5jb20wggEiMA0GCSqGSIb3
+DQEBAQUAA4IBDwAwggEKAoIBAQCayU5QGOZaHk+WXn/9IPc4vBgf7qQsxFROp1mn
+m/kzLsfkKYyXuoVKBDugYOgq6dJV8HWITxfT7SecsjTMFDfNReJH2eI7ROSsEI8p
+1y8Hl55DyuxfcPNcwB1UfBkYYwyfP5eQlRD1EXEtzxm9jwXrgKMVQ9V8GLMpZADx
+VTID+iNC3uq0bvdg6b0aupgIXPYtwYMzimdkPYnKDApeF8ysPYAABpiwdLoGjrP2
+SUw3+rSYnVuw9g83a6X6AadHCKQLJHQ+CsqNXb8Op9meYqqFE9iUuYgIwQuo3O+W
+65ix+dyR3Nje9/CMs/SFSITUYlWcdu96egCn0ozBLcInzZnlAgMBAAGjXDBaMBgG
+A1UdEQQRMA+CDSouZXhhbXBsZS5jb20wHQYDVR0OBBYEFBE5wn++vLTSDSujp04y
+jYDYjPdRMB8GA1UdIwQYMBaAFFCRswg04qkjsSNSywswS5465y+YMA0GCSqGSIb3
+DQEBCwUAA4IBAQAPpMDAumZBsBvhd7QjZb+okMumhoYDGuPAsNmsrfaOlux4DKtq
+oqdCbUq9On+IkAto+eOql5p/WO50B3PGIhvPgmNjeGHgYR4YKshxcTBVuEpEVP65
+/5cKPm8CtrDVGS9bJi65U/iX0g8txCqo35WjHibwCmet5rT1ZUU5Ysq3zV6s/A+h
+yC1T59POSGK38vMNtgMLNTLptpX9HWBg2hY8djcW+Mq87qWFR7cychgsUvEAZd06
+vyjjG9NGNQfd1jrWI8HNkEgvzICOSQJcWCRYfH3FCiUnRaMBEY13Km19Qh98IZpa
+yOiw+YWDqMeZQN1rgD96xogxHIf/OdIyXAV3
+-----END CERTIFICATE-----
+";
+
+    /// The policy reaches the verifier: the certificate chain is the same, the name rules differ (the oracle,
+    /// 2026-12-23: `foo.co.uk` for `*.co.uk` and `a.b.example.com` for `*.example.com` pass `WILDCARD` only).
+    #[test]
+    fn the_hostname_policy_decides_the_name() {
+        let ca = pem_certificates(POLICY_CA.as_bytes());
+        let now = UnixTime::since_unix_epoch(Duration::from_secs(1_798_700_000));
+        let verdict = |policy, leaf: &str, host: &str| {
+            let leaf = pem_certificates(leaf.as_bytes()).remove(0);
+            Trust {
+                certificates: ca.clone(),
+                policy,
+                ..Trust::default()
+            }
+            .verifier()
+            .unwrap()
+            .verify_server_cert(
+                &leaf,
+                &[],
+                &ServerName::try_from(host.to_owned()).unwrap(),
+                &[],
+                now,
+            )
+            .map(|_| ())
+        };
+        use HostnamePolicy::{Default as D, Strict as S, Wildcard as W};
+        for (leaf, host, accepted) in [
+            (POLICY_CO_UK, "foo.co.uk", [false, true, false]),
+            (POLICY_EXAMPLE, "a.b.example.com", [false, true, false]),
+            (POLICY_EXAMPLE, "a.example.com", [true, true, true]),
+        ] {
+            for (policy, accepted) in [D, W, S].into_iter().zip(accepted) {
+                let verdict = verdict(policy, leaf, host);
+                assert_eq!(verdict.is_ok(), accepted, "{policy:?} {host}: {verdict:?}");
+                if let Err(rustls::Error::InvalidCertificate(CertificateError::Other(other))) =
+                    &verdict
+                {
+                    assert!(other.0.to_string().starts_with(&format!("Certificate for <{host}> doesn't match any of the subject alternative names: [")));
+                }
+            }
+        }
+    }
+
+    /// The three verifiers on the cases checked on the oracle (2026-12-23: `identity` against `host`, an accepted
+    /// pair per policy `D`efault, `W`ildcard, `S`trict).
+    #[test]
+    fn hostname_policies_as_the_oracle_decides() {
+        use HostnamePolicy::{Default as D, Strict as S, Wildcard as W};
+        let cases: [(&str, &str, [bool; 3]); 14] = [
+            ("a.example.com", "*.example.com", [true, true, true]),
+            ("a.b.example.com", "*.example.com", [false, true, false]),
+            ("foo.co.uk", "*.co.uk", [false, true, false]),
+            ("a.example.co.uk", "*.example.co.uk", [true, true, true]),
+            ("x.com.au", "*.com.au", [false, true, false]),
+            ("foo.com", "*.com", [false, false, false]),
+            ("c.example.com", "*", [false, false, false]),
+            ("ab.example.com", "a*.example.com", [true, true, true]),
+            ("ab.example.com", "*b.example.com", [true, false, false]),
+            ("a.q.example.com", "a.*.example.com", [true, false, false]),
+            ("m.example.org", "*.example.org", [true, true, true]),
+            ("b.example.com", "other.example.com", [false, false, false]),
+            ("mixed.example.com", "mixed.example.com", [true, true, true]),
+            ("d.e.example.com", "*.example.com", [false, true, false]),
+        ];
+        for (host, identity, accepted) in cases {
+            for (policy, expected) in [D, W, S].into_iter().zip(accepted) {
+                assert_eq!(
+                    match_identity(policy, host, identity),
+                    expected,
+                    "{policy:?}: {identity} for {host}"
+                );
+            }
+        }
+        assert_eq!(
+            HostnamePolicy::from_value(Some("WILDCARD")),
+            HostnamePolicy::Wildcard
+        );
+        assert_eq!(
+            HostnamePolicy::from_value(Some("STRICT")),
+            HostnamePolicy::Strict
+        );
+        assert_eq!(HostnamePolicy::from_value(None), HostnamePolicy::Default);
     }
 
     #[test]

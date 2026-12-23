@@ -563,6 +563,7 @@ pub(crate) fn tls() -> Result<rustls::ClientConfig, String> {
     let trust = crate::outgoing::Trust {
         certificates: crate::outgoing::trust().certificates.clone(),
         any_hostname: false,
+        policy: Default::default(),
     };
     Ok((*trust.client_config()?).clone())
 }

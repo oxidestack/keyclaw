@@ -5066,6 +5066,7 @@ async fn ssl_tcp_captures_records_of_trusted_handshakes_only() {
             .collect::<Result<_, _>>()
             .unwrap(),
         any_hostname: true,
+        policy: Default::default(),
     };
     let connector = tokio_rustls::TlsConnector::from(trust.client_config().unwrap());
     let tcp = tokio::net::TcpStream::connect(("127.0.0.1", capture.port))

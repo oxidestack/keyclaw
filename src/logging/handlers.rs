@@ -600,6 +600,7 @@ fn tls_config(config: &Config) -> Option<Arc<rustls::ClientConfig>> {
     crate::outgoing::Trust {
         certificates,
         any_hostname: true,
+        policy: Default::default(),
     }
     .client_config()
     .ok()
