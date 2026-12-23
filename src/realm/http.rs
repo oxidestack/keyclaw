@@ -451,6 +451,39 @@ pub(crate) fn html_security_headers(mut r: Response, realm: Option<&Realm>) -> R
     r
 }
 
+/// `ContentSecurityPolicyBuilder.create(value).addFrameSrc(source).build()`
+/// (`server-spi-private/.../ContentSecurityPolicyBuilder.java`): the directives split at `;`, name and value trimmed
+/// (`parse`), a repeated name joins its values with a space (`add`), the source appended to `frame-src` (added when
+/// absent), rebuilt as `name value; ` with the last space dropped (`build`).
+pub(crate) fn add_frame_src(value: &str, source: &str) -> String {
+    let mut directives: Vec<(String, String)> = Vec::new();
+    let mut add = |name: &str, v: &str| match directives.iter_mut().find(|(n, _)| n == name) {
+        Some(d) if !d.1.is_empty() => d.1 = format!("{} {v}", d.1),
+        Some(d) => d.1 = v.to_owned(),
+        None => directives.push((name.to_owned(), v.to_owned())),
+    };
+    for directive in value.split(';') {
+        let directive = directive.trim();
+        match directive.find(' ') {
+            Some(i) if i > 0 => add(&directive[..i], directive[i + 1..].trim()),
+            _ if !directive.is_empty() => add(directive, ""),
+            _ => {}
+        }
+    }
+    add("frame-src", source);
+    let mut out = String::new();
+    for (name, v) in &directives {
+        out.push_str(name);
+        if !v.is_empty() {
+            out.push(' ');
+            out.push_str(v);
+        }
+        out.push_str("; ");
+    }
+    out.pop();
+    out
+}
+
 /// `NotFoundException("Realm does not exist")` (`RealmsResource.init` and every `{realm}` locator) as
 /// `KeycloakErrorHandler` renders it for an HTML request: `resolveRealm` finds no realm by the path's name and falls
 /// back to the admin realm, whose login theme's `error.ftl` answers 404. A `HEAD` carries the page's headers without
