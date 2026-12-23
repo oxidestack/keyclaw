@@ -1177,8 +1177,7 @@ fn sp_artifact_resolution_service(endpoints: &[IndexedEndpoint]) -> Option<&Inde
 /// `redirectUris`, `protocol`, `attributes`, `fullScopeAllowed`, `protocolMappers`). Its attributes are a `HashMap`
 /// upstream (order not contract); a `null` value (a key descriptor without a certificate) stays `null`.
 ///
-/// The admin `client-description-converter` (`admin::client_description::saml_client`) builds the same
-/// representation in its own JSON model; the two are kept in step.
+/// The admin `client-description-converter` writes the same representation.
 pub fn sp_client_representation(sp: &SpDescription) -> serde_json::Value {
     use serde_json::{Map, Value, json};
     let mut attributes = Map::new();

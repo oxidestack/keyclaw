@@ -12,7 +12,7 @@ use super::{NOT_FOUND, SERVER_ERROR, entity_with, error};
 use crate::http1::{Request, Response};
 use crate::json::{self, BindError, Class, Json, Shape};
 use crate::realm::Realm;
-use crate::realm::saml_metadata::{self, IndexedEndpoint, SpDescription, SpDescriptionError};
+use crate::realm::saml_metadata::{self, SpDescriptionError};
 
 static STRINGS: Shape = Shape::List(&Shape::Str);
 
@@ -81,13 +81,6 @@ static OIDC_REP: Class = Class {
 /// RESTEasy Reactive's answer when the request's media type is not one of the method's `@Consumes`.
 const UNSUPPORTED_MEDIA_TYPE: &str =
     r#"{"error":"The content-type header value did not match the value in @Consumes"}"#;
-
-/// `JBossSAMLURIConstants`.
-const HTTP_POST_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
-const HTTP_REDIRECT_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect";
-const SOAP_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:SOAP";
-const PAOS_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:PAOS";
-const HTTP_ARTIFACT_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact";
 
 /// Why a converter fails: the status and body of the error answer, or [`PARK`] to hold the connection open.
 type Fail = (u16, String);
@@ -205,10 +198,6 @@ fn json_of(v: &Value) -> Json {
     }
 }
 
-fn string(s: &str) -> Json {
-    Json::String(s.to_owned())
-}
-
 /// `EntityDescriptorDescriptionConverter.loadEntityDescriptors`.
 fn saml(description: &str) -> Result<String, Fail> {
     let sp = saml_metadata::parse_sp_description(description).map_err(|e| match e {
@@ -223,161 +212,7 @@ fn saml(description: &str) -> Result<String, Fail> {
             (500, SERVER_ERROR.to_owned())
         }
     })?;
-    Ok(write(&saml_client(&sp)))
-}
-
-/// `SamlClient.samlNameIDFormatToClientAttribute`.
-fn name_id_format_attribute(format: &str) -> Option<&'static str> {
-    match format {
-        "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress" => Some("email"),
-        "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent" => Some("persistent"),
-        "urn:oasis:names:tc:SAML:2.0:nameid-format:transient" => Some("transient"),
-        "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified" => Some("username"),
-        _ => None,
-    }
-}
-
-/// `getSAMLNameFormat`: the `AttributeStatementHelper` name of an attribute name format.
-fn attribute_name_format(format: &str) -> Option<&'static str> {
-    match format {
-        "urn:oasis:names:tc:SAML:2.0:attrname-format:uri" => Some("URI Reference"),
-        "urn:oasis:names:tc:SAML:2.0:attrname-format:basic" => Some("Basic"),
-        "urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified" => Some("Unspecified"),
-        _ => None,
-    }
-}
-
-/// The default artifact resolution service, else the one with the lowest index (the first of equals).
-fn artifact_resolution_service(endpoints: &[IndexedEndpoint]) -> Option<&IndexedEndpoint> {
-    let mut first: Option<&IndexedEndpoint> = None;
-    for e in endpoints {
-        if e.is_default == Some(true) {
-            return Some(e);
-        }
-        if first.is_none_or(|f| e.index < f.index) {
-            first = Some(e);
-        }
-    }
-    first
-}
-
-/// The client an SP descriptor describes. Attributes are a `HashMap` upstream (their order is not contract); a `null` value (a key descriptor without a certificate) is left out as the mapper writes the map.
-fn saml_client(sp: &SpDescription) -> Json {
-    let mut attributes: Vec<(String, Json)> = Vec::new();
-    let mut put = |k: &str, v: Option<String>| {
-        attributes.retain(|(key, _)| key != k);
-        attributes.push((k.to_owned(), v.map_or(Json::Null, Json::String)));
-    };
-    put("saml.server.signature", Some("true".into()));
-    put("saml.server.signature.keyinfo.ext", Some("false".into()));
-    put("saml.signature.algorithm", Some("RSA_SHA256".into()));
-    put("saml.authnstatement", Some("true".into()));
-    if sp.want_assertions_signed {
-        put("saml.assertion.signature", Some("true".into()));
-    }
-    // `getLogoutLocation`: the first endpoint of the binding.
-    for (binding, attribute) in [
-        (HTTP_POST_BINDING, "saml_single_logout_service_url_post"),
-        (
-            HTTP_REDIRECT_BINDING,
-            "saml_single_logout_service_url_redirect",
-        ),
-        (SOAP_BINDING, "saml_single_logout_service_url_soap"),
-    ] {
-        if let Some((_, location)) = sp.single_logout.iter().find(|(b, _)| b == binding) {
-            put(attribute, Some(location.clone()));
-        }
-    }
-    // `getServiceURL`: the first assertion consumer of the binding.
-    let mut redirect_uris = Vec::new();
-    for (binding, attribute) in [
-        (HTTP_POST_BINDING, Some("saml_assertion_consumer_url_post")),
-        (
-            HTTP_REDIRECT_BINDING,
-            Some("saml_assertion_consumer_url_redirect"),
-        ),
-        (SOAP_BINDING, None),
-        (PAOS_BINDING, None),
-        (HTTP_ARTIFACT_BINDING, Some("saml_artifact_binding_url")),
-    ] {
-        if let Some(e) = sp.assertion_consumers.iter().find(|e| e.binding == binding) {
-            if let Some(attribute) = attribute {
-                put(attribute, Some(e.location.clone()));
-            }
-            redirect_uris.push(string(&e.location));
-        }
-    }
-    if let Some(e) = artifact_resolution_service(&sp.artifact_resolution) {
-        put(
-            "saml_artifact_resolution_service_url",
-            Some(e.location.clone()),
-        );
-    }
-    if let Some(attribute) = sp
-        .name_id_formats
-        .iter()
-        .find_map(|f| name_id_format_attribute(f))
-    {
-        put("saml_name_id_format", Some(attribute.into()));
-    }
-    if let Some(ui) = &sp.ui_info {
-        if let Some(logo) = ui.logos.first() {
-            put("logoUri", Some(logo.clone()));
-        }
-        if let Some(first) = ui.privacy_statements.first() {
-            let chosen = ui
-                .privacy_statements
-                .iter()
-                .find(|(lang, _)| lang.as_deref() == Some("en"))
-                .unwrap_or(first);
-            put("policyUri", Some(chosen.1.clone()));
-        }
-    }
-    let mappers: Vec<Json> = sp
-        .requested_attributes
-        .iter()
-        .map(|a| {
-            let mut config = vec![("attribute.name".to_owned(), string(&a.name))];
-            if let Some(f) = &a.friendly_name {
-                config.push(("friendly.name".into(), string(f)));
-            }
-            if let Some(f) = &a.name_format {
-                // A format `getSAMLNameFormat` does not know is put as null.
-                let v = attribute_name_format(f).map_or(Json::Null, string);
-                config.push(("attribute.nameformat".into(), v));
-            }
-            Json::Object(vec![
-                ("name".into(), string(&a.name)),
-                ("protocol".into(), string("saml")),
-                (
-                    "protocolMapper".into(),
-                    string("saml-user-attribute-mapper"),
-                ),
-                ("config".into(), Json::Object(config)),
-            ])
-        })
-        .collect();
-    for key in &sp.keys {
-        // `KeycloakModelUtils.getPemFromCertificate`: the DER in base64, no line breaks.
-        let pem = key.certificate.as_deref().map(crate::crypto::b64);
-        match key.usage {
-            Some("signing") => {
-                put("saml.client.signature", Some("true".into()));
-                put("saml.signing.certificate", pem);
-            }
-            Some("encryption") => {
-                put("saml.encrypt", Some("true".into()));
-                put("saml.encryption.certificate", pem);
-            }
-            _ => {}
-        }
-    }
-    Json::Object(vec![
-        ("clientId".into(), string(&sp.entity_id)),
-        ("redirectUris".into(), Json::Array(redirect_uris)),
-        ("protocol".into(), string("saml")),
-        ("attributes".into(), Json::Object(attributes)),
-        ("fullScopeAllowed".into(), Json::Bool(true)),
-        ("protocolMappers".into(), Json::Array(mappers)),
-    ])
+    Ok(write(&json_of(&saml_metadata::sp_client_representation(
+        &sp,
+    ))))
 }
