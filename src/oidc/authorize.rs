@@ -2430,25 +2430,15 @@ async fn process(
     let pass =
         boxed(|| browser::pass_through(realm, &flow, cookie_user.map(|(u, _)| u.id.as_str())))
             .await?;
-    if let Some(exception) = &pass.thrown {
-        headers.cookies(cookies);
-        let page = boxed(|| {
-            browser::thrown_page(
-                request, realm, client, &root.id, &tab, headers, false, event, exception,
-            )
-        })
-        .await;
-        root.tabs.push(tab);
-        auth_session::store(root);
-        return Ok(Some(page));
-    }
     completed.extend(pass.attempted.iter().map(String::as_str));
     // The executions after a reached pass-through see the user it sets.
     let pass_user = pass
         .user
         .as_ref()
         .filter(|_| facts.is_none())
-        .map(|u| browser::PassThroughUser::new(browser::UserFacts::of(realm, u, &[])));
+        .map(|u| browser::PassThroughUser::new(browser::UserFacts::of(realm, u, &[])))
+        // A pass-through whose lookup threw a `ModelDuplicateException` ends the flow where the walk reaches it.
+        .or_else(|| browser::thrown_probe(&pass).filter(|_| facts.is_none()));
     let started = boxed(|| {
         browser::start_at_authorize_after(
             realm,
@@ -2463,6 +2453,22 @@ async fn process(
         )
     })
     .await?;
+    if let Some(exception) = &pass.thrown
+        && pass_user
+            .as_ref()
+            .is_some_and(browser::PassThroughUser::reached)
+    {
+        headers.cookies(cookies);
+        let page = boxed(|| {
+            browser::thrown_page(
+                request, realm, client, &root.id, &tab, headers, false, event, exception,
+            )
+        })
+        .await;
+        root.tabs.push(tab);
+        auth_session::store(root);
+        return Ok(Some(page));
+    }
     let user_set = pass_user
         .as_ref()
         .is_some_and(browser::PassThroughUser::reached);

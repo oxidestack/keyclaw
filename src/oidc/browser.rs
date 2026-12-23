@@ -1820,6 +1820,14 @@ pub async fn pass_through(
     })
 }
 
+/// A [`PassThroughUser`] that only records whether a walk reaches the pass-through, for the pass-through whose lookup
+/// threw: the exception ends the flow where the walk gets to it, not before ([`PassThrough::thrown`]).
+pub fn thrown_probe(pass: &PassThrough) -> Option<PassThroughUser> {
+    pass.thrown
+        .as_ref()
+        .map(|_| PassThroughUser::new(UserFacts::default()))
+}
+
 /// `PassThroughAuthenticator.authenticate` for the flow's user so far (`current`, its id): the user its static username
 /// names (`findUserByNameOrEmail`), `None` when there is none or it is another than `current` (`USER_CONFLICT`).
 pub async fn pass_through_user(
