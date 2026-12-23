@@ -1,5 +1,5 @@
 {
- "note": "auth-cookie step-up (acr_values) and kc_action in a post broker login flow.",
+ "note": "auth-cookie step-up (acr_values) and kc_action in a post broker login flow. The kc_action cycles run with a maximum authentication age of 60 s (a fresh login is never past it, however slow the host) and then 1 s after a 2.1 s sleep (always past it): a maximum age of 0 answers by the second the requests fall in.",
  "options": {
   "args": [
    "start-dev"
@@ -734,6 +734,28 @@
   },
   {
    "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/consumer/authentication/required-actions/UPDATE_PASSWORD/config",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"config\": {\"max_auth_age\": \"60\"}}"
+  },
+  {
+   "port": "http",
    "method": "GET",
    "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=sso",
    "capture": {
@@ -967,6 +989,158 @@
      "regex": "^https?://[^/]+(/.*)$"
     }
    }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{n1}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{auth}}; KEYCLOAK_IDENTITY={{idlk}}; KEYCLOAK_SESSION={{kslk}}"
+   },
+   "capture": {
+    "cs": "session_code=([A-Za-z0-9_-]+)",
+    "xs": "execution=([A-Za-z0-9_-]+)",
+    "ts": "tab_id=([A-Za-z0-9_-]+)",
+    "ds": "client_data=([A-Za-z0-9_-]+)",
+    "n2": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/consumer/authentication/required-actions/UPDATE_PASSWORD/config",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"config\": {\"max_auth_age\": \"1\"}}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=sso",
+   "capture": {
+    "stab": "tab_id=([A-Za-z0-9_-]+)",
+    "scd": "client_data=([A-Za-z0-9_-]+)",
+    "ssc": "session_code=([A-Za-z0-9_-]+)",
+    "sex": "execution=([A-Za-z0-9_-]+)",
+    "sas": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/consumer/login-actions/authenticate?session_code={{ssc}}&execution={{sex}}&client_id=app&tab_id={{stab}}&client_data={{scd}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sas}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=lk&password=pw&credentialId=",
+   "capture": {
+    "idlk": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    },
+    "kslk": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_SESSION=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/consumer/protocol/openid-connect/auth?response_type=code&client_id=app&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcallback&scope=openid&state=st1&kc_idp_hint=sckf&kc_action=UPDATE_PASSWORD",
+   "capture": {
+    "auth": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "bl": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{bl}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{auth}}"
+   },
+   "capture": {
+    "q": {
+     "header": "Location",
+     "regex": "\\?(.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/provider/protocol/openid-connect/auth?{{q}}",
+   "capture": {
+    "ptab": "tab_id=([A-Za-z0-9_-]+)",
+    "pcd": "client_data=([A-Za-z0-9_-]+)",
+    "psc": "session_code=([A-Za-z0-9_-]+)",
+    "pex": "execution=([A-Za-z0-9_-]+)",
+    "pauth": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/provider/login-actions/authenticate?session_code={{psc}}&execution={{pex}}&client_id=brokerapp&tab_id={{ptab}}&client_data={{pcd}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{pauth}}",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=lk&password=pw&credentialId=",
+   "capture": {
+    "eq": {
+     "header": "Location",
+     "regex": "\\?(.*)$"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/consumer/broker/sckf/endpoint?{{eq}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{auth}}"
+   },
+   "capture": {
+    "n1": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/.*)$"
+    }
+   }
+  },
+  {
+   "sleep_ms": 2100
   },
   {
    "port": "http",

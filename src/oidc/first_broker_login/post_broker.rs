@@ -275,6 +275,7 @@ async fn process(
         path: PATH,
         flow_exceptions: Vec::new(),
         set_cookies: Vec::new(),
+        forwarded_info: None,
     };
     let result = Box::pin(super::drive(
         &mut run,
