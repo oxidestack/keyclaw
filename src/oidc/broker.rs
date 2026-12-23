@@ -39,6 +39,42 @@ use crate::users::User;
 const IDENTITY_PROVIDER_LOGIN: &str = "IDENTITY_PROVIDER_LOGIN";
 /// `OIDCIdentityProvider.BROKER_NONCE_PARAM` (a client note).
 const BROKER_NONCE: &str = "BROKER_NONCE";
+/// `UserStorageManager.addFederatedIdentity` of an account linking: the identity's row (its token unless the provider
+/// stores none), which also reaches the workflows' event listener. `Some` is the workflows' own refusal.
+pub(super) async fn add_federated_identity(
+    realm: &Realm,
+    idp: &IdentityProvider,
+    user: &User,
+    identity: &Identity,
+) -> Result<Option<Response>, String> {
+    let token = (idp.store_token != Some(false))
+        .then(|| identity.token.clone())
+        .flatten();
+    let writes = vec![crate::store::Write::Insert {
+        table: "federated_identity",
+        values: vec![
+            ("identity_provider", json!(idp.alias)),
+            ("realm_id", json!(realm.id)),
+            ("federated_user_id", json!(identity.id)),
+            ("federated_username", json!(identity.username)),
+            ("token", token.map_or(Value::Null, Value::String)),
+            ("user_id", json!(user.id)),
+        ],
+    }];
+    let workflow_events = match crate::workflows::engine::prepare(realm, &writes, Vec::new()).await
+    {
+        Ok(events) => events,
+        Err(response) => return Ok(Some(response)),
+    };
+    crate::store::backend().execute(&writes).await?;
+    if let Err(response) =
+        crate::workflows::engine::submit_or_timeout(&realm.id, workflow_events).await
+    {
+        return Ok(Some(response));
+    }
+    Ok(None)
+}
+
 /// `AbstractOAuth2IdentityProvider.BROKER_CODE_CHALLENGE_PARAM` / `_METHOD_PARAM` (client notes).
 const BROKER_CODE_CHALLENGE: &str = "BROKER_CODE_CHALLENGE";
 const BROKER_CODE_CHALLENGE_METHOD: &str = "BROKER_CODE_CHALLENGE_METHOD";
@@ -73,6 +109,21 @@ pub async fn handle(request: &Request) -> Option<Response> {
         return Some(answer);
     }
     match (resource, request.method.as_str()) {
+        // `clientInitiatedAccountLinking`; its CORS preflight is closed off.
+        ("link", "OPTIONS") => return Some(super::broker_link::preflight_closed(&realm)),
+        ("link", "GET") => {
+            return Some(
+                match boxed(|| super::broker_link::client_initiated_link(request, &realm, &alias))
+                    .await
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        super::log_uncaught(&e);
+                        crate::theme::resources::server_error(&realm, "unknown_error")
+                    }
+                },
+            );
+        }
         ("login", "GET" | "POST") => {
             let mut event = EventBuilder::new(&realm, request);
             event.event(IDENTITY_PROVIDER_LOGIN);
@@ -460,6 +511,29 @@ async fn perform_login(
     Ok(headers.redirect_with(realm, 303, &location, false))
 }
 
+/// `IdentityBrokerService.performClientInitiatedAccountLogin`: the provider's authorization URL for the tab, whose
+/// code the URL's state carries. `Err` is an exception of the upstream's `redirectToErrorPage` kind.
+pub(crate) fn client_initiated_login(
+    request: &Request,
+    realm: &Realm,
+    alias: &str,
+    tab: &mut AuthSession,
+) -> Result<String, String> {
+    let idp = realm
+        .identity_providers
+        .iter()
+        .find(|i| i.alias.as_deref() == Some(alias))
+        .cloned()
+        .ok_or_else(|| format!("Identity Provider [{alias}] not found."))?;
+    if !crate::realm::idps::is_oidc_broker(&idp.provider_id) && idp.provider_id != OAUTH2 {
+        return Err(format!(
+            "the account linking of a {} provider is not supported",
+            idp.provider_id
+        ));
+    }
+    Ok(authorization_url(request, realm, &idp, tab))
+}
+
 /// `SAMLIdentityProvider.performLogin` for the tab, saved afterwards: `getOrGenerateCode` for the state's
 /// code; `supportsLongStateParameter()` is false for SAML, so no client data in the `RelayState`.
 async fn saml_perform_login(
@@ -777,6 +851,32 @@ async fn auth_response(
     if let Some(error) = q.first("error") {
         log_redirect_error("Redirection URL contains an error", request, idp);
         let alias = idp.alias.clone().unwrap_or_default();
+        // `callback.cancelled` / `callback.error` of an account linking (`isDoingAccountLinking`).
+        let retry = error == "temporarily_unavailable"
+            && q.first("error_description") == Some("authentication_expired");
+        if !retry {
+            match super::broker_link::doing_account_linking(&root, &tab, &client, &alias) {
+                super::broker_link::Linking::No => {}
+                super::broker_link::Linking::Expired => {
+                    save_untouched(&mut root, tab);
+                    return Ok(super::broker_link::session_expired(request, realm));
+                }
+                super::broker_link::Linking::Yes => {
+                    event.detail("identity_provider", Some(&alias));
+                    let failure = match error {
+                        "access_denied" => None,
+                        "login_required" | "interaction_required" => Some(error),
+                        _ => Some("identityProviderUnexpectedErrorMessage"),
+                    };
+                    return boxed(|| {
+                        super::broker_link::finish_without_link(
+                            request, realm, &client, root, tab, failure, event,
+                        )
+                    })
+                    .await;
+                }
+            }
+        }
         return match error {
             "access_denied" => {
                 // `cancelled`: the browser flow again with the message.
@@ -1791,6 +1891,22 @@ async fn authenticated(
     if found.is_none() && idp.provider_id == crate::realm::idps::LEGACY_ID_IDP {
         found = user_by_federated_identity(realm, &alias, LEGACY_ID).await?;
         via_legacy = found.is_some();
+    }
+    // `isDoingAccountLinking`: a `kc_action=idp_link` or a client-initiated link asked for this login.
+    match super::broker_link::doing_account_linking(&root, &tab, client, &alias) {
+        super::broker_link::Linking::No => {}
+        super::broker_link::Linking::Expired => {
+            save_untouched(&mut root, tab);
+            return Ok(super::broker_link::session_expired(request, realm));
+        }
+        super::broker_link::Linking::Yes => {
+            return boxed(|| {
+                super::broker_link::perform_account_linking(
+                    request, realm, idp, client, root, tab, identity, found, cookies, event,
+                )
+            })
+            .await;
+        }
     }
     let Some(user) = found else {
         // Another provider's first broker login is in progress: this one is nested in it (`ctx0 != null`).

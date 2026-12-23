@@ -299,6 +299,14 @@ pub const LAST_PROCESSED_EXECUTION: &str = "last.processed.execution";
 const SSO_AUTH: &str = "SSO_AUTH";
 /// `Constants.KC_ACTION_MAX_AGE`.
 const KC_ACTION_MAX_AGE: i64 = 300;
+/// `IdentityBrokerService.LINKING_IDENTITY_PROVIDER`: the auth note that names the linking a brokered login is for.
+pub(crate) const LINKING_IDENTITY_PROVIDER: &str = "LINKING_IDENTITY_PROVIDER";
+/// `IdpLinkAction.KC_ACTION_LINKING_IDENTITY_PROVIDER`: the auth note of a linking the `idp_link` action started.
+pub(crate) const KC_ACTION_LINKING_IDENTITY_PROVIDER: &str = "kc_action_linking_identity_provider";
+/// `IdpLinkAction.IDP_LINK_STATUS` / `IDP_LINK_ERROR`: the broker's outcome for the action (`SUCCESS`, `CANCELLED`,
+/// `ERROR` with the serialized `FormMessage`).
+pub(crate) const IDP_LINK_STATUS: &str = "idp_link_status";
+pub(crate) const IDP_LINK_ERROR: &str = "idp_link_error";
 
 fn remove_client_note(tab: &mut AuthSession, name: &str) {
     tab.client_notes.retain(|(k, _)| k != name);
@@ -1678,7 +1686,7 @@ async fn process(
     ) {
         return Ok(response);
     }
-    let mut phase = Phase {
+    let phase = Phase {
         request,
         realm,
         client,
@@ -1687,6 +1695,22 @@ async fn process(
         state,
         user,
     };
+    boxed(|| process_phase(phase, &q, action, action_request, cookies, headers, event)).await
+}
+
+/// `LoginActionsService.processRequireAction` after its session checks: the locale parameter, the required action's
+/// `processAction` (or the next action after authentication when no action was posted). The broker's account linking
+/// ([`resume_idp_link`]) runs it for the action the confirmation started.
+async fn process_phase(
+    mut phase: Phase<'_>,
+    q: &Params,
+    action: Option<&str>,
+    action_request: bool,
+    mut cookies: Cookies<'_>,
+    mut headers: Headers,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    let (request, realm) = (phase.request, phase.realm);
     if action_request && (action.is_none() || action != phase.tab.execution.as_deref()) {
         // "required action doesn't match current required action".
         let current = phase.tab.execution.clone();
@@ -1738,7 +1762,8 @@ async fn process(
             match outcome {
                 Some(messages) => {
                     headers.cookies(cookies);
-                    let response = boxed(|| update_password_page(&mut phase, messages, headers, true)).await;
+                    let response =
+                        boxed(|| update_password_page(&mut phase, messages, headers, true)).await;
                     phase.save();
                     Ok(response)
                 }
@@ -1829,7 +1854,8 @@ async fn process(
                     message: "emailVerifySendCooldown".into(),
                     parameters: vec![remaining.to_string()],
                 };
-                let response = boxed(|| verify_email_page(&mut phase, vec![message], headers, true)).await;
+                let response =
+                    boxed(|| verify_email_page(&mut phase, vec![message], headers, true)).await;
                 phase.save();
                 return Ok(response);
             }
@@ -1852,7 +1878,8 @@ async fn process(
                 );
             }
             headers.cookies(cookies);
-            let response = boxed(|| verify_email_process(&mut phase, event, headers, true, false)).await?;
+            let response =
+                boxed(|| verify_email_process(&mut phase, event, headers, true, false)).await?;
             phase.save();
             Ok(response)
         }
@@ -1909,7 +1936,13 @@ async fn process(
                 webauthn_register::Outcome::Retry(retry) => {
                     headers.cookies(cookies);
                     let response = boxed(|| {
-                        webauthn_register::challenge(&mut phase, &action, Some(retry), headers, true)
+                        webauthn_register::challenge(
+                            &mut phase,
+                            &action,
+                            Some(retry),
+                            headers,
+                            true,
+                        )
                     })
                     .await;
                     phase.save();
@@ -1936,12 +1969,10 @@ async fn process(
                 }
             }
         }
-        // `IdpLinkAction.processAction`: the confirmation redirects to the identity provider
-        // (`IdentityBrokerService.performClientInitiatedAccountLogin`), brokered login.
-        "idp_link" => Err(
-            "java.lang.UnsupportedOperationException: idp_link needs brokered login (client-initiated account linking)"
-                .into(),
-        ),
+        "idp_link" => {
+            phase.state.set_note(LAST_PROCESSED_EXECUTION, &action);
+            boxed(|| idp_link_action(phase, cookies, headers, event)).await
+        }
         // `RequiredActionFactory` not found: `actionProviderNull`, the error page.
         _ if !FACTORY_IDS.iter().any(|f| f.eq_ignore_ascii_case(&action)) => {
             event.error("invalid_code");
@@ -3489,6 +3520,140 @@ async fn idp_link_display_name(
     Ok(Some(
         crate::theme::login_forms::IdentityProviderView::of(idp).shown_name(),
     ))
+}
+
+/// `IdpLinkAction.processAction`. The first request (the user confirmed) redirects to the identity provider
+/// (`IdentityBrokerService.performClientInitiatedAccountLogin`) with the linking notes set; the request the broker
+/// makes on its own behalf after the provider answered ([`resume_idp_link`]) finds the outcome in
+/// [`IDP_LINK_STATUS`].
+async fn idp_link_action(
+    mut phase: Phase<'_>,
+    cookies: Cookies<'_>,
+    mut headers: Headers,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    let (request, realm) = (phase.request, phase.realm);
+    if phase.state.note(KC_ACTION_LINKING_IDENTITY_PROVIDER) != Some("true") {
+        let alias = phase
+            .tab
+            .note(KC_ACTION_PARAMETER)
+            .unwrap_or_default()
+            .to_owned();
+        let note = format!("{}{}{}", phase.root.id, phase.client.client_id, alias);
+        phase.state.set_note(LINKING_IDENTITY_PROVIDER, &note);
+        phase
+            .state
+            .set_note(KC_ACTION_LINKING_IDENTITY_PROVIDER, "true");
+        // `clientSessionCode.setAction(AUTHENTICATE)`.
+        phase.tab.action = "AUTHENTICATE".to_owned();
+        let location =
+            crate::oidc::broker::client_initiated_login(request, realm, &alias, &mut phase.tab)?;
+        headers.cookies(cookies);
+        let response = headers.redirect_with(realm, 303, &location, true);
+        phase.save();
+        return Ok(response);
+    }
+    event.event("FEDERATED_IDENTITY_LINK");
+    let status = phase.state.note(IDP_LINK_STATUS).map(str::to_owned);
+    let error = phase.state.note(IDP_LINK_ERROR).map(str::to_owned);
+    phase.state.remove_note(KC_ACTION_LINKING_IDENTITY_PROVIDER);
+    phase.state.remove_note(IDP_LINK_STATUS);
+    phase.state.remove_note(IDP_LINK_ERROR);
+    let action = "idp_link".to_owned();
+    match status.as_deref() {
+        Some("SUCCESS") => {
+            event.success();
+            init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
+            event.event("LOGIN");
+            phase.state.remove_required_action(&action);
+            remove_user_required_action(&mut phase.user, &action).await?;
+            set_kc_action_status(&mut phase.tab, &action, "success");
+            phase.tab.execution = None;
+            next_action_after_authentication(phase, cookies, headers, event, true).await
+        }
+        Some("CANCELLED") => {
+            set_kc_action_status(&mut phase.tab, &action, "cancelled");
+            event.send_copy(|e| e.error("rejected_by_user"));
+            init_login_event(event, &phase.root.id, &phase.tab, Some(&phase.user));
+            event.event("LOGIN");
+            phase.tab.execution = None;
+            next_action_after_authentication(phase, cookies, headers, event, true).await
+        }
+        Some("ERROR") => {
+            // `errorPage`: the serialized `FormMessage` as a `400` error page, the message the event's error.
+            let message: Value =
+                serde_json::from_str(error.as_deref().unwrap_or("null")).map_err(|_| {
+                    format!("Unexpected error when deserialization of error: {error:?}")
+                })?;
+            let key = message["message"].as_str().unwrap_or_default().to_owned();
+            let parameters: Vec<String> = message["parameters"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|p| p.as_str().unwrap_or_default().to_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            event.error(&key);
+            headers.cookies(cookies);
+            let mut forms = boxed(|| forms_for(&phase, false)).await?;
+            forms.messages = vec![FormMessage {
+                field: None,
+                message: key,
+                parameters,
+            }];
+            forms.message_type = MessageType::Error;
+            forms.status = Some(400);
+            // `BrowserHistoryHelper` after the broker's own request, as after a form `POST`.
+            let history = required_action_url(
+                request,
+                realm,
+                &phase.tab,
+                None,
+                phase.tab.execution.as_deref(),
+            );
+            let response = error_page(request, realm, headers, forms, 400, Some(history));
+            phase.save_untouched();
+            Ok(response)
+        }
+        _ => {
+            // `context.failure(INVALID_REQUEST)`.
+            event.error("invalid_request");
+            Err("java.lang.IllegalStateException: Not found IDP_LINK_STATUS even if redirect to IDP was already triggered".into())
+        }
+    }
+}
+
+/// `IdentityBrokerService.redirectAfterIDPLinking` of a linking the `idp_link` action started: the broker answers
+/// what `LoginActionsService.requiredActionPOST` answers for the action, on the broker's own event.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn resume_idp_link(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    root: RootSession,
+    mut tab: AuthSession,
+    state: TabState,
+    user: User,
+    cookies: Cookies<'_>,
+    event: &mut EventBuilder,
+) -> Result<Response, String> {
+    tab.action = REQUIRED_ACTIONS.to_owned();
+    tab.execution = Some("idp_link".to_owned());
+    tab.active_code = Some(auth_session::new_code());
+    let mut headers = Headers::default();
+    headers.push("Cache-Control", NO_BACK_BUTTON);
+    let phase = Phase {
+        request,
+        realm,
+        client,
+        root,
+        tab,
+        state,
+        user,
+    };
+    let q = query(request);
+    process_phase(phase, &q, Some("idp_link"), true, cookies, headers, event).await
 }
 
 // ---------------------------------------------------------------------------------------------------------------
