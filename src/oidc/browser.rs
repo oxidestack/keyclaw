@@ -3353,6 +3353,12 @@ pub async fn finish(
     .await
 }
 
+/// `Integer.parseInt(authSession.getClientNote(AUTH_TIME_BROKER))` of `finishedRequiredActions`: the `auth_time` the
+/// identity provider reported to a login with `passMaxAge`.
+fn broker_auth_time(tab: &AuthSession) -> Option<i64> {
+    tab.note(super::broker::AUTH_TIME_BROKER)?.parse().ok()
+}
+
 /// [`finish`] whose `LOGIN` event carries the flow's `auth_method` and `redirect_uri` details (`flow_details`) or not:
 /// `IdentityBrokerService.finishBrokerAuthentication`'s event never had them (`afterFirstBrokerLogin` removes
 /// `auth_method`).
@@ -3454,7 +3460,7 @@ pub async fn finish_with(
                         )
                         .await?,
                     );
-                    let auth_time = now.to_string();
+                    let auth_time = broker_auth_time(&tab).unwrap_or(now).to_string();
                     // `CookieAuthenticator`: only a step-up (the SSO session's user, no forced re-authentication)
                     // merges the previous user session's note, with the cookie execution; `prompt=login`/`max_age`
                     // is `attempted` before that merge and keeps only this flow's executions.
@@ -3492,14 +3498,21 @@ pub async fn finish_with(
                     store::backend().execute(&writes).await?;
                     session_ip = Some(stored.ip_address.clone());
                     // `createLoginCookie` follows the kept session's own `rememberMe`.
-                    (user, stored.id.clone(), None, now, stored.remember_me)
+                    (
+                        user,
+                        stored.id.clone(),
+                        None,
+                        auth_time.parse().unwrap_or(now),
+                        stored.remember_me,
+                    )
                 }
                 other => {
                     if other.is_some() {
                         writes.extend(session::remove_user_session_writes(root_id, false));
                     }
                     let mut notes = JMap::new();
-                    notes.insert("AUTH_TIME".to_owned(), JValue::str(now.to_string()));
+                    let auth_time = broker_auth_time(&tab).unwrap_or(now);
+                    notes.insert("AUTH_TIME".to_owned(), JValue::str(auth_time.to_string()));
                     notes.insert(
                         "authenticators-completed".to_owned(),
                         JValue::str(completed),
@@ -3535,7 +3548,7 @@ pub async fn finish_with(
                         tab.attempted_username.as_deref().unwrap_or(&user.username),
                     );
                     session_ip = Some(new_session.ip_address.clone());
-                    (user, root_id.to_owned(), None, now, remember)
+                    (user, root_id.to_owned(), None, auth_time, remember)
                 }
             }
         }

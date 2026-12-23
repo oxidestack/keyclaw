@@ -37,6 +37,8 @@ use crate::users::User;
 
 /// `IdentityBrokerService`'s event type.
 const IDENTITY_PROVIDER_LOGIN: &str = "IDENTITY_PROVIDER_LOGIN";
+/// `AuthenticationManager.AUTH_TIME_BROKER` (a client note): the provider's `auth_time`, the session's `AUTH_TIME`.
+pub(crate) const AUTH_TIME_BROKER: &str = "AUTH_TIME_BROKER";
 /// `OIDCIdentityProvider.BROKER_NONCE_PARAM` (a client note).
 const BROKER_NONCE: &str = "BROKER_NONCE";
 /// `UserStorageManager.addFederatedIdentity` of an account linking: the identity's row (its token unless the provider
@@ -110,20 +112,17 @@ pub async fn handle(request: &Request) -> Option<Response> {
     }
     match (resource, request.method.as_str()) {
         // `clientInitiatedAccountLinking`; its CORS preflight is closed off.
-        ("link", "OPTIONS") => return Some(super::broker_link::preflight_closed(&realm)),
-        ("link", "GET") => {
-            return Some(
-                match boxed(|| super::broker_link::client_initiated_link(request, &realm, &alias))
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(e) => {
-                        super::log_uncaught(&e);
-                        crate::theme::resources::server_error(&realm, "unknown_error")
-                    }
-                },
-            );
-        }
+        ("link", "OPTIONS") => Some(super::broker_link::preflight_closed(&realm)),
+        ("link", "GET") => Some(
+            match boxed(|| super::broker_link::client_initiated_link(request, &realm, &alias)).await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    super::log_uncaught(&e);
+                    crate::theme::resources::server_error(&realm, "unknown_error")
+                }
+            },
+        ),
         ("login", "GET" | "POST") => {
             let mut event = EventBuilder::new(&realm, request);
             event.event(IDENTITY_PROVIDER_LOGIN);
@@ -633,6 +632,12 @@ fn authorization_url(
         .unwrap_or_else(auth_session::new_code);
     tab.active_code = Some(code.clone());
     let state = encoded_state(&code, tab);
+    // `supportsLongStateParameter`: `requiresShortStateParameter` leaves the client data out of the state.
+    let state = if config_true(idp, "requiresShortStateParameter") {
+        state.splitn(4, '.').take(3).collect::<Vec<_>>().join(".")
+    } else {
+        state
+    };
     let oauth2 = idp.provider_id == OAUTH2;
     // `AbstractOAuth2IdentityProvider.createAuthorizationUrl` takes the configured scope as it is; the OpenID Connect
     // provider's constructor makes it start with `openid`.
@@ -960,6 +965,12 @@ async fn auth_response(
         }
         Err(Failure::Answer(r)) => return Ok(r),
     };
+    // `AUTH_TIME_BROKER`: with `passMaxAge`, the provider's `auth_time` is the new session's `AUTH_TIME`.
+    if config_true(idp, "passMaxAge")
+        && let Some(auth_time) = identity.id_token.get("auth_time")
+    {
+        tab.set_note(AUTH_TIME_BROKER, &java_string(auth_time));
+    }
     boxed(|| {
         authenticated(
             request, realm, idp, &client, root, tab, identity, None, event,
