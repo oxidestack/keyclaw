@@ -108,6 +108,11 @@ async fn page(
 /// `UsernamePasswordForm.action` with `PasswordForm.validateForm` (`validatePassword(context, user, formData,
 /// false)`): `Some` page for a failed validation; otherwise the execution succeeded. The caller handles `cancel`.
 pub(super) async fn action(run: &mut Run<'_>, e: &Execution) -> Result<Option<Challenge>, String> {
+    if e.authenticator.as_deref() == Some("auth-username-password-form")
+        && existing::flow_user(run).await?.is_none()
+    {
+        return action_without_user(run, e).await;
+    }
     let user = user(run).await?;
     let posted = Params(crate::oidc::form(run.request));
     let failed = match validate(run, &user, &posted).await? {
@@ -164,4 +169,80 @@ async fn validate(
     }
     run.state.set_note(PASSWORD_VALIDATED, "true");
     Ok(None)
+}
+
+/// `UsernamePasswordForm.authenticate` with no user in the flow: `login.ftl` with the username field, the realm's
+/// registration link, the brokers but the one being brokered (the first broker login's `getExistingIDP`).
+pub(super) async fn authenticate_without_user(
+    run: &mut Run<'_>,
+    e: &Execution,
+) -> Result<Walked, String> {
+    run.state.remove_note(USER_SET_BEFORE);
+    let response = page_without_user(run, e, None).await?;
+    Ok(Walked::Challenge(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
+}
+
+/// `USER_SET_BEFORE_USERNAME_PASSWORD_AUTH`.
+const USER_SET_BEFORE: &str = "USER_SET_BEFORE_USERNAME_PASSWORD_AUTH";
+
+async fn page_without_user(
+    run: &mut Run<'_>,
+    e: &Execution,
+    error: Option<(&str, &str)>,
+) -> Result<Response, String> {
+    let passkeys = existing::conditional_ui(run, None).await?;
+    let alias = run.context.alias();
+    let first = run.path != super::post_broker::PATH;
+    let providers: Vec<_> = crate::oidc::browser::login_providers(run.realm)
+        .into_iter()
+        .filter(|p| !first || p.alias != alias)
+        .collect();
+    let mut typed: Vec<(String, String)> = Vec::new();
+    for (k, v) in crate::oidc::form(run.request) {
+        if k != "password" && !typed.iter().any(|(t, _)| *t == k) {
+            typed.push((k, v));
+        }
+    }
+    Ok(super::form_page(run, &e.id, Page::Login, |forms| {
+        forms.attributes.extend(passkeys);
+        forms.identity_providers = providers;
+        if error.is_some() {
+            forms.form_data.extend(typed);
+        }
+        if let Some((field, message)) = error {
+            forms.messages = vec![FormMessage {
+                field: Some(field.to_owned()),
+                message: message.to_owned(),
+                parameters: Vec::new(),
+            }];
+            forms.message_type = MessageType::Error;
+        }
+    })
+    .await)
+}
+
+/// `UsernamePasswordForm.action` with no user in the flow (`validateUserAndPassword`): `Some` page for a failed
+/// validation; otherwise the form's user is the flow's and the execution succeeded. The caller handles `cancel`.
+async fn action_without_user(
+    run: &mut Run<'_>,
+    e: &Execution,
+) -> Result<Option<Challenge>, String> {
+    let posted = Params(crate::oidc::form(run.request));
+    let (field, message) = match existing::validate(run, &posted).await? {
+        Ok(user) => {
+            run.state.user_id = Some(user.id);
+            mark_completed(run.state, &e.id);
+            return Ok(None);
+        }
+        Err(failed) => failed,
+    };
+    run.challenge_once = field == "global" && message.ends_with("ExistsMessage");
+    let response = page_without_user(run, e, Some((field, message))).await?;
+    Ok(Some(Challenge {
+        execution: e.id.clone(),
+        response,
+    }))
 }

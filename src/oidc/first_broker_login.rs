@@ -44,6 +44,7 @@ use crate::theme::login_forms::{
 use crate::user_profile::{self as up, Profile};
 
 mod existing;
+mod identity_first;
 mod other_browser;
 mod override_link;
 mod password_form;
@@ -588,6 +589,7 @@ async fn process(
 ) -> Result<Response, String> {
     let (root_at_start, tab_at_start) = (root.clone(), tab.clone());
     let mut history = History::Keep;
+    let mut set_cookies = Vec::new();
     let failure = match boxed(|| {
         process_flow(
             request,
@@ -598,12 +600,13 @@ async fn process(
             event,
             code_checks,
             &mut history,
+            &mut set_cookies,
         )
     })
     .await
     {
         Err(failure) => failure,
-        answer => return answer,
+        answer => return answer.map(|r| with_cookies(r, set_cookies)),
     };
     match answer_exception(
         request,
@@ -617,7 +620,7 @@ async fn process(
     )
     .await
     {
-        Some(page) => Ok(page),
+        Some(page) => Ok(with_cookies(page, set_cookies)),
         None => Err(failure),
     }
 }
@@ -643,7 +646,11 @@ pub(super) async fn answer_exception(
                 "KC-SERVICES0013: Failed authentication: {failure}"
             ));
             event.error(error);
-            event.error(error);
+            // The second error is not stored after an `ldap` import that an email conflict refused (recorded:
+            // `ldap_duplicate_passthrough_first_broker`).
+            if !failure.contains("from LDAP because email") {
+                event.error(error);
+            }
             vec![message]
         }
         BrowserException::List(list) => {
@@ -713,6 +720,7 @@ async fn process_flow(
     event: &mut EventBuilder,
     code_checks: bool,
     history: &mut History,
+    set_cookies: &mut Vec<String>,
 ) -> Result<Response, String> {
     let client = realm
         .any_client_by_id(&tab.client_uuid)
@@ -873,6 +881,8 @@ async fn process_flow(
         )
     })
     .await;
+    // The cookies the flow's authenticators set go on whatever answers, the exception page too.
+    *set_cookies = std::mem::take(&mut run.set_cookies);
     if let Err(failure) = &result
         && is_browser_exception(failure)
     {
@@ -993,6 +1003,24 @@ async fn drive(
                         return Ok(page);
                     }
                 }
+                Some("auth-username-form") => {
+                    if existing::cancelled(run) {
+                        // `UsernamePasswordForm.action`'s `cancelLogin`: the tab is gone.
+                        return Ok(existing::cancel_login(run));
+                    }
+                    if let Some(page) = boxed(|| identity_first::username_action(run, e)).await? {
+                        let page = finish_challenge(run, page);
+                        save_tab(root, run.tab.clone());
+                        return Ok(page);
+                    }
+                }
+                Some("reset-credentials-choose-user") => {
+                    if let Some(page) = boxed(|| identity_first::choose_action(run, e)).await? {
+                        let page = finish_challenge(run, page);
+                        save_tab(root, run.tab.clone());
+                        return Ok(page);
+                    }
+                }
                 Some("idp-confirm-override-link") => override_link::action(run, e)?,
                 other => {
                     return Err(format!(
@@ -1028,6 +1056,10 @@ async fn drive(
             let page = finish_challenge(run, page);
             save_tab(root, run.tab.clone());
             Ok(page)
+        }
+        // `AuthenticationProcessor.authenticateOnly`: a flow that ended without a user is `UNKNOWN_USER`.
+        Walked::Successful if run.state.user_id.is_none() => {
+            Err(flow_exception(FlowError::UnknownUser, ""))
         }
         Walked::Successful if run.path == post_broker::PATH => {
             run.context.save(run.state);
@@ -1478,8 +1510,8 @@ async fn deny_access(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String>
 /// re-authenticates (`prompt=login`, `max_age` past the session's `AUTH_TIME`) or an organization's scope is requested
 /// (attempted); else the `SSO_AUTH` note is set and the execution succeeds.
 ///
-/// Not ported on a broker flow: the step-up of `acr_values` (the requested level of the flow's conditions against the
-/// session's `LOA_MAP`), which a broker flow does not carry.
+/// The step-up of `acr_values` (the requested level against the session's `LOA_MAP`) and a `kc_action`'s maximum
+/// authentication age attempt the execution too.
 async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
     let mut cookies = crate::oidc::cookies::Cookies::new(run.request, run.realm);
     let Some(sso) =
@@ -1516,10 +1548,38 @@ async fn cookie(run: &mut Run<'_>, e: &Execution) -> Result<Walked, String> {
         .tab
         .note("max_age")
         .and_then(|m| m.parse::<i64>().ok())
-        .is_some_and(|m| auth_time + m < crate::clock::current_time());
+        .is_some_and(|m| auth_time + m < crate::clock::current_time())
+        || super::login_actions::required_actions::kc_action_reauthentication(
+            run.realm, run.tab, auth_time,
+        )
+        .await?;
+    // The step-up state of the authentication: the levels of the SSO session against the level the request asks for
+    // (the flow's conditions give the levels' max ages).
+    let mut acr_store = browser::acr_store(&run.root_id, run.tab);
+    acr_store.set_map_from_user_session(
+        sso.session
+            .notes
+            .get(super::acr::LOA_MAP)
+            .and_then(serde_json::Value::as_str),
+    );
+    let max_ages = super::acr::flow_max_ages(run.flow, run.configs);
+    acr_store.kc_action = Some(super::acr::kc_action_level(
+        run.tab,
+        &sso.user,
+        run.flow,
+        run.configs,
+    ));
     if forced || expired {
+        // Full re-authentication: no level.
         return Ok(Walked::NotSuccessful);
     }
+    let previous = acr_store.highest_previous(&max_ages);
+    acr_store.set_current(previous);
+    if acr_store.requested_level() > previous {
+        // Step-up: the cookie alone is not enough, other authentications must follow.
+        return Ok(Walked::NotSuccessful);
+    }
+    browser::save_acr_store(&run.root_id, &run.tab.tab_id, &acr_store);
     if super::organization::is_organization_context(run.realm, run.tab).await? {
         run.state.set_note(super::acr::SSO_AUTH, "true");
         return Ok(Walked::NotSuccessful);
@@ -1646,6 +1706,10 @@ async fn execute_unprocessed(run: &mut Run<'_>, e: &Execution) -> Result<Walked,
         Some("auth-password-form") => boxed(|| password_form::authenticate(run, e)).await,
         Some("deny-access-authenticator") => boxed(|| deny_access(run, e)).await,
         Some("auth-cookie") => boxed(|| cookie(run, e)).await,
+        Some("auth-username-form") => boxed(|| identity_first::username_authenticate(run, e)).await,
+        Some("reset-credentials-choose-user") => {
+            boxed(|| identity_first::choose_authenticate(run, e)).await
+        }
         Some(other) if other_browser::handles(run, other) => {
             boxed(|| other_browser::authenticate(run, e, other)).await
         }

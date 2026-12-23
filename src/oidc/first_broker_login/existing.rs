@@ -41,7 +41,7 @@ const VERIFY_EMAIL_KEY: &str = "VERIFY_EMAIL_KEY";
 /// `AuthenticationManager.PASSWORD_VALIDATED` (as `required_actions` keeps it).
 pub(super) const PASSWORD_VALIDATED: &str = "PASSWORD_VALIDATED";
 /// `Details.REMEMBER_ME` as the browser flow keeps it in the tab's state.
-const REMEMBER_ME: &str = "remember_me";
+pub(super) const REMEMBER_ME: &str = "remember_me";
 
 /// `ExistingUserInfo`.
 struct ExistingUserInfo {
@@ -950,13 +950,14 @@ pub(super) async fn log_failure(run: &mut Run<'_>, user_id: &str) -> Result<(), 
     Ok(())
 }
 
-/// `validateUserAndPassword` without a user set before the form (`getUserFromForm`, `validatePassword`,
-/// `validateUser`): the user, or the field and message of the challenge.
-async fn validate(
+/// `getUserFromForm` (`AbstractUsernameFormAuthenticator`): the user the form's username or email names, or the field
+/// and message of the challenge (`invalid` is the authenticator's `getDefaultChallengeMessage`); a read-only user
+/// federation's user is disabled.
+pub(super) async fn lookup_user(
     run: &mut Run<'_>,
     posted: &Params,
+    invalid: &'static str,
 ) -> Result<Result<User, (&'static str, &'static str)>, String> {
-    const INVALID_USER: &str = "invalidUserMessage";
     let realm = run.realm;
     let username = posted.first("username").unwrap_or_default();
     if username.is_empty() {
@@ -967,7 +968,7 @@ async fn validate(
         {
             attack_detection::failed_login_after(realm, run.request, &u.id, run.event).await?;
         }
-        return Ok(Err(("username", INVALID_USER)));
+        return Ok(Err(("username", invalid)));
     }
     let username = username.trim();
     run.event.detail("username", Some(username));
@@ -987,7 +988,7 @@ async fn validate(
         Ok(None) => {
             crate::oidc::password::dummy_hash(realm);
             run.event.error("user_not_found");
-            return Ok(Err(("username", INVALID_USER)));
+            return Ok(Err(("username", invalid)));
         }
         Err(crate::users::Duplicate::Email) => {
             run.event.error("email_in_use");
@@ -1009,6 +1010,21 @@ async fn validate(
     if crate::admin::users::read_only(realm, &user).await? {
         user.enabled = false;
     }
+    Ok(Ok(user))
+}
+
+/// `validateUserAndPassword` without a user set before the form (`getUserFromForm`, `validatePassword`,
+/// `validateUser`): the user, or the field and message of the challenge.
+pub(super) async fn validate(
+    run: &mut Run<'_>,
+    posted: &Params,
+) -> Result<Result<User, (&'static str, &'static str)>, String> {
+    const INVALID_USER: &str = "invalidUserMessage";
+    let realm = run.realm;
+    let user = match lookup_user(run, posted, INVALID_USER).await? {
+        Ok(user) => user,
+        Err(failed) => return Ok(Err(failed)),
+    };
     let pass = posted.first("password").unwrap_or_default();
     if pass.is_empty() {
         run.event
