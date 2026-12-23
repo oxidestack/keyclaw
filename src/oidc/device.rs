@@ -375,6 +375,30 @@ async fn device_request(
             .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
         return Ok(answer);
     }
+    // `triggerOnEvent(new DeviceAuthorizationRequestContext(request, formParams))`.
+    {
+        use crate::realm::client_policies as cp;
+        let facts = cp::ClientFacts::of(realm, client);
+        let mut trigger = cp::Trigger::new(cp::Event::DeviceAuthorizationRequest);
+        trigger.client = Some(&facts);
+        match cp::run(realm, &mut trigger) {
+            Ok(_) => {}
+            Err(cp::Refusal::Runtime(message)) => return Err(message),
+            Err(cp::Refusal::Policy { error, detail }) => {
+                event
+                    .detail(details::REASON, Some(details::CLIENT_POLICY_ERROR))
+                    .detail(details::CLIENT_POLICY_ERROR, Some(&error))
+                    .detail(details::CLIENT_POLICY_ERROR_DETAIL, Some(&detail));
+                event.error(&error);
+                // `CacheControlUtil.noBackButtonCacheControlHeader` ran before the check.
+                let mut answer = refuse(request, realm, 400, &error, &detail);
+                answer
+                    .headers
+                    .insert(0, ("Cache-Control", NO_BACK_BUTTON.to_owned()));
+                return Ok(answer);
+            }
+        }
+    }
     let expires_in = config_number(
         realm,
         client,
@@ -950,6 +974,21 @@ async fn process<'a>(
         event.error("user_session_not_found");
         return Ok(Answer::error(400, "invalid_grant", message, cors));
     }
+    // `triggerOnEvent(new DeviceTokenRequestContext(deviceCodeModel, formParams))`.
+    let policy_lightweight = {
+        use crate::realm::client_policies as cp;
+        let facts = cp::ClientFacts::of(realm, client);
+        let mut trigger = cp::Trigger::new(cp::Event::DeviceTokenRequest);
+        trigger.client = Some(&facts);
+        match cp::run(realm, &mut trigger) {
+            Ok(outcome) => outcome.lightweight,
+            Err(cp::Refusal::Runtime(message)) => return Err(message),
+            Err(cp::Refusal::Policy { error, detail }) => {
+                super::password::client_policy_error(event, &error, &detail, cors);
+                return Ok(Answer::error(400, "invalid_grant", &detail, cors));
+            }
+        }
+    };
     super::code_grant::issue_for_session(
         request,
         realm,
@@ -960,8 +999,9 @@ async fn process<'a>(
         user,
         device.scope.as_deref(),
         device.nonce.as_deref(),
-        false,
+        policy_lightweight,
         "dg",
+        crate::realm::client_policies::Event::DeviceTokenResponse,
     )
     .await
 }

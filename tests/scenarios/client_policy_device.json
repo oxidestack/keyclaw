@@ -1,0 +1,352 @@
+{
+ "note": "DEVICE_AUTHORIZATION_REQUEST, DEVICE_TOKEN_REQUEST and DEVICE_TOKEN_RESPONSE (the testsuite providers JAR's test-raise-exception executor refuses each as 400): the device authorization endpoint answers the event name as the error, the token grant answers invalid_grant with the exception text for the request event and the event name for the response event.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "auth_session_id=(?<masked>[A-Za-z0-9_.-]+)",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash|access_token|refresh_token|id_token|device_code)\":\"(?<masked>[^\"]+)\"",
+  "\"(user_code)\":\"(?<masked>[^\"]+)\"",
+  "user_code=(?<masked>[A-Z]{4}-[A-Z]{4})",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate|createdTimestamp)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(sessionId|code_id|device_code_user_session_id)\":\"(?<masked>[^\"]+)\"",
+  "\"(not-before-policy|session_state)\":(?<masked>[0-9]+)"
+ ],
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"dev\", \"enabled\": true, \"oauth2DeviceCodeLifespan\": 60, \"oauth2DevicePollingInterval\": 5, \"clientScopes\": [{\"name\": \"profile\", \"protocol\": \"openid-connect\", \"attributes\": {\"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"${profileScopeConsentText}\", \"gui.order\": \"2\"}}, {\"name\": \"email\", \"protocol\": \"openid-connect\", \"attributes\": {\"display.on.consent.screen\": \"true\", \"consent.screen.text\": \"${emailScopeConsentText}\", \"gui.order\": \"1\"}}], \"defaultDefaultClientScopes\": [\"profile\", \"email\"], \"users\": [{\"id\": \"5f0e0e7a-1111-4a2b-9c3d-000000000451\", \"username\": \"dave\", \"enabled\": true, \"email\": \"dave@localhost\", \"emailVerified\": true, \"firstName\": \"Dave\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"dapp\", \"secret\": \"secret\", \"publicClient\": false, \"defaultClientScopes\": [\"profile\", \"email\"], \"attributes\": {\"oauth2.device.authorization.grant.enabled\": \"true\"}}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/auth/device",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic ZGFwcDpzZWNyZXQ="
+   },
+   "body": "scope=openid",
+   "capture": {
+    "dc1": "\"device_code\":\"([^\"]+)\"",
+    "uc1": "\"user_code\":\"([^\"]+)\""
+   },
+   "note": "a device code for the 1 case"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/auth/device",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic ZGFwcDpzZWNyZXQ="
+   },
+   "body": "scope=openid",
+   "capture": {
+    "dc2": "\"device_code\":\"([^\"]+)\"",
+    "uc2": "\"user_code\":\"([^\"]+)\""
+   },
+   "note": "a device code for the 2 case"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/device",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+   },
+   "body": "device_user_code={{uc1}}",
+   "capture": {
+    "va1": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/dev/login-actions/authenticate\\?.*)$"
+    },
+    "sa1": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "ha1": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "ra1": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the user code form posted: the browser flow"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{va1}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sa1}}; KC_AUTH_SESSION_HASH={{ha1}}; KC_RESTART={{ra1}}"
+   },
+   "capture": {
+    "ca1": "session_code=([A-Za-z0-9_-]+)",
+    "ea1": "execution=([0-9a-f-]+)",
+    "ta1": "tab_id=([A-Za-z0-9_-]+)",
+    "da1": "client_data=([A-Za-z0-9_-]+)"
+   },
+   "note": "the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/login-actions/authenticate?session_code={{ca1}}&execution={{ea1}}&client_id=dapp&tab_id={{ta1}}&client_data={{da1}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sa1}}; KC_AUTH_SESSION_HASH={{ha1}}; KC_RESTART={{ra1}}"
+   },
+   "body": "username=dave&password=password&credentialId=",
+   "capture": {
+    "ga1": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/dev/login-actions/required-action\\?.*)$"
+    }
+   },
+   "note": "login: the consent screen is forced"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{ga1}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sa1}}; KC_AUTH_SESSION_HASH={{ha1}}; KC_RESTART={{ra1}}"
+   },
+   "capture": {
+    "codea1": "name=\"code\" value=\"([^\"]+)\""
+   },
+   "note": "the consent screen"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/login-actions/consent?client_id=dapp&tab_id={{ta1}}&client_data={{da1}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sa1}}; KC_AUTH_SESSION_HASH={{ha1}}; KC_RESTART={{ra1}}"
+   },
+   "body": "code={{codea1}}&accept=",
+   "capture": {
+    "sta1": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/dev/device/status.*)$"
+    }
+   },
+   "note": "accepted: the status page"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/device",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+   },
+   "body": "device_user_code={{uc2}}",
+   "capture": {
+    "va2": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/dev/login-actions/authenticate\\?.*)$"
+    },
+    "sa2": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "ha2": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "ra2": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "note": "the user code form posted: the browser flow"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{va2}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sa2}}; KC_AUTH_SESSION_HASH={{ha2}}; KC_RESTART={{ra2}}"
+   },
+   "capture": {
+    "ca2": "session_code=([A-Za-z0-9_-]+)",
+    "ea2": "execution=([0-9a-f-]+)",
+    "ta2": "tab_id=([A-Za-z0-9_-]+)",
+    "da2": "client_data=([A-Za-z0-9_-]+)"
+   },
+   "note": "the login form"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/login-actions/authenticate?session_code={{ca2}}&execution={{ea2}}&client_id=dapp&tab_id={{ta2}}&client_data={{da2}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sa2}}; KC_AUTH_SESSION_HASH={{ha2}}; KC_RESTART={{ra2}}"
+   },
+   "body": "username=dave&password=password&credentialId=",
+   "capture": {
+    "ga2": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/dev/login-actions/required-action\\?.*)$"
+    }
+   },
+   "note": "login: the consent screen is forced"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{ga2}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{sa2}}; KC_AUTH_SESSION_HASH={{ha2}}; KC_RESTART={{ra2}}"
+   },
+   "capture": {
+    "codea2": "name=\"code\" value=\"([^\"]+)\""
+   },
+   "note": "the consent screen"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/login-actions/consent?client_id=dapp&tab_id={{ta2}}&client_data={{da2}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sa2}}; KC_AUTH_SESSION_HASH={{ha2}}; KC_RESTART={{ra2}}"
+   },
+   "body": "code={{codea2}}&accept=",
+   "capture": {
+    "sta2": {
+     "header": "Location",
+     "regex": "^https?://[^/]+(/realms/dev/device/status.*)$"
+    }
+   },
+   "note": "accepted: the status page"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"raise\", \"executors\": [{\"executor\": \"test-raise-exception\", \"configuration\": {\"events\": [\"DEVICE_AUTHORIZATION_REQUEST\"]}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"any-client\", \"configuration\": {}}], \"profiles\": [\"raise\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/auth/device",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic ZGFwcDpzZWNyZXQ="
+   },
+   "body": "scope=openid",
+   "capture": {
+    "dc1": "\"device_code\":\"([^\"]+)\"",
+    "uc1": "\"user_code\":\"([^\"]+)\""
+   },
+   "note": "DEVICE_AUTHORIZATION_REQUEST refused"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"raise\", \"executors\": [{\"executor\": \"test-raise-exception\", \"configuration\": {\"events\": [\"DEVICE_TOKEN_REQUEST\"]}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic ZGFwcDpzZWNyZXQ="
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code={{dc1}}",
+   "note": "DEVICE_TOKEN_REQUEST refused"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"raise\", \"executors\": [{\"executor\": \"test-raise-exception\", \"configuration\": {\"events\": [\"DEVICE_TOKEN_RESPONSE\"]}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic ZGFwcDpzZWNyZXQ="
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code={{dc2}}",
+   "note": "DEVICE_TOKEN_RESPONSE refused"
+  }
+ ]
+}

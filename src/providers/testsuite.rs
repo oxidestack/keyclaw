@@ -471,6 +471,9 @@ async fn answer(request: &Request, realm: &Realm, sub: &str) -> Response {
         }
         ("GET" | "HEAD", "reenable-truststore-spi") => reenable_truststore(request, realm),
         ("GET" | "HEAD", "set-system-property") => set_system_property(request, realm),
+        ("GET" | "HEAD", "reinitialize-provider-factory-with-system-properties-scope") => {
+            reinitialize_provider_factory(request, realm)
+        }
         ("PUT", "set-krb5-conf-file") => set_krb5_conf_file(request, realm),
         ("GET" | "HEAD", "clear-expired-events") => {
             event_store::clear_expired(request, realm).await
@@ -853,6 +856,33 @@ fn reenable_truststore(request: &Request, realm: &Realm) -> Response {
             "java.lang.IllegalStateException: Cannot reenable provider as it was not disabled",
         )
     }
+}
+
+/// `reinitializeProviderFactoryWithSystemPropertiesScope` (`GET`, `void`): `factory.init(new
+/// Config.SystemPropertiesScope(prefix))` of the provider factory the query names. Only the OIDC login protocol's
+/// factory (`org.keycloak.protocol.LoginProtocol`, `openid-connect`) is modelled, and of its options the one
+/// the suite flips, `allow-multiple-audiences-for-jwt-client-authentication`; a class or provider id the server does
+/// not know is the `ClassNotFoundException` / `NullPointerException` of the lookup.
+fn reinitialize_provider_factory(request: &Request, realm: &Realm) -> Response {
+    let query = |name: &str| crate::admin::realms::query_param(request, name);
+    let (Some(kind), Some(id), Some(prefix)) = (
+        query("provider-type"),
+        query("provider-id"),
+        query("system-properties-prefix"),
+    ) else {
+        return uncaught(realm, "java.lang.NullPointerException");
+    };
+    if kind != "org.keycloak.protocol.LoginProtocol" || id != "openid-connect" {
+        return uncaught(realm, &format!("java.lang.ClassNotFoundException: {kind}"));
+    }
+    let key = format!("{prefix}allow-multiple-audiences-for-jwt-client-authentication");
+    let allowed = SYSTEM_PROPERTIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(k, v)| *k == key && v.eq_ignore_ascii_case("true"));
+    crate::oidc::client_auth::set_multiple_audiences_allowed(allowed);
+    crate::admin::no_content_with(request, Some(realm), false)
 }
 
 fn set_system_property(request: &Request, realm: &Realm) -> Response {
