@@ -74,6 +74,7 @@ fn client_tls(ca_pem: &str, name: &str, any_hostname: bool) -> Tls {
             rustls::pki_types::CertificateDer::from_pem_slice(ca_pem.as_bytes()).unwrap(),
         ],
         any_hostname,
+        policy: Default::default(),
     };
     Tls {
         config: trust.client_config().unwrap(),
