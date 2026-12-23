@@ -511,6 +511,8 @@ pub enum AttributeValue {
     WebAuthnAuthenticators(Vec<WebAuthnAuthenticatorView>),
     /// A `List<Long>` (`signatureAlgorithms` of `webauthn-register.ftl`, COSE algorithm identifiers).
     LongList(Vec<i64>),
+    /// `CodeBean(accessCode, error)` of `code.ftl`: `code` and `error`; `success` is a code without error.
+    Code(Option<String>, Option<String>),
 }
 
 /// One `WebAuthnAuthenticatorsBean.WebAuthnAuthenticatorBean`.
@@ -968,6 +970,9 @@ pub enum Page {
     /// `LoginFormsPages.LOGIN_OAUTH2_DEVICE_VERIFY_USER_CODE` (`createOAuth2DeviceVerifyUserCodePage`): the device
     /// grant's user code form.
     LoginOAuth2DeviceVerifyUserCode,
+    /// `LoginFormsPages.CODE` (`createCode`): the installed-app `oauth/oob` page; the caller puts the `code` bean
+    /// ([`AttributeValue::Code`]) in `attributes`.
+    Code,
 }
 
 impl Page {
@@ -1009,6 +1014,7 @@ impl Page {
             Page::SamlPostForm => "saml-post-form.ftl",
             Page::LoginX509Info => "login-x509-info.ftl",
             Page::LoginOAuth2DeviceVerifyUserCode => "login-oauth2-device-verify-user-code.ftl",
+            Page::Code => "code.ftl",
         }
     }
 }
@@ -1377,7 +1383,10 @@ impl LoginForms {
                     }
                 }
             }
-            data.put("message", message_bean(summary, self.message_type));
+            // `case CODE`: "No need to include "message" attribute as error is included in separate field anyway".
+            if page != Page::Code {
+                data.put("message", message_bean(summary, self.message_type));
+            }
         }
         data.put("messagesPerField", messages_per_field(per_field));
 
@@ -1608,6 +1617,13 @@ impl LoginForms {
                             .map(|i| Some(SimpleScalar::model(i.clone())))
                             .collect(),
                     ),
+                    AttributeValue::Code(code, error) => {
+                        Bean::new("org.keycloak.forms.login.freemarker.model.CodeBean")
+                            .boolean("success", code.is_some() && error.is_none())
+                            .string("code", code.as_deref())
+                            .string("error", error.as_deref())
+                            .model()
+                    }
                     AttributeValue::Hash(properties) => {
                         let hash = SimpleHash::new();
                         for (k, v) in properties {
@@ -1840,6 +1856,7 @@ impl LoginForms {
             | Page::SelectAuthenticator
             | Page::SamlPostForm
             | Page::LoginOAuth2DeviceVerifyUserCode
+            | Page::Code
             | Page::FrontChannelLogout => match &self.action_uri {
                 Some(action) => uri_path(action).to_owned(),
                 None => format!(

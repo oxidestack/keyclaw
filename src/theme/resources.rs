@@ -626,6 +626,33 @@ pub fn session_error_page(
     page_response(realm, request, None, &page)
 }
 
+/// `OIDCLoginProtocolService.installedAppUrnCallback`: `code.ftl` with the `code` of the query (a success page), else
+/// `error` as the page's error message (`setError(error).createCode()`).
+pub fn code_page(
+    realm: &crate::realm::Realm,
+    request: &Request,
+    code: Option<String>,
+    error: Option<String>,
+) -> Response {
+    let page = DetachedPage {
+        page: Page::Code,
+        message_type: MessageType::Error,
+        status: None,
+        message: if code.is_some() {
+            String::new()
+        } else {
+            error.clone().unwrap_or_default()
+        },
+        no_message: code.is_some(),
+        attributes: vec![(
+            "code".to_owned(),
+            AttributeValue::Code(code.clone(), if code.is_some() { None } else { error }),
+        )],
+        ..DetachedPage::error(200, "", Vec::new())
+    };
+    page_response(realm, request, None, &page)
+}
+
 /// [`detached_page`], or with `cookies` `None` the page of an authentication session.
 fn page_response(
     realm: &crate::realm::Realm,
