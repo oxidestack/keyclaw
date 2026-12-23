@@ -27,9 +27,18 @@ pub fn random_string(length: usize) -> String {
 /// `KeycloakModelUtils.getSecretLengthByAuthenticationType` (the signing algorithm attribute is not set yet when a new
 /// client's secret is generated).
 pub fn secret_length(authenticator: &str) -> usize {
+    secret_length_for(authenticator, None)
+}
+
+/// [`secret_length`] with the `token.endpoint.auth.signing.alg` attribute: a `client-secret-jwt` client's secret has
+/// the entropy of its HMAC's key (`equivalentEntropySize(32|48|64 bytes, 62)`).
+pub fn secret_length_for(authenticator: &str, signing_alg: Option<&str>) -> usize {
     if authenticator == "client-secret-jwt" {
-        // `equivalentEntropySize(256, 62)`.
-        43
+        match signing_alg {
+            Some("HS384") => 65,
+            Some("HS512") => 86,
+            _ => 43,
+        }
     } else {
         32
     }
@@ -661,5 +670,8 @@ mod tests {
         assert!(s.bytes().all(|b| ALPHANUM.contains(&b)));
         assert_eq!(secret_length("client-secret"), 32);
         assert_eq!(secret_length("client-secret-jwt"), 43);
+        assert_eq!(secret_length_for("client-secret-jwt", Some("HS384")), 65);
+        assert_eq!(secret_length_for("client-secret-jwt", Some("HS512")), 86);
+        assert_eq!(secret_length_for("client-secret", Some("HS512")), 32);
     }
 }
