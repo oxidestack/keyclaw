@@ -1,0 +1,174 @@
+{
+ "note": "Standard (v2) token exchange of a realm access token and the TOKEN_EXCHANGE_REQUEST client policy event (the testsuite providers JAR's test-raise-exception executor) with the grant-type condition: a refusal answers 400 with the event name as the error and the exception text.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "auth_session_id=(?<masked>[A-Za-z0-9_.-]+)",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate|createdTimestamp)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(not-before-policy|session_state)\":(?<masked>[0-9]+)"
+ ],
+ "files": {
+  "providers/integration-arquillian-testsuite-providers-26.5.3.jar": {
+   "fixture": "providers/integration-arquillian-testsuite-providers-26.5.3.jar"
+  }
+ },
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"dev\", \"enabled\": true, \"users\": [{\"id\": \"5f0e0e7a-1111-4a2b-9c3d-000000000452\", \"username\": \"dave\", \"enabled\": true, \"email\": \"dave@localhost\", \"emailVerified\": true, \"firstName\": \"Dave\", \"lastName\": \"User\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\"}]}], \"clients\": [{\"clientId\": \"xc\", \"secret\": \"secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"attributes\": {\"standard.token.exchange.enabled\": \"true\"}}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=password&username=dave&password=password",
+   "note": "password grant",
+   "capture": {
+    "at": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&subject_token={{at}}",
+   "note": "standard token exchange: access token",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&subject_token={{at}}&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Arefresh_token",
+   "note": "standard token exchange: refresh token type"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&subject_token={{at}}&scope=openid",
+   "note": "standard token exchange: openid scope",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/profiles",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"profiles\": [{\"name\": \"raise\", \"executors\": [{\"executor\": \"test-raise-exception\", \"configuration\": {\"events\": [\"TOKEN_EXCHANGE_REQUEST\"]}}]}]}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"grant-type\", \"configuration\": {\"grant_types\": [\"password\"]}}], \"profiles\": [\"raise\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&subject_token={{at}}",
+   "note": "grant-type condition lists password: not matched, exchange allowed",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/dev/client-policies/policies",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"policies\": [{\"name\": \"p\", \"enabled\": true, \"conditions\": [{\"condition\": \"grant-type\", \"configuration\": {\"grant_types\": [\"urn:ietf:params:oauth:grant-type:token-exchange\"]}}], \"profiles\": [\"raise\"]}]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&subject_token={{at}}",
+   "note": "grant-type condition lists token-exchange: refused with the event name"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/dev/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Authorization": "Basic eGM6c2VjcmV0"
+   },
+   "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&subject_token={{at}}&requested_subject=dave",
+   "note": "requested_subject: no provider supports, the policy is not triggered"
+  }
+ ]
+}

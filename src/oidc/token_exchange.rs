@@ -105,7 +105,15 @@ pub async fn grant<'a>(
     // The providers by `order()`: `standard` (10) before `default` (0).
     if standard_enabled() {
         match standard_supports(client.attribute("standard.token.exchange.enabled"), params) {
-            Ok(()) => return unsupported(),
+            Ok(()) => {
+                if let Err(answer) = trigger_policy(realm, client, params, event) {
+                    return answer;
+                }
+                return match standard_exchange(request, realm, client, params, event).await {
+                    Ok(answer) | Err(Stop::Answer(answer)) => answer,
+                    Err(Stop::Unsupported) => unsupported(),
+                };
+            }
             Err(reason) if !v1_enabled() => {
                 return refuse(
                     event,
@@ -120,10 +128,165 @@ pub async fn grant<'a>(
             Err(_) => {}
         }
     }
+    // `V1TokenExchangeProvider.supports` holds for every request.
+    if let Err(answer) = trigger_policy(realm, client, params, event) {
+        return answer;
+    }
     match exchange(request, realm, client, params, event).await {
         Ok(answer) | Err(Stop::Answer(answer)) => answer,
         Err(Stop::Unsupported) => unsupported(),
     }
+}
+
+/// `session.clientPolicy().triggerOnEvent(new TokenExchangeRequestContext(exchange))` once a provider supports the
+/// request: a refusal is the event's `CorsErrorResponseException` with the policy's error and detail.
+fn trigger_policy<'a>(
+    realm: &Realm,
+    client: &'a Client,
+    params: &Params,
+    event: &mut EventBuilder,
+) -> Result<(), Answer<'a>> {
+    use crate::realm::client_policies as cp;
+    let facts = cp::ClientFacts::of(realm, client);
+    let mut trigger = cp::Trigger::new(cp::Event::TokenExchangeRequest);
+    trigger.client = Some(&facts);
+    trigger.scope_param = params.first("scope");
+    match cp::run(realm, &mut trigger) {
+        Ok(_) => Ok(()),
+        Err(cp::Refusal::Runtime(message)) => match server_error(&message) {
+            Stop::Answer(answer) => Err(answer),
+            Stop::Unsupported => unreachable!("server_error answers"),
+        },
+        Err(cp::Refusal::Policy { error, detail }) => Err(password::client_policy_error(
+            event,
+            &error,
+            &detail,
+            CorsMode::Client(client),
+        )),
+    }
+}
+
+/// `StandardTokenExchangeProvider.tokenExchange`: the subject token is an access token of the realm, exchanged for a
+/// token issued to the requesting client. An audience client other than the requester, an ID token or SAML 2.0
+/// requested token type, and a client that requires consent are not ported (`unsupported_grant_type`).
+async fn standard_exchange<'a>(
+    request: &Request,
+    realm: &'a Realm,
+    client: &'a Client,
+    params: &Params,
+    event: &mut EventBuilder,
+) -> Result<Answer<'a>, Stop<'a>> {
+    event.detail("requested_token_type", params.first("requested_token_type"));
+    let subject_token = params.first("subject_token").unwrap_or_default();
+    let Some(subject) = verify_identity_token(request, realm, subject_token)
+        .await
+        .map_err(|e| server_error(&e))?
+    else {
+        return Err(refuse(
+            event,
+            Some("subject_token validation failure"),
+            "invalid_token",
+            400,
+            "invalid_request",
+            "Invalid token",
+            client,
+        )
+        .into());
+    };
+    event.user(Some(&subject.user.id));
+    event.detail(details::USERNAME, Some(&subject.user.username));
+    if subject.claims.get("sid").is_some() {
+        event.session(Some(&subject.session.id));
+    }
+    event.detail("subject_token_client_id", subject.claims["azp"].as_str());
+    // `getRequestedTokenType`.
+    let requested_token_type = match params.first("requested_token_type") {
+        None => ACCESS_TOKEN_TYPE,
+        Some(t) if t == ACCESS_TOKEN_TYPE => t,
+        Some(t) if t == REFRESH_TOKEN_TYPE => {
+            // `isUseRefreshToken` and `standard.token.exchange.enableRefreshRequestedTokenType` other than `NO`.
+            if client.attribute("use.refresh.tokens") != Some("false")
+                && client.attribute("standard.token.exchange.enableRefreshRequestedTokenType")
+                    == Some("SAME_SESSION")
+            {
+                t
+            } else {
+                return Err(unsupported_type(event, client).into());
+            }
+        }
+        Some(t) if t == SAML2_TOKEN_TYPE => return Err(unsupported_type(event, client).into()),
+        Some(_) => return Err(unsupported_type(event, client).into()),
+    };
+    event.detail("requested_token_type", Some(requested_token_type));
+    // `getTargetAudienceClients`: the requester itself without an `audience` parameter.
+    for (name, audience) in &params.0 {
+        if name == "audience" && *audience != client.client_id {
+            return Err(Stop::Unsupported);
+        }
+    }
+    // `validateAudience`.
+    if client.public_client {
+        return Err(refuse(
+            event,
+            Some("Public client is not allowed to exchange token"),
+            "invalid_client",
+            400,
+            "invalid_client",
+            "Public client is not allowed to exchange token",
+            client,
+        )
+        .into());
+    }
+    if !client.enabled {
+        return Err(Stop::Unsupported);
+    }
+    let holder = subject.claims["azp"]
+        .as_str()
+        .and_then(|azp| realm.any_client_by_client_id(azp));
+    if !holder.is_some_and(|h| h.id == client.id)
+        && !has_audience(&subject.claims, &client.client_id)
+    {
+        return Err(refuse(
+            event,
+            Some("client is not within the token audience"),
+            "not_allowed",
+            403,
+            "access_denied",
+            "Client is not within the token audience",
+            client,
+        )
+        .into());
+    }
+    if client.consent_required {
+        return Err(Stop::Unsupported);
+    }
+    // `getRequestedScope`: the `scope` parameter as is.
+    let scope = params.first("scope").unwrap_or_default().to_owned();
+    issue(
+        request,
+        realm,
+        client,
+        client,
+        event,
+        subject,
+        requested_token_type,
+        &scope,
+    )
+    .await
+    .map_err(|e| server_error(&e))
+}
+
+/// `requested_token_type unsupported` of the standard provider.
+fn unsupported_type<'a>(event: &mut EventBuilder, client: &'a Client) -> Answer<'a> {
+    refuse(
+        event,
+        Some("requested_token_type unsupported"),
+        "invalid_request",
+        400,
+        "invalid_request",
+        "requested_token_type unsupported",
+        client,
+    )
 }
 
 /// `StandardTokenExchangeProvider.supports` for a client whose `standard.token.exchange.enabled` attribute is
