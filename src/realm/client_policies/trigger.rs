@@ -72,6 +72,9 @@ pub enum Event {
     DeviceTokenRequest,
     /// `DEVICE_TOKEN_RESPONSE` (`DeviceTokenResponseContext`): the device code grant's tokens, built.
     DeviceTokenResponse,
+    /// `TOKEN_EXCHANGE_REQUEST` (`TokenExchangeRequestContext`): the token exchange grant, once a provider supports
+    /// the request and before it exchanges.
+    TokenExchangeRequest,
     /// `SAML_AUTHN_REQUEST` (`SamlAuthnRequestContext`): the SAML endpoint, after the request is verified.
     SamlAuthnRequest,
     /// `SAML_LOGOUT_REQUEST` (`SamlLogoutRequestContext`): the SAML endpoint, after the request is verified.
@@ -114,6 +117,7 @@ impl Event {
             Event::DeviceAuthorizationRequest => "DEVICE_AUTHORIZATION_REQUEST",
             Event::DeviceTokenRequest => "DEVICE_TOKEN_REQUEST",
             Event::DeviceTokenResponse => "DEVICE_TOKEN_RESPONSE",
+            Event::TokenExchangeRequest => "TOKEN_EXCHANGE_REQUEST",
             Event::SamlAuthnRequest => "SAML_AUTHN_REQUEST",
             Event::SamlLogoutRequest => "SAML_LOGOUT_REQUEST",
         }
@@ -143,6 +147,7 @@ impl Event {
                 | Event::BackchannelTokenRequest
                 | Event::BackchannelAuthenticationRequest
                 | Event::BackchannelTokenResponse
+                | Event::TokenExchangeRequest
                 | Event::SamlAuthnRequest
                 | Event::SamlLogoutRequest
         )
@@ -883,6 +888,9 @@ impl Model {
                     Event::ServiceAccountTokenRequest => "client_credentials",
                     Event::ResourceOwnerPasswordCredentialsRequest => "password",
                     Event::DeviceTokenRequest => "urn:ietf:params:oauth:grant-type:device_code",
+                    Event::TokenExchangeRequest => {
+                        "urn:ietf:params:oauth:grant-type:token-exchange"
+                    }
                     _ => return Ok(Vote::Abstain),
                 };
                 yes(self
@@ -922,6 +930,7 @@ impl Model {
                 }
                 Event::ServiceAccountTokenRequest
                 | Event::ServiceAccountTokenResponse
+                | Event::TokenExchangeRequest
                 | Event::JwtAuthorizationGrant => {
                     yes(scopes_matched(self, t.scope_param, t.client)?)
                 }
