@@ -2497,8 +2497,19 @@ impl Run<'_> {
             // `handleBrowserException`'s generic answer.
             browser::PASSTHROUGH if crate::oidc::password::test_providers_deployed() => {
                 let current = self.user.as_ref().map(|u| u.id.clone());
-                let found =
-                    boxed(|| browser::pass_through_user(self.realm, current.as_deref())).await?;
+                let found = match boxed(|| {
+                    browser::pass_through_user(self.realm, current.as_deref())
+                })
+                .await
+                {
+                    Ok(found) => found,
+                    // `findUserByNameOrEmail` throws `ModelDuplicateException`: `handleBrowserException`.
+                    Err(crate::users::UserError::Duplicate(d)) => {
+                        crate::ldap::log_model_duplicate(&d);
+                        return Ok(Some(Next::Thrown(d.to_string())));
+                    }
+                    Err(crate::users::UserError::Failed(e)) => return Err(e),
+                };
                 let Some(user) = found else {
                     return Ok(Some(Next::Failed));
                 };

@@ -1150,6 +1150,8 @@ async fn continue_flow(
     }
     // The test providers' pass-through after this form: decided ahead of the walk for the flow's user.
     let pass = boxed(|| browser::pass_through(realm, flow, Some(&user.id))).await?;
+    // A duplicate the pass-through's lookup throws ends the flow once the walk reaches it ([`browser::thrown_probe`]).
+    let probe = browser::thrown_probe(&pass);
     let mut done: Vec<&str> = executions.iter().map(String::as_str).collect();
     done.extend(pass.attempted.iter().map(String::as_str));
     let ctx = browser::Ctx {
@@ -1160,9 +1162,18 @@ async fn continue_flow(
         redirector: None,
         organization: None,
         headers: Some(&request.headers),
-        pass_through: None,
+        pass_through: probe.as_ref(),
     };
     let (walked, top) = walk_with_loa(&root.id, &tab, &flow, &ctx, &user);
+    if probe
+        .as_ref()
+        .is_some_and(browser::PassThroughUser::reached)
+    {
+        return Ok(thrown_response(
+            request, realm, client, root, tab, cookies, headers, event, &pass,
+        )
+        .await);
+    }
     if let Err(details) = &top {
         return boxed(|| {
             acr_not_fulfilled(
@@ -2684,6 +2695,8 @@ async fn click_through(
     // set before, the flow goes on with the one it sets when it ends successful.
     let pass =
         browser::pass_through(realm, flow, form_user.as_ref().map(|u| u.id.as_str())).await?;
+    // A duplicate the pass-through's lookup throws ends the flow once the walk reaches it ([`browser::thrown_probe`]).
+    let probe = browser::thrown_probe(&pass);
     let mut ended = script_authenticator::scripts_done(&root.id, &tab.tab_id);
     ended.extend(tab.execution.iter().cloned());
     let credentials: &[&str] = if form_user.is_some() {
@@ -2691,6 +2704,18 @@ async fn click_through(
     } else {
         &[]
     };
+    if form_user.is_none()
+        && let Some(probe) = &probe
+    {
+        let done: Vec<&str> = ended.iter().map(String::as_str).collect();
+        browser::first_walk(flow, &done, Some(probe));
+        if probe.reached() {
+            return Ok(thrown_response(
+                request, realm, client, root, tab, cookies, headers, event, &pass,
+            )
+            .await);
+        }
+    }
     let from_pass = form_user.is_none();
     let user = match (form_user, &pass.user) {
         (Some(user), _) => Some(user),
@@ -2754,9 +2779,18 @@ async fn click_through(
             redirector: None,
             organization: None,
             headers: Some(&request.headers),
-            pass_through: None,
+            pass_through: probe.as_ref(),
         };
         let (walked, top) = walk_with_loa(&root.id, &tab, flow, &ctx, &user);
+        if probe
+            .as_ref()
+            .is_some_and(browser::PassThroughUser::reached)
+        {
+            return Ok(thrown_response(
+                request, realm, client, root, tab, cookies, headers, event, &pass,
+            )
+            .await);
+        }
         if let Err(details) = &top {
             return acr_not_fulfilled(
                 request, realm, client, root, tab, cookies, headers, event, details,
@@ -2959,6 +2993,38 @@ async fn select_authenticator(
     let response = render(request, realm, client, &root.id, &mut tab, replace, headers).await;
     save(&mut root, tab);
     Ok(response)
+}
+
+/// `handleBrowserException` of the `ModelDuplicateException` the pass-through's lookup threw ([`browser::PassThrough::thrown`]).
+#[allow(clippy::too_many_arguments)]
+async fn thrown_response(
+    request: &Request,
+    realm: &Realm,
+    client: &Client,
+    mut root: auth_session::RootSession,
+    mut tab: AuthSession,
+    cookies: Cookies<'_>,
+    mut headers: Headers,
+    event: &mut EventBuilder,
+    pass: &browser::PassThrough,
+) -> Response {
+    headers.cookies(cookies);
+    // A thrown exception: the page's history URL names no execution.
+    tab.execution = None;
+    let response = browser::thrown_page(
+        request,
+        realm,
+        client,
+        &root.id,
+        &tab,
+        headers,
+        true,
+        event,
+        pass.thrown.as_deref().unwrap_or_default(),
+    )
+    .await;
+    save(&mut root, tab);
+    response
 }
 
 fn save(root: &mut auth_session::RootSession, tab: AuthSession) {
