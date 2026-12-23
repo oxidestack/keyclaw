@@ -34,6 +34,9 @@ const NO_CONSENT_REQUIRED: &str = "no_consent_required";
 const PERSISTED_CONSENT: &str = "persistent_consent";
 const CONSENT_GRANTED: &str = "consent_granted";
 
+/// The ids of `authSession.getClientScopes()` as the authorization request resolved them (a tab state note).
+pub const CLIENT_SCOPES_NOTE: &str = "kc.client.scopes";
+
 /// A client scope the session requests, as the consent screen needs it.
 struct Requested {
     id: String,
@@ -561,7 +564,7 @@ async fn process_consent(
         return Ok(headers.redirect(realm, &location, true));
     }
 
-    let undo = store_grant(realm, client, &tab, &user).await?;
+    let undo = store_grant(realm, client, &root.id, &tab, &user).await?;
     event.detail("consent", Some(CONSENT_GRANTED));
     event.send_success_early();
 
@@ -617,6 +620,7 @@ async fn process_consent(
 async fn store_grant(
     realm: &Realm,
     client: &Client,
+    root_id: &str,
     tab: &AuthSession,
     user: &User,
 ) -> Result<Vec<Write>, String> {
@@ -646,7 +650,14 @@ async fn store_grant(
         .next()
         .map(|r| r.get("last_updated_date").clone());
     let mut updated = false;
+    // `authSession.getClientScopes()`: those of the authorization request, not the client's current ones.
+    let snapshot = required_actions::state(root_id, &tab.tab_id)
+        .note(CLIENT_SCOPES_NOTE)
+        .map(|s| s.split(',').map(str::to_owned).collect::<Vec<_>>());
     for r in requested(realm, client, tab) {
+        if snapshot.as_ref().is_some_and(|ids| !ids.contains(&r.id)) {
+            continue;
+        }
         if r.display && !scopes.contains(&r.id) {
             writes.push(Write::Insert {
                 table: scope_table,

@@ -2092,6 +2092,26 @@ async fn process(
             tab.set_note(name, v);
         }
     }
+    // `setClientScopesInSession`: the scopes the request resolves to now are the authentication session's client scopes,
+    // which the consent grant (`processConsent`) stores later whatever the client has gained meanwhile.
+    {
+        let ids: Vec<&str> =
+            super::tokens::requested_client_scopes(realm, client, query.first("scope"))
+                .into_iter()
+                .map(|s| match s {
+                    super::tokens::Scope::Scope(cs) | super::tokens::Scope::Dynamic(cs, _) => {
+                        cs.id.as_str()
+                    }
+                    super::tokens::Scope::Client(c) => c.id.as_str(),
+                })
+                .collect();
+        let mut state = super::login_actions::required_actions::state(&root.id, &tab.tab_id);
+        state.set_note(
+            super::login_actions::consent::CLIENT_SCOPES_NOTE,
+            &ids.join(","),
+        );
+        super::login_actions::required_actions::put_state(&root.id, &tab.tab_id, state);
+    }
     // "if dpop_jkt is specified in an authorization request sent to Authorization Endpoint, it is overwritten by one
     // in PAR request" (`AuthorizationEndpoint.java:196-201`).
     if let Some(jkt) = &par_dpop_jkt {
