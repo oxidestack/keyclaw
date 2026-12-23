@@ -1,0 +1,293 @@
+{
+ "description": "SamlProtocol.backchannelLogout from the admin API: deleting a user session and logging the user out send SAML clients with front-channel logout off the LogoutRequest (SOAP, else the legacy POST), as an SP-initiated logout does. The targets are another realm's SAML endpoint, whose events show what arrived.",
+ "options": {
+  "args": [
+   "start-dev"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "decode_saml": {
+  "mask": [
+   "X509Certificate",
+   "KeyName"
+  ]
+ },
+ "mask": [
+  "SessionIndex=\"(?<masked>[A-Za-z0-9_-]{24})::",
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "name=\"code\" value=\"(?<masked>[^\"]+)\"",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"kid\"\\s*:\\s*\"(?<masked>[^\"]+)\"",
+  "\"(time|createdDate|lastUpdatedDate)\":(?<masked>[0-9]+)",
+  "\"ipAddress\":\"(?<masked>[^\"]*)\"",
+  "^(?<masked>[0-9]{3,5})$",
+  "\"(sessionId|code_id)\":\"(?<masked>[^\"]+)\"",
+  "(?<masked>ID_[0-9a-f-]{36})",
+  "^(KEYCLOAK_IDENTITY|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "\"(id|start|lastAccess)\":(?<masked>\"[^\"]+\"|[0-9]+)",
+  "(?<masked>[0-9]{10,13})"
+ ],
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"rcv\",\"enabled\":true,\"eventsEnabled\":true}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{cli}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\":\"sbl\",\"enabled\":true,\"eventsEnabled\":true,\"users\":[{\"id\":\"5f0e0e7a-1111-4a2b-9c3d-000000014620\",\"username\":\"u1\",\"enabled\":true,\"email\":\"u1@localhost\",\"firstName\":\"U\",\"lastName\":\"One\",\"credentials\":[{\"type\":\"password\",\"value\":\"pw\"}]}],\"clients\":[{\"id\":\"c1462-r\",\"clientId\":\"req-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":true,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"req\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\",\"saml_single_logout_service_url_post\":\"http://sp.example/slo\",\"saml_single_logout_service_url_redirect\":\"http://sp.example/slo\"}},{\"id\":\"c1462-s\",\"clientId\":\"soap-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"soap\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\",\"saml_single_logout_service_url_soap\":\"{{self-url}}/realms/rcv/protocol/saml\",\"saml.server.signature\":\"true\",\"saml.force.name.id.format\":\"true\",\"saml_name_id_format\":\"username\"}},{\"id\":\"c1462-l\",\"clientId\":\"legacy-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"legacy\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\",\"saml_single_logout_service_url_post\":\"{{self-url}}/realms/rcv/protocol/saml/\"}},{\"id\":\"c1462-n\",\"clientId\":\"none-sp\",\"protocol\":\"saml\",\"enabled\":true,\"frontchannelLogout\":false,\"redirectUris\":[\"http://sp.example/*\"],\"attributes\":{\"saml.client.signature\":\"false\",\"saml_idp_initiated_sso_url_name\":\"none\",\"saml_assertion_consumer_url_post\":\"http://sp.example/acs-post\"}}]}",
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/req",
+   "headers": {
+    "Host": "sp.example"
+   },
+   "capture": {
+    "code1": "session_code=([A-Za-z0-9_-]+)",
+    "exec1": "execution=([0-9a-f-]+)",
+    "tab1": "tab_id=([A-Za-z0-9_-]+)",
+    "data1": "client_data=([A-Za-z0-9_-]+)",
+    "sess1": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash1": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart1": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sbl/login-actions/authenticate?session_code={{code1}}&execution={{exec1}}&client_id=req-sp&tab_id={{tab1}}&client_data={{data1}}",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sess1}}; KC_AUTH_SESSION_HASH={{hash1}}; KC_RESTART={{restart1}}"
+   },
+   "body": "username=u1&password=pw&credentialId=",
+   "capture": {
+    "id1": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/soap",
+   "headers": {
+    "Host": "sp.example",
+    "Cookie": "KEYCLOAK_IDENTITY={{id1}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/legacy",
+   "headers": {
+    "Host": "sp.example",
+    "Cookie": "KEYCLOAK_IDENTITY={{id1}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/none",
+   "headers": {
+    "Host": "sp.example",
+    "Cookie": "KEYCLOAK_IDENTITY={{id1}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "cli": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sbl/users/5f0e0e7a-1111-4a2b-9c3d-000000014620/sessions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "capture": {
+    "sid": "\"id\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/sbl/sessions/{{sid}}",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "admin deletes the user session: soap-sp and legacy-sp are logged out by the server itself"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sbl/users/5f0e0e7a-1111-4a2b-9c3d-000000014620/sessions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rcv/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "what the two logout targets received"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/req",
+   "headers": {
+    "Host": "sp.example"
+   },
+   "capture": {
+    "code2": "session_code=([A-Za-z0-9_-]+)",
+    "exec2": "execution=([0-9a-f-]+)",
+    "tab2": "tab_id=([A-Za-z0-9_-]+)",
+    "data2": "client_data=([A-Za-z0-9_-]+)",
+    "sess2": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash2": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart2": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/sbl/login-actions/authenticate?session_code={{code2}}&execution={{exec2}}&client_id=req-sp&tab_id={{tab2}}&client_data={{data2}}",
+   "headers": {
+    "Host": "sp.example",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{sess2}}; KC_AUTH_SESSION_HASH={{hash2}}; KC_RESTART={{restart2}}"
+   },
+   "body": "username=u1&password=pw&credentialId=",
+   "capture": {
+    "id2": {
+     "header": "Set-Cookie",
+     "regex": "^KEYCLOAK_IDENTITY=([^;]+)"
+    }
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/soap",
+   "headers": {
+    "Host": "sp.example",
+    "Cookie": "KEYCLOAK_IDENTITY={{id2}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/legacy",
+   "headers": {
+    "Host": "sp.example",
+    "Cookie": "KEYCLOAK_IDENTITY={{id2}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/sbl/protocol/saml/clients/none",
+   "headers": {
+    "Host": "sp.example",
+    "Cookie": "KEYCLOAK_IDENTITY={{id2}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/sbl/users/5f0e0e7a-1111-4a2b-9c3d-000000014620/logout",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   },
+   "note": "admin logs the user out"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/sbl/users/5f0e0e7a-1111-4a2b-9c3d-000000014620/sessions",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/rcv/events",
+   "headers": {
+    "Authorization": "Bearer {{cli}}"
+   }
+  }
+ ]
+}
