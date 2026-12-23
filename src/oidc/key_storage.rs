@@ -129,7 +129,7 @@ pub fn invalidate(model: &str) {
 
 /// `keysCache.containsKey(key)` (`TestCacheResource.contains`).
 pub fn contains(key: &str) -> bool {
-    touch(key)
+    touch(key) | crate::saml::metadata_keys::contains(key)
 }
 
 /// `keysCache.keySet()`: the live entries' keys (`TestCacheResource.enumerateKeys`, `size`), gone ones dropped. The
@@ -137,11 +137,15 @@ pub fn contains(key: &str) -> bool {
 pub fn model_keys() -> Vec<String> {
     let now = crate::clock::cache_time_millis();
     let mut guard = CACHE.lock().unwrap();
-    let Some(cache) = guard.as_mut() else {
-        return Vec::new();
+    let mut keys: Vec<String> = match guard.as_mut() {
+        Some(cache) => {
+            cache.retain(|model, e| !e.gone(model, now));
+            cache.keys().cloned().collect()
+        }
+        None => Vec::new(),
     };
-    cache.retain(|model, e| !e.gone(model, now));
-    let mut keys: Vec<String> = cache.keys().cloned().collect();
+    // A SAML client's or provider's metadata keys sit in the same `keys` cache.
+    keys.extend(crate::saml::metadata_keys::model_keys());
     keys.sort();
     keys
 }
@@ -149,6 +153,7 @@ pub fn model_keys() -> Vec<String> {
 /// `keysCache.clear()`.
 pub fn clear() {
     *CACHE.lock().unwrap() = None;
+    crate::saml::metadata_keys::clear();
 }
 
 /// `keysCache.remove(key)`.
@@ -156,6 +161,7 @@ pub fn remove(key: &str) {
     if let Some(cache) = CACHE.lock().unwrap().as_mut() {
         cache.remove(key);
     }
+    crate::saml::metadata_keys::remove(key);
 }
 
 /// `reloadKeys(modelKey, entry, currentTime, loader)`: a new entry when a request is allowed and the loader succeeds;

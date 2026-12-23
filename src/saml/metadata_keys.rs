@@ -98,6 +98,35 @@ fn cached(model: &str) -> Option<Entry> {
     Some(entry.clone())
 }
 
+/// The live entries' model keys (the metadata keys share the `keys` cache with [`crate::oidc::key_storage`], whose
+/// `testing/cache/keys` listings include them), gone ones dropped.
+pub fn model_keys() -> Vec<String> {
+    let now = crate::clock::cache_time_millis();
+    let mut keys = KEYS.lock().unwrap();
+    let Some(keys) = keys.as_mut() else {
+        return Vec::new();
+    };
+    keys.retain(|_, e| e.used + MAX_IDLE_MILLIS > now);
+    keys.keys().cloned().collect()
+}
+
+/// `keysCache.containsKey(model)`, moving the entry's last use to now.
+pub fn contains(model: &str) -> bool {
+    cached(model).is_some()
+}
+
+/// `keysCache.clear()`.
+pub fn clear() {
+    *KEYS.lock().unwrap() = None;
+}
+
+/// `keysCache.remove(model)`.
+pub fn remove(model: &str) {
+    if let Some(keys) = KEYS.lock().unwrap().as_mut() {
+        keys.remove(model);
+    }
+}
+
 /// `isExpired`: no entry, or past its expiration (compared in seconds).
 fn is_expired(entry: Option<&Entry>, now: i64) -> bool {
     match entry {
