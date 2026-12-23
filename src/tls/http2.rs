@@ -235,7 +235,7 @@ pub async fn serve_with<S, F, Fut>(
                     "HTTP/2",
                     crate::hostname::with_scheme(
                         scheme,
-                        crate::x509_lookup::with(lookup, handle(request)),
+                        Box::pin(crate::x509_lookup::with(lookup, handle(request))),
                     ),
                 ),
             ))

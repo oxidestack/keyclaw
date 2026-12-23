@@ -285,10 +285,12 @@ pub async fn serve_limited<S, F, Fut>(
                     version,
                     crate::hostname::with_scheme(
                         request_scheme,
-                        crate::x509_lookup::with(
+                        // Boxed: the task-local scope otherwise grows this frame, and the deep handlers' polls overflow
+                        // a worker's stack in a debug-profile build.
+                        Box::pin(crate::x509_lookup::with(
                             lookup,
                             crate::main_plane::boxed(|| handle(request)),
-                        ),
+                        )),
                     ),
                 ),
             )
