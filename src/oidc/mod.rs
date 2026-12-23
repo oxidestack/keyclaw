@@ -151,6 +151,23 @@ pub async fn handle(request: &Request) -> Option<Response> {
         let realm = realm::realm(&percent_decode(name))?;
         return boxed(|| logout::browser::confirm(request, &realm)).await;
     }
+    // `installedAppUrnCallback`: the installed application's code page.
+    if endpoint == "oauth/oob" && request.method == "GET" {
+        let realm = realm::realm(&percent_decode(name))?;
+        let query = |key: &str| {
+            let (_, q) = request.target.split_once('?')?;
+            q.split(crate::realm::http::QUERY_SEPARATORS).find_map(|p| {
+                let (k, v) = p.split_once('=').unwrap_or((p, ""));
+                (percent_decode(k) == key).then(|| percent_decode(&v.replace('+', " ")))
+            })
+        };
+        return Some(crate::theme::resources::code_page(
+            &realm,
+            request,
+            query("code"),
+            query("error"),
+        ));
+    }
     if !matches!(
         endpoint,
         "token"
