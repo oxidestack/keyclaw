@@ -489,27 +489,36 @@ pub fn encode_secret(secret: &str) -> String {
 /// zone of 4 modules, the largest whole module size that fits, centred), Base64.
 pub fn qr_code(uri: &str) -> Result<String, String> {
     use base64::Engine as _;
-    const SIZE: usize = 246;
+    Ok(base64::engine::general_purpose::STANDARD.encode(qr_png(uri, 246, 246)?))
+}
+
+/// `QRCodeWriter.encode(text, QR_CODE, width, height)` written as a PNG: error correction L, a quiet zone of 4
+/// modules, the largest whole module size that fits both dimensions, centred; the image is at least as large as the
+/// code with its quiet zone.
+pub fn qr_png(text: &str, width: usize, height: usize) -> Result<Vec<u8>, String> {
     const QUIET_ZONE: usize = 4;
-    let code = qrcode::QrCode::with_error_correction_level(uri.as_bytes(), qrcode::EcLevel::L)
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L)
         .map_err(|e| format!("com.google.zxing.WriterException: {e}"))?;
     let modules = code.width();
     let colors = code.to_colors();
-    let multiple = (SIZE / (modules + 2 * QUIET_ZONE)).max(1);
-    let output = SIZE.max(modules + 2 * QUIET_ZONE);
-    let padding = (output - modules * multiple) / 2;
+    let with_zone = modules + 2 * QUIET_ZONE;
+    let out_w = width.max(with_zone);
+    let out_h = height.max(with_zone);
+    let multiple = (out_w / with_zone).min(out_h / with_zone).max(1);
+    let left = (out_w - modules * multiple) / 2;
+    let top = (out_h - modules * multiple) / 2;
     // A 1-bit grayscale image: 1 is white, 0 a dark module.
-    let row_bytes = output.div_ceil(8);
-    let mut pixels = vec![0xffu8; row_bytes * output];
+    let row_bytes = out_w.div_ceil(8);
+    let mut pixels = vec![0xffu8; row_bytes * out_h];
     for y in 0..modules {
         for x in 0..modules {
             if colors[y * modules + x] != qrcode::Color::Dark {
                 continue;
             }
             for dy in 0..multiple {
-                let py = padding + y * multiple + dy;
+                let py = top + y * multiple + dy;
                 for dx in 0..multiple {
-                    let px = padding + x * multiple + dx;
+                    let px = left + x * multiple + dx;
                     pixels[py * row_bytes + px / 8] &= !(0x80 >> (px % 8));
                 }
             }
@@ -517,7 +526,7 @@ pub fn qr_code(uri: &str) -> Result<String, String> {
     }
     let mut png = Vec::new();
     {
-        let mut encoder = png::Encoder::new(&mut png, output as u32, output as u32);
+        let mut encoder = png::Encoder::new(&mut png, out_w as u32, out_h as u32);
         encoder.set_color(png::ColorType::Grayscale);
         encoder.set_depth(png::BitDepth::One);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
@@ -525,7 +534,7 @@ pub fn qr_code(uri: &str) -> Result<String, String> {
             .write_image_data(&pixels)
             .map_err(|e| e.to_string())?;
     }
-    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+    Ok(png)
 }
 
 /// `HmacOTP.validateHOTP`: the counter after the one whose code matches, from `counter` to `counter + window`; -1

@@ -7,7 +7,7 @@
 use crate::clock::current_time;
 use crate::http1::{Request, Response};
 use crate::json::{Json, json_string};
-use crate::oid4vc::{issuer_metadata, signing};
+use crate::oid4vc::{issuer_metadata, offer, signing};
 use crate::realm::Realm;
 use crate::realm::http::{path_segment, percent_decode, security_headers};
 
@@ -24,11 +24,20 @@ const NONCE_DEFAULT_LENGTH: usize = 50;
 const NONCE_LENGTH_RANDOM_OFFSET: usize = 15;
 
 /// A JSON error answer with the security headers of `realm` (what the realm resources' `KeycloakErrorHandler` writes).
-fn error(realm: Option<&Realm>, status: u16, body: &str) -> Response {
+pub(super) fn error(realm: Option<&Realm>, status: u16, body: &str) -> Response {
     let r = Response::new(status)
         .header("content-length", body.len().to_string())
         .header("Content-Type", "application/json");
     security_headers(r, realm, true).body(body.to_owned())
+}
+
+pub(super) fn realm_not_found() -> Response {
+    error(None, 404, REALM_NOT_FOUND)
+}
+
+/// RESTEasy's answer to a request its resource method cannot take (a query parameter that does not convert).
+pub(super) fn not_found(_request: &Request, realm: &Realm) -> Response {
+    error(Some(realm), 404, r#"{"error":"HTTP 404 Not Found"}"#)
 }
 
 /// The OID4VCI answers for `request`; `None` for any other path (or with `oid4vc-vci` off, which registers none).
@@ -69,6 +78,14 @@ pub async fn handle(request: &Request) -> Option<Response> {
             credential_issuer(request, name, true).await
         }
         "protocol/oid4vc/nonce" if request.method == "POST" => nonce(request, name).await,
+        "protocol/oid4vc/credential-offer-uri" => offer::offer_uri(request, name).await,
+        t if t
+            .strip_prefix("protocol/oid4vc/credential-offer/")
+            .is_some_and(|n| !n.is_empty() && !n.contains('/')) =>
+        {
+            let nonce = &t["protocol/oid4vc/credential-offer/".len()..];
+            offer::offer(request, name, nonce).await
+        }
         _ => None,
     }
 }
