@@ -874,6 +874,8 @@ async fn accept<F, Fut>(
                     let _active = meter.as_ref().map(|m| m.request());
                     if let Some(m) = &meter {
                         m.read(r.body.len());
+                        let m = m.clone();
+                        http1::on_late_read(move |n| m.read(n));
                     }
                     let response = crate::logging::access_log::with_local(local, handle(r)).await;
                     if let Some(m) = &meter {

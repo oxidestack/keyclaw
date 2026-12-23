@@ -229,13 +229,17 @@ pub async fn serve_with<S, F, Fut>(
             let scheme = crate::hostname::adjust(&mut request, scheme);
             let lookup = crate::x509_lookup::capture(&request);
             let head = request.method == "HEAD";
+            let late = Arc::new(http1::LateRead::default());
             let response = Box::pin(super::with_peer_certificates(
                 chain,
                 crate::http1::with_protocol(
                     "HTTP/2",
-                    crate::hostname::with_scheme(
-                        scheme,
-                        Box::pin(crate::x509_lookup::with(lookup, handle(request))),
+                    crate::http1::with_late_read(
+                        late.clone(),
+                        crate::hostname::with_scheme(
+                            scheme,
+                            Box::pin(crate::x509_lookup::with(lookup, handle(request))),
+                        ),
                     ),
                 ),
             ))
@@ -246,6 +250,7 @@ pub async fn serve_with<S, F, Fut>(
             if let Some(mut body) = unread {
                 while let Some(Ok(chunk)) = body.data().await {
                     let _ = body.flow_control().release_capacity(chunk.len());
+                    late.add(chunk.len());
                 }
             }
         });
