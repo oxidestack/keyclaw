@@ -61,6 +61,7 @@ Useful commands:
 | Skip the scenarios that need Docker | `KEYCLOAK_RS_NO_DOCKER=1` |
 | A Keycloak 26.5.3 to explore by hand (`:28080`, admin/admin) | `make oracle`, then `make oracle-stop` |
 | One tranche of Keycloak's own suite on one target | `make upstream-tests UPSTREAM_TARGET=rs TRANCHE=smoke` |
+| Third-party provider JARs on one target, then the gate (`PROVIDERS_TARGET=oracle\|rs`; `make providers-suite-all` runs both) | `make providers-suite PROVIDERS_TARGET=oracle`, `make providers-suite-gate` |
 | The tools' tests and the licence gate | `make tools-test`, `make deny` |
 
 The test code is not a place to emulate Java's collection order: where Keycloak's output order comes from a
