@@ -157,9 +157,8 @@ impl PgjdbcConnect {
     ) -> Result<(tokio_postgres::Client, tokio::task::JoinHandle<()>), tokio_postgres::Error> {
         let (client, connection) = pg_config.connect(self.tls.clone()).await?;
         let task = tokio::spawn(async move {
-            if let Err(e) = connection.await {
-                tracing::warn!(target: "deadpool.postgres", "Connection error: {}", e);
-            }
+            // pgjdbc and Agroal log nothing when a pooled connection drops; the pool notices on the next use.
+            let _ = connection.await;
         });
         Ok((client, task))
     }

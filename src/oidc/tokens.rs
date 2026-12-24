@@ -1112,14 +1112,22 @@ fn put_claim(claims: &mut Claims, mapper: &ProtocolMapper, value: JValue) {
         // refused before the setter runs, with the other text).
         if RESPONSE_PROPERTIES.contains(&split[0].as_str()) {
             if split.len() > 1 {
-                tracing::warn!(
-                    "Claim '{name}' contains more than one level in a setter. Ignoring the assignment for mapper '{}'.",
-                    mapper.name
+                crate::logging::request_record(
+                    crate::logging::Level::Warn,
+                    "org.keycloak.protocol.oidc.mappers.OIDCAttributeMapperHelper",
+                    &format!(
+                        "Claim '{name}' contains more than one level in a setter. Ignoring the assignment for mapper '{}'.",
+                        mapper.name
+                    ),
                 );
             } else {
-                tracing::warn!(
-                    "Claim '{name}' is non-modifiable in AccessTokenResponse. Ignoring the assignment for mapper '{}'.",
-                    mapper.name
+                crate::logging::request_record(
+                    crate::logging::Level::Warn,
+                    "org.keycloak.protocol.oidc.mappers.OIDCAttributeMapperHelper",
+                    &format!(
+                        "Claim '{name}' is non-modifiable in AccessTokenResponse. Ignoring the assignment for mapper '{}'.",
+                        mapper.name
+                    ),
                 );
             }
             return;
@@ -1132,8 +1140,34 @@ fn put_claim(claims: &mut Claims, mapper: &ProtocolMapper, value: JValue) {
         JValue::Json(other) => other.to_string(),
         _ => String::new(),
     };
+    const SETTERS: [&str; 13] = [
+        "sub",
+        "azp",
+        "acr",
+        "auth_time",
+        "aud",
+        "jti",
+        "typ",
+        "iat",
+        "exp",
+        "iss",
+        "scope",
+        "nonce",
+        "session_state",
+    ];
+    const HELPER: &str = "org.keycloak.protocol.oidc.mappers.OIDCAttributeMapperHelper";
+    if SETTERS.contains(&split[0].as_str()) && split.len() > 1 {
+        crate::logging::request_record(
+            crate::logging::Level::Warn,
+            HELPER,
+            &format!(
+                "Claim '{name}' contains more than one level in a setter. Ignoring the assignment for mapper '{}'.",
+                mapper.name
+            ),
+        );
+        return;
+    }
     match split[0].as_str() {
-        "sub" | "azp" | "acr" | "auth_time" | "aud" if split.len() > 1 => {}
         "sub" => claims.sub = Some(text(&value)),
         "azp" => claims.azp = Some(text(&value)),
         "acr" => claims.acr = Some(text(&value)),
@@ -1148,7 +1182,16 @@ fn put_claim(claims: &mut Claims, mapper: &ProtocolMapper, value: JValue) {
                 v => vec![text(v)],
             }
         }
-        "jti" | "typ" | "iat" | "exp" | "iss" | "scope" | "nonce" | "session_state" => {}
+        "jti" | "typ" | "iat" | "exp" | "iss" | "scope" | "nonce" | "session_state" => {
+            crate::logging::request_record(
+                crate::logging::Level::Warn,
+                HELPER,
+                &format!(
+                    "Claim '{name}' is non-modifiable in IDToken. Ignoring the assignment for mapper '{}'.",
+                    mapper.name
+                ),
+            );
+        }
         _ => put_other(&mut claims.other, &split, value, mapper.flag("multivalued")),
     }
 }
@@ -1554,7 +1597,11 @@ fn script_claim(id: &str, mapper: &ProtocolMapper, ctx: &Context<'_>) -> Option<
     let value = match crate::scripts::eval(&script.code, &bindings) {
         Ok(value) => value,
         Err(e) => {
-            tracing::error!("Error during execution of ProtocolMapper script: {e}");
+            crate::logging::request_record(
+                crate::logging::Level::Error,
+                "org.keycloak.protocol.oidc.mappers.ScriptBasedOIDCProtocolMapper",
+                &format!("Error during execution of ProtocolMapper script: {e}"),
+            );
             return None;
         }
     };

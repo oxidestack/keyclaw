@@ -427,6 +427,19 @@ pub fn info(category: &str, thread: &str, message: &str) {
     });
 }
 
+/// A record a request-serving thread writes through jboss-logging (`Logger.warnf`, `Logger.error`): `category` is
+/// the class name the upstream `Logger.getLogger(<class>.class)` names, the thread the first worker.
+pub fn request_record(level: Level, category: &str, message: &str) {
+    log(&Record {
+        level,
+        category,
+        logger_class: "org.jboss.logging.Logger",
+        thread: "executor-thread-1",
+        thread_id: 0,
+        message,
+    });
+}
+
 impl Logger {
     /// `Logger.isLoggable(level)`: the record passes the compiled level settings for `category` ([`filter`]).
     fn enabled(&self, level: Level, category: &str) -> bool {
