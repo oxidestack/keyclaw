@@ -523,25 +523,19 @@ async fn in_trusted_hosts(address: &str, hosts: &[String]) -> bool {
     false
 }
 
-/// `InetAddress.getHostName()` of a peer: `localhost` for loopback, else the name `/etc/hosts` gives the address (the
-/// system resolver's first source; reverse DNS is not consulted).
-fn host_name(peer: std::net::IpAddr) -> Option<String> {
-    let peer = match peer {
-        std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(peer, std::net::IpAddr::V4),
-        v4 => v4,
-    };
+/// `InetAddress.getHostName()` of a peer: `localhost` for loopback, else the name the system resolver's reverse
+/// lookup gives the address (`getnameinfo` with `NI_NAMEREQD`: `/etc/hosts` and DNS in nsswitch order, as the JDK's
+/// `getnameinfo` call); `None` when the address has no name.
+async fn host_name(peer: std::net::IpAddr) -> Option<String> {
+    let peer = peer.to_canonical();
     if peer.is_loopback() {
         return Some("localhost".into());
     }
-    let hosts = std::fs::read_to_string("/etc/hosts").ok()?;
-    hosts.lines().find_map(|line| {
-        let line = line.split('#').next().unwrap_or("");
-        let mut words = line.split_whitespace();
-        let ip: std::net::IpAddr = words.next()?.parse().ok()?;
-        (ip == peer)
-            .then(|| words.next().map(str::to_owned))
-            .flatten()
-    })
+    // `getnameinfo` blocks on the resolver: off the async workers.
+    tokio::task::spawn_blocking(move || dns_lookup::lookup_addr(&peer).ok())
+        .await
+        .ok()
+        .flatten()
 }
 
 /// `verifyHostInTrustedDomains`: the peer's host name (forward-confirmed unless loopback) against the domains.
@@ -549,7 +543,7 @@ async fn in_trusted_domains(peer: Option<std::net::IpAddr>, domains: &[String]) 
     let Some(peer) = peer else {
         return false;
     };
-    let Some(hostname) = host_name(peer) else {
+    let Some(hostname) = host_name(peer).await else {
         return false;
     };
     if !peer.to_canonical().is_loopback() {
@@ -591,7 +585,7 @@ pub(crate) async fn source_host_matched(
     if domains.is_empty() {
         return false;
     }
-    let hostname = match host_name(peer) {
+    let hostname = match host_name(peer).await {
         Some(name) if peer.to_canonical().is_loopback() => name,
         Some(name) => {
             let confirmed = match tokio::net::lookup_host((name.as_str(), 0)).await {
@@ -764,6 +758,14 @@ mod tests {
         assert!(trusted_domain("example.org", "*.example.org"));
         assert!(!trusted_domain("badexample.org", "*.example.org"));
         assert!(trusted_domain("localhost", "localhost"));
+    }
+
+    #[tokio::test]
+    async fn loopback_peers_are_named_localhost() {
+        for ip in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            let peer: std::net::IpAddr = ip.parse().unwrap();
+            assert_eq!(host_name(peer).await.as_deref(), Some("localhost"), "{ip}");
+        }
     }
 
     #[test]
