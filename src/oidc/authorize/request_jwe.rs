@@ -97,6 +97,62 @@ pub fn decrypt(realm: &Realm, jwe: &str, header: &Value) -> Result<Decrypted, St
         .ok_or_else(|| FAILED_TO_DECRYPT.into())
 }
 
+/// The content encryption key of a JWE for a credential request (`OID4VCIssuerEndpoint.decryptCredentialRequest`):
+/// the realm `ENC` key's private half unwraps it by the header's `alg` (`JWERegistry.getAlgProvider`). `Err` is the
+/// `toString()` of the exception `verifyAndDecodeJwe` wraps in a `JWEException`.
+pub(crate) fn unwrap_cek(
+    key: &Material,
+    header: &Value,
+    enc: ContentEncryption,
+    encrypted_key: &str,
+) -> Result<Vec<u8>, String> {
+    let alg = header.get("alg").and_then(Value::as_str);
+    let Some(alg) = alg else {
+        return Err("java.lang.IllegalArgumentException: No provider for alg ".into());
+    };
+    if !matches!(
+        alg,
+        "RSA1_5"
+            | "RSA-OAEP"
+            | "RSA-OAEP-256"
+            | "ECDH-ES"
+            | "ECDH-ES+A128KW"
+            | "ECDH-ES+A192KW"
+            | "ECDH-ES+A256KW"
+            | "dir"
+            | "A128KW"
+            | "A192KW"
+            | "A256KW"
+    ) {
+        return Err(format!(
+            "java.lang.IllegalArgumentException: Not found provider of algorithm type: {alg}"
+        ));
+    }
+    if matches!(alg, "dir" | "A128KW" | "A192KW" | "A256KW") {
+        // The key-wrap providers take a secret key; a private key is none.
+        return Err("java.lang.IllegalArgumentException: Empty key".into());
+    }
+    let encrypted_key = java_b64url_decode(encrypted_key)?;
+    let rsa_failure = || {
+        if alg == "RSA1_5" {
+            "javax.crypto.BadPaddingException: Decryption error"
+        } else {
+            "javax.crypto.BadPaddingException: Padding error in decryption"
+        }
+        .to_owned()
+    };
+    match (key, alg.starts_with("ECDH-ES")) {
+        (Material::Rsa { key, .. }, false) => {
+            rsa_unwrap(key, alg, &encrypted_key).ok_or_else(rsa_failure)
+        }
+        (Material::Ec { key, .. }, true) => ecdh_es_cek(key, alg, enc, header, &encrypted_key)
+            .ok_or_else(|| "java.security.InvalidKeyException: key agreement failed".to_owned()),
+        _ => {
+            Err("java.security.InvalidKeyException: the key is not of the algorithm's kind".into())
+        }
+    }
+}
+
 /// The realm key's private half, as `KeyWrapper.getPrivateKey` hands it to the algorithm provider.
 enum PrivateKey<'a> {
     Rsa(&'a crate::crypto::RsaKey),
@@ -192,7 +248,7 @@ pub(super) fn concat_kdf(
 }
 
 /// `String.split("\\.")`: trailing empty strings dropped.
-fn java_split_dot(s: &str) -> Vec<&str> {
+pub(crate) fn java_split_dot(s: &str) -> Vec<&str> {
     let mut parts: Vec<&str> = s.split('.').collect();
     while parts.last().is_some_and(|p| p.is_empty()) {
         parts.pop();
@@ -283,7 +339,7 @@ impl ContentEncryption {
     }
 
     /// `verifyAndDecodeJwe` of the provider: `None` for a wrong key length, tag or padding.
-    pub(super) fn decrypt(
+    pub(crate) fn decrypt(
         self,
         cek: &[u8],
         aad: &[u8],

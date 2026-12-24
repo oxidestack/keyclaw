@@ -102,8 +102,15 @@ pub fn encrypt_by(
         "java.lang.NullPointerException: Cannot invoke \"org.keycloak.crypto.ContentEncryptionProvider.jweEncryptionProvider()\" because \"contentEncryptionProvider\" is null",
     )?;
     let key = encryption_key(realm_id, client, alg)?.ok_or(KEK_MISSING)?;
-    encode(key_management, content_enc, &key, cty, content.as_bytes())
-        .ok_or_else(|| "java.lang.RuntimeException: org.keycloak.jose.jwe.JWEException".to_owned())
+    encode(
+        key_management,
+        content_enc,
+        &key,
+        None,
+        cty,
+        content.as_bytes(),
+    )
+    .ok_or_else(|| "java.lang.RuntimeException: org.keycloak.jose.jwe.JWEException".to_owned())
 }
 
 /// The `toString()` of the `RuntimeException` `getEncryptedToken` throws without an encryption key;
@@ -216,6 +223,7 @@ fn encode(
     key_management: KeyManagement,
     content: ContentEncryption,
     key: &PublicKey,
+    zip: Option<&str>,
     cty: Option<&str>,
     plain: &[u8],
 ) -> Option<String> {
@@ -228,6 +236,9 @@ fn encode(
         q(key_management.name()),
         q(content.name())
     );
+    if let Some(zip) = zip {
+        header.push_str(&format!(",\"zip\":{}", q(zip)));
+    }
     if let Some(cty) = cty {
         header.push_str(&format!(",\"cty\":{}", q(cty)));
     }
@@ -304,6 +315,48 @@ fn encode(
     ))
 }
 
+/// `JWE.encodeJwe` of the OID4VCI credential response: the `alg` and `enc` names as the request gave them, the optional
+/// `zip` in the header, the JWK's `kid`, `plain` as the content (already compressed when `zip` asks for it). `Err` is the
+/// `toString()` of the cause the `JWEException` wraps (`java.lang.IllegalArgumentException` for a name no provider has).
+pub(crate) fn encode_jwe(
+    alg: &str,
+    enc: &str,
+    zip: Option<&str>,
+    key: &PublicKey,
+    plain: &[u8],
+) -> Result<String, String> {
+    let no_provider = |kind: &str, name: &str| {
+        format!("java.lang.IllegalArgumentException: No provider for {kind} '{name}'")
+    };
+    let key_management = KeyManagement::named(alg).ok_or_else(|| no_provider("alg", alg))?;
+    let content = ContentEncryption::named(enc).ok_or_else(|| no_provider("enc", enc))?;
+    // `RSA/ECB/...` refuses a CEK longer than the block less the padding.
+    if let (Material::Rsa(public), true) = (
+        &key.material,
+        matches!(
+            key_management,
+            KeyManagement::Rsa1_5 | KeyManagement::RsaOaep | KeyManagement::RsaOaep256
+        ),
+    ) {
+        use rsa::traits::PublicKeyParts;
+        let block = public.size();
+        let padding = match key_management {
+            KeyManagement::Rsa1_5 => 11,
+            KeyManagement::RsaOaep => 42,
+            _ => 66,
+        };
+        let room = block.saturating_sub(padding);
+        if content.cek_len() > room {
+            return Err(format!(
+                "javax.crypto.IllegalBlockSizeException: Data must not be longer than {room} bytes"
+            ));
+        }
+    }
+    encode(key_management, content, key, zip, None, plain).ok_or_else(|| {
+        "java.security.InvalidKeyException: the JWK is not a key of the algorithm".to_owned()
+    })
+}
+
 /// `JWKUtil.toIntegerBytes`: big-endian, left-padded to `len` bytes.
 fn fixed(n: &BigUint, len: usize) -> Vec<u8> {
     let bytes = n.to_bytes_be();
@@ -353,7 +406,7 @@ mod tests {
             (KeyManagement::RsaOaep, ContentEncryption::A256CbcHs512),
             (KeyManagement::RsaOaep, ContentEncryption::A128Gcm),
         ] {
-            let jwe = encode(km, enc, &public, Some("JWT"), b"eyJ.signed.jwt").unwrap();
+            let jwe = encode(km, enc, &public, None, Some("JWT"), b"eyJ.signed.jwt").unwrap();
             let (header, rest, aad) = parts(&jwe);
             assert_eq!(
                 header,
@@ -407,7 +460,7 @@ mod tests {
                 (KeyManagement::EcdhEsKw(128), ContentEncryption::A128Gcm),
                 (KeyManagement::EcdhEsKw(256), ContentEncryption::A192Gcm),
             ] {
-                let jwe = encode(km, enc, &public, Some("JWT"), b"payload").unwrap();
+                let jwe = encode(km, enc, &public, None, Some("JWT"), b"payload").unwrap();
                 let (header, rest, aad) = parts(&jwe);
                 let prefix = format!(
                     r#"{{"alg":"{}","enc":"{}","cty":"JWT","epk":{{"kty":"EC","crv":"{crv}","x":""#,
@@ -459,6 +512,7 @@ mod tests {
                 KeyManagement::EcdhEs,
                 ContentEncryption::A128Gcm,
                 &public,
+                None,
                 Some("JWT"),
                 b"x"
             ),
