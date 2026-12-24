@@ -4107,7 +4107,7 @@ async fn sessions(
             })
             .collect();
         items.push(format!(
-            r#"{{"id":{},"username":{},"userId":{},"ipAddress":{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":false}}"#,
+            r#"{{"id":{},"username":{},"userId":{},"ipAddress":{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":{}}}"#,
             json_string(&s.session.id),
             json_string(&user.username),
             json_string(&user.id),
@@ -4116,6 +4116,7 @@ async fn sessions(
             last_access * 1000,
             s.session.remember_me,
             clients.join(","),
+            crate::lightweight::is_id(&s.session.user_id),
         ));
     }
     entity(Some(target), format!("[{}]", items.join(",")))

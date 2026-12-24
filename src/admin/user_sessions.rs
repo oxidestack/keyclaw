@@ -68,7 +68,7 @@ fn session_json(
         })
         .collect();
     format!(
-        r#"{{"id":{},"username":{},"userId":{},"ipAddress":{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":false}}"#,
+        r#"{{"id":{},"username":{},"userId":{},"ipAddress":{},"start":{},"lastAccess":{},"rememberMe":{},"clients":{{{}}},"transientUser":{}}}"#,
         json_string(&s.session.id),
         json_string(&user.username),
         json_string(&user.id),
@@ -77,6 +77,7 @@ fn session_json(
         last_access.unwrap_or(s.session.last_session_refresh) * 1000,
         s.session.remember_me,
         clients.join(","),
+        crate::lightweight::is_id(&s.session.user_id),
     )
 }
 
@@ -177,6 +178,20 @@ pub(in crate::admin) async fn client_id_of(
 }
 
 async fn consents_of(user: &User) -> Result<Vec<Consent>, String> {
+    if crate::lightweight::is_id(&user.id) {
+        // A transient user's consents are in its user session's note, a consent's id is its client's.
+        return Ok(crate::lightweight::consents(&user.id)
+            .await?
+            .into_iter()
+            .map(|c| Consent {
+                id: c.client_id.clone(),
+                client_internal_id: c.client_id,
+                created: Some(c.created_date),
+                updated: Some(c.last_updated_date),
+                scope_ids: c.granted_client_scopes_ids,
+            })
+            .collect());
+    }
     let backend = store::backend();
     let (consent_table, scope_table) = consent_tables(user);
     let rows = backend
@@ -344,15 +359,32 @@ pub(super) async fn revoke_consent(
     }
     let mut writes = Vec::new();
     let (consent_table, scope_table) = consent_tables(user);
-    for consent in &revoked {
-        writes.push(Write::Delete {
-            table: scope_table,
-            key: vec![("user_consent_id", json!(consent.id))],
-        });
-        writes.push(Write::Delete {
-            table: consent_table,
-            key: vec![("id", json!(consent.id))],
-        });
+    if crate::lightweight::is_id(&user.id) {
+        if !revoked.is_empty() {
+            let kept = crate::lightweight::consents(&user.id).await.map(|all| {
+                all.into_iter()
+                    .filter(|c| c.client_id != client_internal_id)
+                    .collect::<Vec<_>>()
+            });
+            match kept {
+                Ok(kept) => match crate::lightweight::save_consents(&user.id, kept).await {
+                    Ok(w) => writes.extend(w),
+                    Err(e) => return server_error(&e),
+                },
+                Err(e) => return server_error(&e),
+            }
+        }
+    } else {
+        for consent in &revoked {
+            writes.push(Write::Delete {
+                table: scope_table,
+                key: vec![("user_consent_id", json!(consent.id))],
+            });
+            writes.push(Write::Delete {
+                table: consent_table,
+                key: vec![("id", json!(consent.id))],
+            });
+        }
     }
     if let Err(r) = commit(&writes).await {
         return r;

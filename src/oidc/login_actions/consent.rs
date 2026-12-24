@@ -125,6 +125,14 @@ fn considered(realm: &Realm, client: &Client, tab: &AuthSession) -> Vec<Requeste
 
 /// A user's stored consent to a client (`UserConsentManager.getConsentByClient`): its id and granted scope ids.
 async fn granted(user: &User, client: &Client) -> Result<Option<(String, Vec<String>)>, String> {
+    if crate::lightweight::is_id(&user.id) {
+        // A transient user's consents are in its user session's note.
+        return Ok(crate::lightweight::consents(&user.id)
+            .await?
+            .into_iter()
+            .find(|c| c.client_id == client.id)
+            .map(|c| (c.client_id, c.granted_client_scopes_ids)));
+    }
     let backend = store::backend();
     let (table, scope_table) = crate::users::consent_tables(&user.id);
     let rows = backend
@@ -625,6 +633,9 @@ async fn store_grant(
     user: &User,
 ) -> Result<Vec<Write>, String> {
     let now = crate::clock::current_time_millis();
+    if crate::lightweight::is_id(&user.id) {
+        return store_transient_grant(realm, client, root_id, tab, user, now).await;
+    }
     let mut writes = Vec::new();
     let mut undo = Vec::new();
     let (table, scope_table) = crate::users::consent_tables(&user.id);
@@ -688,4 +699,48 @@ async fn store_grant(
     // The scope rows go before the consent row they belong to.
     undo.reverse();
     Ok(undo)
+}
+
+/// [`store_grant`] for a transient user (`UserConsentManager`'s `LightweightUserAdapter` branches): the consent is a
+/// member of the user's note.
+async fn store_transient_grant(
+    realm: &Realm,
+    client: &Client,
+    root_id: &str,
+    tab: &AuthSession,
+    user: &User,
+    now: i64,
+) -> Result<Vec<Write>, String> {
+    let mut consents = crate::lightweight::consents(&user.id).await?;
+    let at = consents.iter().position(|c| c.client_id == client.id);
+    let mut scopes = at.map_or_else(Vec::new, |i| consents[i].granted_client_scopes_ids.clone());
+    let snapshot = required_actions::state(root_id, &tab.tab_id)
+        .note(CLIENT_SCOPES_NOTE)
+        .map(|s| s.split(',').map(str::to_owned).collect::<Vec<_>>());
+    let mut updated = false;
+    for r in requested(realm, client, tab) {
+        if snapshot.as_ref().is_some_and(|ids| !ids.contains(&r.id)) {
+            continue;
+        }
+        if r.display && !scopes.contains(&r.id) {
+            scopes.push(r.id);
+            updated = true;
+        }
+    }
+    match at {
+        Some(i) if updated => {
+            consents[i].granted_client_scopes_ids = scopes;
+            consents[i].last_updated_date = now;
+        }
+        Some(_) => {}
+        None => consents.push(crate::lightweight::Consent {
+            client_id: client.id.clone(),
+            created_date: now,
+            last_updated_date: now,
+            granted_client_scopes_ids: scopes,
+        }),
+    }
+    let writes = crate::lightweight::save_consents(&user.id, consents).await?;
+    store::backend().execute(&writes).await?;
+    Ok(Vec::new())
 }

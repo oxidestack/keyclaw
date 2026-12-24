@@ -514,6 +514,9 @@ fn storage_id(id: &str) -> Option<(&str, &str)> {
 pub async fn by_id(id: &str) -> Result<Option<User>, String> {
     // `session.users()`: the request's session creates its user cache.
     crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::UserCache);
+    if crate::lightweight::is_id(id) {
+        return Ok(crate::lightweight::load(id).await?.map(|l| l.user));
+    }
     if let Some((provider, external)) = storage_id(id) {
         if let crate::ldap::ById::Ldap(answer) =
             crate::ldap::by_storage_id(provider, external).await?
@@ -535,6 +538,12 @@ pub async fn by_id(id: &str) -> Result<Option<User>, String> {
 pub async fn by_id_in(realm_id: &str, id: &str) -> Result<Option<User>, String> {
     // `session.users()`: the request's session creates its user cache.
     crate::tracing_provider::enlist(crate::tracing_provider::Enlisting::UserCache);
+    if crate::lightweight::is_id(id) {
+        return Ok(crate::lightweight::load(id)
+            .await?
+            .map(|l| l.user)
+            .filter(|u| u.realm_id == realm_id));
+    }
     if storage_id(id).is_some() {
         return Ok(by_id(id).await?.filter(|u| u.realm_id == realm_id));
     }

@@ -188,6 +188,11 @@ impl IdentityProvider {
             .map(|(_, v)| v.as_str())
     }
 
+    /// `IdentityProviderModel.isTransientUsers`: `TRANSIENT_USERS` is on and `doNotStoreUsers` is `true`.
+    pub fn transient_users(&self) -> bool {
+        crate::realm::features::enabled("transient-users") && self.config_true("doNotStoreUsers")
+    }
+
     fn config_true(&self, key: &str) -> bool {
         self.config(key)
             .is_some_and(|v| v.eq_ignore_ascii_case("true"))

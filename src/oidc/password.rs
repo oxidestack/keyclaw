@@ -2219,11 +2219,17 @@ pub(super) fn token_response(
     id_token: Option<&str>,
     now: i64,
 ) -> Result<String, String> {
+    // A transient user's not-before is its creation time, which the response leaves out.
+    let user_not_before = if crate::lightweight::is_id(&ctx.user.id) {
+        0
+    } else {
+        ctx.user.not_before
+    };
     let not_before = ctx
         .realm
         .not_before
         .max(ctx.client.not_before)
-        .max(ctx.user.not_before);
+        .max(user_not_before);
     let mut w = ObjectWriter::new();
     w.str("access_token", Some(access_token))
         .num("expires_in", Some(access.exp.map_or(0, |e| e - now)))

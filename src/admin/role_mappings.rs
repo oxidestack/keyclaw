@@ -57,6 +57,8 @@ async fn direct(owner: &Owner) -> Result<Vec<String>, String> {
     // rows, then the default role's composites, as the user was loaded.
     if let Owner::User(u) = owner
         && (crate::providers::custom_storage::storage_id(&u.id).is_some()
+            // A transient user's mappings are in its model (its user session's note).
+            || crate::lightweight::is_id(&u.id)
             // The group and role mappers' proxy: the mappings the user was loaded with, the directory's merged in.
             || crate::ldap::proxied(&u.realm_id, u))
     {

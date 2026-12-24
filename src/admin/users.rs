@@ -816,7 +816,7 @@ fn representation_with(
         if let Some(links) = federated_identities {
             put("federatedIdentities", links);
         }
-        put("notBefore", user.not_before.to_string());
+        put("notBefore", not_before_of(user).to_string());
     }
     match kind {
         Kind::Single => put("access", access(p, user)),
@@ -893,7 +893,7 @@ pub(crate) fn basic_representation(target: &Realm, user: &User) -> String {
     put("disableableCredentialTypes", string_list(&disableable));
     let actions = up::distinct(user.required_actions.iter().map(String::as_str));
     put("requiredActions", string_list(&actions));
-    put("notBefore", user.not_before.to_string());
+    put("notBefore", not_before_of(user).to_string());
     format!("{{{}}}", parts.join(","))
 }
 
@@ -5325,5 +5325,15 @@ mod tests {
             admin_message("invalidPasswordMinLengthMessage", &["12".into()]),
             "Invalid password: minimum length 12."
         );
+    }
+}
+
+/// The representation's `notBefore`: a transient user's is its creation time in milliseconds as an `int`
+/// (`ModelToRepresentation.toRepresentation`'s `getCreatedTimestamp().intValue()`).
+fn not_before_of(user: &User) -> i64 {
+    if crate::lightweight::is_id(&user.id) {
+        i64::from(user.created_timestamp.unwrap_or(0) as i32)
+    } else {
+        user.not_before
     }
 }

@@ -2367,18 +2367,23 @@ pub async fn update_user_locale(
             {
                 return Ok(());
             }
-            store::backend()
-                .execute(&[
-                    Write::Delete {
-                        table: "user_attribute",
-                        key: vec![("user_id", json!(user.id)), ("name", json!("locale"))],
-                    },
-                    Write::Insert {
-                        table: "user_attribute",
-                        values: crate::admin::users::attribute_row(&user.id, "locale", &requested),
-                    },
-                ])
-                .await?;
+            // A transient user's attributes are its model's, serialized with its user session.
+            if !crate::lightweight::is_id(&user.id) {
+                store::backend()
+                    .execute(&[
+                        Write::Delete {
+                            table: "user_attribute",
+                            key: vec![("user_id", json!(user.id)), ("name", json!("locale"))],
+                        },
+                        Write::Insert {
+                            table: "user_attribute",
+                            values: crate::admin::users::attribute_row(
+                                &user.id, "locale", &requested,
+                            ),
+                        },
+                    ])
+                    .await?;
+            }
             user.attributes.retain(|(name, _)| name != "locale");
             user.attributes
                 .push(("locale".to_owned(), requested.clone()));
@@ -3257,10 +3262,22 @@ async fn first_offline_access(
 
 /// `userSession.setNote` for an online user session: its `DATA` rewritten with the notes set.
 async fn user_note_writes(id: &str, set: &[(&str, &str)]) -> Result<Vec<Write>, String> {
+    user_note_writes_flag(id, "0", set).await
+}
+
+/// [`user_note_writes`] for the session of the given `offline_flag`.
+pub(crate) async fn user_note_writes_flag(
+    id: &str,
+    flag: &str,
+    set: &[(&str, &str)],
+) -> Result<Vec<Write>, String> {
     let rows = store::backend()
         .select(
             "offline_user_session",
-            &[("user_session_id", json!(id)), ("offline_flag", json!("0"))],
+            &[
+                ("user_session_id", json!(id)),
+                ("offline_flag", json!(flag)),
+            ],
         )
         .await?;
     let Some(row) = rows.iter().next() else {
@@ -3304,7 +3321,10 @@ async fn user_note_writes(id: &str, set: &[(&str, &str)]) -> Result<Vec<Write>, 
         .finish();
     Ok(vec![Write::Update {
         table: "offline_user_session",
-        key: vec![("user_session_id", json!(id)), ("offline_flag", json!("0"))],
+        key: vec![
+            ("user_session_id", json!(id)),
+            ("offline_flag", json!(flag)),
+        ],
         set: vec![("data", json!(rewritten))],
     }])
 }
@@ -3521,6 +3541,14 @@ pub async fn finish_with(
                         notes.insert(k, JValue::str(v));
                     }
                     session::attach_device(&mut notes, super::cookies::device::note(request));
+                    // A transient user lives in its user session's note (`lua.setOwningUserSessionId`).
+                    if crate::lightweight::is_id(&user.id) {
+                        let light = crate::lightweight::Lightweight::of(&user);
+                        notes.insert(
+                            crate::lightweight::NOTE.to_owned(),
+                            JValue::str(light.serialize()),
+                        );
+                    }
                     // `attachSession`: a just-created user session with no client session.
                     let first = first_offline_access(realm, client, &user, scope, None).await?;
                     set_first_offline_access(&mut client_notes, first);
