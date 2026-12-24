@@ -403,7 +403,7 @@ fn priority_writes(a: &Action) -> Write {
 // ---------------------------------------------------------------------------------------------------------------
 // Bodies.
 
-static PROVIDER_REP: Class = Class {
+pub(crate) static PROVIDER_REP: Class = Class {
     name: "RequiredActionProviderRepresentation",
     properties: &[
         ("alias", Shape::Str),

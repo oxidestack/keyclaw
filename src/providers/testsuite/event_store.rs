@@ -514,7 +514,7 @@ pub(super) fn bind(
                 &format!(r#"{{"error":{}}}"#, json_string(&message)),
             ))
         }
-        Err((BindError::Mapping, _)) => Err(json_answer(
+        Err((BindError::Mapping | BindError::Overflow, _)) => Err(json_answer(
             Some(realm),
             400,
             r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#,
@@ -562,7 +562,10 @@ pub(super) fn bind_event_types(
             }
             Ok(Some(types))
         }
-        Ok(_) | Err((BindError::Mapping | BindError::Unrecognized { .. }, _)) => Err(mapping()),
+        Ok(_)
+        | Err((BindError::Mapping | BindError::Overflow | BindError::Unrecognized { .. }, _)) => {
+            Err(mapping())
+        }
         Err((BindError::Null, _)) => Ok(None),
         Err((BindError::Syntax, _)) => Err(json_answer(
             Some(realm),

@@ -12,6 +12,8 @@ use serde_json::{Map, Value};
 use crate::json::{self, BindError, Json};
 use crate::realm::Tables;
 
+use super::realm_shapes;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Str,
@@ -329,80 +331,18 @@ const NO_OP_WHEN_EMPTY: &[&str] = &[
     "attributes",
 ];
 
-/// Jackson's coercion of one JSON value into the property's Java type (`ALLOW_COERCION_OF_SCALARS`,
-/// `ACCEPT_FLOAT_AS_INT`, empty strings as null for wrappers).
-fn binds(kind: Kind, v: &Value) -> bool {
-    if v.is_null() {
-        return true;
-    }
-    match kind {
-        Node => true,
-        Str => !v.is_object() && !v.is_array(),
-        Bool => match v {
-            Value::Bool(_) => true,
-            Value::Number(n) => n.is_i64() || n.is_u64(),
-            Value::String(s) => matches!(
-                s.trim(),
-                "" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE"
-            ),
-            _ => false,
-        },
-        Int | Long => {
-            let fits = |n: f64| {
-                if kind == Int {
-                    n >= f64::from(i32::MIN) && n <= f64::from(i32::MAX)
-                } else {
-                    n.abs() < 9.3e18
-                }
-            };
-            match v {
-                Value::Number(n) => n.as_f64().is_some_and(fits),
-                Value::String(s) => {
-                    let s = s.trim();
-                    s.is_empty()
-                        || if kind == Int {
-                            s.parse::<i32>().is_ok()
-                        } else {
-                            s.parse::<i64>().is_ok()
-                        }
-                }
-                _ => false,
-            }
-        }
-        Strategy => match v {
-            Value::String(s) => matches!(s.as_str(), "LINEAR" | "MULTIPLE" | ""),
-            Value::Number(n) => matches!(n.as_u64(), Some(0 | 1)),
-            _ => false,
-        },
-        List => v.is_array(),
-        Map | Object => v.is_object(),
-    }
-}
-
 /// The bound representation: the request's properties, values as JSON.
 #[derive(Debug, Clone)]
 pub struct RealmInput(pub Map<String, Value>);
 
 /// `JsonSerialization.readValue(body, RealmRepresentation.class)`; `None` where Jackson throws.
 pub fn parse(body: &[u8]) -> Option<RealmInput> {
+    // The body is read to its end here (a trailing token fails), then bound class by class.
     let v: Value = serde_json::from_slice(body).ok()?;
-    let Value::Object(map) = v else {
+    let Value::Object(_) = v else {
         return None;
     };
-    for (k, v) in &map {
-        let kind = PROPERTIES.iter().find(|(n, _)| n == k)?.1;
-        if !binds(kind, v) {
-            return None;
-        }
-        // `Map<String, String>` values bind as strings.
-        if STRING_MAPS.contains(&k.as_str())
-            && v.as_object()
-                .is_some_and(|m| m.values().any(|x| !binds(Str, x)))
-        {
-            return None;
-        }
-    }
-    Some(RealmInput(map))
+    bind(body).ok().map(|typed| typed.input)
 }
 
 /// `Map<String, String>` properties: their values bind as strings.
@@ -504,19 +444,55 @@ pub struct Typed {
     pub input: RealmInput,
 }
 
-/// Binds a typed `RealmRepresentation` body; see [`json::bind_object`].
-pub fn bind(body: &[u8]) -> Result<Typed, BindError> {
-    let members = json::bind_object(body, |name, v| {
-        let kind = PROPERTIES.iter().find(|(n, _)| *n == name)?.1;
-        let value = v.value();
-        Some(
-            binds(kind, &value)
-                && (!STRING_MAPS.contains(&name)
-                    || value
-                        .as_object()
-                        .is_none_or(|m| m.values().all(|x| binds(Str, x)))),
-        )
-    })?;
+/// A body that does not bind: Jackson's failure and the class whose binding raised it (`RealmRepresentation`, or the
+/// nested bean an unknown property was met in).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub error: BindError,
+    pub class: &'static str,
+}
+
+impl Failure {
+    /// The answer of a `@Consumes(APPLICATION_JSON)` method whose body failed to bind.
+    pub fn response(&self) -> crate::http1::Response {
+        self.error.response(self.class)
+    }
+
+    /// No content or JSON `null`: the method gets a null representation.
+    pub fn is_null(&self) -> bool {
+        self.error == BindError::Null
+    }
+}
+
+/// Binds a typed `RealmRepresentation` body through [`realm_shapes::REALM_REP`]: property by property in document
+/// order, nested beans at any depth, the first failure deciding.
+pub fn bind(body: &[u8]) -> Result<Typed, Failure> {
+    let root = json::bind(body, &realm_shapes::REALM_REP)
+        .map_err(|(error, class)| Failure { error, class })?;
+    let Json::Object(mut members) = root else {
+        return Err(Failure {
+            error: BindError::Mapping,
+            class: "RealmRepresentation",
+        });
+    };
+    // `BruteForceStrategy` is bound by name or by index: keep the constant's name.
+    for (name, value) in &mut members {
+        if name == "bruteForceStrategy" {
+            *value = match &*value {
+                Json::Number(n) | Json::String(n) if n.bytes().all(|b| b.is_ascii_digit()) => {
+                    Json::String(
+                        if n.parse::<usize>() == Ok(0) {
+                            "LINEAR"
+                        } else {
+                            "MULTIPLE"
+                        }
+                        .into(),
+                    )
+                }
+                other => other.clone(),
+            };
+        }
+    }
     let mut map = Map::new();
     for (k, v) in &members {
         map.insert(k.clone(), v.value());
@@ -619,27 +595,18 @@ impl Typed {
                 }),
                 // A `JsonNode` as Jackson's tree holds it (numbers by node class, repeated members collapsed).
                 Node => Some(crate::realm::client_policies::node(v)),
-                _ => Some(without_nulls(v)),
+                _ => realm_shapes::property(name)
+                    .and_then(|shape| realm_shapes::written(&shape, v))
+                    .map(|mut w| {
+                        realm_shapes::strip(name, &mut w);
+                        w
+                    }),
             };
             if let Some(w) = written {
                 out.push(((*name).to_owned(), w));
             }
         }
         Json::Object(out).to_text()
-    }
-}
-
-/// Object members with null values dropped, recursively (`NON_NULL` on nested representations).
-fn without_nulls(v: &Json) -> Json {
-    match v {
-        Json::Object(m) => Json::Object(
-            m.iter()
-                .filter(|(_, v)| *v != Json::Null)
-                .map(|(k, v)| (k.clone(), without_nulls(v)))
-                .collect(),
-        ),
-        Json::Array(items) => Json::Array(items.iter().map(without_nulls).collect()),
-        other => other.clone(),
     }
 }
 
@@ -1160,15 +1127,27 @@ mod tests {
         );
         assert!(matches!(
             bind(br#"{"nope":1}"#),
-            Err(BindError::Unrecognized { .. })
+            Err(Failure {
+                error: BindError::Unrecognized { .. },
+                class: "RealmRepresentation"
+            })
         ));
         assert_eq!(
-            bind(br#"{"enabled":"yes"}"#).unwrap_err(),
+            bind(br#"{"enabled":"yes"}"#).unwrap_err().error,
             BindError::Mapping
         );
         assert_eq!(
-            bind(br#"{"attributes":{"k":{"x":1}}}"#).unwrap_err(),
+            bind(br#"{"attributes":{"k":{"x":1}}}"#).unwrap_err().error,
             BindError::Mapping
+        );
+        // Nested beans bind at any depth and fail with their own class.
+        let nested = bind(br#"{"defaultRole":{"name":"r","x":1}}"#).unwrap_err();
+        assert_eq!(nested.class, "RoleRepresentation");
+        assert_eq!(
+            bind(br#"{"accessTokenLifespan":2147483648}"#)
+                .unwrap_err()
+                .error,
+            BindError::Overflow
         );
     }
 

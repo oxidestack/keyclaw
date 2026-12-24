@@ -37,6 +37,7 @@ pub mod realm_input;
 pub mod realm_localization;
 pub mod realm_removal;
 pub mod realm_sessions;
+pub mod realm_shapes;
 pub mod realm_update;
 pub mod realms;
 pub mod redirect_uri;
@@ -762,6 +763,10 @@ impl BindError {
             ),
             BindError::Mapping => {
                 r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#
+                    .to_owned()
+            }
+            BindError::Overflow => {
+                r#"{"error":"HTTP 400 Bad Request","error_description":"Cannot parse the JSON"}"#
                     .to_owned()
             }
             BindError::Syntax => {

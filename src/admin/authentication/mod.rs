@@ -672,7 +672,7 @@ static EXPORT_REP: Class = Class {
 };
 static EXPORT: Shape = Shape::Class(&EXPORT_REP);
 
-static FLOW_REP: Class = Class {
+pub(crate) static FLOW_REP: Class = Class {
     name: "AuthenticationFlowRepresentation",
     properties: &[
         ("id", Shape::Str),
@@ -720,7 +720,7 @@ static EXECUTION_REP: Class = Class {
     ],
 };
 
-static CONFIG_REP: Class = Class {
+pub(crate) static CONFIG_REP: Class = Class {
     name: "AuthenticatorConfigRepresentation",
     properties: &[
         ("id", Shape::Str),

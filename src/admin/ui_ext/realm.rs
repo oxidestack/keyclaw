@@ -30,7 +30,7 @@ pub(super) async fn update(request: &Request, auth: &AdminAuth, target: &Realm) 
     let mut config = None;
     if let Some(up) = &up_config {
         if let Err(e) = realm_input::bind(&up.prefix) {
-            return renamed(e.response("RealmRepresentation"));
+            return renamed(e.response());
         }
         if up.raw.trim() != "null" {
             match Config::bind(up.raw.as_bytes()) {
@@ -44,7 +44,7 @@ pub(super) async fn update(request: &Request, auth: &AdminAuth, target: &Realm) 
     // The realm members' positions are those of the whole body: `upConfig` is blanked out, not cut.
     let rep = match realm_input::bind(&realm_request.body) {
         Ok(rep) => rep,
-        Err(e) => return renamed(e.response("RealmRepresentation")),
+        Err(e) => return renamed(e.response()),
     };
     let representation = ui_representation(&rep, config.as_ref().map(|(c, _)| c));
     let prepared =

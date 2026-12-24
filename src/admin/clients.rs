@@ -206,6 +206,7 @@ pub fn serialize(
         Shape::Bool => jbool(v).map(|b| b.to_string()),
         Shape::Int | Shape::Long => jlong(v).map(|n| n.to_string()),
         Shape::Any => (!matches!(v, Json::Null)).then(|| v.to_text()),
+        Shape::Enum(_) => jtext(v).map(|s| json_string(&s)),
         Shape::List(inner) => match v {
             Json::Array(items) => Some(format!(
                 "[{}]",
@@ -243,7 +244,7 @@ pub fn serialize(
             }
             _ => None,
         },
-        Shape::Class(class) => {
+        Shape::Class(class) | Shape::Lenient(class) => {
             let members = v.members()?;
             let mut parts = Vec::new();
             for (name, shape) in class.properties {
