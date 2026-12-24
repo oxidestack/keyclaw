@@ -502,6 +502,7 @@ mod tests {
             issuance_date: Some(10),
             id: Some("uri:uuid:6a7e3a5c-1b51-4f4e-9d3d-2f1f0b8a6c01".into()),
             expiration_date: Some(1795996800),
+            fraction_ms: 0,
             subject: vec![
                 (
                     "id".into(),

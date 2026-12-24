@@ -157,6 +157,7 @@ pub async fn pre_authorized_code(request: &Request, realm: &Realm) -> Response {
         client_id: params.one("clientId"),
         user_id: Some(cached.session.user_id.clone()),
         expiration,
+        authorization_details: None,
     });
     let r = Response::new(200)
         .header("content-length", code.len().to_string())

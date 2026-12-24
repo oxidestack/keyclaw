@@ -406,6 +406,7 @@ fn test_credential(claims: Claims) -> VerifiableCredential {
         issuance_date: (claims == Claims::Dated).then_some(10),
         id: Some(format!("uri:uuid:{}", crate::crypto::uuid_v4())),
         expiration_date: Some(crate::clock::current_time_millis() / 1000 + 365 * 86_400),
+        fraction_ms: 0,
         subject,
         additional: Vec::new(),
     }

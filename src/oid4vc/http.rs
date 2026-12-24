@@ -78,6 +78,7 @@ pub async fn handle(request: &Request) -> Option<Response> {
             credential_issuer(request, name, true).await
         }
         "protocol/oid4vc/nonce" if request.method == "POST" => nonce(request, name).await,
+        "protocol/oid4vc/credential" => super::credential::credential(request, name).await,
         "protocol/oid4vc/credential-offer-uri" => offer::offer_uri(request, name).await,
         t if t
             .strip_prefix("protocol/oid4vc/credential-offer/")

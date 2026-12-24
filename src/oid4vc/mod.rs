@@ -6,6 +6,7 @@
 //! run-on-server lambdas are the only callers.
 
 pub mod authorization_details;
+pub mod credential;
 pub mod http;
 pub mod issuer_metadata;
 pub mod ld;
@@ -44,6 +45,8 @@ pub struct VerifiableCredential {
     pub issuance_date: Option<i64>,
     pub id: Option<String>,
     pub expiration_date: Option<i64>,
+    /// Milliseconds of the issuance and expiration instants (`Instant.ofEpochMilli`); `0` for whole seconds.
+    pub fraction_ms: u32,
     /// `CredentialSubject.getClaims()`: a `HashMap`, so its order is no contract.
     pub subject: Vec<(String, Json)>,
     /// `@JsonAnyGetter` properties (`proof`).
@@ -59,6 +62,7 @@ impl Default for VerifiableCredential {
             issuance_date: None,
             id: None,
             expiration_date: None,
+            fraction_ms: 0,
             subject: Vec::new(),
             additional: Vec::new(),
         }
@@ -82,9 +86,17 @@ impl VerifiableCredential {
             }
         };
         opt("issuer", self.issuer.clone().map(Json::String));
-        opt("issuanceDate", self.issuance_date.map(instant));
+        let fraction = self.fraction_ms;
+        let dated = |seconds: i64| {
+            if fraction == 0 {
+                instant(seconds)
+            } else {
+                Json::Number(format!("{seconds}.{fraction:03}000000"))
+            }
+        };
+        opt("issuanceDate", self.issuance_date.map(dated));
         opt("id", self.id.clone().map(Json::String));
-        opt("expirationDate", self.expiration_date.map(instant));
+        opt("expirationDate", self.expiration_date.map(dated));
         m.push((
             "credentialSubject".to_owned(),
             Json::Object(self.subject.clone()),
@@ -183,12 +195,14 @@ pub fn build_jwt(
     let nbf = vc
         .issuance_date
         .unwrap_or_else(|| normalize_time(realm, now));
-    // `JsonWebToken`'s declared order: jti, exp, nbf, iat, iss, aud, sub, typ, azp, then the other claims.
-    let mut claims = vec![("jti".to_owned(), Json::String(credential_id(vc)))];
+    // `JsonWebToken` as Jackson writes it: the implicitly named `exp`, `nbf`, `iat` first, then the `@JsonProperty`
+    // ones (`jti`, `iss`, `aud`, `sub`, `typ`, `azp`), then the other claims.
+    let mut claims = Vec::new();
     if let Some(exp) = vc.expiration_date {
         claims.push(("exp".to_owned(), Json::Number(exp.to_string())));
     }
     claims.push(("nbf".to_owned(), Json::Number(nbf.to_string())));
+    claims.push(("jti".to_owned(), Json::String(credential_id(vc))));
     claims.push((
         "iss".to_owned(),
         Json::String(vc.issuer.clone().unwrap_or_default()),

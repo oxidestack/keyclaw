@@ -136,6 +136,11 @@ async fn process<'a>(
         return refused(event, reason);
     }
 
+    // `offerState.setAuthorizationDetails`, `replaceOfferState`.
+    let mut state = state;
+    state.authorization_details = details_out.first().cloned();
+    offer::put(state.clone());
+
     let role_ids = super::verify::user_role_ids(&user).await?;
     let session_id = crypto::secure_id_b64(18);
     let grant = Grant {

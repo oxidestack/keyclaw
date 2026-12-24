@@ -37,10 +37,11 @@ pub fn random_salt() -> String {
 /// `HashUtils.hash(hashAlg, data)` for the SD-JWT hash names keyclaw supports.
 fn hash(alg: &str, data: &[u8]) -> Result<Vec<u8>, SignError> {
     use sha2::Digest;
-    Ok(match alg {
-        "sha-256" => sha2::Sha256::digest(data).to_vec(),
-        "sha-384" => sha2::Sha384::digest(data).to_vec(),
-        "sha-512" => sha2::Sha512::digest(data).to_vec(),
+    // `MessageDigest.getInstance`: the algorithm names are case-insensitive.
+    Ok(match alg.to_ascii_lowercase().as_str() {
+        "sha-256" | "sha256" => sha2::Sha256::digest(data).to_vec(),
+        "sha-384" | "sha384" => sha2::Sha384::digest(data).to_vec(),
+        "sha-512" | "sha512" => sha2::Sha512::digest(data).to_vec(),
         other => {
             return Err(SignError::Unported(format!(
                 "SD-JWT hash {other} is not ported"
