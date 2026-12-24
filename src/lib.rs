@@ -27,6 +27,7 @@ pub mod hostname;
 pub mod http1;
 pub mod java;
 pub mod json;
+pub mod lb_check;
 pub mod ldap;
 pub mod lightweight;
 pub mod logging;

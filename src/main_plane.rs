@@ -210,6 +210,10 @@ async fn serve(request: &Request) -> (Response, bool) {
     if let Some(response) = crate::realm::http::handle(request) {
         return (response, false);
     }
+    // `LoadBalancerResource`, with the `multi-site` feature.
+    if let Some(response) = crate::lb_check::handle(request) {
+        return (response, false);
+    }
     // `hostname-debug=true`.
     if let Some(response) = crate::hostname::debug::handle(request) {
         return (response, false);
