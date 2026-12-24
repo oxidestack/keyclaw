@@ -1,0 +1,1581 @@
+{
+ "note": "with oid4vc-vci the authorization code grant processes authorization_details: the token request's, else the one the authorization or PAR request stored, else none. The answer carries them as a response member (not in the access token) with a fresh credential identifier; the claims are kept for the credential endpoint, which makes them mandatory, and an offer state per identifier lets a credential request name it. A refused stored detail answers with the reason, a refused request detail with one text. Tokens, ids, codes and credentials are random: masked.",
+ "options": {
+  "args": [
+   "start-dev",
+   "--features=oid4vc-vci"
+  ],
+  "env": {
+   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+  }
+ },
+ "mask": [
+  "/resources/(?<masked>[0-9a-z]{5})/",
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+  "(AUTH_SESSION_ID|KC_AUTH_SESSION_HASH|KC_RESTART|KEYCLOAK_SESSION)=(?<masked>[^;]+);",
+  "session_code=(?<masked>[A-Za-z0-9_-]+)",
+  "tab_id=(?<masked>[A-Za-z0-9_-]{11})",
+  "checkAuthSession\\(\\s*\"(?<masked>[^\"]+)\"",
+  "%3A(?<masked>[0-9]+)%2Frealms",
+  "[?&](session_state|code)=(?<masked>[^&\"]+)",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|session_state|state_checker|at_hash|c_hash)\":\"(?<masked>[^\"]+)\"",
+  "\"(jti|session_state)\" ?: ?\"(?<masked>[^\"]+)\"",
+  "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+  "\"credential\":\"(?<masked>[^\"]+)\"",
+  "\"(exp|iat|auth_time)\":(?<masked>[0-9]+)",
+  "\"(sid|jti)\":\"(?<masked>[^\"]+)\"",
+  "KEYCLOAK_IDENTITY=(?<masked>[^;]+);"
+ ],
+ "mask_content_length": true,
+ "steps": [
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/master/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+   "capture": {
+    "token": "\"access_token\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"realm\": \"vco\", \"enabled\": true, \"verifiableCredentialsEnabled\": true}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc01\", \"name\": \"vc-jwt\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.credential_configuration_id\": \"jwt-cfg\", \"vc.format\": \"jwt_vc\", \"vc.supported_credential_types\": \"VerifiableCredential\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc01/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"email\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"email\", \"userAttribute\": \"email\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc01/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"fn\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"given_name\", \"userAttribute\": \"firstName\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc01/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"ln\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"family_name\", \"userAttribute\": \"lastName\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccc02\", \"name\": \"vc-sd\", \"protocol\": \"oid4vc\", \"attributes\": {\"vc.credential_configuration_id\": \"sd-cfg\", \"vc.format\": \"dc+sd-jwt\", \"vc.supported_credential_types\": \"VerifiableCredential\", \"vc.verifiable_credential_type\": \"urn:vct:sd\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc02/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"email\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"email\", \"userAttribute\": \"email\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc02/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"fn\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"given_name\", \"userAttribute\": \"firstName\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/client-scopes/cccccccc-cccc-4ccc-8ccc-cccccccccc02/protocol-mappers/models",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"name\": \"ln\", \"protocol\": \"oid4vc\", \"protocolMapper\": \"oid4vc-user-attribute-mapper\", \"config\": {\"claim.name\": \"family_name\", \"userAttribute\": \"lastName\"}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/clients",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"clientId\": \"vc-issuer\", \"enabled\": true, \"secret\": \"issuer-secret\", \"publicClient\": false, \"directAccessGrantsEnabled\": true, \"redirectUris\": [\"http://127.0.0.1:8500/cb\"], \"attributes\": {\"oid4vci.enabled\": \"true\"}, \"optionalClientScopes\": [\"vc-jwt\", \"vc-sd\"]}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/admin/realms/vco/users",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\": \"john\", \"enabled\": true, \"email\": \"john@email.cz\", \"emailVerified\": true, \"firstName\": \"john\", \"lastName\": \"X\", \"credentials\": [{\"type\": \"password\", \"value\": \"password\", \"temporary\": false}]}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/admin/realms/vco/users?username=john&exact=true",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "capture": {
+    "john": "\"id\":\"([^\"]+)\""
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c1": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c1}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22given_name%22%5D%2C%22mandatory%22%3Atrue%7D%5D%7D%5D",
+   "capture": {
+    "at": "\"access_token\":\"([^\"]+)\"",
+    "cid": "\"credential_identifiers\":\\[\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token/introspect",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "client_id=vc-issuer&client_secret=issuer-secret&token={{at}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_configuration_id\":\"jwt-cfg\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-sd&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c2": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c2}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22sd-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D",
+   "capture": {
+    "at": "\"access_token\":\"([^\"]+)\"",
+    "cid": "\"credential_identifiers\":\\[\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22given_name%22%5D%2C%22mandatory%22%3Atrue%7D%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c3": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c3}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb",
+   "capture": {
+    "at": "\"access_token\":\"([^\"]+)\"",
+    "cid": "\"credential_identifiers\":\\[\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt%20vc-sd&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c4": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c4}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22sd-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22nope%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22other%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Fx.example%22%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%20%22openid_credential%22%2C%20%22credential_configuration_id%22%3A%20%22jwt-cfg%22%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%20%22openid_credential%22%2C%20%22locations%22%3A%20%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22nope%22%5D%7D%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%5D%7D%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B-1%5D%7D%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22given_name%22%5D%7D%2C%7B%22path%22%3A%5B%22credentialSubject%22%2C%22given_name%22%5D%7D%5D%7D%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=garbage",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%7B%7D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B1%5D",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c5": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c5}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c6": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c6}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22nope%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%7D%5D"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c6": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c6}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=garbage"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c6": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c6}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%5D"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c6": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c6}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22nope%22%5D%7D%5D%7D%5D"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c7": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c7}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/ext/par/request",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "response_type=code&client_id=vc-issuer&client_secret=issuer-secret&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22given_name%22%5D%2C%22mandatory%22%3Atrue%7D%5D%7D%5D",
+   "capture": {
+    "ru": "\"request_uri\":\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&request_uri={{ru}}",
+   "headers": {},
+   "capture": {
+    "loc": {
+     "header": "Location",
+     "regex": "^http://localhost:[0-9]+(/.*)$"
+    },
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "{{loc}}",
+   "headers": {
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c8": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c8}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb",
+   "capture": {
+    "at": "\"access_token\":\"([^\"]+)\"",
+    "cid": "\"credential_identifiers\":\\[\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "GET",
+   "path": "/realms/vco/protocol/openid-connect/auth?response_type=code&client_id=vc-issuer&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&scope=vc-jwt&state=st",
+   "headers": {},
+   "capture": {
+    "code": "session_code=([A-Za-z0-9_-]+)",
+    "execution": "execution=([0-9a-f-]+)",
+    "tab": "tab_id=([A-Za-z0-9_-]+)",
+    "data": "client_data=([A-Za-z0-9_-]+)",
+    "session": {
+     "header": "Set-Cookie",
+     "regex": "^AUTH_SESSION_ID=([^;]+)"
+    },
+    "hash": {
+     "header": "Set-Cookie",
+     "regex": "^KC_AUTH_SESSION_HASH=([^;]+)"
+    },
+    "restart": {
+     "header": "Set-Cookie",
+     "regex": "^KC_RESTART=([^;]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/login-actions/authenticate?session_code={{code}}&execution={{execution}}&client_id=vc-issuer&tab_id={{tab}}&client_data={{data}}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Cookie": "AUTH_SESSION_ID={{session}}; KC_AUTH_SESSION_HASH={{hash}}; KC_RESTART={{restart}}"
+   },
+   "body": "username=john&password=password&credentialId=",
+   "capture": {
+    "c9": {
+     "header": "Location",
+     "regex": "[?&]code=([^&]+)"
+    }
+   },
+   "compare_body": false
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco/users/{{john}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"firstName\": \"john\", \"lastName\": null, \"email\": \"john@email.cz\", \"attributes\": {}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/openid-connect/token",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=authorization_code&client_id=vc-issuer&client_secret=issuer-secret&code={{c9}}&redirect_uri=http%3A%2F%2F127.0.0.1%3A8500%2Fcb&authorization_details=%5B%7B%22type%22%3A%22openid_credential%22%2C%22credential_configuration_id%22%3A%22jwt-cfg%22%2C%22locations%22%3A%5B%22http%3A%2F%2Flocalhost%3A{{http-port}}%2Frealms%2Fvco%22%5D%2C%22claims%22%3A%5B%7B%22path%22%3A%5B%22credentialSubject%22%2C%22family_name%22%5D%2C%22mandatory%22%3Atrue%7D%5D%7D%5D",
+   "capture": {
+    "at": "\"access_token\":\"([^\"]+)\"",
+    "cid": "\"credential_identifiers\":\\[\"([^\"]+)\""
+   }
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_configuration_id\":\"jwt-cfg\"}"
+  },
+  {
+   "port": "http",
+   "method": "PUT",
+   "path": "/admin/realms/vco/users/{{john}}",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"firstName\": \"john\", \"lastName\": \"Doe\", \"email\": \"john@email.cz\", \"attributes\": {}}"
+  },
+  {
+   "port": "http",
+   "method": "POST",
+   "path": "/realms/vco/protocol/oid4vc/credential",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer {{at}}"
+   },
+   "body": "{\"credential_identifier\":\"{{cid}}\"}"
+  },
+  {
+   "port": "http",
+   "method": "DELETE",
+   "path": "/admin/realms/vco",
+   "headers": {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json"
+   }
+  }
+ ]
+}

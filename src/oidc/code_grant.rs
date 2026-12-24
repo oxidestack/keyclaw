@@ -271,6 +271,7 @@ async fn process<'a>(
         policy_lightweight,
         "ac",
         crate::realm::client_policies::Event::TokenResponse,
+        super::pre_authorized::supported(),
     )
     .await
 }
@@ -291,6 +292,7 @@ pub(super) async fn issue_for_session<'a>(
     policy_lightweight: bool,
     shortcut: &'static str,
     response_event: crate::realm::client_policies::Event,
+    authorization_details: bool,
 ) -> Result<Answer<'a>, String> {
     let cors = CorsMode::Client(client);
     let fail = |event: &mut EventBuilder, error: &str, description: &str| {
@@ -317,6 +319,28 @@ pub(super) async fn issue_for_session<'a>(
         event.detail(details::REASON, Some(description));
         event.error("not_allowed");
         return Ok(Answer::error(400, "invalid_scope", description, cors));
+    }
+    // `AuthorizationCodeGrantType.java:218-248`: the `authorization_details` processors, with `oid4vc-vci`.
+    let mut details_writes = Vec::new();
+    if authorization_details {
+        match super::code_details::process(
+            request,
+            realm,
+            client,
+            params,
+            event,
+            &stored,
+            &client_session,
+            &user,
+        )
+        .await?
+        {
+            Ok(done) => {
+                ctx.response_authorization_details = done.response;
+                details_writes = done.writes;
+            }
+            Err(answer) => return Ok(answer),
+        }
     }
     ctx.user_session_notes = stored.note_strings();
     ctx.client_session_notes = client_session.note_strings();
@@ -481,6 +505,7 @@ pub(super) async fn issue_for_session<'a>(
     }
     let mut writes = stored.refresh_writes(now, notes_changed.then_some(&client_session.notes));
     writes.extend(offline_writes);
+    writes.extend(details_writes);
     store::backend().execute(&writes).await?;
 
     password::token_details(

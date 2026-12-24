@@ -18,6 +18,7 @@ pub mod client_auth;
 pub mod client_credentials;
 pub mod client_jws;
 pub mod client_registration;
+pub mod code_details;
 pub mod code_grant;
 pub mod conditional_otp;
 pub mod cookies;

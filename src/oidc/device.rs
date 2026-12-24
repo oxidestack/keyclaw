@@ -1002,6 +1002,7 @@ async fn process<'a>(
         policy_lightweight,
         "dg",
         crate::realm::client_policies::Event::DeviceTokenResponse,
+        false,
     )
     .await
 }
