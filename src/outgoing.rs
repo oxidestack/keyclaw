@@ -141,6 +141,8 @@ impl JavaError {
                 | "org.apache.http.conn.HttpHostConnectException"
                 | "java.net.ConnectException"
                 | "java.net.NoRouteToHostException"
+                // An `HttpException`, not an `IOException`: `RetryExec` lets it through (the oracle, 2026-12-24).
+                | "org.apache.http.impl.execchain.TunnelRefusedException"
         ) || self.class.starts_with("javax.net.ssl.")
     }
 }
@@ -706,13 +708,16 @@ enum ProxyAnswer {
 
 /// The answer to the challenges of a `407` (`ProxyAuthenticationStrategy`, `HttpAuthenticator.handleAuthChallenge`):
 /// the offered schemes in Apache's order (`Negotiate`, `Kerberos`, `NTLM`, `Digest`, `Basic`), the first that yields a
-/// header answers, one that cannot (`Negotiate`, `NTLM`) is skipped. Needs the proxy URI's credentials. `method` and
-/// `uri` are the request line's (`CONNECT` and `host:port` for a tunnel).
+/// header answers, one that cannot (`Negotiate`, `NTLM`, a `Digest` challenge it cannot answer) is skipped and, when
+/// nothing else answers, the request goes out again without a header. Needs the proxy URI's credentials. `method`
+/// and `uri` are the request line's (`CONNECT` and `host:port` for a tunnel); `entity` is the request body, which a
+/// `qop=auth-int` answer hashes.
 fn proxy_answer(
     credentials: &Option<(String, String)>,
     challenges: &[&str],
     method: &str,
     uri: &str,
+    entity: Option<&[u8]>,
 ) -> Option<ProxyAnswer> {
     let (user, password) = credentials.as_ref()?;
     let offered = |scheme: &str| {
@@ -725,13 +730,22 @@ fn proxy_answer(
     };
     let cnonce = format!("{:016x}", rand::random::<u64>());
     let mut tried = false;
-    for scheme in ["negotiate", "kerberos", "ntlm"] {
+    for scheme in ["negotiate", "kerberos"] {
         tried |= offered(scheme).is_some();
     }
-    if let Some(challenge) = offered("digest")
-        && let Some(header) = digest_header(user, password, challenge, method, uri, &cnonce)
-    {
-        return Some(ProxyAnswer::Header(header));
+    // `NTLM` followed by a token is a message of the handshake, out of sequence for a first challenge: Apache drops
+    // it as malformed and does not send the request again (the oracle, 2026-12-24).
+    tried |= offered("ntlm").is_some_and(|c| {
+        c.trim()
+            .split_once(' ')
+            .is_none_or(|(_, t)| t.trim().is_empty())
+    });
+    if let Some(challenge) = offered("digest") {
+        if let Some(header) = digest_header(user, password, challenge, method, uri, &cnonce, entity)
+        {
+            return Some(ProxyAnswer::Header(header));
+        }
+        tried = true;
     }
     if offered("basic").is_some() {
         use base64::Engine as _;
@@ -747,8 +761,86 @@ fn proxy_answer(
     tried.then_some(ProxyAnswer::Resend)
 }
 
-/// `DigestScheme.authenticate`: `qop=auth` when offered (or no `qop`), `MD5`, `MD5-sess` and `SHA-256`, the header's
-/// fields in Apache's order. `None` for a challenge it cannot answer (another algorithm, `auth-int` only).
+/// Whether a `407` carries a `Digest` challenge flagged `stale=true`: the nonce expired, the credentials were not
+/// refused, and Apache answers again with the new nonce for as long as the proxy says so (the oracle, 2026-12-24).
+fn digest_stale(challenges: &[&str]) -> bool {
+    challenges.iter().any(|c| {
+        let c = c.trim();
+        c.split([' ', ','])
+            .next()
+            .is_some_and(|s| s.eq_ignore_ascii_case("digest"))
+            && challenge_fields(c.split_once(' ').map_or("", |(_, f)| f))
+                .iter()
+                .any(|(n, v)| n.eq_ignore_ascii_case("stale") && v.eq_ignore_ascii_case("true"))
+    })
+}
+
+/// The hex digest of `bytes` under a `MessageDigest` name as the oracle's JVM knows it (the JDK's and Bouncy
+/// Castle's: `MD4`, `MD5`, `SHA`/`SHA1`/`SHA-1`, `SHA-224`..`SHA-512` also without the dash, `SHA-512/224`,
+/// `SHA-512/256`, `SHA3-*`), case blind. `None` for a name the JVM has no digest for.
+fn digest_hex(algorithm: &str, bytes: &[u8]) -> Option<String> {
+    let name = algorithm.to_ascii_uppercase();
+    Some(match name.as_str() {
+        "MD4" => {
+            use md4::Digest as _;
+            hex::encode(md4::Md4::digest(bytes))
+        }
+        "MD5" => {
+            use md5::Digest as _;
+            hex::encode(md5::Md5::digest(bytes))
+        }
+        "SHA" | "SHA1" | "SHA-1" => {
+            use sha1::Digest as _;
+            hex::encode(sha1::Sha1::digest(bytes))
+        }
+        "SHA-224" | "SHA224" => {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha224::digest(bytes))
+        }
+        "SHA-256" | "SHA256" => {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha256::digest(bytes))
+        }
+        "SHA-384" | "SHA384" => {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha384::digest(bytes))
+        }
+        "SHA-512" | "SHA512" => {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha512::digest(bytes))
+        }
+        "SHA-512/224" | "SHA512/224" => {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha512_224::digest(bytes))
+        }
+        "SHA-512/256" | "SHA512/256" => {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha512_256::digest(bytes))
+        }
+        "SHA3-224" => {
+            use sha3::Digest as _;
+            hex::encode(sha3::Sha3_224::digest(bytes))
+        }
+        "SHA3-256" => {
+            use sha3::Digest as _;
+            hex::encode(sha3::Sha3_256::digest(bytes))
+        }
+        "SHA3-384" => {
+            use sha3::Digest as _;
+            hex::encode(sha3::Sha3_384::digest(bytes))
+        }
+        "SHA3-512" => {
+            use sha3::Digest as _;
+            hex::encode(sha3::Sha3_512::digest(bytes))
+        }
+        _ => return None,
+    })
+}
+
+/// `DigestScheme.authenticate`: `qop=auth-int` for a request with an entity when offered, else `auth` when offered
+/// (or no `qop`); `MD5-sess` or any digest `digest_hex` knows; the header's fields in Apache's order, the algorithm
+/// as the challenge spells it (quoted when it holds a separator, `SHA-512/256`). `None` for a challenge it cannot
+/// answer (no realm or nonce, a `qop` with neither method, an algorithm the JVM has no digest for).
 fn digest_header(
     user: &str,
     password: &str,
@@ -756,6 +848,7 @@ fn digest_header(
     method: &str,
     uri: &str,
     cnonce: &str,
+    entity: Option<&[u8]>,
 ) -> Option<String> {
     let fields = challenge_fields(challenge.trim().split_once(' ').map_or("", |(_, f)| f));
     let field = |name: &str| {
@@ -771,34 +864,31 @@ fn digest_header(
         None => None,
         Some(list) => {
             let offered = list.split(',').map(str::trim).collect::<Vec<_>>();
-            if offered.contains(&"auth") {
+            if entity.is_some() && offered.contains(&"auth-int") {
+                Some("auth-int")
+            } else if offered.contains(&"auth") {
                 Some("auth")
             } else {
                 return None;
             }
         }
     };
-    let hash = |text: &str| -> Option<String> {
-        Some(match algorithm.to_ascii_uppercase().as_str() {
-            "MD5" | "MD5-SESS" => {
-                use md5::Digest as _;
-                hex::encode(md5::Md5::digest(text.as_bytes()))
-            }
-            "SHA-256" => {
-                use sha2::Digest as _;
-                hex::encode(sha2::Sha256::digest(text.as_bytes()))
-            }
-            _ => return None,
-        })
-    };
-    let mut ha1 = hash(&format!("{user}:{realm}:{password}"))?;
-    if algorithm.eq_ignore_ascii_case("MD5-sess") {
-        ha1 = hash(&format!("{ha1}:{nonce}:{cnonce}"))?;
+    let sess = algorithm.eq_ignore_ascii_case("MD5-sess");
+    let digest = if sess { "MD5" } else { algorithm };
+    let hash = |text: &[u8]| digest_hex(digest, text);
+    let mut ha1 = hash(format!("{user}:{realm}:{password}").as_bytes())?;
+    if sess {
+        ha1 = hash(format!("{ha1}:{nonce}:{cnonce}").as_bytes())?;
     }
-    let ha2 = hash(&format!("{method}:{uri}"))?;
+    let ha2 = match (qop, entity) {
+        (Some("auth-int"), Some(body)) => {
+            hash(format!("{method}:{uri}:{}", hash(body)?).as_bytes())?
+        }
+        _ => hash(format!("{method}:{uri}").as_bytes())?,
+    };
     let response = match qop {
-        Some(qop) => hash(&format!("{ha1}:{nonce}:00000001:{cnonce}:{qop}:{ha2}"))?,
-        None => hash(&format!("{ha1}:{nonce}:{ha2}"))?,
+        Some(qop) => hash(format!("{ha1}:{nonce}:00000001:{cnonce}:{qop}:{ha2}").as_bytes())?,
+        None => hash(format!("{ha1}:{nonce}:{ha2}").as_bytes())?,
     };
     let mut header = format!(
         "Digest username=\"{user}\", realm=\"{realm}\", nonce=\"{nonce}\", uri=\"{uri}\", response=\"{response}\""
@@ -806,7 +896,18 @@ fn digest_header(
     if let Some(qop) = qop {
         header.push_str(&format!(", qop={qop}, nc=00000001, cnonce=\"{cnonce}\""));
     }
-    header.push_str(&format!(", algorithm={algorithm}"));
+    // `BasicHeaderValueFormatter` quotes a value holding a separator.
+    if algorithm.contains([
+        ' ', ';', ',', ':', '@', '(', ')', '<', '>', '\\', '"', '/', '[', ']', '?', '=', '{', '}',
+        '\t',
+    ]) {
+        header.push_str(&format!(
+            ", algorithm=\"{}\"",
+            algorithm.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    } else {
+        header.push_str(&format!(", algorithm={algorithm}"));
+    }
     if let Some(opaque) = field("opaque") {
         header.push_str(&format!(", opaque=\"{opaque}\""));
     }
@@ -1125,33 +1226,53 @@ impl Outgoing {
         }
     }
 
-    /// One exchange, then a second when a plain proxy answers `407` with a `Basic` challenge and the proxy URI has
-    /// credentials (`ProxyAuthenticationStrategy`: the request goes out without them first, the `Proxy-Authorization`
-    /// header follows on the same connection; the oracle, 2026-12-22). A second `407` is the answer.
+    /// One exchange, then a second when a plain proxy answers `407` with a challenge the proxy URI's credentials
+    /// answer (`ProxyAuthenticationStrategy`: the request goes out without them first, the `Proxy-Authorization`
+    /// header follows on the same connection; the oracle, 2026-12-22). A `Digest` answer refused with `stale=true`
+    /// is answered again with the new nonce, as often as the proxy says so; any other second `407` is the answer.
     async fn send(&self, engine: &Engine) -> Result<Response, JavaError> {
-        let first = self.exchange(engine, None).await?;
-        if first.status == 407 {
-            let target = Target::parse(&self.url)?;
-            if !target.https
-                && let Some(proxy) = engine.proxies.proxy_for(&target.host)
-            {
-                let challenges: Vec<&str> = first
-                    .headers
-                    .iter()
-                    .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
-                    .map(|(_, v)| v.as_str())
-                    .collect();
-                let uri = self.url.split('#').next().unwrap_or_default();
-                match proxy_answer(&proxy.credentials, &challenges, &self.method, uri) {
-                    Some(ProxyAnswer::Header(answer)) => {
-                        return self.exchange(engine, Some(answer)).await;
+        let mut response = self.exchange(engine, None).await?;
+        if response.status != 407 {
+            return Ok(response);
+        }
+        let target = Target::parse(&self.url)?;
+        if target.https {
+            return Ok(response);
+        }
+        let Some(proxy) = engine.proxies.proxy_for(&target.host) else {
+            return Ok(response);
+        };
+        let uri = self.url.split('#').next().unwrap_or_default();
+        let entity = self.entity.as_ref().map(|(_, bytes)| &bytes[..]);
+        let mut answered = false;
+        loop {
+            let challenges: Vec<&str> = response
+                .headers
+                .iter()
+                .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
+                .map(|(_, v)| v.as_str())
+                .collect();
+            if answered && !digest_stale(&challenges) {
+                return Ok(response);
+            }
+            match proxy_answer(&proxy.credentials, &challenges, &self.method, uri, entity) {
+                Some(ProxyAnswer::Header(answer)) => {
+                    answered = answer.starts_with("Digest ");
+                    let next = self.exchange(engine, Some(answer)).await?;
+                    if next.status != 407 {
+                        return Ok(next);
                     }
-                    Some(ProxyAnswer::Resend) => return self.exchange(engine, None).await,
-                    None => {}
+                    response = next;
+                    if !answered {
+                        return Ok(response);
+                    }
                 }
+                Some(ProxyAnswer::Resend) if !answered => {
+                    return self.exchange(engine, None).await;
+                }
+                _ => return Ok(response),
             }
         }
-        Ok(first)
     }
 
     /// One exchange: the request with Apache's headers, then the answer read under the socket timeout and decoded.
@@ -2112,6 +2233,8 @@ async fn tunnel<S: AsyncRead + AsyncWrite + Unpin>(
     credentials: &Option<(String, String)>,
 ) -> Result<(), JavaError> {
     let mut authorization: Option<String> = None;
+    // A resend without a header happens once; a `Digest` answer is repeated while the proxy says `stale=true`.
+    let mut resent = false;
     loop {
         let mut request = format!(
             "CONNECT {host}:{port} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {USER_AGENT}\r\n"
@@ -2141,21 +2264,30 @@ async fn tunnel<S: AsyncRead + AsyncWrite + Unpin>(
             .nth(1)
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
-        if status == 407 && authorization.is_none() {
+        let digest_sent = authorization
+            .as_deref()
+            .is_some_and(|a| a.starts_with("Digest "));
+        if status == 407 && !resent && (authorization.is_none() || digest_sent) {
             // `MainClientExec.createTunnelToTarget`: the first CONNECT carries no credentials; the 407 challenge is
-            // answered on the same connection once (the oracle, 2026-12-22).
+            // answered on the same connection once, again for a `Digest` challenge flagged `stale=true`, and a
+            // challenge nothing answers sends the CONNECT again without a header (the oracle, 2026-12-24).
             let challenges: Vec<&str> = text
                 .lines()
                 .filter_map(|l| l.split_once(':'))
                 .filter(|(n, _)| n.eq_ignore_ascii_case("proxy-authenticate"))
                 .map(|(_, v)| v)
                 .collect();
-            if let Some(ProxyAnswer::Header(answer)) = proxy_answer(
+            if digest_sent && !digest_stale(&challenges) {
+                return tunnel_answer(status, &status_line);
+            }
+            let answer = proxy_answer(
                 credentials,
                 &challenges,
                 "CONNECT",
                 &format!("{host}:{port}"),
-            ) {
+                None,
+            );
+            if answer.is_some() {
                 let length = text
                     .lines()
                     .filter_map(|l| l.split_once(':'))
@@ -2164,8 +2296,18 @@ async fn tunnel<S: AsyncRead + AsyncWrite + Unpin>(
                     .unwrap_or(0);
                 let mut body = vec![0u8; length];
                 tcp.read_exact(&mut body).await.map_err(|e| io_error(&e))?;
-                authorization = Some(answer);
-                continue;
+            }
+            match answer {
+                Some(ProxyAnswer::Header(answer)) => {
+                    authorization = Some(answer);
+                    continue;
+                }
+                Some(ProxyAnswer::Resend) => {
+                    resent = true;
+                    authorization = None;
+                    continue;
+                }
+                None => {}
             }
         }
         return tunnel_answer(status, &status_line);
@@ -2209,11 +2351,21 @@ async fn tcp_connect(
                     host.to_owned(),
                 ));
             }
-            match tokio::net::lookup_host((host, port)).await {
-                Ok(found) => found.collect(),
-                Err(e) => {
-                    remember_unknown(host);
-                    return Err(unknown_host(host, &e));
+            if let Some(ips) = recently_resolved(host) {
+                ips.into_iter()
+                    .map(|ip| SocketAddr::new(ip, port))
+                    .collect()
+            } else {
+                match tokio::net::lookup_host((host, port)).await {
+                    Ok(found) => {
+                        let found: Vec<SocketAddr> = found.collect();
+                        remember_resolved(host, &found);
+                        found
+                    }
+                    Err(e) => {
+                        remember_unknown(host);
+                        return Err(unknown_host(host, &e));
+                    }
                 }
             }
         }
@@ -2300,6 +2452,36 @@ const NEGATIVE_LOOKUP_TTL: Duration = Duration::from_secs(10);
 
 static UNKNOWN_HOSTS: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
     std::sync::Mutex::new(Vec::new());
+
+/// The JDK's positive lookup cache (`networkaddress.cache.ttl` unset: 30 s): a name resolved within the last 30 s
+/// keeps its addresses, even when the name has moved since (the oracle, 2026-12-24: a container alias moved to
+/// another container was still connected at the old address 14 s later, `No route to host`).
+const POSITIVE_LOOKUP_TTL: Duration = Duration::from_secs(30);
+
+type ResolvedHosts = Vec<(String, std::time::Instant, Vec<IpAddr>)>;
+static RESOLVED_HOSTS: std::sync::Mutex<ResolvedHosts> = std::sync::Mutex::new(Vec::new());
+
+fn recently_resolved(host: &str) -> Option<Vec<IpAddr>> {
+    let key = host.to_lowercase();
+    let mut known = RESOLVED_HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    known.retain(|(_, at, _)| at.elapsed() < POSITIVE_LOOKUP_TTL);
+    known
+        .iter()
+        .find(|(name, _, _)| *name == key)
+        .map(|(_, _, ips)| ips.clone())
+}
+
+fn remember_resolved(host: &str, addresses: &[SocketAddr]) {
+    let key = host.to_lowercase();
+    let mut known = RESOLVED_HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    if !known.iter().any(|(name, _, _)| *name == key) {
+        known.push((
+            key,
+            std::time::Instant::now(),
+            addresses.iter().map(SocketAddr::ip).collect(),
+        ));
+    }
+}
 
 fn recently_unknown(host: &str) -> bool {
     let key = host.to_lowercase();
@@ -2535,6 +2717,7 @@ impl Connection for Conn {
 /// which opens a new one).
 struct Leases {
     total: Arc<tokio::sync::Semaphore>,
+    size: usize,
     per_route: usize,
     routes: std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Semaphore>>>,
     timeout: Option<Duration>,
@@ -2554,6 +2737,8 @@ struct ConnState {
     born: std::time::Instant,
     /// From connect (or a request's first write) until the lease that used it ends.
     busy: std::sync::atomic::AtomicBool,
+    /// When the lease that used it ended: the connection that has been idle longest is the one closed to make room.
+    idle_since: std::sync::Mutex<std::time::Instant>,
     /// Set by a lease that found the connection past its time to live: the next read is the end of the stream.
     closing: std::sync::atomic::AtomicBool,
     reader: std::sync::Mutex<Option<std::task::Waker>>,
@@ -2574,10 +2759,10 @@ fn route_key(uri: &http::Uri) -> String {
 
 impl Conns {
     fn register(&self, dst: &http::Uri) -> Option<Arc<ConnState>> {
-        self.ttl?;
         let state = Arc::new(ConnState {
             route: route_key(dst),
             born: std::time::Instant::now(),
+            idle_since: std::sync::Mutex::new(std::time::Instant::now()),
             busy: std::sync::atomic::AtomicBool::new(true),
             closing: std::sync::atomic::AtomicBool::new(false),
             reader: std::sync::Mutex::new(None),
@@ -2594,6 +2779,7 @@ impl Leases {
     fn new(options: &Options) -> Leases {
         Leases {
             total: Arc::new(tokio::sync::Semaphore::new(options.connection_pool_size)),
+            size: options.connection_pool_size,
             per_route: options.max_pooled_per_route,
             routes: std::sync::Mutex::default(),
             timeout: options.connection_request_timeout,
@@ -2630,6 +2816,7 @@ impl Leases {
             None => acquire.await,
         };
         self.close_expired(route).await;
+        self.make_room(route).await;
         Ok(Lease {
             _by_route: by_route.ok(),
             _by_pool: by_pool.ok(),
@@ -2652,13 +2839,45 @@ impl Leases {
                 .collect()
         };
         for conn in expired {
-            conn.closing
-                .store(true, std::sync::atomic::Ordering::Release);
-            if let Some(reader) = conn.reader.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                reader.wake();
+            Self::close(&conn).await;
+        }
+    }
+
+    /// Closes a connection that is idle: the next read on it is the end of the stream.
+    async fn close(conn: &Arc<ConnState>) {
+        conn.closing
+            .store(true, std::sync::atomic::Ordering::Release);
+        if let Some(reader) = conn.reader.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            reader.wake();
+        }
+        // Until hyper has seen it close, the pool could still hand it out.
+        let _ = tokio::time::timeout(Duration::from_secs(1), conn.gone.notified()).await;
+    }
+
+    /// Apache's pool counts idle connections against `connection-pool-size`: a request that needs a new connection
+    /// while the pool holds that many closes the one idle longest, of any route, to make room (the oracle,
+    /// 2026-12-24: size 2, routes A, B, C then A again: C's request closes A's idle connection, A connects anew).
+    /// A route with an idle connection reuses it and closes nothing.
+    async fn make_room(&self, route: &str) {
+        let victim = {
+            let mut all = self.conns.all.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|w| w.strong_count() > 0);
+            let live: Vec<Arc<ConnState>> = all
+                .iter()
+                .filter_map(std::sync::Weak::upgrade)
+                .filter(|c| !c.closing.load(std::sync::atomic::Ordering::Acquire))
+                .collect();
+            let idle = |c: &&Arc<ConnState>| !c.busy.load(std::sync::atomic::Ordering::Acquire);
+            if live.len() < self.size || live.iter().filter(idle).any(|c| c.route == route) {
+                return;
             }
-            // Until hyper has seen it close, the pool could still hand it out.
-            let _ = tokio::time::timeout(Duration::from_secs(1), conn.gone.notified()).await;
+            live.iter()
+                .filter(idle)
+                .min_by_key(|c| *c.idle_since.lock().unwrap_or_else(|e| e.into_inner()))
+                .cloned()
+        };
+        if let Some(victim) = victim {
+            Self::close(&victim).await;
         }
     }
 }
@@ -2679,6 +2898,7 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Some(conn) = &self.serving {
+            *conn.idle_since.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
             conn.busy.store(false, std::sync::atomic::Ordering::Release);
         }
     }
@@ -4129,6 +4349,60 @@ mod tests {
         );
     }
 
+    /// Idle connections count against `connection-pool-size`: a request that needs a new connection with the pool
+    /// full closes the connection idle longest (the oracle, 2026-12-24: size 2, routes A, B, C, A: C's request
+    /// closed A's idle connection, the second A request closed B's and connected anew; a route with an idle
+    /// connection reuses it).
+    #[test]
+    fn pool_size_counts_idle_connections() {
+        let accepted: Arc<std::sync::Mutex<Vec<u16>>> = Arc::default();
+        let ports: Vec<u16> = (0..3)
+            .map(|_| {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let log = accepted.clone();
+                std::thread::spawn(move || {
+                    for tcp in listener.incoming() {
+                        let tcp = tcp.unwrap();
+                        log.lock().unwrap().push(port);
+                        std::thread::spawn(move || {
+                            let mut tcp: Box<dyn ReadWrite> = Box::new(tcp);
+                            while read_request(&mut tcp).is_some() {
+                                tcp.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                                    .unwrap();
+                            }
+                        });
+                    }
+                });
+                port
+            })
+            .collect();
+        let engine = bounded(2, 64);
+        let (a, b, c) = (ports[0], ports[1], ports[2]);
+        for port in [a, b, c, a, c] {
+            assert_eq!(
+                get(&engine, format!("http://127.0.0.1:{port}/x"))
+                    .unwrap()
+                    .status,
+                200
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(*accepted.lock().unwrap(), [a, b, c, a]);
+    }
+
+    /// A resolved name keeps its addresses for 30 s (the JDK's positive lookup cache), looked up lower case.
+    #[test]
+    fn resolved_names_are_remembered() {
+        let host = "Cache-Test.Example";
+        assert_eq!(recently_resolved(host), None);
+        remember_resolved(host, &["10.1.2.3:80".parse().unwrap()]);
+        assert_eq!(
+            recently_resolved("cache-test.example"),
+            Some(vec!["10.1.2.3".parse().unwrap()])
+        );
+    }
+
     /// `connection-ttl-millis`: a connection past its time to live is closed by the next request to its route, which
     /// opens a new one; one within it is reused (the oracle, 2026-12-22: ttl 2000 ms, a request at 0.6 s reused the
     /// connection, one at 3.2 s closed it and opened another).
@@ -4505,6 +4779,44 @@ mod tests {
         );
     }
 
+    /// A `Digest` answer refused with `stale=true` is answered again with the new nonce; a refusal without the flag
+    /// ends it (the oracle, 2026-12-24: nonces `n1`, `n2` stale, `n3` not: the third answer is the last request).
+    #[test]
+    fn proxy_407_stale_digest_is_answered_again() {
+        const FIRST: &[u8] = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Digest realm=\"r\", nonce=\"n1\", qop=\"auth\"\r\nContent-Length: 0\r\n\r\n";
+        const STALE: &[u8] = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Digest realm=\"r\", nonce=\"n2\", qop=\"auth\", stale=true\r\nContent-Length: 0\r\n\r\n";
+        const LAST: &[u8] = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Digest realm=\"r\", nonce=\"n3\", qop=\"auth\", stale=false\r\nContent-Length: 0\r\n\r\n";
+        let (port, server) = serve_many(false, vec![FIRST, STALE, LAST]);
+        let answer = fetch(
+            engine_with(local_trust(), through(port, "alice:s3cret@")),
+            "http://upstream.test/x",
+        )
+        .unwrap();
+        assert_eq!(answer.status, 407);
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(!requests[0].contains("Proxy-Authorization"));
+        assert!(requests[1].contains("nonce=\"n1\""), "{}", requests[1]);
+        assert!(requests[2].contains("nonce=\"n2\""), "{}", requests[2]);
+    }
+
+    /// `NTLM` alone sends the `CONNECT` again without a header, once (the oracle, 2026-12-24: two `CONNECT`s, then
+    /// the connection closed).
+    #[test]
+    fn connect_407_ntlm_is_sent_again_once() {
+        const NTLM: &[u8] = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: NTLM\r\nContent-Length: 0\r\n\r\n";
+        let (port, server) = serve_many(false, vec![NTLM, NTLM]);
+        let err = fetch(
+            engine_with(local_trust(), through(port, "alice:s3cret@")),
+            "https://upstream.test/x",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("407"), "{err}");
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests.iter().all(|r| !r.contains("Proxy-Authorization")));
+    }
+
     /// Credentials that are refused (a second `407`), no credentials, and a user info without `user:` leave the
     /// `407` as the answer (the oracle: two requests, then `HttpResponseException: status code: 407`).
     #[test]
@@ -4584,7 +4896,7 @@ mod tests {
     #[test]
     fn digest_answers_as_apache_writes_them() {
         let digest = |challenge: &str, uri: &str, cnonce: &str| {
-            digest_header("alice", "s3cret", challenge, "GET", uri, cnonce)
+            digest_header("alice", "s3cret", challenge, "GET", uri, cnonce, None)
         };
         assert_eq!(
             digest(
@@ -4619,10 +4931,150 @@ mod tests {
                 r#"Digest username="alice", realm="kcproxy", nonce="n0sha", uri="http://t.example:8000/sha", response="d50cdb4e996c81616b1277bbd33ef54e6b1f48ebb2266e7c1281e73bf6e8d0f1", qop=auth, nc=00000001, cnonce="71e12dd6e69733ed", algorithm=SHA-256"#
             )
         );
+        // The oracle sends the request again without a header for each of these.
+        for challenge in [
+            r#"Digest realm="r", nonce="n", algorithm=SHA-1-sess"#,
+            r#"Digest realm="r", nonce="n", algorithm=SHA-256-sess"#,
+            r#"Digest realm="r", nonce="n", algorithm=foo"#,
+            r#"Digest realm="r", nonce="n", qop="auth-int""#,
+            r#"Digest realm="r", nonce="n", qop="foo""#,
+            r#"Digest nonce="n", qop="auth""#,
+        ] {
+            assert_eq!(digest(challenge, "/", "c"), None, "{challenge}");
+        }
+    }
+
+    /// Algorithms the oracle's JVM (JDK and Bouncy Castle digests) answers, with the cnonce and response it chose
+    /// (2026-12-24, realm `r`, nonce `n1`, `qop=auth`, URI `http://t.example:8000/alg_<name>`).
+    #[test]
+    fn digest_algorithms_of_the_jvm() {
+        for (algorithm, cnonce, response) in [
+            (
+                "SHA",
+                "8ebfe6ff1c1d8c18",
+                "6ce77ed4e2cede298fbe036dc800f2ed47885605",
+            ),
+            (
+                "SHA1",
+                "8b23640384b81565",
+                "3b8d6386451e8127593a938bddf451a029556c61",
+            ),
+            (
+                "SHA256",
+                "8273b94f4bd992f6",
+                "61b4c9c37d1850d7195ffc5595d6715300981d2d371ac8660ab2edca829e0784",
+            ),
+            (
+                "SHA-224",
+                "7767d02ae907a41a",
+                "99ec0792b41998a90825414edb7f164104a102654daac5097baa7af6",
+            ),
+            (
+                "SHA-512/224",
+                "fb1227a71dfafee8",
+                "eb1eef3782ad9e4f17603151e813c247f2b078c8f6f7fd3b916260ca",
+            ),
+            (
+                "sha-512/256",
+                "be3b38dc0262056a",
+                "871af37334779daaae7b4addcad0629b27004315c05dfc4590ecc8417d332967",
+            ),
+            (
+                "SHA512/256",
+                "ad21edf412d690a5",
+                "8355416544d8206d999221a024076da83fd720422bfc72468b35c7513b559002",
+            ),
+            (
+                "SHA3-256",
+                "0cf3e436ea2d26bc",
+                "fde5688878e41a53c121a4fcf810a06eef716d0af8f5018fb58ff1cc7b2c3b95",
+            ),
+            (
+                "SHA3-512",
+                "fdb8ed69ef232ffa",
+                "931f4fb611a81c02546055f35cfe2cd0efa387d36c43bd13b519ae32266f7968a3d05ce9fc1329ec73ddc6ea8b501c09e97f567a322042332445fd2f2b160435",
+            ),
+            (
+                "MD5-SESS",
+                "2f49c1c2978aae81",
+                "e484ad46e7b19586cef839c30b49f056",
+            ),
+            (
+                "md5-sess",
+                "3a0798cd2cd349c4",
+                "5949d430dfaad8e84043b9fd9de3567d",
+            ),
+            (
+                "MD4",
+                "39b8d4a412457ddf",
+                "b4f980e0e8578c82bd8fc8eb858dd78f",
+            ),
+        ] {
+            let uri = format!("http://t.example:8000/alg_{}", algorithm.replace('/', "."));
+            let challenge = format!(
+                r#"Digest realm="r", nonce="n1", qop="auth", algorithm={}"#,
+                algorithm
+            );
+            let header = digest_header("alice", "s3cret", &challenge, "GET", &uri, cnonce, None)
+                .unwrap_or_else(|| panic!("{algorithm}"));
+            let quoted = if algorithm.contains('/') {
+                format!("\"{algorithm}\"")
+            } else {
+                algorithm.to_owned()
+            };
+            assert_eq!(
+                header,
+                format!(
+                    r#"Digest username="alice", realm="r", nonce="n1", uri="{uri}", response="{response}", qop=auth, nc=00000001, cnonce="{cnonce}", algorithm={quoted}"#
+                )
+            );
+        }
+    }
+
+    /// A POST answers `qop=auth-int` when offered, hashing its entity (the oracle, 2026-12-24: backchannel logout
+    /// POST of `logout_token=...` through a proxy offering `auth-int` alone; a GET never answers it).
+    #[test]
+    fn digest_auth_int_hashes_the_entity() {
+        let body = "logout_token=eyJhbGciOiJSUzI1NiIsInR5cCIgOiAibG9nb3V0K2p3dCIsImtpZCIgOiAiYVJqTVZ0N2JCNW1rMldRVVlZbElWaFdKWFlQd0hjNE02WkNHYTJsU3lMSSJ9.eyJleHAiOjE3OTgwODQ5NzksImlhdCI6MTc5ODA4NDg1OSwianRpIjoiZmJhNGU0M2UtYTk4MC0yYTk3LTAyMWYtNzMwNGU3ZDFiMmZjIiwiaXNzIjoiaHR0cDovLzEyNy4wLjAuMTozODA5NS9yZWFsbXMvbWFzdGVyIiwiYXVkIjoiYzUtYXV0aGludC1vbmx5Iiwic3ViIjoiNzFhNjhhMTMtZGJmNC00MTI1LTgyNzMtYmJhZTkyYTkxNjhiIiwidHlwIjoiTG9nb3V0IiwiZXZlbnRzIjp7Imh0dHA6Ly9zY2hlbWFzLm9wZW5pZC5uZXQvZXZlbnQvYmFja2NoYW5uZWwtbG9nb3V0Ijp7fX19.ikf1wibF5_6kLkMI8QdfXywN2X95wQnF1Yo_F6rLHMS3I5KPv_THyqAneEi0R2chy2jeDeO_7xBRqL6Qz87qFTCH8PQfdG6rDaV0cZ_cAnssLqdV6xjJVB7bVKcX-4zqeL3sOjdiQ7Lp1R2HbX7dplBiut40Qsl_jESlUxHSEatUyT8XU6FNVk82jBMRdLS9MNaL8iJid9u_er4DpzJkYSFVuDJcFV01EbnB62hgIjaT7dZFt3dDTCayhRkwIOUVb_7g0Iq5i9OlBtrZQtB5Hqpiqywe4CsKLdxIJ5oDL-p6wqkc49X9c5eyZx_k_-0od4bX61ThHgUjvU_H9h4aww";
+        let uri = "http://t.example:8000/authint-only";
+        let answer = |challenge: &str, entity: Option<&[u8]>, method: &str| {
+            digest_header(
+                "alice",
+                "s3cret",
+                challenge,
+                method,
+                uri,
+                "faa11042714fb89f",
+                entity,
+            )
+        };
+        let only = r#"Digest realm="r", nonce="n1", qop="auth-int""#;
         assert_eq!(
-            digest(r#"Digest realm="r", nonce="n", algorithm=SHA-1"#, "/", "c"),
-            None
+            answer(only, Some(body.as_bytes()), "POST").as_deref(),
+            Some(
+                r#"Digest username="alice", realm="r", nonce="n1", uri="http://t.example:8000/authint-only", response="f1b51ecd517ed449543a046ff403e404", qop=auth-int, nc=00000001, cnonce="faa11042714fb89f", algorithm=MD5"#
+            )
         );
+        assert_eq!(answer(only, None, "GET"), None);
+        // Both offered: `auth-int` with an entity, `auth` without, in either order.
+        let both = r#"Digest realm="r", nonce="n1", qop="auth-int,auth""#;
+        assert!(answer(both, Some(b"x"), "POST").is_some_and(|h| h.contains("qop=auth-int,")));
+        assert!(answer(both, None, "GET").is_some_and(|h| h.contains("qop=auth,")));
+    }
+
+    /// `stale=true` marks a nonce that expired: the oracle answers again for as long as the proxy says so.
+    #[test]
+    fn stale_digest_challenge_is_recognised() {
+        assert!(digest_stale(&[
+            r#"Digest realm="r", nonce="n2", qop="auth", stale=true"#
+        ]));
+        assert!(digest_stale(&[
+            r#"Digest realm="r", nonce="n2", stale=TRUE"#
+        ]));
+        assert!(!digest_stale(&[
+            r#"Digest realm="r", nonce="n3", stale=false"#
+        ]));
+        assert!(!digest_stale(&[r#"Basic realm="r""#]));
     }
 
     /// Which scheme answers a `407` (the oracle, 2026-12-23): `Digest` over `Basic`, `NTLM` and `Negotiate` alone
@@ -4630,7 +5082,7 @@ mod tests {
     #[test]
     fn proxy_challenges_pick_apaches_scheme() {
         let creds = Some(("alice".to_owned(), "s3cret".to_owned()));
-        let answer = |c: &[&str]| proxy_answer(&creds, c, "GET", "http://h/");
+        let answer = |c: &[&str]| proxy_answer(&creds, c, "GET", "http://h/", None);
         assert!(matches!(
             answer(&[r#"Basic realm="r""#, r#"Digest realm="r", nonce="n", qop="auth""#]),
             Some(ProxyAnswer::Header(h)) if h.starts_with("Digest username=\"alice\"")
@@ -4645,8 +5097,15 @@ mod tests {
             answer(&["NTLM", r#"Basic realm="r""#]),
             Some(ProxyAnswer::Header(_))
         ));
+        // A handshake message instead of a bare scheme name is malformed here: nothing is sent again.
+        assert_eq!(answer(&["NTLM TlRMTVNTUAACAAAA"]), None);
+        // A `Digest` challenge no answer can be built for sends the request again.
+        assert_eq!(
+            answer(&[r#"Digest realm="r", nonce="n", qop="auth-int""#]),
+            Some(ProxyAnswer::Resend)
+        );
         assert_eq!(answer(&["Bearer"]), None);
-        assert_eq!(proxy_answer(&None, &["NTLM"], "GET", "/"), None);
+        assert_eq!(proxy_answer(&None, &["NTLM"], "GET", "/", None), None);
     }
 
     /// GETs follow redirects, a relative `Location` against the request's URL.
