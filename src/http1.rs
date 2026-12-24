@@ -425,9 +425,11 @@ fn keep_alive(request: &Request, version: &str) -> bool {
 /// `connection: close` on an `HTTP/1.1` one that closes, set (in place when the answer has one) before Vert.x adds the
 /// `content-length` it computes and before the headers RESTEasy adds in its headers-end handler. In the answer's
 /// final header order that is: before a framing header that is last or that Vert.x computed
-/// ([`Response::length_by_vertx`]), right after a framing header the handler set itself (RESTEasy's explicit
-/// `content-length`, `transfer-encoding: chunked`) when others follow it, and last without one (oracle,
-/// 2026-10-16).
+/// ([`Response::length_by_vertx`]: template pages and the non-JSON entities RESTEasy writes without a length of its
+/// own, `text/plain`, `text/xml`, `application/xml`, `application/zip` and `application/octet-stream`), right
+/// after a framing header the handler set itself (RESTEasy's explicit `content-length` of a JSON entity,
+/// `transfer-encoding: chunked`) when others follow it, and last without one (oracle, 2026-10-16; the
+/// `connection_close_streamed` scenario).
 fn set_connection(response: &mut Response, version: &str, keep_alive: bool) {
     let value = match (version, keep_alive) {
         ("HTTP/1.0", true) => "keep-alive",

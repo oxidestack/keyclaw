@@ -155,7 +155,8 @@ fn octets(target: &Realm, bytes: Vec<u8>) -> Response {
     let r = Response::new(200)
         .header("content-length", bytes.len().to_string())
         .header("Cache-Control", "no-cache")
-        .header("Content-Type", "application/octet-stream");
+        .header("Content-Type", "application/octet-stream")
+        .length_by_vertx();
     // Not a JSON answer: the generic header set, without `X-Frame-Options`.
     crate::realm::http::security_headers(r, Some(target), false).body(bytes)
 }
