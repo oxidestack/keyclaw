@@ -1,0 +1,108 @@
+{
+  "note": "The `sssd` user storage provider on a host without SSSD (federation/sssd `SSSDFederationProviderFactory.isSupported` is `AvailabilityChecker.isAvailable`, a D-Bus ping to `org.freedesktop.sssd.infopipe`): the factory is not registered, so creating an `sssd` component is the generic unknown-provider answer, the provider is absent from the server info's user storage providers, and no component is stored.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"id\":\"(?P<masked>[A-Za-z0-9_-]{22})\"",
+    "/components/(?P<masked>[A-Za-z0-9_-]{22})$"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"sub\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "realm": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"sssd\", \"parentId\": \"{{realm}}\", \"providerId\": \"sssd\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\", \"config\": {\"priority\": [\"1\"]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/sub/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"name\": \"sssd2\", \"parentId\": \"{{realm}}\", \"providerId\": \"sssd\", \"providerType\": \"org.keycloak.storage.UserStorageProvider\"}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/sub/components?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"imp\", \"enabled\": true, \"components\": {\"org.keycloak.storage.UserStorageProvider\": [{\"name\": \"sssd\", \"providerId\": \"sssd\", \"subComponents\": {}, \"config\": {\"priority\": [\"0\"]}}]}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/imp/components?type=org.keycloak.storage.UserStorageProvider",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}
