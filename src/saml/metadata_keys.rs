@@ -292,7 +292,7 @@ pub fn parse(descriptor: &str, now_millis: i64, for_idp: bool) -> Result<Loaded,
             else {
                 continue;
             };
-            let kid = kid.unwrap_or_else(|| certificate.subject_name());
+            let kid = kid.unwrap_or_else(|| certificate.subject_rfc2253());
             keys.push(MetadataKey {
                 kid,
                 usage,
