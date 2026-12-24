@@ -21,7 +21,7 @@ use crate::store::Write;
 static MAPPER: Shape = Shape::Class(&clients::MAPPER_REP);
 
 /// `ClientScopeRepresentation` (`@JsonIgnoreProperties(ignoreUnknown = true)`: no property is unknown).
-static SCOPE_REP: Class = Class {
+pub(crate) static SCOPE_REP: Class = Class {
     name: "ClientScopeRepresentation",
     properties: &[
         ("id", Shape::Str),

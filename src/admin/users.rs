@@ -37,7 +37,7 @@ mod action_emails;
 
 static STRINGS: Shape = Shape::List(&Shape::Str);
 
-static CREDENTIAL_REP: Class = Class {
+pub(crate) static CREDENTIAL_REP: Class = Class {
     name: "CredentialRepresentation",
     properties: &[
         ("id", Shape::Str),
@@ -63,7 +63,7 @@ static CREDENTIAL_REP: Class = Class {
 };
 
 /// `UserRepresentation` (superclass fields first), in Jackson's write order.
-static USER_REP: Class = Class {
+pub(crate) static USER_REP: Class = Class {
     name: "UserRepresentation",
     properties: &[
         ("id", Shape::Str),

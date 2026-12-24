@@ -1234,7 +1234,7 @@ pub async fn update(request: &Request, auth: &AdminAuth, target: &Realm) -> Resp
     let rep = match realm_input::bind(&request.body) {
         Ok(rep) => rep,
         // A null representation: `requireManageRealm()`, then `rep.getRealm()`.
-        Err(crate::json::BindError::Null) => {
+        Err(failure) if failure.is_null() => {
             let permissions = auth.on(target);
             if let Err(r) = permissions.require(permissions.can_manage_realm()) {
                 return r;
@@ -1245,7 +1245,7 @@ pub async fn update(request: &Request, auth: &AdminAuth, target: &Realm) -> Resp
                 "rep",
             );
         }
-        Err(e) => return e.response("RealmRepresentation"),
+        Err(failure) => return failure.response(),
     };
     let representation = rep.jackson();
     match prepare(request, auth, target, &rep, representation).await {

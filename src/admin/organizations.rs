@@ -45,7 +45,7 @@ static DOMAIN_REP: Class = Class {
 
 /// `OrganizationRepresentation`, properties in declaration order. `members` and `identityProviders` are bound
 /// loosely: this slice reads neither.
-static ORGANIZATION_REP: Class = Class {
+pub(crate) static ORGANIZATION_REP: Class = Class {
     name: "OrganizationRepresentation",
     properties: &[
         ("id", Shape::Str),

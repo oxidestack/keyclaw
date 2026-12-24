@@ -129,7 +129,7 @@ static IDP_MAPPER_REP: Class = Class {
 static ROLE_MAP: Shape = Shape::Map(&super::roles::ROLE_LIST);
 
 /// `RolesRepresentation`.
-static ROLES_REP: Class = Class {
+pub(crate) static ROLES_REP: Class = Class {
     name: "RolesRepresentation",
     properties: &[
         ("realm", super::roles::ROLE_LIST),

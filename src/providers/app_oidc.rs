@@ -1256,7 +1256,7 @@ fn bind(
                 "Invalid json representation for {class}. Unrecognized field \"{field}\" at line {line} column {column}."
             ),
         )),
-        Err(BindError::Mapping) => Err(json(
+        Err(BindError::Mapping | BindError::Overflow) => Err(json(
             Some(realm),
             400,
             r#"{"error":"unknown_error","error_description":"Cannot parse the JSON"}"#,

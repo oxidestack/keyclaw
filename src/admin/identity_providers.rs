@@ -21,7 +21,7 @@ use crate::realm::idps::{self, IdentityProvider, IdpMapper, Invalid, Kind};
 use crate::store::Write;
 
 /// `IdentityProviderRepresentation` as Jackson binds it.
-static IDP_REP: Class = Class {
+pub(crate) static IDP_REP: Class = Class {
     name: "IdentityProviderRepresentation",
     properties: &[
         ("alias", Shape::Str),
@@ -46,7 +46,7 @@ static IDP_REP: Class = Class {
 };
 
 /// `IdentityProviderMapperRepresentation`.
-static MAPPER_REP: Class = Class {
+pub(crate) static MAPPER_REP: Class = Class {
     name: "IdentityProviderMapperRepresentation",
     properties: &[
         ("id", Shape::Str),

@@ -211,6 +211,9 @@ pub enum BindError {
     },
     /// Any other `JsonMappingException` (wrong root type, uncoercible value): 400 `unknown_error`.
     Mapping,
+    /// A number outside its Java type's range (`InputCoercionException`: `int`/`long` overflow, a float past the
+    /// type's bounds): 400 `HTTP 400 Bad Request` through `KeycloakErrorHandler`.
+    Overflow,
     /// `JsonParseException` (malformed JSON): 400 `invalid_request`.
     Syntax,
     /// No content or a JSON `null`: the method gets a null representation.
@@ -564,6 +567,11 @@ pub enum Shape {
     /// `Map<String, T>`.
     Map(&'static Shape),
     Class(&'static Class),
+    /// A class with `@JsonIgnoreProperties(ignoreUnknown = true)`: unknown properties are skipped (and not kept).
+    Lenient(&'static Class),
+    /// A Java enum: its constants by name, or a JSON integer (or a string of digits) as the constant's index
+    /// (`ALLOW_COERCION_OF_SCALARS`); `""`, floats and any other string fail.
+    Enum(&'static [&'static str]),
 }
 
 /// A bean class: its simple name (for the unknown-property message) and the properties Jackson knows.
@@ -573,7 +581,7 @@ pub struct Class {
 }
 
 impl Class {
-    fn shape(&self, property: &str) -> Option<Shape> {
+    pub fn shape(&self, property: &str) -> Option<Shape> {
         self.properties
             .iter()
             .find(|(n, _)| *n == property)
@@ -581,29 +589,73 @@ impl Class {
     }
 }
 
+/// How a scalar binds to its property type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Binds,
+    /// `MismatchedInputException` / `InvalidFormatException`.
+    Mismatch,
+    /// `InputCoercionException`: the number is out of range.
+    Overflow,
+}
+
+/// A JSON number literal's value in `int` / `long` range checks: an integer literal exactly (`BigInteger`), a float as
+/// the `double` `getIntValue` / `getLongValue` compare (`NumberInput`/`ParserBase.convertNumberToInt`).
+fn number_in_range(text: &str, long: bool) -> bool {
+    if !text.contains(['.', 'e', 'E']) {
+        let digits = text.trim_start_matches('-');
+        let digits = digits.trim_start_matches('0');
+        if digits.len() > 19 {
+            return false;
+        }
+        return match text.parse::<i128>() {
+            Ok(n) if long => i128::from(i64::MIN) <= n && n <= i128::from(i64::MAX),
+            Ok(n) => i128::from(i32::MIN) <= n && n <= i128::from(i32::MAX),
+            Err(_) => false,
+        };
+    }
+    let f: f64 = text.parse().unwrap_or(f64::INFINITY);
+    if long {
+        f >= i64::MIN as f64 && f <= i64::MAX as f64
+    } else {
+        f >= f64::from(i32::MIN) && f <= f64::from(i32::MAX)
+    }
+}
+
 /// Jackson's coercion of a scalar into a property type (`ALLOW_COERCION_OF_SCALARS`, `ACCEPT_FLOAT_AS_INT`, empty
 /// strings as null for wrappers).
-fn scalar_binds(shape: Shape, v: &Json) -> bool {
+fn scalar_verdict(shape: Shape, v: &Json) -> Verdict {
+    use Verdict::*;
+    let ok = |b: bool| if b { Binds } else { Mismatch };
     match (shape, v) {
-        (_, Json::Null) | (Shape::Any, _) => true,
-        (Shape::Str, v) => !matches!(v, Json::Array(_) | Json::Object(_)),
-        (Shape::Bool, Json::Bool(_)) => true,
-        (Shape::Bool, Json::Number(n)) => !n.contains(['.', 'e', 'E']),
-        (Shape::Bool, Json::String(s)) => matches!(
+        (_, Json::Null) | (Shape::Any, _) => Binds,
+        (Shape::Str, v) => ok(!matches!(v, Json::Array(_) | Json::Object(_))),
+        (Shape::Bool, Json::Bool(_)) => Binds,
+        (Shape::Bool, Json::Number(n)) => ok(!n.contains(['.', 'e', 'E'])),
+        (Shape::Bool, Json::String(s)) => ok(matches!(
             s.trim(),
             "" | "true" | "True" | "TRUE" | "false" | "False" | "FALSE"
-        ),
+        )),
         (Shape::Int | Shape::Long, Json::Number(n)) => {
-            let f: f64 = n.parse().unwrap_or(f64::INFINITY);
-            if matches!(shape, Shape::Int) {
-                f >= f64::from(i32::MIN) && f <= f64::from(i32::MAX)
+            if number_in_range(n, matches!(shape, Shape::Long)) {
+                Binds
             } else {
-                f.abs() < 9.3e18
+                Overflow
             }
         }
-        (Shape::Int, Json::String(s)) => s.trim().is_empty() || s.trim().parse::<i32>().is_ok(),
-        (Shape::Long, Json::String(s)) => s.trim().is_empty() || s.trim().parse::<i64>().is_ok(),
-        _ => false,
+        (Shape::Int, Json::String(s)) => ok(s.trim().is_empty() || s.trim().parse::<i32>().is_ok()),
+        (Shape::Long, Json::String(s)) => {
+            ok(s.trim().is_empty() || s.trim().parse::<i64>().is_ok())
+        }
+        (Shape::Enum(names), Json::String(s)) => ok(names.contains(&s.as_str())
+            || (!s.is_empty()
+                && s.bytes().all(|b| b.is_ascii_digit())
+                && s.parse::<usize>().is_ok_and(|i| i < names.len()))),
+        (Shape::Enum(names), Json::Number(n)) => {
+            ok(!n.contains(['.', 'e', 'E', '-'])
+                && n.parse::<usize>().is_ok_and(|i| i < names.len()))
+        }
+        _ => Mismatch,
     }
 }
 
@@ -635,7 +687,7 @@ impl Parser<'_> {
                     }
                 }
             }
-            (Shape::Map(_) | Shape::Class(_), b'{') => {
+            (Shape::Map(_) | Shape::Class(_) | Shape::Lenient(_), b'{') => {
                 self.i += 1;
                 let mut members = Vec::new();
                 self.ws();
@@ -657,8 +709,24 @@ impl Parser<'_> {
                     self.ws();
                     let member = match shape {
                         Shape::Map(value) => *value,
-                        Shape::Class(class) => match class.shape(&key) {
+                        Shape::Class(class) | Shape::Lenient(class) => match class.shape(&key) {
                             Some(s) => s,
+                            None if matches!(shape, Shape::Lenient(_)) => {
+                                // Skipped as `ignoreUnknown` skips it (`skipChildren`); it does not bind.
+                                self.value()?;
+                                self.ws();
+                                match self.peek() {
+                                    Some(b',') => {
+                                        self.i += 1;
+                                        continue;
+                                    }
+                                    Some(b'}') => {
+                                        self.i += 1;
+                                        return Ok(Json::Object(members));
+                                    }
+                                    _ => return Err(BindError::Syntax),
+                                }
+                            }
                             None => {
                                 // Located after the value's first token, as for the root object.
                                 let vstart = self.peek().ok_or(BindError::Syntax)?;
@@ -690,16 +758,16 @@ impl Parser<'_> {
                     }
                 }
             }
-            (Shape::List(_) | Shape::Map(_) | Shape::Class(_), _) => {
+            (Shape::List(_) | Shape::Map(_) | Shape::Class(_) | Shape::Lenient(_), _) => {
                 self.value()?;
                 Err(BindError::Mapping)
             }
             (scalar, _) => {
                 let v = self.value()?;
-                if scalar_binds(scalar, &v) {
-                    Ok(v)
-                } else {
-                    Err(BindError::Mapping)
+                match scalar_verdict(scalar, &v) {
+                    Verdict::Binds => Ok(v),
+                    Verdict::Mismatch => Err(BindError::Mapping),
+                    Verdict::Overflow => Err(BindError::Overflow),
                 }
             }
         }
@@ -3047,5 +3115,75 @@ mod tests {
         let ok = bind(r#"{"realm":"r1","attributes":{"b":"2","a":1.50}} trailing"#).unwrap();
         assert_eq!(ok[1].1.to_text(), r#"{"b":"2","a":1.50}"#);
         assert_eq!(ok[0].1.value(), Value::String("r1".into()));
+    }
+    static LENIENT: Class = Class {
+        name: "Lenient",
+        properties: &[("n", Shape::Int), ("e", Shape::Enum(&["A", "B"]))],
+    };
+    static STRICT: Class = Class {
+        name: "Strict",
+        properties: &[
+            ("n", Shape::Int),
+            ("l", Shape::Long),
+            ("e", Shape::Enum(&["A", "B"])),
+            ("inner", Shape::Lenient(&LENIENT)),
+        ],
+    };
+
+    fn bound(body: &str) -> Result<Json, (BindError, &'static str)> {
+        bind(body.as_bytes(), &STRICT)
+    }
+
+    #[test]
+    fn numbers_out_of_range_overflow_instead_of_mismatching() {
+        // `int` accepts the type's bounds exactly; a float is compared as a double (`getIntValue`).
+        assert!(bound(r#"{"n":2147483647,"l":9223372036854775807}"#).is_ok());
+        assert!(bound(r#"{"n":-2147483648,"l":-9223372036854775808}"#).is_ok());
+        assert!(bound(r#"{"n":5e2,"l":1e3,"e":0}"#).is_ok());
+        for body in [
+            r#"{"n":2147483648}"#,
+            r#"{"n":-2147483649}"#,
+            r#"{"n":2147483647.9}"#,
+            r#"{"n":1e10}"#,
+            r#"{"n":99999999999999999999999}"#,
+            r#"{"l":9223372036854775808}"#,
+            r#"{"l":1e19}"#,
+        ] {
+            assert_eq!(bound(body).unwrap_err().0, BindError::Overflow, "{body}");
+        }
+        // A string that is not an `int` is a plain mismatch.
+        assert_eq!(
+            bound(r#"{"n":"2147483648"}"#).unwrap_err().0,
+            BindError::Mapping
+        );
+        assert_eq!(bound(r#"{"n":"7.5"}"#).unwrap_err().0, BindError::Mapping);
+    }
+
+    #[test]
+    fn an_enum_binds_by_name_or_index() {
+        for ok in [r#""A""#, r#""B""#, "0", "1", r#""1""#] {
+            assert!(bound(&format!(r#"{{"e":{ok}}}"#)).is_ok(), "{ok}");
+        }
+        for bad in [r#""a""#, r#""""#, "2", "-1", "1.0", "true", "[]", r#""C""#] {
+            assert_eq!(
+                bound(&format!(r#"{{"e":{bad}}}"#)).unwrap_err().0,
+                BindError::Mapping,
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lenient_class_skips_unknown_properties_but_binds_the_rest() {
+        let root = bound(r#"{"inner":{"zz":{"a":[1]},"n":"3","yy":1},"n":1}"#).unwrap();
+        assert_eq!(root.to_text(), r#"{"inner":{"n":"3"},"n":1}"#);
+        assert_eq!(
+            bound(r#"{"inner":{"zz":1,"n":"x"}}"#).unwrap_err().0,
+            BindError::Mapping
+        );
+        assert!(matches!(
+            bound(r#"{"inner":{"zz":1},"nope":1}"#),
+            Err((BindError::Unrecognized { .. }, "Strict"))
+        ));
     }
 }
