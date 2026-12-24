@@ -150,6 +150,19 @@
 //!   message bytes, as lines. Masks apply to them as to answers. Its `capture` regexes run over the messages' text
 //!   with the bodies of parts that declare quoted-printable decoded (`common::capture::mail_text`), so a link in a
 //!   mail can be replayed.
+//! - `http_capture` (scenario): `true`, or `{"responses": {"<path>": <response>}, "default": <response>}` with a
+//!   response `{"status": 200, "headers": {"Content-Type": "..."}, "body": <a step body>, "hang": false}`, starts a
+//!   request listener (`common::http_capture`) for the scenario: a URL the server calls out to (a client's
+//!   `backchannel.logout.url`, an `adminUrl`, an identity provider's `jwksUrl`) names it as `{{capture-url}}`
+//!   (`http://<host>:<port>`), `{{capture-host}}` and `{{capture-port}}` (the oracle's container reaches it through
+//!   Docker's host gateway, keyclaw on the loopback). A request is answered with the response configured for its path
+//!   (else `default`, else an empty `200`) and the connection closed; `"hang": true` never answers, for a timeout. A
+//!   step `{"http_capture": N}` sends nothing: it waits for N requests since the previous such step (up to 30 s) and
+//!   answers `{"http_capture": [{"request_line": "POST /bc HTTP/1.1", "headers": [[name, value]...], "body": "..."}]}`:
+//!   each request's request line, header names (as sent, in order) with their values, and body (`Content-Length` or
+//!   chunked framing decoded). Masks apply as to answers (a `User-Agent`, a logout token's `jti`), and the listener's
+//!   `<host>:<port>` reads back as `{{capture-host}}:{{capture-port}}`. The step's `capture` works over the answer's
+//!   JSON text, so a body's value can be replayed.
 //! - `ldap` (scenario): `"<LDIF under tests/fixtures/>"`, a directory sidecar (`common::ldap`) seeded
 //!   from that LDIF runs for the scenario: upstream's embedded ApacheDS (`LDAPEmbeddedServer`), bind DN
 //!   `uid=admin,ou=system` / `secret`; `ldap/default-users.ldif` is upstream's default tree. Steps name it as
@@ -556,6 +569,7 @@ async fn start_oracle(name: &str, scenario: &Value) -> Target {
         || scenario["smtp"].as_bool() == Some(true)
         || scenario.get("otlp").is_some()
         || scenario.get("ldap").is_some()
+        || scenario.get("http_capture").is_some()
     {
         run.arg("--add-host=host.docker.internal:host-gateway");
     }
@@ -1363,6 +1377,21 @@ async fn run(
     } else {
         None
     };
+    // `http_capture` (scenario): a request listener, reached as the SMTP sink is.
+    let (capture_listener, capture_address) = match scenario.get("http_capture") {
+        Some(spec) if !spec.is_null() && spec.as_bool() != Some(false) => {
+            let listener = common::http_capture::Capture::start(spec).await;
+            vars.insert("capture-host".to_owned(), host.to_owned());
+            vars.insert("capture-port".to_owned(), listener.port.to_string());
+            vars.insert(
+                "capture-url".to_owned(),
+                format!("http://{host}:{}", listener.port),
+            );
+            let address = format!("{host}:{}", listener.port);
+            (Some(listener), Some(address))
+        }
+        _ => (None, None),
+    };
     // `http_files` (scenario): a static-file responder, reached as the SMTP sink is.
     let (files_responder, files_address) = match scenario
         .get("http_files")
@@ -1567,6 +1596,23 @@ async fn run(
             let mut result = sink
                 .take(count.as_u64().expect("`spans` is a count") as usize, step)
                 .await;
+            normalise(&mut result, target, scenario);
+            results.push(result);
+            continue;
+        }
+        if let Some(count) = step.get("http_capture") {
+            let listener = capture_listener
+                .as_ref()
+                .expect("an `http_capture` step needs `\"http_capture\"` on its scenario");
+            let mut result = listener
+                .take(count.as_u64().expect("`http_capture` is a count") as usize)
+                .await;
+            capture(step, &json!({ "body": result.to_string() }), &mut vars);
+            if let Some(address) = &capture_address {
+                walk_strings(&mut result, &|s: &str| {
+                    s.replace(address, "{{capture-host}}:{{capture-port}}")
+                });
+            }
             normalise(&mut result, target, scenario);
             results.push(result);
             continue;

@@ -4,6 +4,7 @@ pub mod canonical;
 pub mod capture;
 pub mod freeze;
 pub mod http2;
+pub mod http_capture;
 pub mod http_files;
 pub mod keyclaw_home;
 pub mod ldap;
