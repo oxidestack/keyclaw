@@ -48,6 +48,17 @@ pub(super) fn exception(template: &str, text: &str) -> String {
     )
 }
 
+/// A template with several placeholders (`@@0@@`, `@@1@@`, ...), filled with `texts`, as the answer body.
+pub(super) fn exception_with(template: &str, texts: &[&str]) -> String {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(template)
+        .expect("template");
+    format!(
+        "EXCEPTION:{}",
+        base64::engine::general_purpose::STANDARD.encode(jser::fill_all(&bytes, texts))
+    )
+}
+
 /// `Base64.getMimeDecoder().decode`: characters outside the alphabet are skipped, decoding stops at padding.
 pub(super) fn mime_decode(text: &[u8]) -> Vec<u8> {
     let sextet = |c: u8| match c {
@@ -136,6 +147,12 @@ const COMPONENT_VALIDATION: &str = "rO0ABXNyADNvcmcua2V5Y2xvYWsuY29tcG9uZW50LkNv
 // no parameters: null), stack trace emptied, as above.
 const MODEL_DUPLICATE_USERNAME: &str = "rO0ABXNyACtvcmcua2V5Y2xvYWsubW9kZWxzLk1vZGVsRHVwbGljYXRlRXhjZXB0aW9u2JV3v7Wwq1wCAAFMABJkdXBsaWNhdGVGaWVsZE5hbWV0ABJMamF2YS9sYW5nL1N0cmluZzt4cgAib3JnLmtleWNsb2FrLm1vZGVscy5Nb2RlbEV4Y2VwdGlvbkR7L/kBQ7DsAgABWwAKcGFyYW1ldGVyc3QAE1tMamF2YS9sYW5nL09iamVjdDt4cgAaamF2YS5sYW5nLlJ1bnRpbWVFeGNlcHRpb26eXwZHCjSD5QIAAHhyABNqYXZhLmxhbmcuRXhjZXB0aW9u0P0fPho7HMQCAAB4cgATamF2YS5sYW5nLlRocm93YWJsZdXGNSc5d7jLAwAETAAFY2F1c2V0ABVMamF2YS9sYW5nL1Rocm93YWJsZTtMAA1kZXRhaWxNZXNzYWdlcQB+AAFbAApzdGFja1RyYWNldAAeW0xqYXZhL2xhbmcvU3RhY2tUcmFjZUVsZW1lbnQ7TAAUc3VwcHJlc3NlZEV4Y2VwdGlvbnN0ABBMamF2YS91dGlsL0xpc3Q7eHBxAH4ACnQABUBAMEBAdXIAHltMamF2YS5sYW5nLlN0YWNrVHJhY2VFbGVtZW50OwJGKjw8/SI5AgAAeHAAAAAAc3IAH2phdmEudXRpbC5Db2xsZWN0aW9ucyRFbXB0eUxpc3R6uBe0PKee3gIAAHhweHB0AAh1c2VybmFtZQ==";
 
+// `SerializationUtil.encodeException` of `new StorageUnavailableException("@@0@@", new ModelException("@@1@@",
+// ce))` where `ce` is a `javax.naming.CommunicationException("@@2@@")` whose root exception is a
+// `java.net.UnknownHostException("@@3@@")` (the chain `LDAPQuery.getResultList` throws for an unresolvable
+// directory host), stack traces emptied. Generated from the 26.5.3 jars of the oracle image.
+const STORAGE_UNAVAILABLE_UNKNOWN_HOST: &str = "rO0ABXNyADBvcmcua2V5Y2xvYWsuc3RvcmFnZS5TdG9yYWdlVW5hdmFpbGFibGVFeGNlcHRpb25t11ra2tK+pQIAAHhyABpqYXZhLmxhbmcuUnVudGltZUV4Y2VwdGlvbp5fBkcKNIPlAgAAeHIAE2phdmEubGFuZy5FeGNlcHRpb27Q/R8+GjscxAIAAHhyABNqYXZhLmxhbmcuVGhyb3dhYmxl1cY1Jzl3uMsDAARMAAVjYXVzZXQAFUxqYXZhL2xhbmcvVGhyb3dhYmxlO0wADWRldGFpbE1lc3NhZ2V0ABJMamF2YS9sYW5nL1N0cmluZztbAApzdGFja1RyYWNldAAeW0xqYXZhL2xhbmcvU3RhY2tUcmFjZUVsZW1lbnQ7TAAUc3VwcHJlc3NlZEV4Y2VwdGlvbnN0ABBMamF2YS91dGlsL0xpc3Q7eHBzcgAib3JnLmtleWNsb2FrLm1vZGVscy5Nb2RlbEV4Y2VwdGlvbkR7L/kBQ7DsAgABWwAKcGFyYW1ldGVyc3QAE1tMamF2YS9sYW5nL09iamVjdDt4cQB+AAFzcgAjamF2YXgubmFtaW5nLkNvbW11bmljYXRpb25FeGNlcHRpb24yN4WnjcSWswIAAHhyABxqYXZheC5uYW1pbmcuTmFtaW5nRXhjZXB0aW9u7fhg44o+5zcCAARMAA1yZW1haW5pbmdOYW1ldAATTGphdmF4L25hbWluZy9OYW1lO0wADHJlc29sdmVkTmFtZXEAfgAOTAALcmVzb2x2ZWRPYmp0ABJMamF2YS9sYW5nL09iamVjdDtMAA1yb290RXhjZXB0aW9ucQB+AAR4cQB+AAJxAH4AEHQABUBAMkBAdXIAHltMamF2YS5sYW5nLlN0YWNrVHJhY2VFbGVtZW50OwJGKjw8/SI5AgAAeHAAAAAAc3IAH2phdmEudXRpbC5Db2xsZWN0aW9ucyRFbXB0eUxpc3R6uBe0PKee3gIAAHhweHBwcHNyAB1qYXZhLm5ldC5Vbmtub3duSG9zdEV4Y2VwdGlvbr+eg2m4ndd1AgAAeHIAE2phdmEuaW8uSU9FeGNlcHRpb25sgHNkZSXwqwIAAHhxAH4AAnEAfgAYdAAFQEAzQEB1cQB+ABIAAAAAcQB+ABV4dAAFQEAxQEB1cQB+ABIAAAAAcQB+ABV4cHQABUBAMEBAdXEAfgASAAAAAHEAfgAVeA==";
+
 /// A `Throwable` a recognised lambda's body ends with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Thrown {
@@ -159,6 +176,14 @@ pub enum Thrown {
     ModelDuplicateUsername(String),
     /// `NoSuchElementException`: `Optional.get()` (`findFirst().get()`) on an empty stream.
     NoValuePresent,
+    /// `org.keycloak.storage.StorageUnavailableException` for an LDAP provider whose host does not resolve: its
+    /// cause is a `ModelException` ("Querying of LDAP failed ...LDAPQuery@<hash>") over a `CommunicationException`
+    /// ("host:port") rooted in an `UnknownHostException` ("host").
+    LdapUnknownHost {
+        provider: String,
+        host: String,
+        port: Option<u16>,
+    },
 }
 
 impl Thrown {
@@ -179,6 +204,25 @@ impl Thrown {
             Thrown::ComponentValidation(m) => exception(COMPONENT_VALIDATION, m),
             Thrown::ModelDuplicateUsername(m) => exception(MODEL_DUPLICATE_USERNAME, m),
             Thrown::NoValuePresent => exception(NO_SUCH_ELEMENT, "No value present"),
+            Thrown::LdapUnknownHost {
+                provider,
+                host,
+                port,
+            } => {
+                let address = port.map_or_else(|| host.clone(), |p| format!("{host}:{p}"));
+                // The query's identity hash is not contract (the scenario masks it).
+                let texts = [
+                    format!("LDAP server is unavailable for provider [{provider}]"),
+                    "Querying of LDAP failed org.keycloak.storage.ldap.idm.query.internal.LDAPQuery@1b1e2f13"
+                        .to_owned(),
+                    address,
+                    host.clone(),
+                ];
+                exception_with(
+                    STORAGE_UNAVAILABLE_UNKNOWN_HOST,
+                    &texts.each_ref().map(String::as_str),
+                )
+            }
         }
     }
 }
