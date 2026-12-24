@@ -198,7 +198,11 @@ fn script_attributes(
         Ok(Js::Null) => None,
         Ok(value) => Some(value),
         Err(e) => {
-            tracing::error!("Error during execution of ProtocolMapper script: {e}");
+            crate::logging::request_record(
+                crate::logging::Level::Error,
+                "org.keycloak.protocol.saml.mappers.ScriptBasedMapper",
+                &format!("Error during execution of ProtocolMapper script: {e}"),
+            );
             None
         }
     };

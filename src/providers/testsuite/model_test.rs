@@ -319,10 +319,14 @@ const SEARCH: &str = "keycloak.session.realm.users.query.search";
 
 /// `queryWithGracefulDegradation` / `countQueryWithGracefulDegradation`'s warning for a provider that threw.
 fn degraded(operation: &str, message: &str) {
-    tracing::warn!(
-        "User storage provider FailingUserStorageProvider failed during {operation} operation. Continuing with \
-         other providers for graceful degradation. This may indicate an issue with external user store \
-         connectivity (e.g., LDAP server down).: java.lang.RuntimeException: {message}"
+    crate::logging::request_record(
+        crate::logging::Level::Warn,
+        "org.keycloak.storage.UserStorageManager",
+        &format!(
+            "User storage provider FailingUserStorageProvider failed during {operation} operation. Continuing with \
+             other providers for graceful degradation. This may indicate an issue with external user store \
+             connectivity (e.g., LDAP server down).: java.lang.RuntimeException: {message}"
+        ),
     );
 }
 

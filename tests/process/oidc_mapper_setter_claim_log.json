@@ -1,0 +1,65 @@
+{
+  "note": "OIDCAttributeMapperHelper.mapClaim logs a WARN when a mapper's `claim.name` is a server-assigned property: `Claim '<name>' is non-modifiable in IDToken` (token setters jti/exp/...), `Claim '<name>' is non-modifiable in AccessTokenResponse` (expires_in) and `Claim '<name>' contains more than one level in a setter` (`sub.x`, `access_token.x`), each `Ignoring the assignment for mapper '<name>'.` (OIDCAttributeMapperHelper.java:125-150, 296-312). A password grant with hardcoded-claim mappers for each.",
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "\"(refresh_)?expires_in\":[0-9]+",
+    "\"scope\":\"[^\"]*\""
+  ],
+  "invocations": [
+    {
+      "args": [
+        "start-dev",
+        "--db=dev-mem"
+      ],
+      "env": {
+        "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+        "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+      },
+      "server": true,
+      "steps": [
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/master/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+          "capture": {
+            "token": "\"access_token\":\"([^\"]+)\""
+          }
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/admin/realms",
+          "headers": {
+            "Authorization": "Bearer {{token}}",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"realm\": \"claims\", \"enabled\": true, \"users\": [{\"username\": \"bob\", \"firstName\": \"Bob\", \"lastName\": \"B\", \"email\": \"bob@example.org\", \"enabled\": true, \"credentials\": [{\"type\": \"password\", \"value\": \"secret\"}]}], \"clients\": [{\"clientId\": \"mc1\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"protocolMappers\": [{\"name\": \"access-fixed\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"exp\", \"claim.value\": \"x\", \"jsonType.label\": \"String\", \"id.token.claim\": \"false\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"false\", \"access.tokenResponse.claim\": \"false\"}}, {\"name\": \"id-fixed\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"jti\", \"claim.value\": \"x\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"access.tokenResponse.claim\": \"false\"}}, {\"name\": \"resp-single\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"expires_in\", \"claim.value\": \"x\", \"jsonType.label\": \"String\", \"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"access.tokenResponse.claim\": \"true\"}}]}, {\"clientId\": \"mc2\", \"enabled\": true, \"publicClient\": true, \"directAccessGrantsEnabled\": true, \"protocolMappers\": [{\"name\": \"access-deep\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"sub.y\", \"claim.value\": \"x\", \"jsonType.label\": \"String\", \"id.token.claim\": \"false\", \"access.token.claim\": \"true\", \"userinfo.token.claim\": \"false\", \"access.tokenResponse.claim\": \"false\"}}, {\"name\": \"id-deep\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"sub.x\", \"claim.value\": \"x\", \"jsonType.label\": \"String\", \"id.token.claim\": \"true\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"access.tokenResponse.claim\": \"false\"}}, {\"name\": \"resp-deep\", \"protocol\": \"openid-connect\", \"protocolMapper\": \"oidc-hardcoded-claim-mapper\", \"config\": {\"claim.name\": \"access_token.x\", \"claim.value\": \"x\", \"jsonType.label\": \"String\", \"id.token.claim\": \"false\", \"access.token.claim\": \"false\", \"userinfo.token.claim\": \"false\", \"access.tokenResponse.claim\": \"true\"}}]}]}"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/claims/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=mc1&username=bob&password=secret&scope=openid"
+        },
+        {
+          "port": "http",
+          "method": "POST",
+          "path": "/realms/claims/protocol/openid-connect/token",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=password&client_id=mc2&username=bob&password=secret&scope=openid"
+        }
+      ]
+    }
+  ]
+}

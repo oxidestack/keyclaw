@@ -271,17 +271,15 @@ pub fn certificates_locator(
         let certificate = Certificate::from_base64(&compact)
             .map_err(|e| format!("org.keycloak.saml.common.exceptions.ProcessingException: {e}"))?;
         if !certificate.valid_at(now_millis) {
-            crate::logging::log(&crate::logging::Record {
-                level: crate::logging::Level::Warn,
-                category: "org.keycloak.broker.saml.SAMLEndpoint",
-                logger_class: "org.jboss.logging.Logger",
-                thread: "executor-thread-1",
-                thread_id: 1,
-                message: &format!(
+            // `SAMLEndpoint`'s `logger.warnf("Ignoring invalid certificate: %s", cert)`.
+            crate::logging::request_record(
+                crate::logging::Level::Warn,
+                "org.keycloak.broker.saml.SAMLEndpoint",
+                &format!(
                     "Ignoring invalid certificate: {}",
                     super::certificate_text::jdk_text(&certificate.der)
                 ),
-            });
+            );
             continue;
         }
         if !keys

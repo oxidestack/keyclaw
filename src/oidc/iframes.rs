@@ -136,7 +136,11 @@ fn login_status_iframe(request: &Request, realm: &Realm) -> Option<String> {
     match cfg.process("login-status-iframe.ftl", std::rc::Rc::new(data)) {
         Ok(html) => Some(html),
         Err(e) => {
-            tracing::error!("Failure when loading login-status-iframe.ftl: {e}");
+            crate::logging::request_record(
+                crate::logging::Level::Error,
+                "org.keycloak.protocol.oidc.endpoints.LoginStatusIframeEndpoint",
+                &format!("Failure when loading login-status-iframe.ftl: {e}"),
+            );
             None
         }
     }

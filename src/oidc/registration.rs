@@ -2000,7 +2000,11 @@ fn score_threshold(config: &HashMap<String, String>) -> Option<f64> {
     let value = config.get("score.threshold").map_or("", String::as_str);
     let parsed = java_double(value);
     if parsed.is_none() {
-        tracing::warn!("Could not parse config score.threshold as double: '{value}'");
+        crate::logging::request_record(
+            crate::logging::Level::Warn,
+            "org.keycloak.authentication.forms.RegistrationRecaptchaEnterprise",
+            &format!("Could not parse config score.threshold as double: '{value}'"),
+        );
     }
     parsed
 }
@@ -2103,10 +2107,13 @@ fn assess(url: &str, captcha: &str, config: &HashMap<String, String>) -> Result<
     let body = format!("{{\"event\":{{{}}}}}", event.join(","));
     let answer = crate::outgoing::blocking(|| crate::outgoing::post_json(url, &body))?;
     if answer.status != 200 {
-        tracing::error!(
-            "Could not create reCAPTCHA assessment: HTTP/1.1 {} {}",
-            answer.status,
-            answer.reason
+        crate::logging::request_record(
+            crate::logging::Level::Error,
+            "org.keycloak.authentication.forms.RegistrationRecaptchaEnterprise",
+            &format!(
+                "Could not create reCAPTCHA assessment: HTTP/1.1 {} {}",
+                answer.status, answer.reason
+            ),
         );
         return Err(format!("java.lang.Exception: {}", answer.reason));
     }
@@ -2185,10 +2192,14 @@ fn assessment_verdict(assessment: &Value, threshold: f64) -> bool {
     let token_action = text("/tokenProperties/action");
     let expected = text("/event/expectedAction");
     if token_action != expected {
-        tracing::warn!(
-            "The action name of the reCAPTCHA token '{}' does not match the expected action '{}'!",
-            token_action.unwrap_or("null"),
-            expected.unwrap_or("null")
+        crate::logging::request_record(
+            crate::logging::Level::Warn,
+            "org.keycloak.authentication.forms.RegistrationRecaptchaEnterprise",
+            &format!(
+                "The action name of the reCAPTCHA token '{}' does not match the expected action '{}'!",
+                token_action.unwrap_or("null"),
+                expected.unwrap_or("null")
+            ),
         );
         return false;
     }

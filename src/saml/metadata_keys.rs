@@ -143,9 +143,13 @@ fn reload(
     loader: &dyn Fn() -> Result<Loaded, String>,
 ) -> Result<Option<Entry>, String> {
     if entry.is_some_and(|e| now <= e.last_request + MIN_TIME_BETWEEN_REQUESTS) {
-        tracing::warn!(
-            "Won't load the keys for model '{model}'. Last request time was {}",
-            entry.map_or(0, |e| e.last_request)
+        crate::logging::request_record(
+            crate::logging::Level::Warn,
+            "org.keycloak.keys.infinispan.InfinispanPublicKeyStorageProvider",
+            &format!(
+                "Won't load the keys for model '{model}'. Last request time was {}",
+                entry.map_or(0, |e| e.last_request)
+            ),
         );
         return Ok(None);
     }

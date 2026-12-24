@@ -464,7 +464,11 @@ fn encode_with(a: &Argon2Settings, policy: &PasswordPolicy, password: &str) -> (
         if iterations == -1 {
             iterations = i64::from(a.iterations);
         } else if iterations > 100 {
-            tracing::warn!("Iterations for Argon should be less than 100, using default");
+            crate::logging::request_record(
+                crate::logging::Level::Warn,
+                "org.keycloak.crypto.hash.Argon2PasswordHashProvider",
+                "Iterations for Argon should be less than 100, using default",
+            );
             iterations = i64::from(a.iterations);
         }
         let hash = argon2_derive(
