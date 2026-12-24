@@ -1116,12 +1116,8 @@ pub(super) fn sig_certificate(jwks: &str) -> Result<(String, Option<String>), Jw
 
 /// `toPublicKey` failed: an uncaught server error.
 pub(super) fn key_failure(realm: Option<&Realm>, e: &KeyError) -> Response {
-    match e {
-        KeyError::Unsupported(kty) => {
-            super::warn(&format!("keyclaw does not read {kty} JSON Web Keys yet"))
-        }
-        KeyError::Invalid(message) => super::log_uncaught(message),
-    }
+    let KeyError::Invalid(message) = e;
+    super::log_uncaught(message);
     error(realm, 500, SERVER_ERROR)
 }
 

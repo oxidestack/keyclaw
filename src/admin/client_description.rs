@@ -10,73 +10,9 @@ use super::auth::AdminAuth;
 use super::clients::{CLIENT_REP, serialize};
 use super::{NOT_FOUND, SERVER_ERROR, entity_with, error};
 use crate::http1::{Request, Response};
-use crate::json::{self, BindError, Class, Json, Shape};
+use crate::json::{self, BindError, Json, Shape};
 use crate::realm::Realm;
 use crate::realm::saml_metadata::{self, SpDescriptionError};
-
-static STRINGS: Shape = Shape::List(&Shape::Str);
-
-/// `OIDCClientRepresentation`, as `oidc::client_registration::oidc` binds it (a copy: that table is private there).
-static OIDC_REP: Class = Class {
-    name: "OIDCClientRepresentation",
-    properties: &[
-        ("redirect_uris", STRINGS),
-        ("token_endpoint_auth_method", Shape::Str),
-        ("token_endpoint_auth_signing_alg", Shape::Str),
-        ("grant_types", STRINGS),
-        ("response_types", STRINGS),
-        ("application_type", Shape::Str),
-        ("client_id", Shape::Str),
-        ("client_secret", Shape::Str),
-        ("client_name", Shape::Str),
-        ("client_uri", Shape::Str),
-        ("logo_uri", Shape::Str),
-        ("scope", Shape::Str),
-        ("contacts", STRINGS),
-        ("tos_uri", Shape::Str),
-        ("policy_uri", Shape::Str),
-        ("jwks_uri", Shape::Str),
-        ("jwks", Shape::Any),
-        ("sector_identifier_uri", Shape::Str),
-        ("subject_type", Shape::Str),
-        ("id_token_signed_response_alg", Shape::Str),
-        ("id_token_encrypted_response_alg", Shape::Str),
-        ("id_token_encrypted_response_enc", Shape::Str),
-        ("userinfo_signed_response_alg", Shape::Str),
-        ("userinfo_encrypted_response_alg", Shape::Str),
-        ("userinfo_encrypted_response_enc", Shape::Str),
-        ("request_object_signing_alg", Shape::Str),
-        ("request_object_encryption_alg", Shape::Str),
-        ("request_object_encryption_enc", Shape::Str),
-        ("default_max_age", Shape::Int),
-        ("require_auth_time", Shape::Bool),
-        ("default_acr_values", STRINGS),
-        ("initiate_login_uri", Shape::Str),
-        ("request_uris", STRINGS),
-        ("tls_client_certificate_bound_access_tokens", Shape::Bool),
-        ("tls_client_auth_subject_dn", Shape::Str),
-        ("dpop_bound_access_tokens", Shape::Bool),
-        ("post_logout_redirect_uris", STRINGS),
-        ("software_id", Shape::Str),
-        ("software_version", Shape::Str),
-        ("client_id_issued_at", Shape::Int),
-        ("client_secret_expires_at", Shape::Int),
-        ("registration_client_uri", Shape::Str),
-        ("registration_access_token", Shape::Str),
-        ("backchannel_logout_uri", Shape::Str),
-        ("backchannel_logout_session_required", Shape::Bool),
-        ("backchannel_logout_revoke_offline_tokens", Shape::Bool),
-        ("backchannel_token_delivery_mode", Shape::Str),
-        ("backchannel_client_notification_endpoint", Shape::Str),
-        ("backchannel_authentication_request_signing_alg", Shape::Str),
-        ("authorization_signed_response_alg", Shape::Str),
-        ("authorization_encrypted_response_alg", Shape::Str),
-        ("authorization_encrypted_response_enc", Shape::Str),
-        ("require_pushed_authorization_requests", Shape::Bool),
-        ("frontchannel_logout_uri", Shape::Str),
-        ("frontchannel_logout_session_required", Shape::Bool),
-    ],
-};
 
 /// RESTEasy Reactive's answer when the request's media type is not one of the method's `@Consumes`.
 const UNSUPPORTED_MEDIA_TYPE: &str =
@@ -176,7 +112,11 @@ fn keycloak(description: &str) -> Result<String, Fail> {
 /// `OIDCClientDescriptionConverter`: the description read as an `OIDCClientRepresentation`, then
 /// `DescriptionConverter.toInternal` (its `ClientRegistrationException`s are server errors here).
 fn openid_connect(description: &str) -> Result<String, Fail> {
-    let oidc = json::bind(description.as_bytes(), &OIDC_REP).map_err(|(e, _)| unreadable(&e))?;
+    let oidc = json::bind(
+        description.as_bytes(),
+        &crate::oidc::client_registration::oidc::OIDC_REP,
+    )
+    .map_err(|(e, _)| unreadable(&e))?;
     let rep = crate::oidc::client_registration::oidc::to_internal(&oidc.value())
         .map_err(|_| (500, SERVER_ERROR.to_owned()))?;
     Ok(write(&json_of(&rep)))

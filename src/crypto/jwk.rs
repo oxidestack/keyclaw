@@ -28,8 +28,6 @@ pub enum KeySetError {
 /// Why `toPublicKey` failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyError {
-    /// A key type Keycloak supports and keyclaw does not convert yet (`AKP`).
-    Unsupported(String),
     /// The key's members do not make a public key (a `RuntimeException` upstream).
     Invalid(String),
 }
@@ -130,6 +128,17 @@ pub fn base64url_decode(text: &str) -> Option<Vec<u8>> {
     ENGINE.decode(text).ok()
 }
 
+/// `java.util.Base64.getUrlDecoder()`: the URL-safe alphabet, optional padding, no `+` or `/`.
+fn base64url_strict(text: &str) -> Option<Vec<u8>> {
+    const ENGINE: GeneralPurpose = GeneralPurpose::new(
+        &URL_SAFE,
+        GeneralPurposeConfig::new()
+            .with_decode_allow_trailing_bits(true)
+            .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+    );
+    ENGINE.decode(text).ok()
+}
+
 /// 1.2.840.113549.1.1.1
 const OID_RSA_ENCRYPTION: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
 /// 1.2.840.10045.3.1.7 (prime256v1)
@@ -211,7 +220,40 @@ pub fn public_key_spki(jwk: &Map<String, Value>) -> Result<Vec<u8>, KeyError> {
             }
             Ok(sequence(&[sequence(&[oid(algorithm)]), bit_string(&x)]))
         }
-        other => Err(KeyError::Unsupported(other.unwrap_or("null").to_owned())),
+        Some("AKP") => {
+            // `JWKParser.createAPKPublicKey`: `AKPUtils.fromEncodedPub(pub, alg)` puts the `pub` bytes behind the
+            // algorithm's fixed `SubjectPublicKeyInfo` prefix, and the JDK's key factory parses the result: an
+            // unknown algorithm (no prefix, a `NullPointerException`) or a `pub` of another length fails.
+            let algorithm = text(jwk.get("alg")).unwrap_or_default();
+            let (oid_last, length): (u8, usize) = match algorithm.as_str() {
+                "ML-DSA-44" => (0x11, 1312),
+                "ML-DSA-65" => (0x12, 1952),
+                "ML-DSA-87" => (0x13, 2592),
+                _ => {
+                    return Err(invalid(
+                        "Cannot invoke \"byte[].length\" because \"first\" is null",
+                    ));
+                }
+            };
+            // `Base64.getUrlDecoder()`: the URL alphabet only, padding optional.
+            let pub_text = text(jwk.get("pub")).unwrap_or_default();
+            let key = base64url_strict(&pub_text)
+                .ok_or_else(|| invalid("Illegal base64 character in pub"))?;
+            if key.len() != length {
+                return Err(invalid("Invalid AKP public key"));
+            }
+            const OID_PREFIX: [u8; 8] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03];
+            let mut algorithm_oid = OID_PREFIX.to_vec();
+            algorithm_oid.push(oid_last);
+            Ok(sequence(&[
+                sequence(&[oid(&algorithm_oid)]),
+                bit_string(&key),
+            ]))
+        }
+        other => Err(invalid(&format!(
+            "Unsupported keyType {}",
+            other.unwrap_or("null")
+        ))),
     }
 }
 
