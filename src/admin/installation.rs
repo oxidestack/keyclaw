@@ -119,7 +119,8 @@ pub async fn handle(
             let r = Response::new(200)
                 .header("content-length", a.body.len().to_string())
                 .header("Cache-Control", "no-cache")
-                .header("Content-Type", a.media_type);
+                .header("Content-Type", a.media_type)
+                .length_by_vertx();
             crate::realm::http::security_headers(r, Some(target), false).body(a.body)
         }
         Err(e) => {

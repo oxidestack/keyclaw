@@ -224,7 +224,8 @@ fn envelope(
     let r = r
         .header("content-length", text.len().to_string())
         .header("Cache-Control", "no-cache")
-        .header("Content-Type", "text/xml");
+        .header("Content-Type", "text/xml")
+        .length_by_vertx();
     crate::realm::http::security_headers(r, Some(realm), false).body(text)
 }
 

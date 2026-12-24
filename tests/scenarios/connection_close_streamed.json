@@ -1,0 +1,594 @@
+{
+  "note": "A request carrying `Connection: close` against answers RESTEasy writes through its output stream, a status-only answer and Quarkus' own: where Vert.x places `connection` relative to the `content-length` it or RESTEasy set (the audit of every answer family; `connection_close` holds the basic placements). Answers whose length depends on a generated key or certificate (the mod-auth-mellon zip, a certificate download) were checked against the oracle by hand (`connection` first, then `content-length`, like the other non-JSON entities) but cannot be compared by length here.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_HEALTH_ENABLED": "true",
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "resources/(?P<masked>[a-z0-9]{5})/",
+    "\"resourceVersion\": \"(?P<masked>[a-z0-9]{5})\"",
+    "\"public_key\":\"(?P<masked>[^\"]+)\"",
+    "clients-initial-access/(?P<masked>[0-9a-f-]{36})",
+    "admin/realms/master/clients/(?P<masked>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    "\"(?:certificate|privateKey|publicKey)\":\"(?P<masked>[^\"]+)\"",
+    "(?P<masked>MII[A-Za-z0-9+/=\\s]{40,})"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/certs",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "JSON entity: explicit content-length first",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/openid-configuration",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/uma2-configuration",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/.well-known/webfinger",
+      "headers": {
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/saml/descriptor",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "XML entity: Vert.x length first, headers after",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/userinfo",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "empty text/plain entity (401)"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/userinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/3p-cookies/step1.html",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/3p-cookies/step2.html",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/login-status-iframe.html/init",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "status only: length last"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients/account/redirect",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "303 status only"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/robots.txt",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "quarkus 404"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/resources/xxxxx/login/keycloak.v2/css/styles.css",
+      "headers": {
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "401 JSON"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/account/keycloak.json",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/saml/clients/x",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/login-actions/authenticate",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/auth/device",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/protocol/openid-connect/ext/ciba/auth",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "405 JSON"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token/introspect",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Connection": "close"
+      },
+      "body": "token=x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Connection": "close"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients?clientId=account",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}/installation/providers/keycloak-oidc-keycloak-json",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}/installation/providers/saml-idp-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{cid}}/installation/providers/keycloak-oidc-jboss-subsystem",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Connection": "close"
+      },
+      "body": "{\"clientId\":\"s1\",\"protocol\":\"saml\",\"enabled\":true}",
+      "capture": {
+        "sid": {
+          "header": "Location",
+          "regex": "/clients/([^/]+)$"
+        }
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{sid}}/installation/providers/keycloak-saml",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{sid}}/installation/providers/saml-idp-descriptor",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{sid}}/installation/providers/keycloak-saml-subsystem",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{sid}}/installation/providers/keycloak-oidc-keycloak-json",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients/{{sid}}/certificates/saml.signing/generate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Connection": "close"
+      },
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/{{sid}}/certificates/saml.signing",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/clients/{{sid}}",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "PUT",
+      "path": "/admin/realms/master/localization/en/k1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "text/plain",
+        "Connection": "close"
+      },
+      "body": "hello"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/localization/en/k1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "note": "text/plain entity"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/localization/en/k1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/saml",
+      "headers": {
+        "Content-Type": "text/xml",
+        "Connection": "close"
+      },
+      "body": "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><x/></s:Body></s:Envelope>",
+      "note": "SOAP fault text/xml entity"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "note": "404 JSON"
+    },
+    {
+      "port": "http",
+      "method": "DELETE",
+      "path": "/admin/realms/master/clients/nope",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/users?max=1",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/keys",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/events",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/groups",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/roles",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/client-scopes",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/authentication/flows",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/master/components",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/partial-export",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/users",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Connection": "close"
+      },
+      "note": "400 JSON",
+      "body": "{}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/master/clients-initial-access",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+        "Connection": "close"
+      },
+      "body": "{}",
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/serverinfo",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Connection": "close"
+      },
+      "compare_body": false
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients-registrations/default/nope",
+      "headers": {
+        "Connection": "close"
+      },
+      "note": "registration 401/404"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/realms/master/clients-registrations/openid-connect/nope",
+      "headers": {
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/health/live",
+      "headers": {
+        "Connection": "close"
+      }
+    },
+    {
+      "port": "management",
+      "method": "GET",
+      "path": "/metrics",
+      "headers": {
+        "Connection": "close"
+      },
+      "compare_body": false
+    }
+  ],
+  "mask_content_length": true
+}

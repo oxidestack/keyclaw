@@ -240,7 +240,8 @@ async fn text(auth: &AdminAuth, target: &Realm, locale: &str, key: &str) -> Resp
     };
     let r = Response::new(200)
         .header("content-length", text.len().to_string())
-        .header("Content-Type", "text/plain;charset=UTF-8");
+        .header("Content-Type", "text/plain;charset=UTF-8")
+        .length_by_vertx();
     security_headers(r, Some(target), false).body(text)
 }
 

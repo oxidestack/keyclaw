@@ -279,7 +279,8 @@ fn saml_descriptor(request: &Request, name: &str) -> Option<Response> {
     }
     r = r
         .header("Cache-Control", "no-cache")
-        .header("Content-Type", "application/xml;charset=UTF-8");
+        .header("Content-Type", "application/xml;charset=UTF-8")
+        .length_by_vertx();
     Some(security_headers(r, Some(realm), true).body(body))
 }
 

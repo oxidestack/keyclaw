@@ -46,7 +46,8 @@ impl<'a> Challenge<'a> {
             self.cors,
             &["Access-Control-Allow-Methods", "WWW-Authenticate"],
         )
-        .header("content-length", "0");
+        .header("content-length", "0")
+        .length_by_vertx();
         let mut headers = vec![
             ("Content-Type", "text/plain;charset=utf-8".to_owned()),
             ("WWW-Authenticate", challenge),
