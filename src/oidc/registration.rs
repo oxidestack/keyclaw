@@ -1336,7 +1336,20 @@ async fn action(
         event,
     );
     if let Some(e) = v.thrown {
-        return Err(format!("org.keycloak.models.ModelException: {e}"));
+        // The `ModelException` escapes `FormAuthenticationFlow.processAction` to `handleBrowserException`.
+        let url = action_url(request, realm, &tab, None, &flow.form, None);
+        return Ok(super::browser::thrown_page_at(
+            request,
+            realm,
+            client,
+            &root.id,
+            &tab,
+            headers,
+            Some(Some(&url)),
+            event,
+            &format!("org.keycloak.models.ModelException: {e}"),
+        )
+        .await);
     }
     if !v.failures.is_empty() {
         let mut messages: Vec<FormMessage> = Vec::new();
@@ -1729,6 +1742,9 @@ fn validate(
         profile_form.remove(f);
     }
     let mut lookup = Lookup::of_users(users);
+    lookup.user_storage_failure = directory_users
+        .kerberos_unreachable
+        .then(|| "Kerberos unreachable".to_owned());
     // Users of `ldap` components without import live in the directory only.
     if let Some((username, id)) = &directory_users.by_username {
         lookup
@@ -2220,7 +2236,16 @@ fn assessment_verdict(assessment: &Value, threshold: f64) -> bool {
 /// imported entry stays imported whatever the form's outcome, as upstream's transaction commits it. An entry of a
 /// provider without import is no local row: its federated user's id is answered for the validators.
 async fn resolve_directory_users(realm: &Realm, form: &FormData) -> Result<DirectoryUsers, String> {
-    let mut found = DirectoryUsers::default();
+    let mut found = DirectoryUsers {
+        // `KerberosFederationProvider.getUserByUsername` asks the KDC (`isUserAvailable`); keyclaw has no
+        // Kerberos client, so a local miss answers as Keycloak does without a reachable KDC. `getUserByEmail`
+        // answers null without asking.
+        kerberos_unreachable: crate::admin::components::enabled_user_storage(realm)
+            .await?
+            .iter()
+            .any(|(_, factory)| factory == "kerberos"),
+        ..DirectoryUsers::default()
+    };
     if crate::ldap::providers(realm).is_empty() {
         return Ok(found);
     }
@@ -2260,6 +2285,8 @@ async fn resolve_directory_users(realm: &Realm, form: &FormData) -> Result<Direc
 /// The form's username and email as federated users of `ldap` components without import: (value, `f:` id).
 #[derive(Default)]
 struct DirectoryUsers {
+    /// An enabled `kerberos` provider is consulted on a local username miss and throws "Kerberos unreachable".
+    kerberos_unreachable: bool,
     by_username: Option<(String, String)>,
     by_email: Option<(String, String)>,
 }
