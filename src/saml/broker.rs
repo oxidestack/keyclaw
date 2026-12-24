@@ -511,33 +511,17 @@ pub(crate) fn export(
     else {
         return Err("the active RS256 key has no certificate".into());
     };
-    // `getSignatureAlgorithm()`: the configured `SignatureAlgorithm` name, RSA_SHA256 by default.
-    let (method, digest_method, jws): (&str, &str, &str) = match idp.config("signatureAlgorithm") {
-        None | Some("RSA_SHA256") => (
-            "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
-            "http://www.w3.org/2001/04/xmlenc#sha256",
-            "RS256",
-        ),
-        Some("RSA_SHA512") => (
-            "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512",
-            "http://www.w3.org/2001/04/xmlenc#sha512",
-            "RS512",
-        ),
-        Some(other) => {
-            return Err(format!(
-                "keyclaw does not sign SAML metadata with {other} yet"
-            ));
+    // `getSignatureAlgorithm()`: `SignatureAlgorithm.valueOf` of the configured name, RSA_SHA256 by default.
+    let algorithm = match idp.config("signatureAlgorithm") {
+        None => crate::realm::saml_metadata::SignatureAlgorithm::RsaSha256,
+        Some(name) => {
+            crate::realm::saml_metadata::SignatureAlgorithm::from_name(name).ok_or_else(|| {
+                format!("java.lang.IllegalArgumentException: No enum constant {name}")
+            })?
         }
     };
-    let digest = |data: &[u8]| -> Vec<u8> {
-        use sha2::Digest;
-        if jws == "RS512" {
-            sha2::Sha512::digest(data).to_vec()
-        } else {
-            sha2::Sha256::digest(data).to_vec()
-        }
-    };
-    let sign = |data: &[u8]| rsa.sign_jws(jws, data);
+    let digest = |data: &[u8]| algorithm.digest(data);
+    let sign = |data: &[u8]| algorithm.sign_rsa(rsa, data);
     // `XmlKeyInfoKeyNameTransformer`, `NONE` by default.
     let key_name = match idp.config("xmlSigKeyInfoKeyNameTransformer") {
         Some("KEY_ID") => Some(key.kid.clone()),
@@ -545,8 +529,8 @@ pub(crate) fn export(
         _ => None,
     };
     let signer = Signer {
-        method,
-        digest_method,
+        method: algorithm.xml_signature_method(),
+        digest_method: algorithm.xml_digest_method(),
         digest: &digest,
         sign: &sign,
         key_name,

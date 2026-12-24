@@ -1,0 +1,153 @@
+{
+  "note": "SAMLIdentityProvider.export signed with each SignatureAlgorithm (RSA_SHA1, DSA_SHA1 with an RSA key, the MGF1 variants, RSA_SHA512, an unknown name): signature and digest methods; digests, signatures and certificates masked.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token)\":\"[^\"]*\"",
+    "\"session_state\":\"[^\"]*\"",
+    "<(ds|dsig):X509Certificate>(?P<masked>[^<]*)<",
+    "<(ds|dsig):KeyName>(?P<masked>[^<]*)<",
+    "<dsig:DigestValue>(?P<masked>[^<]*)<",
+    "<dsig:SignatureValue>(?P<masked>[^<]*)<"
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\": \"idpt\", \"enabled\": true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig0\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"signatureAlgorithm\": \"RSA_SHA1\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig0/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig1\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"signatureAlgorithm\": \"DSA_SHA1\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig1/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig2\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"signatureAlgorithm\": \"RSA_SHA256_MGF1\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig2/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig3\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"signatureAlgorithm\": \"RSA_SHA512_MGF1\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig3/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig4\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"signatureAlgorithm\": \"RSA_SHA512\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig4/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/idpt/identity-provider/instances",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"alias\": \"sig5\", \"providerId\": \"saml\", \"config\": {\"signSpMetadata\": \"true\", \"signatureAlgorithm\": \"NO_SUCH\", \"xmlSigKeyInfoKeyNameTransformer\": \"KEY_ID\"}}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/idpt/identity-provider/instances/sig5/export",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      }
+    }
+  ]
+}
