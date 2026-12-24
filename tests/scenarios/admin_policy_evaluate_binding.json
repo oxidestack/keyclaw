@@ -1,0 +1,480 @@
+{
+  "note": "The body of policy/evaluate and permission/evaluate is bound as a PolicyEvaluationRequest: unknown properties at the root and inside its ResourceRepresentation, ScopeRepresentation and owner beans answer 'Invalid json representation for <Class>', other mismatches the unparsable-JSON answers; a string owner or scope item binds through the class's String constructor; content after the root object is ignored.",
+  "options": {
+    "args": [
+      "start-dev"
+    ],
+    "env": {
+      "KC_BOOTSTRAP_ADMIN_USERNAME": "admin",
+      "KC_BOOTSTRAP_ADMIN_PASSWORD": "admin"
+    }
+  },
+  "mask_content_length": true,
+  "sort_scopes": true,
+  "mask": [
+    "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    "\"(access_token|refresh_token|id_token)\":\"[^\"]*\"",
+    "\"(expires_in|refresh_expires_in)\":[0-9]+",
+    "\"session_state\":\"[^\"]*\"",
+    "^Origin, .*, Authorization$",
+    "\"public_key\":\"[^\"]*\"",
+    "\"kid\":\"[^\"]*\"",
+    "\"x5c\":\\[\"[^\"]*\"\\]",
+    "\"x5t\":\"[^\"]*\"",
+    "\"x5t#S256\":\"[^\"]*\"",
+    "\"n\":\"[^\"]*\"",
+    "\"alg\":\"(RS256|RSA-OAEP)\",\"use\":\"(sig|enc)\"",
+    "\"secret\":\"[^\"]*\"",
+    "\"client.secret.creation.time\":\"[0-9]+\"",
+    "\"createdTimestamp\":[0-9]+",
+    "\"(exp|iat|auth_time)\":[0-9]+",
+    "\"jti\":\"[^\"]*\"",
+    "\"sid\":\"[^\"]*\""
+  ],
+  "steps": [
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/realms/master/protocol/openid-connect/token",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "grant_type=password&client_id=admin-cli&username=admin&password=admin",
+      "capture": {
+        "token": "\"access_token\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"realm\":\"v1\",\"enabled\":true}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"clientId\":\"rs1\",\"serviceAccountsEnabled\":true,\"authorizationServicesEnabled\":true,\"publicClient\":false}"
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1/clients?clientId=rs1",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "cid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "GET",
+      "path": "/admin/realms/v1/users?username=service-account-rs1&briefRepresentation=true",
+      "headers": {
+        "Authorization": "Bearer {{token}}"
+      },
+      "capture": {
+        "uid": "\"id\":\"([^\"]+)\""
+      }
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"zz\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"id\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"zz\":1}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"scopes\":[{\"name\":\"s\",\"zz\":1}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"owner\":{\"zz\":1}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"entitlements\":\"maybe\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"roleIds\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"context\":{\"a\":\"b\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"owner\":5}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"clientId\":\"{{cid}}\",\"resources\":[{\"name\":\"a\",\"owner\":\"x\"}]}",
+      "body_select": [
+        "/status",
+        "/entitlements",
+        "/results"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"clientId\":\"{{cid}}\",\"resources\":[{\"name\":\"a\",\"owner\":{\"id\":\"x\"}}],\"entitlements\":\"true\"}",
+      "body_select": [
+        "/status",
+        "/entitlements",
+        "/results"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"clientId\":\"{{cid}}\"} x",
+      "body_select": [
+        "/status",
+        "/entitlements",
+        "/results"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"zz\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":5}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/policy/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"zz\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"id\":\"x\"}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"zz\":1}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"scopes\":[{\"name\":\"s\",\"zz\":1}]}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"owner\":{\"zz\":1}}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"entitlements\":\"maybe\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"roleIds\":\"x\"}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"context\":{\"a\":\"b\"}}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"resources\":[{\"name\":\"a\",\"owner\":5}]}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"clientId\":\"{{cid}}\",\"resources\":[{\"name\":\"a\",\"owner\":\"x\"}]}",
+      "body_select": [
+        "/status",
+        "/entitlements",
+        "/results"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"clientId\":\"{{cid}}\",\"resources\":[{\"name\":\"a\",\"owner\":{\"id\":\"x\"}}],\"entitlements\":\"true\"}",
+      "body_select": [
+        "/status",
+        "/entitlements",
+        "/results"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":\"{{uid}}\",\"clientId\":\"{{cid}}\"} x",
+      "body_select": [
+        "/status",
+        "/entitlements",
+        "/results"
+      ]
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"zz\":1}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "x"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "[]"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "{\"userId\":5}"
+    },
+    {
+      "port": "http",
+      "method": "POST",
+      "path": "/admin/realms/v1/clients/{{cid}}/authz/resource-server/permission/evaluate",
+      "headers": {
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json"
+      },
+      "body": "null"
+    }
+  ]
+}
